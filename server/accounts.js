@@ -1,0 +1,78 @@
+// Persistent player accounts: a username + a private tool belt per device token,
+// stored in data/players.json. The global inventory stays shared (in the world
+// snapshot). Usernames are unique — a name registered to one token can't be
+// claimed by another.
+
+import { writeFile, readFile, mkdir } from 'fs/promises';
+import { existsSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+import { PLAYER } from '../shared/constants.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PATH = join(__dirname, '../data/players.json');
+
+const profiles = new Map(); // token -> { username, belt }
+const nameIndex = new Map(); // lowercased username -> token
+
+function emptyBelt() { return new Array(PLAYER.BELT_SLOTS).fill(null); }
+const normName = (s) => String(s || '').trim().slice(0, 20);
+
+export async function loadAccounts() {
+  try {
+    if (!existsSync(PATH)) return;
+    const data = JSON.parse(await readFile(PATH, 'utf8'));
+    for (const [token, p] of Object.entries(data)) {
+      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt() });
+      nameIndex.set(p.username.toLowerCase(), token);
+    }
+    console.log(`[accounts] loaded ${profiles.size} profiles`);
+  } catch (e) {
+    console.warn('[accounts] load failed:', e.message);
+  }
+}
+
+let saving = false, dirty = false;
+async function flush() {
+  if (saving) { dirty = true; return; }
+  saving = true;
+  try {
+    await mkdir(dirname(PATH), { recursive: true });
+    const out = {};
+    for (const [token, p] of profiles) out[token] = p;
+    await writeFile(PATH, JSON.stringify(out, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('[accounts] save failed:', e.message);
+  } finally {
+    saving = false;
+    if (dirty) { dirty = false; flush(); }
+  }
+}
+export function saveAccounts() { flush(); }
+
+// Claim a profile for a token + requested name.
+//   existing token -> its profile (keeps stored name).
+//   new token + free name -> create with an empty belt.
+//   new token + taken name -> { error: 'name-taken' }.
+export function claim(token, requestedName) {
+  if (!token) return { error: 'no-token' };
+  const existing = profiles.get(token);
+  if (existing) return { profile: existing };
+  const username = normName(requestedName);
+  if (!username) return { error: 'no-name' };
+  const taken = nameIndex.get(username.toLowerCase());
+  if (taken && taken !== token) return { error: 'name-taken' };
+  const profile = { username, belt: emptyBelt() };
+  profiles.set(token, profile);
+  nameIndex.set(username.toLowerCase(), token);
+  flush();
+  return { profile };
+}
+
+// Persist a token's current belt (called periodically + on disconnect).
+export function saveBelt(token, belt) {
+  const p = profiles.get(token);
+  if (!p) return;
+  p.belt = belt;
+  flush();
+}

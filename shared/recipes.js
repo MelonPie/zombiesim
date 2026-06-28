@@ -1,0 +1,108 @@
+// Crafting (weapons/ammo/tools) and building (structures) recipes.
+// cost is a map of materialId -> qty pulled from the GLOBAL inventory.
+// `output` is the item id produced (for craftables) or structure type (for buildables).
+
+// Craftables require being near a crafting bench. They yield items into the player's
+// tool belt (falling back to global inventory if the belt is full).
+export const CRAFT_RECIPES = {
+  knuckles: {
+    label: 'Knuckles',
+    cost: { metal: 4, cloth: 2 },
+    output: { item: 'knuckles', qty: 1 },
+    requiresBench: true,
+  },
+  bat: {
+    label: 'Baseball Bat',
+    cost: { wood: 5, metal: 2, nails: 4 },
+    output: { item: 'bat', qty: 1 },
+    requiresBench: true,
+  },
+  crossbow: {
+    label: 'Crossbow',
+    cost: { wood: 6, metal: 4, electronics: 2 },
+    output: { item: 'crossbow', qty: 1 },
+    requiresBench: true,
+  },
+  arrows: {
+    label: 'Arrows (x5)',
+    cost: { wood: 2, metal: 1 },
+    output: { item: 'arrow', qty: 5 },
+    requiresBench: true,
+  },
+  pickaxe: {
+    label: 'Pickaxe',
+    cost: { wood: 3, metal: 4 },
+    output: { item: 'pickaxe', qty: 1 },
+    requiresBench: true,
+  },
+  rpg: {
+    label: 'RPG Launcher',
+    cost: { metal: 12, electronics: 6, plastic: 4 },
+    output: { item: 'rpg', qty: 1 },
+    requiresBench: true,
+  },
+  rockets: {
+    label: 'Rockets (x3)',
+    cost: { metal: 4, electronics: 2 },
+    output: { item: 'rocket', qty: 3 },
+    requiresBench: true,
+  },
+};
+
+// Buildables are placed in build mode on a safe area. They become world structures.
+export const BUILD_RECIPES = {
+  bench: {
+    label: 'Crafting Bench',
+    cost: { wood: 4, metal: 2 },
+    structure: 'bench',
+    footprint: { w: 2, d: 1 },
+  },
+  wall: {
+    label: 'Wall',
+    cost: { wood: 4, metal: 1 },
+    structure: 'wall',
+    footprint: { w: 2, d: 0.4 },
+  },
+  gate: {
+    label: 'Gate',
+    cost: { wood: 6, metal: 3 },
+    structure: 'gate',
+    footprint: { w: 2, d: 0.4 },
+  },
+  tower: {
+    label: 'Defense Tower',
+    cost: { wood: 10, metal: 8, electronics: 4 },
+    structure: 'tower',
+    footprint: { w: 2, d: 2 },
+  },
+  garden: {
+    label: 'Garden',
+    cost: { wood: 6, cloth: 2 },
+    structure: 'garden',
+    footprint: { w: 3, d: 3 },
+  },
+};
+
+export function getCraftRecipe(id) {
+  return CRAFT_RECIPES[id] || null;
+}
+
+export function getBuildRecipe(id) {
+  return BUILD_RECIPES[id] || null;
+}
+
+// Returns true if `inv` (map id->qty) can pay `cost`.
+export function canAfford(inv, cost) {
+  for (const [id, qty] of Object.entries(cost)) {
+    if ((inv[id] || 0) < qty) return false;
+  }
+  return true;
+}
+
+// Mutates inv by deducting cost. Caller must canAfford first.
+export function payCost(inv, cost) {
+  for (const [id, qty] of Object.entries(cost)) {
+    inv[id] = (inv[id] || 0) - qty;
+    if (inv[id] <= 0) delete inv[id];
+  }
+}

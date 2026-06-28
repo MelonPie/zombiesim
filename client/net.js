@@ -1,0 +1,67 @@
+import { C2S, S2C, encode, decode } from '@shared/protocol.js';
+
+// Thin WebSocket client. Dispatches server messages to registered handlers and
+// exposes typed send helpers for client intents.
+export class Net {
+  constructor() {
+    this.handlers = {};
+    this.ws = null;
+    this.connected = false;
+  }
+
+  connect(token, name) {
+    if (token) this.token = token;
+    if (name) this.name = name;
+    // In dev, Vite proxies <base>ws -> ws://localhost:8080. In prod the WS lives
+    // under the same path prefix the app is served from (BASE_URL, e.g. /zombiesim/).
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const base = import.meta.env.BASE_URL || '/'; // ends with '/'
+    const q = `?token=${encodeURIComponent(this.token || '')}&name=${encodeURIComponent(this.name || '')}`;
+    const url = `${proto}://${location.host}${base}ws${q}`;
+    this.ws = new WebSocket(url);
+    this.ws.onopen = () => {
+      this.connected = true;
+      this.emit('open');
+    };
+    this.ws.onclose = () => {
+      this.connected = false;
+      this.emit('close');
+      // simple reconnect
+      setTimeout(() => this.connect(), 1500);
+    };
+    this.ws.onmessage = (e) => {
+      const msg = decode(e.data);
+      if (msg && msg.t) this.emit(msg.t, msg);
+    };
+  }
+
+  on(type, fn) {
+    this.handlers[type] = fn;
+  }
+  emit(type, payload) {
+    const fn = this.handlers[type];
+    if (fn) fn(payload);
+  }
+
+  send(type, payload) {
+    if (this.connected && this.ws.readyState === 1) {
+      this.ws.send(encode(type, payload));
+    }
+  }
+
+  // typed helpers
+  input(p) { this.send(C2S.INPUT, p); }
+  attack(p) { this.send(C2S.ATTACK, p); }
+  scavenge(buildingId, containerId) { this.send(C2S.SCAVENGE, { buildingId, containerId }); }
+  craft(recipeId) { this.send(C2S.CRAFT, { recipeId }); }
+  place(recipeId, x, z, rot) { this.send(C2S.PLACE, { recipeId, x, z, rot }); }
+  beltMove(from, to, qty) { this.send(C2S.BELT_MOVE, { from, to, qty }); }
+  equip(slot) { this.send(C2S.EQUIP, { slot }); }
+  pickupArrow(projectileId) { this.send(C2S.PICKUP_ARROW, { projectileId }); }
+  dropItem(from) { this.send(C2S.DROP_ITEM, { from }); }
+  pickupItem(id) { this.send(C2S.PICKUP_ITEM, { id }); }
+  recruit(survivorId) { this.send(C2S.RECRUIT, { survivorId }); }
+  station(survivorId, buildingId) { this.send(C2S.STATION, { survivorId, buildingId }); }
+}
+
+export { S2C, C2S };

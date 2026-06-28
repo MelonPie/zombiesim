@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Überleben</title>
+    <link rel="stylesheet" href="./ui/styles.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <!-- Login overlay (pick a persistent username) -->
+    <div id="login">
+      <div class="login-box">
+        <h2>ZombieSim</h2>
+        <p>Pick a username. It and your tool belt persist on this device.</p>
+        <input id="login-name" type="text" maxlength="20" placeholder="Username" autocomplete="off" />
+        <button id="login-go">Enter</button>
+        <div id="login-err"></div>
+      </div>
+    </div>
+
+    <!-- Crosshair -->
+    <div id="crosshair">+</div>
+
+    <!-- Debug perf stats -->
+    <div id="stats"></div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div id="healthbar"><div id="healthfill"></div><span id="healthtext"></span></div>
+      <div id="ammo">—</div>
+    </div>
+
+    <!-- Contextual interaction prompt -->
+    <div id="prompt" class="hidden"></div>
+
+    <!-- Build-mode banner -->
+    <div id="modebanner" class="hidden">BUILD MODE — aerial view</div>
+
+    <!-- Toast notifications -->
+    <div id="toasts"></div>
+
+    <!-- Inventory panel (shared global materials only) -->
+    <div id="inventory" class="hidden">
+      <div class="panel-col">
+        <h3>Global Inventory <small>(shared)</small></h3>
+        <div id="global-grid" class="grid"></div>
+      </div>
+      <div class="panel-hint">Drag items down onto your tool belt • [I] to close</div>
+      <button id="starter-gear">Get starting gear</button>
+    </div>
+
+    <!-- Build / craft menu -->
+    <div id="buildmenu" class="hidden">
+      <h3>Build &amp; Craft</h3>
+      <div class="bm-tabs">
+        <button data-tab="build" class="active">Structures</button>
+        <button data-tab="craft">Crafting</button>
+      </div>
+      <div id="bm-list"></div>
+      <div class="panel-hint">[B] toggle • click an item to select, click ground to place</div>
+    </div>
+
+    <!-- Belt quickbar -->
+    <div id="quickbar"></div>
+
+    <!-- Tower garrison popup (build mode) -->
+    <div id="towerpopup" class="hidden">
+      <h3>Watchtower</h3>
+      <div id="tp-info"></div>
+      <div class="tp-buttons">
+        <button id="tp-assign">Assign survivor</button>
+        <button id="tp-remove">Remove</button>
+        <button id="tp-close">Close</button>
+      </div>
+    </div>
+
+    <!-- Bug report -->
+    <button id="bugbtn" title="Report a bug">🐞 Report Bug</button>
+    <div id="bugmodal" class="hidden">
+      <h3>Report a Bug</h3>
+      <textarea id="bugtext" maxlength="4000" placeholder="Describe what went wrong…"></textarea>
+      <div class="bug-buttons">
+        <button id="bugsubmit">Submit</button>
+        <button id="bugcancel">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Help -->
+    <div id="help">
+      WASD move • Mouse look • <b>LMB</b> attack • <b>E</b> interact •
+      <b>I</b> inventory • <b>B</b> build • <b>V</b> view • <b>1-8</b> belt
+    </div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

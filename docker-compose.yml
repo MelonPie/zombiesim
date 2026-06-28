@@ -1,0 +1,30 @@
+services:
+  zombiesim:
+    build:
+      context: .
+      args:
+        - VITE_BASE_PATH=/zombiesim/
+    image: zombiesim:dev
+    environment:
+      - PORT=8080
+    volumes:
+      - zombiesim-data:/app/data
+    networks:
+      - proxy
+      - default
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.zombiesim.rule=(Host(`kreppen.skripnik.de`) || HostRegexp(`^192\\.168\\..*`)) && PathPrefix(`/zombiesim`)"
+      - "traefik.http.routers.zombiesim.entrypoints=websecure"
+      - "traefik.http.routers.zombiesim.tls.certresolver=letsencrypt"
+      - "traefik.http.services.zombiesim.loadbalancer.server.port=8080"
+      - "traefik.http.middlewares.zombiesim-strip.stripprefix.prefixes=/zombiesim"
+      - "traefik.http.routers.zombiesim.middlewares=zombiesim-strip"
+    restart: unless-stopped
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  zombiesim-data:

@@ -1,0 +1,99 @@
+import * as THREE from 'three';
+import { makeStructure } from '../render/assets.js';
+import { BUILD_RECIPES } from '@shared/recipes.js';
+import { terrainHeight } from '@shared/terrain.js';
+import { getCraters } from '../craters.js';
+import { VOXEL } from '@shared/constants.js';
+
+// Build-mode placement: shows a ghost of the selected structure under the cursor,
+// tints it by validity (must sit on a safe building footprint), and places on click.
+export class BuildPlacer {
+  constructor(scene, buildCamera, worldView, buildMenu, net, sfx) {
+    this.scene = scene;
+    this.cam = buildCamera;
+    this.world = worldView;
+    this.menu = buildMenu;
+    this.net = net;
+    this.sfx = sfx;
+    this.ghost = null;
+    this.ghostFor = null;
+    this.valid = false;
+    this.rot = 0;
+
+    window.addEventListener('keydown', (e) => {
+      if (!this.menu.open || !this.menu.selected) return;
+      if (e.code === 'KeyR') this.rot += Math.PI / 4;
+    });
+  }
+
+  // Called by main on mouse click while in build mode.
+  tryPlace() {
+    if (!this.menu.selected || !this.valid || !this.ghost) return;
+    const p = this.ghost.position;
+    this.net.place(this.menu.selected, p.x, p.z, this.rot);
+    this.lastKey = `${Math.round(p.x / 0.5)},${Math.round(p.z / 0.5)}`;
+    this.sfx.place();
+  }
+
+  // Begin click-drag placement (place a line of the selected structure).
+  beginDrag() { this.dragging = true; this.lastKey = null; this.tryPlace(); }
+  endDrag() { this.dragging = false; }
+
+  update() {
+    const recipe = this.menu.selected ? BUILD_RECIPES[this.menu.selected] : null;
+    if (!recipe) {
+      this._clearGhost();
+      return;
+    }
+    if (this.ghostFor !== this.menu.selected) {
+      this._clearGhost();
+      this.ghost = makeStructure(recipe.structure);
+      this.ghost.traverse((o) => {
+        if (o.material) {
+          o.material = o.material.clone();
+          o.material.transparent = true;
+          o.material.opacity = 0.6;
+        }
+      });
+      this.scene.add(this.ghost);
+      this.ghostFor = this.menu.selected;
+    }
+    const pt = this.cam.groundPoint();
+    if (!pt) return;
+    // snap to the CENTER of a voxel cell (Minecraft-wall style), sit on terrain
+    const gx = (Math.floor(pt.x / VOXEL) + 0.5) * VOXEL;
+    const gz = (Math.floor(pt.z / VOXEL) + 0.5) * VOXEL;
+    const gy = terrainHeight(gx, gz, this.world.seed, getCraters());
+    this.ghost.position.set(gx, gy, gz);
+    this.ghost.rotation.y = this.rot;
+
+    // validity: build anywhere except on a solid cell (wall voxel / structure)
+    this.valid = !this.world.cellSolid(gx, gz);
+    this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
+
+    // drag-to-place: lay a line of the selected structure as the cursor moves
+    if (this.dragging && this.valid) {
+      const k = `${Math.round(gx / VOXEL)},${Math.round(gz / VOXEL)}`;
+      if (k !== this.lastKey) this.tryPlace();
+    }
+  }
+
+  _tint(color) {
+    this.ghost.traverse((o) => {
+      if (o.material && o.material.emissive) o.material.emissive.setHex(color);
+    });
+  }
+
+  // Public: remove the placement ghost (e.g. when leaving build mode).
+  clear() {
+    this._clearGhost();
+  }
+
+  _clearGhost() {
+    if (this.ghost) {
+      this.scene.remove(this.ghost);
+      this.ghost = null;
+      this.ghostFor = null;
+    }
+  }
+}
