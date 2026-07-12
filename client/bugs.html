@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Bug Tracker</title>
+    <link rel="stylesheet" href="./bugs/bugs.css" />
+  </head>
+  <body>
+    <div id="app">
+      <main id="main">
+        <h1>🐞 Bug Tracker</h1>
+        <p class="hint">Reports submitted in-game via the “Report Bug” button. Click a row for details.</p>
+        <table id="bugtable">
+          <thead>
+            <tr><th>Title</th><th class="col-date">Date</th><th class="col-state">State</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" class="hint" hidden>No bug reports yet.</div>
+        <div id="error" class="hint err" hidden>Failed to load bug reports.</div>
+      </main>
+
+      <!-- RIGHT: report detail sidepanel -->
+      <aside id="panel" hidden>
+        <button id="panel-close" title="Close">✕</button>
+        <h2 id="p-title"></h2>
+        <div id="p-meta" class="meta"></div>
+        <div class="section">
+          <h3>Report</h3>
+          <div id="p-report" class="report-text"></div>
+        </div>
+        <div class="section">
+          <h3>How Claude fixed it</h3>
+          <div id="p-fix" class="fix-text"></div>
+        </div>
+        <details class="section">
+          <summary>Raw details (logs & state)</summary>
+          <pre id="p-raw"></pre>
+        </details>
+      </aside>
+    </div>
+    <script type="module" src="./bugs/main.js"></script>
+  </body>
+</html>

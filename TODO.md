@@ -1,0 +1,5 @@
+
+extend the debug site by the following: I want to be able to exchange the models/animations of the objects in the game in order to see what looks the best. It works like this: there should be an aditional list right to the list on the left. the most left list is now the element list and the one right from it is the object list. when selecting an item from the element list the available 3d models should be shown on the object list with the currently configured one pre selected. if the user selects one model from the list the element in the game should be updated to the selected model. Also if the element has actions that could be animated there should be an aditional list right of the object list. it shows all the available ingame actions for the element that is selected. under each is a dropdown list of the available animations of the selected object to map them to the ingame actions. all the changes made to those should be reflected to the game. the updates to the game dont have to happen instantly. when player reloads the game and thus the client it is enough
+
+
+

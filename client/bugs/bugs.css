@@ -1,0 +1,56 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #cdd3da; background: #14171b;
+}
+#app { display: flex; height: 100vh; }
+
+#main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 20px 24px; }
+h1 { font-size: 18px; margin: 0 0 4px; color: #eaeef2; letter-spacing: .3px; }
+.hint { color: #6a7581; font-size: 12px; margin: 0 0 16px; }
+.hint.err { color: #ff6b6b; }
+
+/* table */
+#bugtable { width: 100%; border-collapse: collapse; }
+#bugtable th {
+  text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .6px;
+  color: #7f8a97; padding: 6px 10px; border-bottom: 1px solid #2a2f36;
+}
+#bugtable td { padding: 8px 10px; border-bottom: 1px solid #23282e; }
+#bugtable tbody tr { cursor: pointer; }
+#bugtable tbody tr:hover { background: #1b1f24; }
+#bugtable tbody tr.selected { background: #22303c; }
+.col-date { white-space: nowrap; width: 170px; color: #9aa4af; font-variant-numeric: tabular-nums; }
+.col-state { white-space: nowrap; width: 90px; }
+
+.badge {
+  display: inline-block; padding: 2px 9px; border-radius: 10px;
+  font-size: 11px; letter-spacing: .4px;
+}
+.badge-open { background: #4a3d1e; color: #ffcf6e; border: 1px solid #6b5827; }
+.badge-solved { background: #1e4a30; color: #6ee7a0; border: 1px solid #2e6f4e; }
+
+/* sidepanel */
+#panel {
+  width: 420px; flex: 0 0 420px; background: #1b1f24; border-left: 1px solid #2a2f36;
+  overflow-y: auto; padding: 16px; position: relative;
+}
+#panel-close {
+  position: absolute; top: 10px; right: 10px;
+  background: #2a3138; color: #cdd3da; border: 1px solid #38424b; border-radius: 6px;
+  padding: 4px 9px; cursor: pointer; font-size: 12px;
+}
+#panel-close:hover { background: #333c45; }
+#panel h2 { font-size: 14px; margin: 2px 24px 6px 0; color: #eaeef2; }
+#panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #7f8a97; margin: 0 0 6px; }
+.meta { color: #9aa4af; font-size: 12px; margin-bottom: 14px; }
+.section { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid #23282e; }
+.section:last-child { border-bottom: 0; }
+.report-text, .fix-text { white-space: pre-wrap; word-break: break-word; }
+.fix-text.muted { color: #6a7581; font-style: italic; }
+details summary { cursor: pointer; font-size: 12px; color: #7f8a97; }
+#p-raw {
+  margin: 8px 0 0; padding: 8px; background: #14171b; border: 1px solid #23282e;
+  border-radius: 6px; font-size: 11px; overflow-x: auto; max-height: 320px; overflow-y: auto;
+}

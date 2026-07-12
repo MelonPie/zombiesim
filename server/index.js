@@ -5,7 +5,7 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { cpus } from 'os';
-import { readFile, writeFile, mkdir } from 'fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import { extname, join, normalize, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -82,9 +82,14 @@ const httpServer = createServer(async (req, res) => {
     res.end('ok');
     return;
   }
-  // Bug reports: POST /report { report } -> append to data/BUG_REPORTS.json
+  // Bug reports: POST /report { report } -> one file per report under data/reports/open/
   if (req.method === 'POST' && urlNoQuery === '/report') {
     await handleBugReport(req, res);
+    return;
+  }
+  // Bug tracker page data: all reports (open + solved), newest first
+  if (req.method === 'GET' && urlNoQuery === '/reports') {
+    await handleListReports(res);
     return;
   }
   if (!SERVE_STATIC) {
@@ -95,6 +100,10 @@ const httpServer = createServer(async (req, res) => {
   // strip query, prevent path traversal, default to index.html (SPA)
   let urlPath = decodeURIComponent(urlNoQuery);
   if (urlPath === '/') urlPath = '/index.html';
+  // pretty URL for the standalone asset/debug viewer (Traefik already stripped
+  // the /zombiesim prefix, so we see /debug here)
+  if (urlPath === '/debug' || urlPath === '/debug/') urlPath = '/debug.html';
+  if (urlPath === '/bugs' || urlPath === '/bugs/') urlPath = '/bugs.html';
   let filePath = normalize(join(DIST, urlPath));
   if (!filePath.startsWith(DIST)) filePath = join(DIST, 'index.html');
   if (!existsSync(filePath)) filePath = join(DIST, 'index.html');
@@ -119,6 +128,34 @@ const httpServer = createServer(async (req, res) => {
 // Each bug report is a file in the persisted volume under reports/open/. Marking
 // solved moves the file to reports/solved/ (see scripts/reports.mjs).
 const REPORTS_OPEN = join(__dirname, '../data/reports/open');
+const REPORTS_SOLVED = join(__dirname, '../data/reports/solved');
+
+async function readReportsDir(dir) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const f of await readdir(dir)) {
+    if (!f.endsWith('.json')) continue;
+    try {
+      const r = JSON.parse(await readFile(join(dir, f), 'utf8'));
+      delete r.ip; // the /bugs page is public; never expose reporter IPs
+      out.push(r);
+    } catch { /* skip unreadable report */ }
+  }
+  return out;
+}
+
+async function handleListReports(res) {
+  try {
+    const all = [...(await readReportsDir(REPORTS_OPEN)), ...(await readReportsDir(REPORTS_SOLVED))];
+    all.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(all));
+  } catch (e) {
+    console.warn('[server] failed to list bug reports:', e.message);
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end('[]');
+  }
+}
 async function handleBugReport(req, res) {
   let body = '';
   let tooBig = false;
@@ -190,8 +227,10 @@ function sendWelcome(ws, connId, human) {
     seed: world.seed,
     layout: world.netLayout(),
     world: world.netWorld(),
+    water: world.netWater(), // full water state once; afterwards deltas only
     global: world.globalInventory,
     belt: human.belt,
+    playerInv: human.inventory || {},
   });
 }
 
@@ -211,6 +250,7 @@ wss.on('connection', (ws, req) => {
   // spawn a body in the world and bind it to the account's persistent belt
   const body = DEBUG ? spawnFreshBody(world, connId) : claimBody(world, connId);
   body.belt = profile.belt; // shared reference -> belt changes persist
+  body.inventory = profile.inventory; // private inventory, same persistence trick
   body.username = profile.username;
   clients.set(connId, { ws, humanId: body.id, ip, token });
   console.log(`[server] ${connId} joined as ${body.id} (${profile.username})`);
@@ -231,6 +271,7 @@ wss.on('connection', (ws, req) => {
         case C2S.SCAVENGE: world.handleScavenge(h, msg); break;
         case C2S.CRAFT: world.handleCraft(h, msg); break;
         case C2S.PLACE: world.handlePlace(h, msg); break;
+        case C2S.PLACE_TORCH: world.handlePlaceTorch(h); break;
         case C2S.BELT_MOVE: world.handleBeltMove(h, msg); break;
         case C2S.EQUIP: world.handleEquip(h, msg); break;
         case C2S.PICKUP_ARROW: world.handlePickupArrow(h, msg); break;
@@ -239,7 +280,7 @@ wss.on('connection', (ws, req) => {
         case C2S.STARTER_GEAR:
           grantDebugLoadout(world, h);
           world.pushBeltUpdate(h);
-          saveBelt(c?.token, h.belt);
+          saveBelt(c?.token, h.belt, h.inventory);
           break;
         case C2S.RECRUIT: recruit(world, h, msg.survivorId); break;
         case C2S.STATION: station(world, h, msg.survivorId, msg.buildingId); break;
@@ -267,7 +308,7 @@ wss.on('connection', (ws, req) => {
     if (c) {
       const h = world.humans.get(c.humanId);
       if (h) {
-        saveBelt(c.token, h.belt); // persist the account's belt
+        saveBelt(c.token, h.belt, h.inventory); // persist the account belt + private inventory
         // body becomes an unclaimed faction survivor others can take over
         h.controller = null;
         h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
@@ -281,9 +322,12 @@ wss.on('connection', (ws, req) => {
 // ---- fixed timestep simulation ----
 const dt = 1 / NET.TICK_HZ;
 let lastInv = JSON.stringify(world.globalInventory);
+let tickMsAvg = 0, stateBytes = 0; // perf: EMA sim cost + last STATE payload size
 
 setInterval(() => {
+  const tickStart = performance.now();
   world.tick(dt);
+  tickMsAvg += (performance.now() - tickStart - tickMsAvg) * 0.1;
 
   // handle deaths -> rebind connections whose body died
   if (world.deadHumans && world.deadHumans.length) {
@@ -295,6 +339,7 @@ setInterval(() => {
         send(ws, S2C.DEATH, {});
         const newBody = rebindOnDeath(world, connId, dead);
         newBody.belt = dead.belt; // keep the account's persistent belt across death
+        newBody.inventory = dead.inventory; // private inventory survives death too
         newBody.username = dead.username;
         clients.set(connId, { ws, humanId: newBody.id, ip, token });
         send(ws, S2C.RESPAWN, { id: newBody.id });
@@ -309,8 +354,16 @@ setInterval(() => {
   }
 
   // broadcast dynamic state every tick, then clear the per-broadcast event queue
-  broadcast(S2C.STATE, world.netState());
+  const stateMsg = encode(S2C.STATE, world.netState());
+  stateBytes = stateMsg.length;
+  for (const { ws } of clients.values()) if (ws.readyState === 1) ws.send(stateMsg);
   world.events.length = 0;
+
+  // water deltas (fill 0 = removed); the full state only rides on WELCOME
+  if (world.waterChanges.size) {
+    broadcast(S2C.WATER, { changes: [...world.waterChanges] });
+    world.waterChanges.clear();
+  }
 
   // broadcast structural changes + global inventory when changed
   const invStr = JSON.stringify(world.globalInventory);
@@ -329,7 +382,7 @@ setInterval(() => {
       const h = world.humans.get(humanId);
       if (!h || !h.controller) continue;
       const c = clients.get(h.controller);
-      if (c) send(c.ws, S2C.INVENTORY, { belt: h.belt });
+      if (c) send(c.ws, S2C.INVENTORY, { belt: h.belt, player: h.inventory || {} });
     }
     world._beltDirty.clear();
   }
@@ -341,7 +394,7 @@ setInterval(() => {
   // persist each connected player's belt to their account
   for (const c of clients.values()) {
     const h = world.humans.get(c.humanId);
-    if (h && c.token) saveBelt(c.token, h.belt);
+    if (h && c.token) saveBelt(c.token, h.belt, h.inventory);
   }
 }, AUTOSAVE_INTERVAL);
 
@@ -360,14 +413,17 @@ setInterval(() => {
   lastHr = now;
   const cpu = elapsedMicros > 0 ? ((diff.user + diff.system) / elapsedMicros) * 100 : 0;
   const mem = process.memoryUsage().rss / 1048576;
-  broadcast(S2C.SERVERSTATS, { cpu: +cpu.toFixed(1), mem: Math.round(mem), cores });
+  broadcast(S2C.SERVERSTATS, {
+    cpu: +cpu.toFixed(1), mem: Math.round(mem), cores,
+    tickMs: +tickMsAvg.toFixed(2), stateBytes,
+  });
 }, 1000);
 
 process.on('SIGINT', async () => {
   console.log('\n[server] saving + shutting down...');
   for (const c of clients.values()) {
     const h = world.humans.get(c.humanId);
-    if (h && c.token) saveBelt(c.token, h.belt);
+    if (h && c.token) saveBelt(c.token, h.belt, h.inventory);
   }
   saveAccounts();
   await saveSnapshot(world);
