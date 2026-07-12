@@ -29,19 +29,25 @@ function valueNoise(x, z, seed) {
   return a + (b - a) * fz;
 }
 
-// Ground height at world (x,z). Two octaves of value noise → smooth rolling hills,
-// minus any RPG craters (smooth bowls) so server collision + client mesh agree.
-export function terrainHeight(x, z, seed = 1337, craters = null) {
+// A guaranteed sea basin just west of the spawn city (city0 sits at the origin
+// with buildings on a ±39 m grid — the basin stays clear of every footprint).
+// Blended with min(): the rim rises above any possible noise value, so the bowl
+// merges into the hills without a seam, and its floor sits well below the water
+// table (WATER.LEVEL) so it always fills at world init.
+const SEA = { x: -75, z: -39, r: 16, floor: -4.5, rim: 7.5 };
+
+// Undisturbed ground height at world (x,z). Two octaves of value noise →
+// rolling hills. The voxel layer quantizes this to cells (surfaceVyTerrain);
+// destruction lives in the global destroyed-voxel set, not here.
+export function terrainHeight(x, z, seed = 1337) {
   const s = TERRAIN.SCALE;
   const n =
     0.65 * valueNoise(x / s, z / s, seed) +
     0.35 * valueNoise(x / (s * 0.45) + 11.7, z / (s * 0.45) - 4.3, seed ^ 0x5bd1e995);
   let h = (n - 0.5) * TERRAIN.AMP;
-  if (craters) {
-    for (const c of craters) {
-      const d = Math.hypot(x - c.x, z - c.z);
-      if (d < c.r) { const f = 1 - d / c.r; h -= c.depth * f * f; } // smooth bowl
-    }
-  }
+  const dx = x - SEA.x, dz = z - SEA.z;
+  const d2 = dx * dx + dz * dz;
+  const r2 = SEA.r * SEA.r;
+  if (d2 < r2) h = Math.min(h, SEA.floor + SEA.rim * (d2 / r2));
   return h;
 }

@@ -1,20 +1,41 @@
 import { getItem } from '@shared/items.js';
 import { WEAPONS } from '@shared/constants.js';
 
-// Inventory panel (global materials + private tool belt) with drag & drop, plus
-// the always-visible belt quickbar.
+// Inventory panel (global materials + private tool belt) and the always-visible
+// belt quickbar. Item moving uses a CUSTOM pointer-drag (mousedown → ghost chip →
+// mouseup on a drop zone), NOT native HTML5 drag & drop: the quickbar re-renders
+// on server updates and a native drag silently aborts when its source element is
+// removed from the DOM (this was the "drag-drop only works 2/10" bug).
 export class Inventory {
   constructor(net) {
     this.net = net;
-    this.global = {}; // id -> qty
+    this.global = {}; // id -> qty (shared stash, visible to everyone)
+    this.player = {}; // id -> qty (private, only this player sees it)
     this.belt = []; // slots: null | {id, qty}
     this.equipped = -1;
     this.panel = document.getElementById('inventory');
     this.globalGrid = document.getElementById('global-grid');
+    this.playerGrid = document.getElementById('player-grid');
     this.beltGrid = document.getElementById('belt-grid');
     this.quickbar = document.getElementById('quickbar');
     this.open = false;
-    this.drag = null;
+
+    // pointer-drag state
+    this.pending = null; // { source, x0, y0, started }
+    this.ghost = null;
+    this._hover = null;
+    this._deferred = null; // renders deferred while a drag is active
+
+    document.addEventListener('mousemove', (e) => this._onMove(e));
+    document.addEventListener('mouseup', (e) => this._onUp(e));
+    // escape hatches: a mouseup outside the browser window never reaches us, so
+    // a drag could stay armed forever and glue its ghost to the cursor
+    window.addEventListener('blur', () => this._cancelDrag());
+    document.addEventListener('keydown', (e) => { if (e.code === 'Escape') this._cancelDrag(); });
+  }
+
+  get dragging() {
+    return !!(this.pending && this.pending.started);
   }
 
   toggle() {
@@ -23,49 +44,91 @@ export class Inventory {
     if (this.open) this.render();
   }
 
-  setGlobal(g) { this.global = g || {}; this.renderIfOpen(); }
-  setBelt(b) { if (b) this.belt = b; this.renderQuickbar(); this.renderIfOpen(); }
-  setEquipped(i) { this.equipped = i; this.renderQuickbar(); }
+  setGlobal(g) {
+    this.global = g || {};
+    if (this.dragging) { this._deferred = true; return; }
+    this.renderIfOpen();
+  }
+
+  setPlayer(p) {
+    this.player = p || {};
+    if (this.dragging) { this._deferred = true; return; }
+    this.renderIfOpen();
+  }
+
+  // Player + global amounts summed — what a recipe can actually draw from.
+  combined() {
+    const out = { ...this.global };
+    for (const [id, qty] of Object.entries(this.player)) out[id] = (out[id] || 0) + qty;
+    return out;
+  }
+
+  setBelt(b) {
+    if (b) this.belt = b;
+    if (this.dragging) { this._deferred = true; return; }
+    this.renderQuickbar();
+    this.renderIfOpen();
+  }
+
+  // Server pushes this at 15 Hz — only re-render when it actually changed, so
+  // the quickbar DOM stays stable.
+  setEquipped(i) {
+    if (i === this.equipped) return;
+    this.equipped = i;
+    if (this.dragging) { this._deferred = true; return; }
+    this.renderQuickbar();
+  }
 
   renderIfOpen() { if (this.open) this.render(); }
 
   render() {
-    // The panel shows only the shared global inventory; the tool belt is the
-    // always-visible quickbar at the bottom (drag items down onto it).
-    this.renderGlobal();
+    // The panel shows the private player inventory + the shared global stash;
+    // the tool belt is the always-visible quickbar (drag items down onto it).
+    this._renderMapGrid(this.playerGrid, this.player, 'player');
+    this._renderMapGrid(this.globalGrid, this.global, 'global');
   }
 
-  renderGlobal() {
-    this.globalGrid.innerHTML = '';
-    const entries = Object.entries(this.global).filter(([, q]) => q > 0);
+  // Render a map-backed (id -> qty) inventory into a grid of drag/drop cells.
+  _renderMapGrid(gridEl, map, zone) {
+    gridEl.innerHTML = '';
+    const entries = Object.entries(map).filter(([, q]) => q > 0);
     const slots = Math.max(8, Math.ceil(entries.length / 4) * 4);
     for (let i = 0; i < slots; i++) {
       const entry = entries[i];
       const cell = document.createElement('div');
       cell.className = 'cell' + (entry ? '' : ' empty');
+      cell.dataset.dropZone = zone;
+      cell.dataset.dropIndex = i;
       if (entry) {
         const [id, qty] = entry;
         const def = getItem(id);
         cell.innerHTML = this._cellInner(def, qty);
-        cell.draggable = true;
-        cell.addEventListener('dragstart', () => { this.drag = { zone: 'global', id, qty }; });
+        cell.addEventListener('mousedown', (e) => this._beginDrag(e, { zone, id, qty }));
       }
-      this._dropTarget(cell, { zone: 'global', index: i });
-      this.globalGrid.appendChild(cell);
+      gridEl.appendChild(cell);
     }
   }
 
-  _dropTarget(cell, to) {
-    cell.addEventListener('dragover', (e) => { e.preventDefault(); cell.classList.add('drag-over'); });
-    cell.addEventListener('dragleave', () => cell.classList.remove('drag-over'));
-    cell.addEventListener('drop', (e) => {
-      e.preventDefault();
-      cell.classList.remove('drag-over');
-      if (!this.drag) return;
-      const from = this.drag;
-      this.net.beltMove(from, to, from.qty);
-      this.drag = null;
-    });
+  renderQuickbar() {
+    this.quickbar.innerHTML = '';
+    for (let i = 0; i < this.belt.length; i++) {
+      const slot = this.belt[i];
+      const el = document.createElement('div');
+      el.className = 'qslot' + (i === this.equipped ? ' active' : '');
+      el.dataset.dropZone = 'belt';
+      el.dataset.dropIndex = i;
+      const def = slot ? getItem(slot.id) : null;
+      el.innerHTML = `<span class="num">${i + 1}</span>` +
+        (def ? `${def.name.slice(0, 6)}${slot.qty > 1 ? `<span class="qty">${slot.qty}</span>` : ''}` : '');
+      // filled slots start a drag; a plain click (no movement) equips on mouseup
+      if (slot) {
+        el.addEventListener('mousedown', (e) =>
+          this._beginDrag(e, { zone: 'belt', index: i, id: slot.id, qty: slot.qty }));
+      } else {
+        el.addEventListener('click', () => { this.net.equip(i); this.setEquipped(i); });
+      }
+      this.quickbar.appendChild(el);
+    }
   }
 
   _cellInner(def, qty) {
@@ -76,32 +139,82 @@ export class Inventory {
     return `${swatch}${name}${q}`;
   }
 
-  renderQuickbar() {
-    this.quickbar.innerHTML = '';
-    for (let i = 0; i < this.belt.length; i++) {
-      const slot = this.belt[i];
-      const el = document.createElement('div');
-      el.className = 'qslot' + (i === this.equipped ? ' active' : '');
-      const def = slot ? getItem(slot.id) : null;
-      el.innerHTML = `<span class="num">${i + 1}</span>` +
-        (def ? `${def.name.slice(0, 6)}${slot.qty > 1 ? `<span class="qty">${slot.qty}</span>` : ''}` : '');
-      el.addEventListener('click', () => { this.net.equip(i); this.setEquipped(i); });
-      // drag source: move/rearrange this belt slot
-      if (slot) {
-        el.draggable = true;
-        el.addEventListener('dragstart', () => { this.drag = { zone: 'belt', index: i, id: slot.id }; });
-      }
-      // drop target: accept items dragged from the global inventory or other slots
-      el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag-over'); });
-      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
-      el.addEventListener('drop', (e) => {
-        e.preventDefault();
-        el.classList.remove('drag-over');
-        if (!this.drag) return;
-        this.net.beltMove(this.drag, { zone: 'belt', index: i }, this.drag.qty);
-        this.drag = null;
-      });
-      this.quickbar.appendChild(el);
+  // ---- custom pointer-drag ----
+
+  _beginDrag(e, source) {
+    if (e.button !== 0) return;
+    // during locked FPS play there is no real cursor, so elementFromPoint can't
+    // resolve a drop target — dragging only works with the cursor released
+    if (document.pointerLockElement) return;
+    this.pending = { source, x0: e.clientX, y0: e.clientY, started: false };
+    e.preventDefault();
+  }
+
+  // Abandon a drag without dropping (button released off-window, Esc, blur).
+  _cancelDrag() {
+    if (!this.pending) return;
+    this.pending = null;
+    this._hover?.classList.remove('drag-over');
+    this._hover = null;
+    if (this.ghost) { this.ghost.remove(); this.ghost = null; }
+    if (this._deferred) {
+      this._deferred = null;
+      this.renderQuickbar();
+      this.renderIfOpen();
+    }
+  }
+
+  _onMove(e) {
+    const p = this.pending;
+    if (!p) return;
+    // the button is no longer held -> the mouseup happened outside the window
+    if ((e.buttons & 1) === 0) { this._cancelDrag(); return; }
+    if (!p.started) {
+      if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 5) return;
+      p.started = true;
+      const def = getItem(p.source.id);
+      this.ghost = document.createElement('div');
+      this.ghost.className = 'drag-ghost';
+      this.ghost.innerHTML = this._cellInner(def, p.source.qty);
+      document.body.appendChild(this.ghost);
+      // the ghost is zoomed by the UI-scale setting; its fixed left/top are in
+      // its own zoomed coordinate space, so client coords must be divided back
+      this._ghostZoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--uiscale')) || 1;
+    }
+    this.ghost.style.left = `${e.clientX / this._ghostZoom}px`;
+    this.ghost.style.top = `${e.clientY / this._ghostZoom}px`;
+    const zone = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-drop-zone]') || null;
+    if (zone !== this._hover) {
+      this._hover?.classList.remove('drag-over');
+      zone?.classList.add('drag-over');
+      this._hover = zone;
+    }
+  }
+
+  _onUp(e) {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    this._hover?.classList.remove('drag-over');
+    this._hover = null;
+    if (this.ghost) { this.ghost.remove(); this.ghost = null; }
+    if (!p.started) {
+      // plain click on a filled belt slot -> equip it
+      if (p.source.zone === 'belt') { this.net.equip(p.source.index); this.setEquipped(p.source.index); }
+      return;
+    }
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const zoneEl = el?.closest?.('[data-drop-zone]');
+    if (zoneEl) {
+      this.net.beltMove(p.source, { zone: zoneEl.dataset.dropZone, index: +zoneEl.dataset.dropIndex }, p.source.qty);
+    } else if (el && el.tagName === 'CANVAS') {
+      // dropped onto the 3D view -> drop the item into the world
+      this.net.dropItem(p.source);
+    }
+    if (this._deferred) {
+      this._deferred = null;
+      this.renderQuickbar();
+      this.renderIfOpen();
     }
   }
 
@@ -116,5 +229,11 @@ export class Inventory {
       return { weapon: slot.id, ammo: n };
     }
     return { weapon: WEAPONS[slot.id] ? slot.id : 'fists', ammo: 0 };
+  }
+
+  // Raw id of the item in the equipped belt slot (null if empty).
+  equippedItemId() {
+    const slot = this.belt[this.equipped];
+    return slot ? slot.id : null;
   }
 }

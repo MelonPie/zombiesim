@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Asset / Animation Viewer</title>
+    <link rel="stylesheet" href="./debug/debug.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- LEFT: catalog -->
+      <aside id="left">
+        <h1>Asset Viewer</h1>
+        <div id="catalog"></div>
+      </aside>
+
+      <!-- CENTER: viewport -->
+      <main id="center">
+        <canvas id="view"></canvas>
+        <div id="info">loading…</div>
+      </main>
+
+      <!-- RIGHT: controls -->
+      <aside id="right">
+        <div class="section">
+          <h2>Animation</h2>
+          <!-- plays the exact clip the game maps to each logical state -->
+          <div id="gamestates" class="row">
+            <button class="gs-btn" data-state="idle">Idle</button>
+            <button class="gs-btn" data-state="walk">Walk</button>
+            <button class="gs-btn" data-state="run">Run</button>
+            <button class="gs-btn" data-state="attack">Attack</button>
+          </div>
+          <div id="clips"></div>
+          <div id="clips-empty" class="hint">Select a character to list its animations.</div>
+          <div class="row"><button id="btn-play" class="wide">⏸ Pause</button></div>
+          <label class="row"><input type="checkbox" id="chk-loop" checked /> Loop</label>
+          <label class="row">Speed <input type="range" id="range-speed" min="0" max="2" step="0.05" value="1" /><span id="val-speed" class="val">1.0×</span></label>
+          <label class="row">Time <input type="range" id="range-scrub" min="0" max="1" step="0.001" value="0" /><span id="val-time" class="val">—</span></label>
+        </div>
+
+        <div class="section">
+          <h2>Movement / Facing</h2>
+          <label class="row">Yaw <input type="range" id="range-yaw" min="0" max="360" step="1" value="0" /><span id="val-yaw" class="val">0°</span></label>
+          <label class="row"><input type="checkbox" id="chk-move" /> Drive forward (+ trail)</label>
+          <label class="row"><input type="checkbox" id="chk-arrow" checked /> Forward arrow</label>
+        </div>
+
+        <div class="section">
+          <h2>Lighting</h2>
+          <label class="row">Time of day <input type="range" id="range-tod" min="0" max="1" step="0.01" value="0.5" /><span id="val-tod" class="val">noon</span></label>
+          <label class="row">Sun <input type="range" id="range-sun" min="0" max="3" step="0.05" value="1.3" /></label>
+          <label class="row">Ambient <input type="range" id="range-amb" min="0" max="2" step="0.05" value="0.85" /></label>
+          <label class="row"><input type="checkbox" id="chk-shadows" checked /> Shadows</label>
+          <label class="row"><input type="checkbox" id="chk-torch" /> Torch point light</label>
+          <div class="row">Background
+            <button id="bg-dark" class="bg-btn active">Dark</button>
+            <button id="bg-light" class="bg-btn">Light</button>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>Inspect</h2>
+          <label class="row"><input type="checkbox" id="chk-wire" /> Wireframe</label>
+          <label class="row"><input type="checkbox" id="chk-skel" /> Skeleton</label>
+          <label class="row"><input type="checkbox" id="chk-bbox" /> Bounding box</label>
+          <label class="row"><input type="checkbox" id="chk-grid" checked /> Grid</label>
+          <label class="row"><input type="checkbox" id="chk-axes" checked /> Axes</label>
+          <label class="row"><input type="checkbox" id="chk-turntable" /> Turntable</label>
+        </div>
+
+        <div class="section">
+          <div class="row">
+            <button id="btn-reset" class="wide">Reset view</button>
+            <button id="btn-shot" class="wide">📷 Screenshot</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module" src="./debug/main.js"></script>
+  </body>
+</html>

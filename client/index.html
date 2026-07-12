@@ -20,6 +20,13 @@
       </div>
     </div>
 
+    <!-- Blue overlay while the camera is underwater -->
+    <div id="watertint" class="hidden"></div>
+
+    <!-- All overlay UI lives in this wrapper so the "UI scale" setting can zoom
+         it as one unit (canvas, login and watertint stay fullscreen). -->
+    <div id="uiroot">
+
     <!-- Crosshair -->
     <div id="crosshair">+</div>
 
@@ -41,13 +48,17 @@
     <!-- Toast notifications -->
     <div id="toasts"></div>
 
-    <!-- Inventory panel (shared global materials only) -->
+    <!-- Inventory panel: private player items + shared global stash -->
     <div id="inventory" class="hidden">
+      <div class="panel-col">
+        <h3>Your Inventory <small>(private)</small></h3>
+        <div id="player-grid" class="grid"></div>
+      </div>
       <div class="panel-col">
         <h3>Global Inventory <small>(shared)</small></h3>
         <div id="global-grid" class="grid"></div>
       </div>
-      <div class="panel-hint">Drag items down onto your tool belt • [I] to close</div>
+      <div class="panel-hint">Drag between grids, down onto your tool belt, or onto the world to drop • [I] to close</div>
       <button id="starter-gear">Get starting gear</button>
     </div>
 
@@ -58,6 +69,7 @@
         <button data-tab="build" class="active">Structures</button>
         <button data-tab="craft">Crafting</button>
       </div>
+      <input id="bm-search" type="text" placeholder="Search…" autocomplete="off" />
       <div id="bm-list"></div>
       <div class="panel-hint">[B] toggle • click an item to select, click ground to place</div>
     </div>
@@ -76,6 +88,41 @@
       </div>
     </div>
 
+    <!-- Settings -->
+    <button id="settingsbtn" title="Settings">⚙ Settings</button>
+    <div id="settingsmodal" class="hidden">
+      <h3>Settings</h3>
+      <label class="set-row">
+        <span>Draw distance</span>
+        <input type="range" id="set-drawdist" min="40" max="120" step="8" value="80" />
+        <span id="set-drawdist-val" class="set-val">80 m</span>
+      </label>
+      <p class="set-hint">Lower it if the game runs slowly; higher shows more of the world.</p>
+      <label class="set-row">
+        <span>Shadows</span>
+        <select id="set-shadows">
+          <option value="full">Full</option>
+          <option value="low">Low</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label class="set-row">
+        <span>Resolution</span>
+        <select id="set-pixelratio">
+          <option value="1">Performance (1x)</option>
+          <option value="1.5">Balanced (1.5x)</option>
+          <option value="0">Native</option>
+        </select>
+      </label>
+      <p class="set-hint">Shadows and resolution are the biggest performance levers.</p>
+      <label class="set-row">
+        <span>UI scale</span>
+        <input type="range" id="set-uiscale" min="70" max="150" step="10" value="100" />
+        <span id="set-uiscale-val" class="set-val">100%</span>
+      </label>
+      <div class="set-buttons"><button id="settingsclose">Close</button></div>
+    </div>
+
     <!-- Bug report -->
     <button id="bugbtn" title="Report a bug">🐞 Report Bug</button>
     <div id="bugmodal" class="hidden">
@@ -90,8 +137,10 @@
     <!-- Help -->
     <div id="help">
       WASD move • Mouse look • <b>LMB</b> attack • <b>E</b> interact •
-      <b>I</b> inventory • <b>B</b> build • <b>V</b> view • <b>1-8</b> belt
+      <b>I</b> inventory • <b>B</b> build • <b>F</b> flashlight • <b>V</b> view • <b>1-8</b> belt
     </div>
+
+    </div><!-- /uiroot -->
 
     <script type="module" src="./main.js"></script>
   </body>

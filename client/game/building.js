@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import { makeStructure } from '../render/assets.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
-import { terrainHeight } from '@shared/terrain.js';
-import { getCraters } from '../craters.js';
 import { VOXEL } from '@shared/constants.js';
 
 // Build-mode placement: shows a ghost of the selected structure under the cursor,
@@ -60,10 +58,10 @@ export class BuildPlacer {
     }
     const pt = this.cam.groundPoint();
     if (!pt) return;
-    // snap to the CENTER of a voxel cell (Minecraft-wall style), sit on terrain
+    // snap to the CENTER of a voxel cell (Minecraft-wall style), sit on the ground
     const gx = (Math.floor(pt.x / VOXEL) + 0.5) * VOXEL;
     const gz = (Math.floor(pt.z / VOXEL) + 0.5) * VOXEL;
-    const gy = terrainHeight(gx, gz, this.world.seed, getCraters());
+    const gy = this.world.groundY(gx, gz);
     this.ghost.position.set(gx, gy, gz);
     this.ghost.rotation.y = this.rot;
 

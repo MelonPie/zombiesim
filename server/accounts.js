@@ -23,7 +23,8 @@ export async function loadAccounts() {
     if (!existsSync(PATH)) return;
     const data = JSON.parse(await readFile(PATH, 'utf8'));
     for (const [token, p] of Object.entries(data)) {
-      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt() });
+      // older profiles predate the private inventory — default it to empty
+      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {} });
       nameIndex.set(p.username.toLowerCase(), token);
     }
     console.log(`[accounts] loaded ${profiles.size} profiles`);
@@ -62,17 +63,18 @@ export function claim(token, requestedName) {
   if (!username) return { error: 'no-name' };
   const taken = nameIndex.get(username.toLowerCase());
   if (taken && taken !== token) return { error: 'name-taken' };
-  const profile = { username, belt: emptyBelt() };
+  const profile = { username, belt: emptyBelt(), inventory: {} };
   profiles.set(token, profile);
   nameIndex.set(username.toLowerCase(), token);
   flush();
   return { profile };
 }
 
-// Persist a token's current belt (called periodically + on disconnect).
-export function saveBelt(token, belt) {
+// Persist a token's current belt + private inventory (periodically + on disconnect).
+export function saveBelt(token, belt, inventory) {
   const p = profiles.get(token);
   if (!p) return;
   p.belt = belt;
+  if (inventory) p.inventory = inventory;
   flush();
 }

@@ -1,5 +1,10 @@
 node_modules/
 dist/
+.claude/settings.local.json
 data/world.json
+data/players.json
+data/reports/
 *.log
 .DS_Store
+# raw asset packs (zips/unitypackages), too big for git
+source/

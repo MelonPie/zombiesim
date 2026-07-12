@@ -12,12 +12,29 @@ export function dist(ax, az, bx, bz) {
   return Math.sqrt(dist2(ax, az, bx, bz));
 }
 
+// AI body collision radius. A center-point-only test let bodies embed a full
+// radius into walls — zombie limbs poking through into the room ("zombies
+// glitch through walls", and bites/LoS rays fired from inside the wall).
+const BODY_R = 0.35;
+
+// Is there room for a whole body (center + 4 cardinal edge points) at (x,z)?
+export function bodyOpenAt(world, x, z) {
+  return !world.isSolid(x, z) &&
+    !world.isSolid(x + BODY_R, z) && !world.isSolid(x - BODY_R, z) &&
+    !world.isSolid(x, z + BODY_R) && !world.isSolid(x, z - BODY_R);
+}
+
 // Move an entity toward (nx,nz) but slide along solid voxels: try the full move,
-// then X-only, then Z-only. world.isSolid(x,z) is the authoritative collision test.
+// then X-only, then Z-only. The whole body must fit at the destination — except
+// when the CURRENT spot already violates that (e.g. entities persisted flush to
+// a wall), where a plain center test lets them slide/escape instead of freezing.
 export function tryMove(world, ent, nx, nz) {
-  if (!world.isSolid(nx, nz)) { ent.x = nx; ent.z = nz; return; }
-  if (!world.isSolid(nx, ent.z)) { ent.x = nx; return; }
-  if (!world.isSolid(ent.x, nz)) { ent.z = nz; return; }
+  const open = bodyOpenAt(world, ent.x, ent.z)
+    ? (x, z) => bodyOpenAt(world, x, z)
+    : (x, z) => !world.isSolid(x, z);
+  if (open(nx, nz)) { ent.x = nx; ent.z = nz; return; }
+  if (open(nx, ent.z)) { ent.x = nx; return; }
+  if (open(ent.x, nz)) { ent.z = nz; return; }
   // fully blocked: stay put
 }
 
@@ -39,12 +56,14 @@ export function weaponFor(itemId) {
   return WEAPONS.fists;
 }
 
-// Apply damage to a target entity that has .hp. Returns true if it died.
+// Apply damage to a target entity that has .hp. Returns true if this hit was
+// lethal. Does NOT set `dead` — the world tick's death scan owns that flag
+// (humans must pass through deadHumans for corpse events + respawn/removal,
+// and the scan skips anyone whose dead flag is already set).
 export function applyDamage(target, amount) {
   target.hp -= amount;
   if (target.hp <= 0) {
     target.hp = 0;
-    target.dead = true;
     return true;
   }
   return false;
@@ -75,7 +94,7 @@ export function meleeHit(x, z, yaw, weapon, zombies) {
   let best = null;
   let bestD = range * range;
   for (const zmb of zombies) {
-    if (zmb.dead) continue;
+    if (zmb.dead || zmb.hp <= 0) continue;
     const dx = zmb.x - x;
     const dz = zmb.z - z;
     const d2 = dx * dx + dz * dz;

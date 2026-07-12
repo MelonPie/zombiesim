@@ -44,6 +44,8 @@ export const sfx = {
   swing() { noise(0.15, 0.2, 800); },
   meleeHit() { tone(120, 0.12, 'square', 0.25); noise(0.1, 0.2, 500); },
   crossbow() { tone(600, 0.12, 'sawtooth', 0.18, 200); },
+  gunshot() { noise(0.08, 0.35, 2500); tone(150, 0.07, 'square', 0.22, 60); },
+  throwPin() { tone(900, 0.05, 'sine', 0.15); noise(0.08, 0.12, 900); },
   arrowHit() { tone(200, 0.08, 'square', 0.2); },
   zombieDie() { tone(300, 0.4, 'sawtooth', 0.2, 60); },
   humanDie() { tone(440, 0.5, 'triangle', 0.22, 110); noise(0.2, 0.12, 400); },

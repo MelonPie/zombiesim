@@ -29,6 +29,8 @@ export const ZOMBIE = {
   ATTACK_COOLDOWN: 1.0, // seconds
   AGGRO_RANGE: 14, // detects players/survivors within this distance
   RADIUS: 0.4,
+  BLOCK_DAMAGE: 12, // per bite against blocks/structures when a wall blocks the chase
+  CHEW_RANGE: 1.6, // how far a blocked zombie reaches to gnaw the obstacle
 };
 
 export const SURVIVOR = {
@@ -66,6 +68,37 @@ export const WEAPONS = {
     dig: true, // damages the block/ground you aim at
     digReach: 4.5,
     blockDamage: 34,
+  },
+  pistol: {
+    name: 'Pistol',
+    type: 'ranged',
+    damage: 30,
+    cooldown: 0.35,
+    range: 50,
+    ammo: 'bullet',
+    projectileSpeed: 70,
+    blockDamage: 5,
+  },
+  rifle: {
+    name: 'Rifle',
+    type: 'ranged',
+    damage: 60,
+    cooldown: 1.0,
+    range: 80,
+    ammo: 'bullet',
+    projectileSpeed: 95,
+    blockDamage: 8,
+  },
+  grenade: {
+    name: 'Grenade',
+    type: 'ranged',
+    damage: 0, // damage comes from the explosion
+    cooldown: 1.2,
+    range: 25,
+    ammo: 'grenade', // throwing consumes the grenade itself
+    projectileSpeed: 14, // slow arc — gravity applies
+    explosive: true,
+    blockDamage: 0,
   },
   rpg: {
     name: 'RPG Launcher',
@@ -109,6 +142,7 @@ export const STRUCTURES = {
   gate: { health: 250 },
   garden: { foodPerTick: 1, tickInterval: 8.0 }, // produces food while building is safe
   bench: { health: 150, craftRange: 4.0 },
+  torch: { health: 40 }, // placed light source (walkable)
 };
 
 export const VOXEL = 0.5; // edge length of one voxel (m)
@@ -124,6 +158,16 @@ export const WORLD = {
 export const TERRAIN = {
   AMP: 5.0, // peak-to-trough height variation (m)
   SCALE: 60, // horizontal feature size (m) — larger = smoother hills
+};
+
+// Water table + fluid cellular automaton tuning. Water cells carry an integer
+// fill 0..MAX; flow conserves total volume (lakes drain into dug holes).
+export const WATER = {
+  LEVEL: -2.0, // world-Y water table: terrain basins below this fill with water
+  MAX: 8, // fill units in a full cell
+  TICK_EVERY: 2, // run the water sim every Nth world tick (~7.5 Hz)
+  BUDGET: 500, // max active cells processed per water tick
+  MIN_SPREAD: 2, // cells below this fill stop spreading sideways (thin puddle)
 };
 
 // Materials usable as resources.

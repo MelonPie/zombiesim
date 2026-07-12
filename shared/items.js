@@ -19,10 +19,20 @@ export const ITEMS = {
   crossbow: { id: 'crossbow', name: 'Crossbow', category: 'weapon', stack: 1, weapon: 'crossbow' },
   rpg: { id: 'rpg', name: 'RPG Launcher', category: 'weapon', stack: 1, weapon: 'rpg' },
   pickaxe: { id: 'pickaxe', name: 'Pickaxe', category: 'tool', stack: 1, weapon: 'pickaxe' },
+  // owning one anywhere (belt or global inventory) lets F toggle the light
+  flashlight: { id: 'flashlight', name: 'Flashlight', category: 'tool', stack: 1, color: 0xfff59d },
+  pistol: { id: 'pistol', name: 'Pistol', category: 'weapon', stack: 1, weapon: 'pistol', color: 0x37474f },
+  rifle: { id: 'rifle', name: 'Rifle', category: 'weapon', stack: 1, weapon: 'rifle', color: 0x4e342e },
+  // a grenade is both the weapon and its own ammo (throwing consumes one)
+  grenade: { id: 'grenade', name: 'Grenade', category: 'weapon', stack: 5, weapon: 'grenade', color: 0x33691e },
+
+  // Placeables (equipped like a tool; left-click plants one in the world)
+  torch: { id: 'torch', name: 'Torch', category: 'placeable', stack: 5, color: 0xff8a3d },
 
   // Ammo
   arrow: { id: 'arrow', name: 'Arrow', category: 'ammo', stack: 50 },
   rocket: { id: 'rocket', name: 'Rocket', category: 'ammo', stack: 20 },
+  bullet: { id: 'bullet', name: 'Bullets', category: 'ammo', stack: 60, color: 0xffd54f },
 };
 
 export function isMaterial(id) {
@@ -57,6 +67,9 @@ export const LOOT_TABLES = {
     ['metal', 1, 3, 4],
     ['cloth', 1, 2, 2],
     ['nails', 1, 4, 2],
+    ['bullet', 3, 8, 1.5],
+    ['grenade', 1, 1, 0.4],
+    ['pistol', 1, 1, 0.25],
   ],
   crate: [
     ['wood', 2, 5, 5],
@@ -67,6 +80,7 @@ export const LOOT_TABLES = {
     ['metal', 1, 3, 3],
     ['nails', 3, 8, 4],
     ['electronics', 1, 2, 2],
+    ['bullet', 2, 6, 1],
   ],
 };
 

@@ -55,6 +55,7 @@ export class Net {
   scavenge(buildingId, containerId) { this.send(C2S.SCAVENGE, { buildingId, containerId }); }
   craft(recipeId) { this.send(C2S.CRAFT, { recipeId }); }
   place(recipeId, x, z, rot) { this.send(C2S.PLACE, { recipeId, x, z, rot }); }
+  placeTorch() { this.send(C2S.PLACE_TORCH, {}); }
   beltMove(from, to, qty) { this.send(C2S.BELT_MOVE, { from, to, qty }); }
   equip(slot) { this.send(C2S.EQUIP, { slot }); }
   pickupArrow(projectileId) { this.send(C2S.PICKUP_ARROW, { projectileId }); }

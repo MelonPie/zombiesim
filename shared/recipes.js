@@ -35,6 +35,12 @@ export const CRAFT_RECIPES = {
     output: { item: 'pickaxe', qty: 1 },
     requiresBench: true,
   },
+  flashlight: {
+    label: 'Flashlight',
+    cost: { metal: 2, electronics: 1, plastic: 1 },
+    output: { item: 'flashlight', qty: 1 },
+    requiresBench: true,
+  },
   rpg: {
     label: 'RPG Launcher',
     cost: { metal: 12, electronics: 6, plastic: 4 },
@@ -45,6 +51,36 @@ export const CRAFT_RECIPES = {
     label: 'Rockets (x3)',
     cost: { metal: 4, electronics: 2 },
     output: { item: 'rocket', qty: 3 },
+    requiresBench: true,
+  },
+  pistol: {
+    label: 'Pistol',
+    cost: { metal: 6, plastic: 2 },
+    output: { item: 'pistol', qty: 1 },
+    requiresBench: true,
+  },
+  rifle: {
+    label: 'Rifle',
+    cost: { metal: 9, wood: 4, nails: 4 },
+    output: { item: 'rifle', qty: 1 },
+    requiresBench: true,
+  },
+  bullets: {
+    label: 'Bullets (x12)',
+    cost: { metal: 2 },
+    output: { item: 'bullet', qty: 12 },
+    requiresBench: true,
+  },
+  grenades: {
+    label: 'Grenades (x2)',
+    cost: { metal: 3, electronics: 1 },
+    output: { item: 'grenade', qty: 2 },
+    requiresBench: true,
+  },
+  torch: {
+    label: 'Torch (x3)',
+    cost: { wood: 2, cloth: 1 },
+    output: { item: 'torch', qty: 3 },
     requiresBench: true,
   },
 };

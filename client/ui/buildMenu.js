@@ -8,6 +8,7 @@ export class BuildMenu {
     this.inv = inventory;
     this.panel = document.getElementById('buildmenu');
     this.list = document.getElementById('bm-list');
+    this.search = document.getElementById('bm-search');
     this.tab = 'build';
     this.open = false;
     this.selected = null; // selected build recipe id (for placement)
@@ -19,6 +20,7 @@ export class BuildMenu {
         this.render();
       });
     }
+    this.search.addEventListener('input', () => this.render());
   }
 
   toggle() {
@@ -34,6 +36,7 @@ export class BuildMenu {
       b.classList.toggle('active', b.dataset.tab === tab);
     }
     this.open = true;
+    this.search.value = '';
     this.panel.classList.remove('hidden');
     this.render();
   }
@@ -47,8 +50,12 @@ export class BuildMenu {
   render() {
     this.list.innerHTML = '';
     const recipes = this.tab === 'build' ? BUILD_RECIPES : CRAFT_RECIPES;
+    const q = this.search.value.trim().toLowerCase();
+    // costs draw from the player inventory first, then global (server mirrors this)
+    const funds = this.inv.combined();
     for (const [id, r] of Object.entries(recipes)) {
-      const afford = canAfford(this.inv.global, r.cost);
+      if (q && !r.label.toLowerCase().includes(q) && !id.includes(q)) continue;
+      const afford = canAfford(funds, r.cost);
       const item = document.createElement('div');
       item.className = 'bm-item' + (!afford ? ' cant' : '') + (this.selected === id ? ' selected' : '');
       const costStr = Object.entries(r.cost).map(([m, q]) => `${m} ${q}`).join(', ');

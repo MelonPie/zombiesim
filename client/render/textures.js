@@ -5,13 +5,22 @@ import { BLOCK_MATERIALS, CRACK_STAGES } from '@shared/blocks.js';
 // dirt tiles (variants per material) plus crack-stage tiles, and exposes the UV
 // rect for each tile. One material/draw-call for all building voxels.
 
-const TILE = 64; // px per tile
+const TILE = 128; // px per tile (real photo textures need more than 64)
 const mats = Object.keys(BLOCK_MATERIALS); // ['wood','earth']
+const GRASS_VARIANTS = 3; // extra row: grass tops for surface earth voxels
 const COLS = Math.max(
   mats.reduce((m, k) => Math.max(m, BLOCK_MATERIALS[k].variants), 0),
+  GRASS_VARIANTS,
   CRACK_STAGES
 );
-const ROWS = mats.length + 1; // one row per material + one row of crack stages
+const ROWS = mats.length + 2; // materials + grass row + crack row
+
+// Real CC0 textures (ambientCG) drawn over the procedural tiles once loaded.
+const PHOTos = {
+  wood: 'planks.jpg',
+  earth: 'dirt.jpg',
+  grass: 'grass.jpg',
+};
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -89,7 +98,12 @@ function build() {
       rect(v, row, `${mat}:${v}`);
     }
   });
-  const crackRow = mats.length;
+  const grassRow = mats.length;
+  for (let v = 0; v < GRASS_VARIANTS; v++) {
+    drawDirt(ctx, v * TILE, grassRow * TILE, v); // placeholder until the photo loads
+    rect(v, grassRow, `grass:${v}`);
+  }
+  const crackRow = mats.length + 1;
   for (let s = 1; s <= CRACK_STAGES; s++) {
     drawCrack(ctx, (s - 1) * TILE, crackRow * TILE, s);
     rect(s - 1, crackRow, `crack:${s}`);
@@ -99,7 +113,62 @@ function build() {
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   atlas = { tex, uv };
+
+  // overlay real photo textures asynchronously; variants crop different regions
+  const base = import.meta.env.BASE_URL || '/';
+  const rows = { wood: 0, earth: 1, grass: grassRow };
+  for (const [mat, file] of Object.entries(PHOTos)) {
+    const img = new Image();
+    img.onload = () => {
+      const variants = mat === 'grass' ? GRASS_VARIANTS : BLOCK_MATERIALS[mat].variants;
+      const row = rows[mat];
+      for (let v = 0; v < variants; v++) {
+        const crop = img.width / 2;
+        const sx = (v % 2) * (img.width - crop);
+        const sy = (v > 1 ? 1 : 0) * (img.height - crop);
+        ctx.drawImage(img, sx, sy, crop, crop, v * TILE, row * TILE, TILE, TILE);
+      }
+      tex.needsUpdate = true;
+    };
+    img.src = `${base}textures/${file}`;
+  }
   return atlas;
+}
+
+// Small tiling "water surface" normal map (layered sine waves), generated at
+// runtime — animated by scrolling its offset each frame.
+let waterNormal = null;
+export function getWaterNormal() {
+  if (waterNormal) return waterNormal;
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  const h = (x, y) => {
+    const t = Math.PI * 2;
+    return (
+      Math.sin((x / S) * t * 3 + Math.sin((y / S) * t * 2) * 1.5) * 0.5 +
+      Math.sin((y / S) * t * 4 + Math.sin((x / S) * t * 3) * 1.2) * 0.35 +
+      Math.sin(((x + y) / S) * t * 6) * 0.15
+    );
+  };
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = h(x + 1, y) - h(x - 1, y);
+      const dy = h(x, y + 1) - h(x, y - 1);
+      const i = (y * S + x) * 4;
+      img.data[i] = 128 + dx * 90;
+      img.data[i + 1] = 128 + dy * 90;
+      img.data[i + 2] = 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  waterNormal = tex;
+  return waterNormal;
 }
 
 export function getAtlas() {

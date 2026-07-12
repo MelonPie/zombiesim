@@ -35,9 +35,13 @@ export function populateZombies(world, seed, safeBuildingIds = new Set()) {
       continue;
     }
     const count = Math.floor(rng() * 4); // 0-3 zombies
+    // world-aligned interior extents from the voxel descriptor (rot=π/2 swaps
+    // w/d, so using size.w on world-x would drop spawns into the wall ring)
+    const ex = Math.max(0.5, (b.vox.nx * 0.5) / 2 - 0.8);
+    const ez = Math.max(0.5, (b.vox.nz * 0.5) / 2 - 0.8);
     for (let i = 0; i < count; i++) {
-      const x = b.pos.x + (rng() - 0.5) * b.size.w * 0.7;
-      const z = b.pos.z + (rng() - 0.5) * b.size.d * 0.7;
+      const x = b.pos.x + (rng() - 0.5) * 2 * ex;
+      const z = b.pos.z + (rng() - 0.5) * 2 * ez;
       spawnZombie(world, b.id, x, z);
     }
     if (count > 0) b.safety = 'unsafe';
@@ -46,7 +50,7 @@ export function populateZombies(world, seed, safeBuildingIds = new Set()) {
 
 // Targets = living humans (players + faction survivors).
 export function tickZombie(world, z, dt, humans) {
-  if (z.dead) return;
+  if (z.dead || z.hp <= 0) return;
   if (z.attackCd > 0) z.attackCd -= dt;
 
   // acquire / refresh target
@@ -67,14 +71,31 @@ export function tickZombie(world, z, dt, humans) {
     const d = dist(z.x, z.z, target.x, target.z);
     z.yaw = Math.atan2(target.x - z.x, target.z - z.z); // face the target while chasing/attacking
     if (d <= ZOMBIE.ATTACK_RANGE) {
+      // a wall between the two blocks the bite (no more hitting through walls)
+      const blocked = world.losBlocked(
+        z.x, (z.y ?? 0) + 1.2, z.z,
+        target.x, (target.y ?? 0) + 1.2, target.z
+      );
       if (z.attackCd <= 0) {
-        applyDamage(target, ZOMBIE.ATTACK_DAMAGE);
-        target.lastDamage = world.time;
-        z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
-        world.events.push({ kind: 'hit', x: target.x, z: target.z, target: target.id });
+        if (!blocked) {
+          applyDamage(target, ZOMBIE.ATTACK_DAMAGE);
+          target.lastDamage = world.time;
+          z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
+          world.events.push({ kind: 'hit', x: target.x, z: target.z, target: target.id });
+        } else if (world.zombieChew(z, target)) {
+          // wall in the way: gnaw through it
+          z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
+        }
       }
     } else {
+      const px = z.x, pz = z.z;
       moveToward(world, z, target.x, target.z, ZOMBIE.CHASE_SPEED, dt);
+      // pressed against an obstacle (barely moved despite chasing): chew it
+      const step = ZOMBIE.CHASE_SPEED * dt;
+      const moved2 = (z.x - px) * (z.x - px) + (z.z - pz) * (z.z - pz);
+      if (moved2 < step * step * 0.0625 && z.attackCd <= 0 && world.zombieChew(z, target)) {
+        z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
+      }
     }
     return;
   }

@@ -10,30 +10,31 @@ import {
 } from '../shared/constants.js';
 import { generateWorld, pointInBuilding } from '../shared/worldgen.js';
 import {
-  isBuildingSolidAt,
-  carveBuilding,
-  voxelsInSphere,
-  voxelCellAt,
-  isSolidVoxelAt,
+  V,
+  BEDROCK_VY,
+  vkey,
+  parseVkey,
+  cellOf,
+  groundSupportY,
+  makeVoxContext,
+  buildingAtCell,
+  buildingMaterialAt,
+  voxelMaterialAt,
+  solidVoxel,
+  buildingBlockedAt,
+  surfaceY,
+  supportY,
+  columnBlocked,
   raycastVoxel,
-  surfaceTopAt,
-  spanBlocked,
-  key as voxKey,
-  localDims,
+  forEachVoxelInSphere,
 } from '../shared/voxel.js';
-import { terrainHeight } from '../shared/terrain.js';
 import { generateTrees, TREE } from '../shared/trees.js';
-import { materialOf, durabilityOf } from '../shared/blocks.js';
-import { V } from '../shared/voxel.js';
-import { EXPLOSION } from '../shared/constants.js';
+import { durabilityOf } from '../shared/blocks.js';
+import { EXPLOSION, WATER } from '../shared/constants.js';
+import { initWater, tickWater, activateAround } from './water.js';
 import { ITEMS, getItem, LOOT_TABLES } from '../shared/items.js';
-import {
-  CRAFT_RECIPES,
-  BUILD_RECIPES,
-  canAfford,
-  payCost,
-} from '../shared/recipes.js';
-import { dist, dist2, applyDamage, weaponFor, meleeHit, closestTarget, tryMove } from './combat.js';
+import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
+import { dist, dist2, applyDamage, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
 import { populateZombies, tickZombie } from './Zombie.js';
 import {
   tickHuman,
@@ -51,7 +52,9 @@ let structSeq = 0;
 let dropSeq = 0;
 
 // Approx world-height of placed structures (for projectile/standing collision).
-const STRUCT_HEIGHT = { wall: 2.2, gate: 2.4, tower: 3.0, bench: 1.0, garden: 0.3 };
+const STRUCT_HEIGHT = { wall: 2.2, gate: 2.4, tower: 3.0, bench: 1.0, garden: 0.3, torch: 1.2 };
+// Structure types you can walk through (not collidable).
+const WALKABLE_STRUCT = new Set(['garden', 'torch']);
 
 export class World {
   constructor(seed = WORLD.SEED_DEFAULT) {
@@ -69,13 +72,22 @@ export class World {
     this.time = 0;
     this.dirty = true;
 
-    // per-building: destroyed (broken) voxels + sparse block health for damaged ones
-    for (const b of Object.values(this.buildings)) { b.destroyed = new Set(); b.health = new Map(); }
+    // global voxel state: destroyed (broken) cells + sparse HP for damaged ones.
+    // vctx holds `destroyed` BY REFERENCE — always mutate the Set in place.
+    this.destroyed = new Set();
+    this.voxHealth = new Map(); // vkey -> remaining hp
+    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed });
+
+    // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
+    // active so the sim settles once at boot (also heals snapshot-made holes).
+    this.water = initWater(this.vctx, seed); // vkey -> fill 1..WATER.MAX
+    this.waterActive = new Set(this.water.keys());
+    this.waterChanges = new Map(); // delta buffer drained by the net layer
+    this._waterTick = 0;
 
     // solid, destructible trees (deterministic) + a spatial bucket index
     this.trees = generateTrees(seed, this.buildings);
     this.destroyedTrees = new Set();
-    this.digs = []; // RPG ground craters {x,z,r,depth}
     this.treeBuckets = new Map();
     for (const t of this.trees) {
       const k = `${Math.floor(t.x / 10)},${Math.floor(t.z / 10)}`;
@@ -153,8 +165,8 @@ export class World {
   // player-controlled bodies). Used by melee, projectiles and explosions.
   weaponTargets() {
     const out = [];
-    for (const z of this.zombies.values()) if (!z.dead) out.push(z);
-    for (const h of this.humans.values()) if (!h.controller && !h.dead) out.push(h);
+    for (const z of this.zombies.values()) if (!z.dead && z.hp > 0) out.push(z);
+    for (const h of this.humans.values()) if (!h.controller && !h.dead && h.hp > 0) out.push(h);
     return out;
   }
 
@@ -170,7 +182,43 @@ export class World {
 
   addMaterial(id, qty) {
     this.globalInventory[id] = (this.globalInventory[id] || 0) + qty;
-    this.dirty = true;
+    // no dirty flag: the inventory has its own diff broadcast (index.js), and
+    // netWorld doesn't serialize it — setting dirty here just re-sent the full
+    // structural world (all buildings + destroyed voxels) on every material gain
+  }
+
+  // Add to a human's PRIVATE inventory (only synced to its owning connection).
+  addPlayerMaterial(h, id, qty) {
+    if (!h.inventory) h.inventory = {};
+    h.inventory[id] = (h.inventory[id] || 0) + qty;
+    this.pushBeltUpdate(h); // the targeted update carries belt + player inventory
+  }
+
+  // Recipe costs draw from the player's private inventory FIRST, then the
+  // shared global stash — affordable whenever the combined amounts suffice.
+  canAffordCombined(h, cost) {
+    for (const [id, qty] of Object.entries(cost)) {
+      if (((h.inventory?.[id] || 0) + (this.globalInventory[id] || 0)) < qty) return false;
+    }
+    return true;
+  }
+
+  payCostCombined(h, cost) {
+    for (const [id, qty] of Object.entries(cost)) {
+      let need = qty;
+      const own = h.inventory?.[id] || 0;
+      if (own > 0) {
+        const take = Math.min(own, need);
+        h.inventory[id] -= take;
+        if (h.inventory[id] <= 0) delete h.inventory[id];
+        need -= take;
+      }
+      if (need > 0) {
+        this.globalInventory[id] = (this.globalInventory[id] || 0) - need;
+        if (this.globalInventory[id] <= 0) delete this.globalInventory[id];
+      }
+    }
+    this.pushBeltUpdate(h);
   }
 
   spawnProjectile(owner, weapon, origin, dir) {
@@ -191,8 +239,12 @@ export class World {
     }
     const len = Math.hypot(dx, dy, dz) || 1;
     const speed = weapon.projectileSpeed || 35;
+    // visual kind for the client: arrow | bullet | rocket | grenade
+    const kind = weapon.explosive ? (weapon.ammo === 'grenade' ? 'grenade' : 'rocket')
+      : (weapon.ammo === 'arrow' ? 'arrow' : 'bullet');
     this.projectiles.set(id, {
       id,
+      kind,
       x: ox, y: oy, z: oz,
       vx: (dx / len) * speed,
       vy: (dy / len) * speed,
@@ -231,6 +283,9 @@ export class World {
     // keep entities from overlapping (soft separation)
     this.separateEntities();
 
+    // water flow (budgeted cellular automaton over the active set)
+    if (++this._waterTick % WATER.TICK_EVERY === 0) tickWater(this);
+
     // projectiles
     this.tickProjectiles(dt);
 
@@ -251,12 +306,13 @@ export class World {
       }
     }
 
-    // reap dead zombies
+    // reap dead zombies (hp check: applyDamage no longer sets the dead flag)
     for (const [id, z] of this.zombies) {
-      if (z.dead) {
+      if (z.dead || z.hp <= 0) {
         this.zombies.delete(id);
         this.events.push({ kind: 'zombieDie', x: +z.x.toFixed(2), y: +(z.y || 0).toFixed(2), z: +z.z.toFixed(2) });
-        this.dirty = true;
+        // no dirty flag: zombies live in the per-tick STATE broadcast, not in
+        // netWorld — flagging here re-sent the full structural world per kill
       }
     }
 
@@ -289,14 +345,12 @@ export class World {
       // hit a zombie or NPC survivor (never the firer / other players)
       for (const e of this.weaponTargets()) {
         if (e.id === p.ownerId) continue;
-        if (dist2(x, z, e.x, e.z) < 0.5 * 0.5 && y < (e.y ?? terrainHeight(e.x, e.z, this.seed, this.digs)) + 2.0) {
+        if (dist2(x, z, e.x, e.z) < 0.5 * 0.5 && y < (e.y ?? surfaceY(this.vctx, e.x, e.z)) + 2.0) {
           return { x, y, z, victim: e };
         }
       }
-      if (this.solidPointAt(x, y, z)) return { x, y, z }; // wall / structure / tree
-      if (y <= terrainHeight(x, z, this.seed, this.digs) + 0.02) {
-        return { x, y: terrainHeight(x, z, this.seed, this.digs), z }; // ground
-      }
+      // wall / structure / tree / ground (terrain voxels are solid cells now)
+      if (this.solidPointAt(x, y, z)) return { x, y, z };
     }
     return null;
   }
@@ -326,18 +380,24 @@ export class World {
       } else if (impact) {
         if (impact.victim) { applyDamage(impact.victim, p.damage); impact.victim.lastDamage = this.time; }
         this.events.push({ kind: 'arrowHit', x: impact.x, y: impact.y, z: impact.z });
-        // stick an arrow that hit terrain/wall in place so it can be retrieved
         if (!impact.victim) {
-          // chip the building block it hit (small block damage)
+          // chip the building block it hit (small block damage; terrain doesn't chip)
           if (p.blockDamage > 0) {
-            const b = this.buildingAt(impact.x, impact.z);
-            const cell = b && voxelCellAt(b, impact.x, impact.y, impact.z, b.destroyed);
-            if (cell) this.damageBlock(b, cell.key, cell.type, p.blockDamage);
+            const { gx, gy, gz } = cellOf(impact.x, impact.y, impact.z);
+            const b = buildingAtCell(this.vctx, gx, gz);
+            if (b && buildingMaterialAt(b, gx, gy, gz) && solidVoxel(this.vctx, gx, gy, gz)) {
+              this.damageVoxel(gx, gy, gz, p.blockDamage);
+            }
           }
-          p.x = impact.x; p.y = impact.y + 0.05; p.z = impact.z;
-          p.vx = p.vy = p.vz = 0;
-          p.grounded = true;
-          p.life = 30;
+          // only arrows stick in place for retrieval; bullets just stop
+          if (p.kind === 'arrow') {
+            p.x = impact.x; p.y = impact.y + 0.05; p.z = impact.z;
+            p.vx = p.vy = p.vz = 0;
+            p.grounded = true;
+            p.life = 30;
+          } else {
+            this.projectiles.delete(id);
+          }
           continue;
         }
         this.projectiles.delete(id);
@@ -356,7 +416,9 @@ export class World {
         s.cooldown = (s.cooldown || 0) - dt;
         const def = STRUCTURES.tower;
         const zombies = [...this.zombies.values()];
-        const target = closestTarget(s.x, s.z, zombies, def.range, (z) => !z.dead);
+        const target = closestTarget(s.x, s.z, zombies, def.range, (z) =>
+          !z.dead && z.hp > 0 &&
+          !this.losBlocked(s.x, groundSupportY(this.vctx, s.x, s.z) + 2.8, s.z, z.x, (z.y ?? 0) + 1.2, z.z));
         if (target && s.cooldown <= 0) {
           applyDamage(target, def.damage);
           // a manned tower (garrisoned survivor) fires twice as fast
@@ -393,18 +455,19 @@ export class World {
     return null;
   }
 
-  // Nearest live tree whose trunk overlaps (x,z), or null.
+  // Nearest live tree whose trunk overlaps (x,z), or null. The trunk radius
+  // scales with the tree so big trees feel as solid as they look.
   treeAt(x, z) {
     const cx = Math.floor(x / 10), cz = Math.floor(z / 10);
-    const r2 = TREE.RADIUS * TREE.RADIUS;
     for (let bx = cx - 1; bx <= cx + 1; bx++) {
       for (let bz = cz - 1; bz <= cz + 1; bz++) {
         const bucket = this.treeBuckets.get(`${bx},${bz}`);
         if (!bucket) continue;
         for (const t of bucket) {
           if (this.destroyedTrees.has(t.id)) continue;
+          const r = TREE.RADIUS * t.scale;
           const dx = x - t.x, dz = z - t.z;
-          if (dx * dx + dz * dz <= r2) return t;
+          if (dx * dx + dz * dz <= r * r) return t;
         }
       }
     }
@@ -414,11 +477,10 @@ export class World {
   // Authoritative collision test: true if (x,z) is blocked by a wall voxel, a
   // solid placed structure, or a tree. Door gaps and carved holes read as open.
   isSolid(x, z) {
-    const b = this.buildingAt(x, z);
-    if (b && isBuildingSolidAt(b, x, z, b.destroyed)) return true;
+    if (buildingBlockedAt(this.vctx, x, z)) return true;
     if (this.treeAt(x, z)) return true;
     for (const s of this.structures.values()) {
-      if (s.type === 'garden') continue; // walkable
+      if (WALKABLE_STRUCT.has(s.type)) continue; // walkable
       const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
       if (Math.abs(x - s.x) <= half && Math.abs(z - s.z) <= half) return true;
     }
@@ -428,50 +490,57 @@ export class World {
   // 3D solidity test for projectiles: a building voxel at the point, or a placed
   // structure occupying that cell within its height.
   solidPointAt(x, y, z) {
-    const b = this.buildingAt(x, z);
-    if (b && isSolidVoxelAt(b, x, y, z, b.destroyed)) return true;
+    const { gx, gy, gz } = cellOf(x, y, z);
+    if (solidVoxel(this.vctx, gx, gy, gz)) return true;
     const t = this.treeAt(x, z);
     if (t) {
-      const base = terrainHeight(t.x, t.z, this.seed, this.digs);
+      const base = surfaceY(this.vctx, t.x, t.z);
       if (y >= base && y <= base + TREE.HEIGHT * t.scale) return true;
     }
     for (const s of this.structures.values()) {
-      if (s.type === 'garden') continue;
+      if (WALKABLE_STRUCT.has(s.type)) continue;
       const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
-      const base = terrainHeight(s.x, s.z, this.seed, this.digs);
+      const base = groundSupportY(this.vctx, s.x, s.z);
       const h = STRUCT_HEIGHT[s.type] || 2;
       if (y >= base && y <= base + h) return true;
     }
     return false;
   }
 
-  // Highest standable surface (terrain or building voxel top) at (x,z) that is
-  // ≤ maxY. Used for landing/standing and step-up.
+  // Highest standable voxel top (ground or roof/floor) at (x,z) that is ≤ maxY.
+  // Used for landing/standing and step-up.
   supportHeight(x, z, maxY) {
-    let top = terrainHeight(x, z, this.seed, this.digs);
-    const b = this.buildingAt(x, z);
-    if (b) {
-      const bt = surfaceTopAt(b, x, z, b.destroyed, maxY);
-      if (bt > top) top = bt;
-    }
-    return top;
+    return supportY(this.vctx, x, z, maxY);
+  }
+
+  // World-Y top of the highest solid voxel at (x,z) (dig-aware ground level).
+  surfaceY(x, z) {
+    return surfaceY(this.vctx, x, z);
+  }
+
+  // Is the straight line between two body points blocked by a solid voxel?
+  // Used so melee (zombies, players, survivors) and towers can't act through walls.
+  losBlocked(ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 0.05) return false;
+    return !!raycastVoxel(this.vctx, ax, ay, az, dx, dy, dz, d);
   }
 
   // Does a solid voxel/structure occupy the vertical body span [yFeet,yHead] at (x,z)?
   solidSpan(x, z, yFeet, yHead) {
-    const b = this.buildingAt(x, z);
-    if (b && spanBlocked(b, x, z, b.destroyed, yFeet, yHead)) return true;
+    if (columnBlocked(this.vctx, x, z, yFeet, yHead)) return true;
     const t = this.treeAt(x, z);
     if (t) {
-      const base = terrainHeight(t.x, t.z, this.seed, this.digs);
+      const base = surfaceY(this.vctx, t.x, t.z);
       if (base < yHead && base + TREE.HEIGHT * t.scale > yFeet) return true;
     }
     for (const s of this.structures.values()) {
-      if (s.type === 'garden') continue;
+      if (WALKABLE_STRUCT.has(s.type)) continue;
       const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
-      const base = terrainHeight(s.x, s.z, this.seed, this.digs);
+      const base = groundSupportY(this.vctx, s.x, s.z);
       const top = base + (STRUCT_HEIGHT[s.type] || 2);
       if (base < yHead && top > yFeet) return true;
     }
@@ -496,40 +565,40 @@ export class World {
         if (d2 === 0) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; d = Math.hypot(dx, dz) || 1; }
         const push = (minDist - d) / 2;
         const nx = dx / d, nz = dz / d;
-        // don't shove anyone into a wall (skip the push for a side that would collide)
-        if (!this.isSolid(a.x - nx * push, a.z - nz * push)) { a.x -= nx * push; a.z -= nz * push; }
-        if (!this.isSolid(b.x + nx * push, b.z + nz * push)) { b.x += nx * push; b.z += nz * push; }
+        // don't shove anyone into a wall: the whole body must fit at the pushed
+        // spot, so separation can't creep a body half-into a wall face
+        if (bodyOpenAt(this, a.x - nx * push, a.z - nz * push)) { a.x -= nx * push; a.z -= nz * push; }
+        if (bodyOpenAt(this, b.x + nx * push, b.z + nz * push)) { b.x += nx * push; b.z += nz * push; }
       }
     }
   }
 
   // Snap an AI/grounded entity onto the surface beneath it (no jumping/falling anim).
   groundEntity(e) {
-    if (e.y === undefined) e.y = terrainHeight(e.x, e.z, this.seed, this.digs);
-    e.y = this.supportHeight(e.x, e.z, e.y + PLAYER.STEP);
+    // init at GROUND level (floor slab inside a building) — surfaceY would put
+    // entities spawned on a footprint column onto the roof
+    if (e.y === undefined) e.y = groundSupportY(this.vctx, e.x, e.z);
+    const y = this.supportHeight(e.x, e.z, e.y + PLAYER.STEP);
+    // only step UP if the body fits there — otherwise an entity overlapping a
+    // wall column would ladder up the wall one voxel per tick to the roof
+    if (y > e.y + 0.01 && this.solidSpan(e.x, e.z, y + 0.05, y + PLAYER.HEIGHT)) return;
+    e.y = y;
   }
 
-  // RPG blast: damage building blocks (falloff), AoE-damage entities, dig the ground.
+  // RPG blast: carve voxels (buildings + ground alike), AoE-damage entities.
   explode(ex, ey, ez) {
     const { RADIUS, CARVE_RADIUS, DAMAGE, STRUCT_DAMAGE, BLOCK_DAMAGE } = EXPLOSION;
     const core = CARVE_RADIUS * 0.62; // inner radius that is punched clean through
-    for (const b of Object.values(this.buildings)) {
-      const reach = Math.max(b.size.w, b.size.d) / 2 + CARVE_RADIUS;
-      if (dist2(ex, ez, b.pos.x, b.pos.z) > reach * reach) continue;
-      voxelsInSphere(b, b.baseY, ex, ey, ez, CARVE_RADIUS, b.destroyed, ({ key: k, type, dist: d }) => {
-        if (d <= core) {
-          // inner core: blast clean through regardless of durability (visible hole)
-          b.destroyed.add(k); b.health.delete(k); this.dirty = true;
-        } else {
-          // fringe: falloff damage — durable blocks may only crack
-          this.damageBlock(b, k, type, BLOCK_DAMAGE * (1 - d / CARVE_RADIUS));
-        }
-      });
-    }
-    // dig a sloped crater into the ground if the blast was at/near ground level
-    if (ey <= terrainHeight(ex, ez, this.seed, this.digs) + 1.2) {
-      this.digGround(ex, ez, BLOCK_DAMAGE, CARVE_RADIUS);
-    }
+    forEachVoxelInSphere(this.vctx, ex, ey, ez, CARVE_RADIUS, ({ gx, gy, gz, dist: d }) => {
+      if (d <= core) {
+        // inner core: blast clean through regardless of durability (visible
+        // hole; the bedrock dig cap still applies inside damageVoxel)
+        this.damageVoxel(gx, gy, gz, Infinity);
+      } else {
+        // fringe: falloff damage — durable blocks may only crack
+        this.damageVoxel(gx, gy, gz, BLOCK_DAMAGE * (1 - d / CARVE_RADIUS));
+      }
+    });
     // fell trees within the blast
     for (const t of this.trees) {
       if (this.destroyedTrees.has(t.id)) continue;
@@ -575,10 +644,7 @@ export class World {
   // gravity, jump, and landing/standing on terrain or voxel tops (roofs).
   applyControlledInput(h, dt) {
     // spawn on the FLOOR, not the roof: support at ~ground level, not the highest top
-    if (h.y === undefined) {
-      const ground = terrainHeight(h.x, h.z, this.seed, this.digs);
-      h.y = this.supportHeight(h.x, h.z, ground + PLAYER.STEP);
-    }
+    if (h.y === undefined) h.y = groundSupportY(this.vctx, h.x, h.z);
     const mv = h.input || { x: 0, z: 0 };
     const mlen = Math.hypot(mv.x, mv.z);
     if (mlen >= 0.01) {
@@ -600,11 +666,17 @@ export class World {
   }
 
   // Horizontal move allowed only if nothing solid blocks the body ABOVE step
-  // height (low ledges are auto-stepped by the vertical resolve).
+  // height (low ledges are auto-stepped by the vertical resolve). The check is
+  // done at a LEADING-EDGE point (body radius ahead in the movement direction),
+  // not the center — otherwise the eye can touch a wall face and the camera's
+  // near plane clips through it.
   _moveHoriz(h, tx, tz) {
     const feet = h.y + PLAYER.STEP;
     const head = h.y + PLAYER.HEIGHT;
-    if (this.solidSpan(tx, tz, feet, head)) return; // wall blocks
+    const R = 0.3; // body radius kept clear of walls (> camera near-plane reach)
+    const lx = tx + Math.sign(tx - h.x) * R;
+    const lz = tz + Math.sign(tz - h.z) * R;
+    if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
     h.x = tx; h.z = tz;
   }
 
@@ -630,7 +702,12 @@ export class World {
         h.lastAction = { kind: 'dig', weapon: wId, result: res || 'miss' };
         if (res) { h.attackCd = w.cooldown; return; }
       }
-      const target = meleeHit(h.x, h.z, h.yaw, w, this.weaponTargets());
+      let target = meleeHit(h.x, h.z, h.yaw, w, this.weaponTargets());
+      // walls block player melee too (no punching zombies through walls)
+      if (target && this.losBlocked(
+        h.x, (h.y ?? 0) + 1.4, h.z,
+        target.x, (target.y ?? 0) + 1.2, target.z
+      )) target = null;
       if (target) {
         applyDamage(target, w.damage);
         target.lastDamage = this.time;
@@ -649,43 +726,70 @@ export class World {
     }
   }
 
-  // Apply damage to a building voxel. Returns 'damaged' or 'broken'.
-  damageBlock(b, k, type, dmg) {
-    const max = durabilityOf(materialOf(type));
-    const cur = (b.health.get(k) ?? max) - dmg;
+  // Apply damage to the voxel at a global cell. Returns 'damaged', 'broken', or
+  // null (no solid voxel there / indestructible bedrock at the dig cap).
+  damageVoxel(gx, gy, gz, dmg) {
+    const m = voxelMaterialAt(this.vctx, gx, gy, gz);
+    if (!m) return null;
+    const k = vkey(gx, gy, gz);
+    if (this.destroyed.has(k)) return null;
+    // dig cap: cells at/below the absolute bedrock level never break, so a
+    // support floor always exists and tunnels bottom out at a constant depth
+    if (gy <= BEDROCK_VY) return null;
+    const cur = (this.voxHealth.get(k) ?? durabilityOf(m)) - dmg;
     this.dirty = true;
-    if (cur <= 0) { b.destroyed.add(k); b.health.delete(k); return 'broken'; }
-    b.health.set(k, cur);
+    if (cur <= 0) {
+      this.destroyed.add(k);
+      this.voxHealth.delete(k);
+      activateAround(this, gx, gy, gz); // nearby water equalizes into the hole
+      return 'broken';
+    }
+    this.voxHealth.set(k, cur);
     return 'damaged';
   }
 
-  // Erode the ground at (x,z): convert damage to depth and add a smooth dig brush
-  // (merging into a nearby one so the list stays bounded). Falloff in terrainHeight
-  // keeps the centre deeper than the edges → a sloped pit/crater.
-  digGround(x, z, dmg, radius) {
-    const dDepth = V * dmg / durabilityOf('earth');
-    for (const d of this.digs) {
-      if (dist2(x, z, d.x, d.z) < 0.36) {
-        d.depth = Math.min(4, d.depth + dDepth);
-        if (radius > d.r) d.r = radius;
+  // A chasing zombie that can't reach its target gnaws whatever blocks the way:
+  // a placed structure (wall/gate/bench/tower) or the building/terrain column
+  // between it and the target. Voxel columns are eaten BOTTOM-UP through the
+  // body rows — chewing only the ray-hit cell would leave knee-height voxels
+  // that still block movement forever. Returns true if something was damaged
+  // (the caller spends the attack cooldown on it).
+  zombieChew(z, target) {
+    const ay = (z.y ?? 0) + 1.1;
+    let dx = target.x - z.x, dy = ((target.y ?? 0) + 1.1) - ay, dz = target.z - z.z;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    dx /= d; dy /= d; dz /= d;
+    // placed structures first — march the bite ray through their collision boxes
+    for (let t = 0.2; t <= ZOMBIE.CHEW_RANGE; t += 0.15) {
+      const x = z.x + dx * t, y = ay + dy * t, zz = z.z + dz * t;
+      for (const [id, s] of this.structures) {
+        if (WALKABLE_STRUCT.has(s.type)) continue;
+        const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
+        if (Math.abs(x - s.x) > half || Math.abs(zz - s.z) > half) continue;
+        const base = groundSupportY(this.vctx, s.x, s.z);
+        if (y < base || y > base + (STRUCT_HEIGHT[s.type] || 2)) continue;
+        s.hp -= ZOMBIE.BLOCK_DAMAGE;
+        this.events.push({ kind: 'dig', x: s.x, y: base + 1, z: s.z });
+        if (s.hp <= 0) {
+          if (s.garrison) { const g = this.humans.get(s.garrison); if (g) g.stationedStructure = null; }
+          this.structures.delete(id);
+        }
         this.dirty = true;
-        return 'ground';
+        return true;
       }
     }
-    this.digs.push({ x: +x.toFixed(2), z: +z.toFixed(2), r: radius, depth: +dDepth.toFixed(3) });
-    if (this.digs.length > 1500) this.digs.shift();
-    this.dirty = true;
-    return 'ground';
-  }
-
-  _groundRayHit(origin, dir, reach) {
-    const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
-    const ux = dir.x / len, uy = dir.y / len, uz = dir.z / len;
-    for (let t = 0; t <= reach; t += V * 0.5) {
-      const x = origin.x + ux * t, y = origin.y + uy * t, z = origin.z + uz * t;
-      if (y <= terrainHeight(x, z, this.seed, this.digs) + 0.02) return { x, y, z };
+    const hit = raycastVoxel(this.vctx, z.x, ay, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
+    if (!hit) return false;
+    // lowest intact voxel of the blocking column within the body span
+    const feetGy = Math.floor(((z.y ?? 0) + 0.05) / V);
+    let gy = hit.gy;
+    for (let k = feetGy; k <= feetGy + 3; k++) {
+      if (solidVoxel(this.vctx, hit.gx, k, hit.gz)) { gy = k; break; }
     }
-    return null;
+    const res = this.damageVoxel(hit.gx, gy, hit.gz, ZOMBIE.BLOCK_DAMAGE);
+    if (!res) return false; // bedrock
+    this.events.push({ kind: 'dig', x: (hit.gx + 0.5) * V, y: (gy + 0.5) * V, z: (hit.gz + 0.5) * V });
+    return true;
   }
 
   _treeRayHit(origin, dir, reach) {
@@ -695,52 +799,42 @@ export class World {
       const x = origin.x + ux * t, y = origin.y + uy * t, z = origin.z + uz * t;
       const tree = this.treeAt(x, z);
       if (tree) {
-        const base = terrainHeight(tree.x, tree.z, this.seed, this.digs);
+        const base = surfaceY(this.vctx, tree.x, tree.z);
         if (y >= base && y <= base + TREE.HEIGHT * tree.scale) return { id: tree.id, x: tree.x, y: base + 1, z: tree.z };
       }
     }
     return null;
   }
 
-  // Damage the first thing along the aim ray: a building voxel (block damage), a
-  // tree (felled), or the ground (earth dig). `opts` gates tree/ground so general
+  // Damage the first thing along the aim ray: a voxel (building block or earth)
+  // or a tree (felled). `opts` gates tree felling and ground digging so general
   // weapons only chip building blocks (the pickaxe digs everything). Returns a
   // result string or null.
   _damageAimedBlock(origin, dir, reach, blockDamage, opts = {}) {
     const { tree: allowTree = true, ground: allowGround = true } = opts;
-    let bHit = null, bDist = Infinity, bBuilding = null;
-    for (const b of Object.values(this.buildings)) {
-      const rr = Math.max(b.size.w, b.size.d) / 2 + reach;
-      if (dist2(origin.x, origin.z, b.pos.x, b.pos.z) > rr * rr) continue;
-      const hit = raycastVoxel(b, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, reach, b.destroyed);
-      if (hit) {
-        const d = dist2(origin.x, origin.z, hit.x, hit.z);
-        if (d < bDist) { bDist = d; bHit = hit; bBuilding = b; }
-      }
+    const hit = raycastVoxel(this.vctx, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, reach);
+    let buildingCell = false;
+    if (hit) {
+      const b = buildingAtCell(this.vctx, hit.gx, hit.gz);
+      buildingCell = !!(b && buildingMaterialAt(b, hit.gx, hit.gy, hit.gz));
     }
+    // a terrain hit counts only if this weapon may dig the ground
+    const vDist = hit && (buildingCell || allowGround) ? dist2(origin.x, origin.z, hit.x, hit.z) : Infinity;
     const tree = allowTree ? this._treeRayHit(origin, dir, reach) : null;
     const tDist = tree ? dist2(origin.x, origin.z, tree.x, tree.z) : Infinity;
-    const ground = allowGround ? this._groundRayHit(origin, dir, reach) : null;
-    const gDist = ground ? dist2(origin.x, origin.z, ground.x, ground.z) : Infinity;
 
-    const minD = Math.min(bDist, tDist, gDist);
+    const minD = Math.min(vDist, tDist);
     if (minD === Infinity) return null;
-    if (minD === bDist) {
-      const dims = localDims(bBuilding);
-      const type = bHit.k === 0 ? 'floor' : bHit.k === dims.ny - 1 ? 'roof' : 'wall';
-      const res = this.damageBlock(bBuilding, bHit.key, type, blockDamage);
-      this.events.push({ kind: 'dig', x: bHit.x, y: bHit.y, z: bHit.z });
-      return `${bBuilding.id}:${bHit.key}:${res}`;
-    }
     if (minD === tDist) {
       this.destroyedTrees.add(tree.id);
       this.dirty = true;
       this.events.push({ kind: 'dig', x: tree.x, y: tree.y, z: tree.z });
       return `tree:${tree.id}`;
     }
-    this.digGround(ground.x, ground.z, blockDamage, 0.7);
-    this.events.push({ kind: 'dig', x: ground.x, y: ground.y, z: ground.z });
-    return 'ground';
+    const res = this.damageVoxel(hit.gx, hit.gy, hit.gz, blockDamage);
+    if (!res) return null; // bedrock at the dig cap
+    this.events.push({ kind: 'dig', x: hit.x, y: hit.y, z: hit.z });
+    return `${hit.vkey}:${res}`;
   }
 
   handleScavenge(h, msg) {
@@ -754,9 +848,10 @@ export class World {
     if (dist2(h.x, h.z, cw.x, cw.z) > PLAYER.INTERACT_RANGE * PLAYER.INTERACT_RANGE * 1.5) return;
     c.looted = true;
     const loot = this._rollLoot(c.type);
-    for (const [id, qty] of loot) this.addMaterial(id, qty);
+    // what you loot is YOURS — donate to the shared stash by dragging it over
+    for (const [id, qty] of loot) this.addPlayerMaterial(h, id, qty);
     this.events.push({ kind: 'scavenge', containerId: c.id, loot, by: h.id });
-    this.dirty = true;
+    this.dirty = true; // container looted state lives in netWorld
     return { loot };
   }
 
@@ -768,14 +863,14 @@ export class World {
       this.events.push({ kind: 'needBench', target: h.id });
       return;
     }
-    if (!canAfford(this.globalInventory, recipe.cost)) {
+    if (!this.canAffordCombined(h, recipe.cost)) {
       this.events.push({ kind: 'cantAfford', recipe: msg.recipeId, target: h.id });
       return;
     }
-    payCost(this.globalInventory, recipe.cost);
+    this.payCostCombined(h, recipe.cost);
     const def = getItem(recipe.output.item);
     const leftover = addToBelt(h, recipe.output.item, recipe.output.qty, def);
-    if (leftover > 0) this.addMaterial(recipe.output.item, leftover); // fallback (won't stack weapons in global but fine)
+    if (leftover > 0) this.addPlayerMaterial(h, recipe.output.item, leftover); // belt full -> your inventory
     this.events.push({ kind: 'craft', item: recipe.output.item, target: h.id });
     this.dirty = true;
     this.pushBeltUpdate(h);
@@ -795,11 +890,11 @@ export class World {
       return;
     }
     const b = this.buildingAt(x, z); // may be null (outdoors)
-    if (!canAfford(this.globalInventory, recipe.cost)) {
+    if (!this.canAffordCombined(h, recipe.cost)) {
       this.events.push({ kind: 'cantAfford', recipe: msg.recipeId, target: h.id });
       return;
     }
-    payCost(this.globalInventory, recipe.cost);
+    this.payCostCombined(h, recipe.cost);
     const id = `s${structSeq++}`;
     const def = STRUCTURES[recipe.structure];
     this.structures.set(id, {
@@ -815,33 +910,72 @@ export class World {
     this.dirty = true;
   }
 
+  // Plant the equipped torch on the ground just in front of the player (first-
+  // person placement, no build mode). Consumes one torch from the belt.
+  handlePlaceTorch(h) {
+    if (h.dead || h.attackCd > 0) return;
+    const slot = h.belt[h.equipped];
+    if (!slot || slot.id !== 'torch' || slot.qty <= 0) return;
+    // a point ~1.2 m ahead along the facing, snapped to a voxel-cell center
+    const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    const x = (Math.floor((h.x + fx * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
+    const z = (Math.floor((h.z + fz * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
+    if (this.isSolid(x, z)) {
+      this.events.push({ kind: 'placeBlocked', target: h.id });
+      return;
+    }
+    consumeAmmo(h, 'torch', 1);
+    const id = `s${structSeq++}`;
+    const b = this.buildingAt(x, z);
+    this.structures.set(id, {
+      id, type: 'torch', x, z, rot: 0,
+      hp: STRUCTURES.torch.health, buildingId: b ? b.id : null,
+    });
+    this.events.push({ kind: 'place', structure: 'torch', x, z });
+    h.attackCd = 0.3; // debounce
+    this.dirty = true;
+    this.pushBeltUpdate(h);
+  }
+
   handleBeltMove(h, msg) {
     if (h.dead) return;
     const { from, to } = msg;
-    // zones: 'belt' (private) and 'global' (shared materials)
+    // zones: 'belt' (equip slots), 'player' (private map), 'global' (shared map).
+    // Global changes need no dirty flag — index.js diff-broadcasts the global
+    // inventory every tick; belt + player ride the targeted update below.
+    const mapFor = (zone) => (zone === 'global' ? this.globalInventory
+      : zone === 'player' ? (h.inventory = h.inventory || {}) : null);
+    const fromMap = mapFor(from.zone);
+    const toMap = mapFor(to.zone);
     if (from.zone === 'belt' && to.zone === 'belt') {
       const tmp = h.belt[from.index];
       h.belt[from.index] = h.belt[to.index];
       h.belt[to.index] = tmp;
-    } else if (from.zone === 'global' && to.zone === 'belt') {
-      // take a material stack from global into belt
+    } else if (fromMap && to.zone === 'belt') {
+      // take a stack from a map zone into the belt
       const id = from.id;
-      const have = this.globalInventory[id] || 0;
+      const have = fromMap[id] || 0;
       if (have <= 0) return;
       const def = getItem(id);
       const moveQty = Math.min(have, msg.qty || have);
       const leftover = addToBelt(h, id, moveQty, def);
       const moved = moveQty - leftover;
-      this.globalInventory[id] -= moved;
-      if (this.globalInventory[id] <= 0) delete this.globalInventory[id];
-      this.dirty = true;
-    } else if (from.zone === 'belt' && to.zone === 'global') {
+      fromMap[id] -= moved;
+      if (fromMap[id] <= 0) delete fromMap[id];
+    } else if (from.zone === 'belt' && toMap) {
       const slot = h.belt[from.index];
       if (!slot) return;
-      // only materials/ammo go back to global; weapons can too (stored as count 1)
-      this.addMaterial(slot.id, slot.qty);
+      toMap[slot.id] = (toMap[slot.id] || 0) + slot.qty;
       h.belt[from.index] = null;
-      this.dirty = true;
+    } else if (fromMap && toMap && fromMap !== toMap) {
+      // player <-> global transfer (donate / take back)
+      const id = from.id;
+      const have = fromMap[id] || 0;
+      if (have <= 0) return;
+      const moveQty = Math.min(have, msg.qty || have);
+      fromMap[id] -= moveQty;
+      if (fromMap[id] <= 0) delete fromMap[id];
+      toMap[id] = (toMap[id] || 0) + moveQty;
     }
     this.pushBeltUpdate(h);
   }
@@ -883,11 +1017,19 @@ export class World {
       itemId = from.id; qty = Math.min(have, from.qty || have);
       this.globalInventory[from.id] -= qty;
       if (this.globalInventory[from.id] <= 0) delete this.globalInventory[from.id];
+    } else if (from.zone === 'player') {
+      const have = h.inventory?.[from.id] || 0;
+      if (have <= 0) return;
+      itemId = from.id; qty = Math.min(have, from.qty || have);
+      h.inventory[from.id] -= qty;
+      if (h.inventory[from.id] <= 0) delete h.inventory[from.id];
+      this.pushBeltUpdate(h);
     } else return;
     if (!getItem(itemId) || qty <= 0) return;
     const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
     const x = h.x + fx * 1.2, z = h.z + fz * 1.2;
-    const y = terrainHeight(x, z, this.seed, this.digs) + 0.3;
+    // support at the player's height so an indoor drop lands on the floor, not the roof
+    const y = supportY(this.vctx, x, z, (h.y ?? 0) + PLAYER.STEP) + 0.3;
     const id = `d${dropSeq++}`;
     this.droppedItems.set(id, { id, itemId, qty, x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) });
     this.events.push({ kind: 'drop', item: itemId, x, z });
@@ -900,7 +1042,7 @@ export class World {
     if (!it) return;
     if (dist2(h.x, h.z, it.x, it.z) > (PLAYER.INTERACT_RANGE * 1.5) ** 2) return;
     const leftover = addToBelt(h, it.itemId, it.qty, getItem(it.itemId));
-    if (leftover > 0) this.addMaterial(it.itemId, leftover);
+    if (leftover > 0) this.addPlayerMaterial(h, it.itemId, leftover); // belt full -> your inventory
     this.droppedItems.delete(msg.id);
     this.pushBeltUpdate(h);
     this.events.push({ kind: 'pickup', item: it.itemId, target: h.id });
@@ -980,6 +1122,7 @@ export class World {
     for (const p of this.projectiles.values()) {
       projectiles.push({
         id: p.id,
+        kind: p.kind || 'arrow',
         x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2),
         vx: +p.vx.toFixed(2), vy: +p.vy.toFixed(2), vz: +p.vz.toFixed(2),
         grounded: p.grounded,
@@ -988,16 +1131,14 @@ export class World {
     return { players, zombies, projectiles, droppedItems: [...this.droppedItems.values()], events: this.events };
   }
 
-  // Structural snapshot (buildings safety/looted + structures). Sent on change.
-  // Per-block health as [key, fraction] (for crack rendering).
-  _healthFracs(b) {
-    if (!b.health.size) return [];
-    const ny = localDims(b).ny;
+  // Structural snapshot (buildings safety/looted + structures + global voxels).
+  // Sent on change. Damaged-voxel health as [vkey, fraction] (crack rendering).
+  _voxHealthFracs() {
     const out = [];
-    for (const [k, hp] of b.health) {
-      const kk = +k.split(',')[1];
-      const type = kk === 0 ? 'floor' : kk === ny - 1 ? 'roof' : 'wall';
-      out.push([k, +(hp / durabilityOf(materialOf(type))).toFixed(3)]);
+    for (const [k, hp] of this.voxHealth) {
+      const [gx, gy, gz] = parseVkey(k);
+      const m = voxelMaterialAt(this.vctx, gx, gy, gz) || 'wood';
+      out.push([k, +(hp / durabilityOf(m)).toFixed(3)]);
     }
     return out;
   }
@@ -1008,20 +1149,28 @@ export class World {
       buildings[b.id] = {
         safety: b.safety,
         containers: b.containers.map((c) => ({ id: c.id, looted: c.looted })),
-        destroyed: [...b.destroyed],
-        health: this._healthFracs(b),
       };
     }
     const structures = [];
     for (const s of this.structures.values()) {
       structures.push({ id: s.id, type: s.type, x: s.x, z: s.z, rot: s.rot, hp: s.hp, garrison: s.garrison || null });
     }
-    return { buildings, structures, destroyedTrees: [...this.destroyedTrees], digs: this.digs };
+    return {
+      buildings,
+      structures,
+      destroyedTrees: [...this.destroyedTrees],
+      vox: { destroyed: [...this.destroyed], health: this._voxHealthFracs() },
+    };
   }
 
   // Full layout (static) for the WELCOME message.
   netLayout() {
     return { seed: this.seed, cities: this.cities };
+  }
+
+  // Full water state ([[vkey, fill]]) — WELCOME only; runtime sync is deltas.
+  netWater() {
+    return [...this.water];
   }
 
   // ---- persistence ----
@@ -1031,8 +1180,6 @@ export class World {
       buildings[b.id] = {
         safety: b.safety,
         containers: b.containers.map((c) => ({ id: c.id, looted: c.looted })),
-        destroyed: [...b.destroyed],
-        health: [...b.health],
       };
     }
     const survivors = [];
@@ -1052,7 +1199,9 @@ export class World {
       structures: [...this.structures.values()],
       survivors,
       destroyedTrees: [...this.destroyedTrees],
-      digs: this.digs,
+      voxDestroyed: [...this.destroyed],
+      voxHealth: [...this.voxHealth],
+      water: [...this.water],
     };
   }
 
@@ -1067,8 +1216,15 @@ export class World {
         const c = b.containers.find((c) => c.id === cs.id);
         if (c) c.looted = cs.looted;
       }
-      b.destroyed = new Set(bs.destroyed || []);
-      b.health = new Map(bs.health || []);
+    }
+    // vctx references this.destroyed — refill in place, never replace the Set
+    this.destroyed.clear();
+    for (const k of snap.voxDestroyed || []) this.destroyed.add(k);
+    this.voxHealth = new Map(snap.voxHealth || []);
+    // older snapshots have no water field — keep the fresh deterministic init
+    if (snap.water) {
+      this.water = new Map(snap.water);
+      this.waterActive = new Set(this.water.keys());
     }
     this.structures = new Map();
     for (const s of snap.structures || []) {
@@ -1077,7 +1233,6 @@ export class World {
       if (!isNaN(n) && n >= structSeq) structSeq = n + 1;
     }
     this.destroyedTrees = new Set(snap.destroyedTrees || []);
-    this.digs = snap.digs || [];
     // survivors restored in index.js (needs makeHuman wiring)
     this._restoreSurvivors = snap.survivors || [];
   }

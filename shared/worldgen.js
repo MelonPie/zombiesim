@@ -3,7 +3,7 @@
 
 import { WORLD, VOXEL } from './constants.js';
 import { CONTAINER_TYPES } from './items.js';
-import { terrainHeight } from './terrain.js';
+import { computeBuildingVox } from './voxel.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
@@ -74,10 +74,12 @@ function genBuilding(rng, id, cityId, x, z, seed) {
     height: snap(floors * 3 + 0.5),
     rot: pick(rng, [0, Math.PI / 2]),
     door: { lx: 0, lz: d / 2 }, // door centered on +z wall (local)
-    baseY: terrainHeight(px, pz, seed), // building floor sits on the terrain
     safety: 'safe', // becomes 'unsafe' when zombies are present
     containers: [],
   };
+  // resolve the shell to global voxel cells once; the floor row defines baseY
+  building.vox = computeBuildingVox(building, seed);
+  building.baseY = building.vox.baseVy * VOXEL;
   const containerCount = rangeInt(rng, 3, 6);
   building.containers = genContainers(rng, building, containerCount);
   return building;

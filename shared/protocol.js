@@ -10,7 +10,8 @@ export const C2S = {
   GARRISON: 'garrison', // { structureId, action:'assign'|'remove' } assign a survivor to a tower
   CRAFT: 'craft', // { recipeId }
   PLACE: 'place', // { recipeId, x, z, rot }
-  BELT_MOVE: 'beltMove', // { from:{zone,index}, to:{zone,index} } zone: 'global'|'belt'
+  PLACE_TORCH: 'placeTorch', // { } plant the equipped torch in front of the player
+  BELT_MOVE: 'beltMove', // { from:{zone,index|id}, to:{zone,index} } zone: 'global'|'player'|'belt'
   EQUIP: 'equip', // { slot } belt slot index to equip
   PICKUP_ARROW: 'pickupArrow', // { projectileId }
   DROP_ITEM: 'dropItem', // { from:{zone,index|id,qty} } drop an item into the world
@@ -23,7 +24,8 @@ export const S2C = {
   WELCOME: 'welcome', // { id, seed, world } full snapshot on join
   STATE: 'state', // { players, zombies, survivors, projectiles } per-tick dynamic state
   WORLD: 'world', // { buildings, structures } structural changes (placed/safety/looted)
-  INVENTORY: 'inventory', // { global, belt } inventory updates (belt only for owner)
+  WATER: 'water', // { changes: [[vkey, fill]] } water deltas (fill 0 = cell removed)
+  INVENTORY: 'inventory', // { global, belt, player } (belt + private player inv only to owner)
   EVENT: 'event', // { kind, ...} transient: sounds, hit markers, notifications
   DEATH: 'death', // { } you died
   RESPAWN: 'respawn', // { id } you took over a new body

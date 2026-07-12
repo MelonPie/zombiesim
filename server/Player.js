@@ -59,11 +59,20 @@ export function grantDebugLoadout(world, h) {
   for (const m of MATERIALS) {
     world.globalInventory[m] = Math.max(world.globalInventory[m] || 0, 99);
   }
-  for (const id of ['knuckles', 'bat', 'crossbow', 'rpg', 'pickaxe']) {
+  // belt (8 slots): the new guns READY TO FIRE (ammo must be in the belt),
+  // plus pickaxe/rpg and a stack of torches; crossbow/bat/arrows wait in global
+  for (const id of ['pistol', 'rifle', 'pickaxe', 'rpg']) {
     if (!h.belt.some((s) => s && s.id === id)) addToBelt(h, id, 1, getItem(id));
   }
-  addToBelt(h, 'arrow', 50, getItem('arrow'));
+  if (!h.belt.some((s) => s && s.id === 'torch')) addToBelt(h, 'torch', 5, getItem('torch'));
+  addToBelt(h, 'bullet', 60, getItem('bullet'));
+  addToBelt(h, 'grenade', 5, getItem('grenade'));
   addToBelt(h, 'rocket', 20, getItem('rocket'));
+  world.globalInventory.crossbow = Math.max(world.globalInventory.crossbow || 0, 1);
+  world.globalInventory.arrow = Math.max(world.globalInventory.arrow || 0, 50);
+  world.globalInventory.knuckles = Math.max(world.globalInventory.knuckles || 0, 1);
+  world.globalInventory.bat = Math.max(world.globalInventory.bat || 0, 1);
+  world.globalInventory.flashlight = Math.max(world.globalInventory.flashlight || 0, 1);
   world.dirty = true;
 }
 

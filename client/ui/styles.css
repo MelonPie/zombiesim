@@ -64,6 +64,8 @@ body {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   background: rgba(20,20,24,0.96); border: 2px solid #444; border-radius: 8px;
   padding: 20px; z-index: 30; display: flex; gap: 24px; min-width: 520px;
+  /* room for the absolutely-positioned hint + starter-gear button below the grids */
+  padding-bottom: 44px;
 }
 .panel-col h3 { font-size: 14px; margin-bottom: 10px; color: #f1c40f; }
 .panel-col h3 small { color: #888; font-weight: normal; }
@@ -83,14 +85,47 @@ body {
 .cell.weapon { border-color: #e67e22; }
 .cell.ammo { border-color: #3498db; }
 .cell.drag-over { border-color: #f1c40f; background: #3a3a20; }
+#watertint {
+  position: fixed; inset: 0; z-index: 5; pointer-events: none;
+  background: rgba(28, 88, 148, 0.35);
+}
+#watertint.hidden { display: none; }
+.drag-ghost {
+  position: fixed; z-index: 1000; pointer-events: none; opacity: 0.85;
+  zoom: var(--uiscale, 1); /* lives outside #uiroot; match the UI scale setting */
+  transform: translate(-50%, -50%); padding: 4px 8px; font-size: 10px;
+  display: flex; flex-direction: column; align-items: center;
+  background: rgba(20, 22, 26, 0.85); border: 1px solid #f1c40f; border-radius: 4px;
+  color: #ddd; text-align: center;
+}
+.drag-ghost .swatch { width: 18px; height: 18px; border-radius: 3px; margin-bottom: 2px; }
+.drag-ghost .qty { font-weight: bold; }
 .panel-hint { position: absolute; bottom: 6px; left: 0; width: 100%;
   text-align: center; font-size: 11px; color: #777; }
 
 #buildmenu {
   position: fixed; right: 18px; top: 50%; transform: translateY(-50%);
   background: rgba(20,20,24,0.96); border: 2px solid #444; border-radius: 8px;
-  padding: 16px; z-index: 30; width: 240px;
+  padding: 16px; padding-bottom: 26px; z-index: 30; width: 240px;
+  /* long recipe lists scroll inside the panel instead of growing off-screen */
+  max-height: 82vh; display: flex; flex-direction: column;
 }
+#bm-list {
+  overflow-y: auto; flex: 1; min-height: 0;
+  /* keep the scrollbar visible as an indicator that the list continues */
+  scrollbar-width: thin; scrollbar-color: #666 #1c1c20;
+  padding-right: 4px;
+}
+#bm-list::-webkit-scrollbar { width: 8px; }
+#bm-list::-webkit-scrollbar-track { background: #1c1c20; border-radius: 4px; }
+#bm-list::-webkit-scrollbar-thumb { background: #666; border-radius: 4px; }
+#bm-list::-webkit-scrollbar-thumb:hover { background: #888; }
+#bm-search {
+  width: 100%; box-sizing: border-box; margin-bottom: 8px;
+  background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 3px;
+  padding: 6px 8px; font-family: inherit; font-size: 12px;
+}
+#bm-search:focus { outline: none; border-color: #f1c40f; }
 #buildmenu h3 { font-size: 14px; color: #f1c40f; margin-bottom: 10px; }
 .bm-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
 .bm-tabs button {
@@ -143,14 +178,35 @@ body {
 .tp-buttons button:hover:not(:disabled) { border-color: #f1c40f; }
 .tp-buttons button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* Bug report */
-#bugbtn {
-  position: fixed; right: 14px; bottom: 14px; z-index: 15;
+/* Bug report + Settings (stacked bottom-right) */
+#bugbtn, #settingsbtn {
+  position: fixed; right: 14px; z-index: 15;
   background: rgba(40,40,48,0.85); color: #eee; border: 1px solid #666;
   padding: 7px 12px; border-radius: 5px; cursor: pointer;
   font-family: inherit; font-size: 12px;
 }
-#bugbtn:hover { border-color: #f1c40f; color: #f1c40f; }
+#bugbtn { bottom: 14px; }
+#settingsbtn { bottom: 52px; }
+#bugbtn:hover, #settingsbtn:hover { border-color: #f1c40f; color: #f1c40f; }
+
+/* Settings panel */
+#settingsmodal {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: rgba(20,20,24,0.98); border: 2px solid #555; border-radius: 8px;
+  padding: 18px; z-index: 40; width: 340px;
+}
+#settingsmodal h3 { font-size: 15px; color: #f1c40f; margin-bottom: 12px; }
+.set-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.set-row > span:first-child { flex: 0 0 96px; }
+.set-row input[type=range] { flex: 1 1 auto; }
+.set-val { flex: 0 0 44px; text-align: right; color: #9aa4af; font-variant-numeric: tabular-nums; }
+.set-hint { color: #8a939c; font-size: 11.5px; margin: 8px 0 4px; }
+.set-buttons { display: flex; justify-content: flex-end; margin-top: 10px; }
+.set-buttons button {
+  background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 4px;
+  padding: 7px 16px; cursor: pointer; font-family: inherit; font-size: 12px;
+}
+.set-buttons button:hover { border-color: #f1c40f; }
 #bugmodal {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   background: rgba(20,20,24,0.98); border: 2px solid #555; border-radius: 8px;

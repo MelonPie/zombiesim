@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { modelGroup } from './models.js';
 
-// Procedural geometry asset factory. Every game object's mesh is created here so
-// real GLTF models can later replace these functions one-for-one.
+// Asset factory: GLB models (from the Fab packs in /source) where available,
+// procedural geometry as the immediate fallback while they load / for the rest.
 
 const matCache = {};
 function mat(color, opts = {}) {
@@ -63,16 +64,96 @@ export function makeBuilding(b) {
   return group;
 }
 
-// Small box marker for a container inside a building (rendered at the door height).
+// Searchable container inside a building. Most loot types have a GLB from the
+// survival-tools pack; a colored box stands in while it loads. `fridge` and
+// `drawer` are built procedurally — the survival pack had no appliance/furniture
+// mesh, so those GLBs were unrelated crates/boxes.
 export function makeContainer(type) {
+  if (type === 'fridge') return makeFridge();
+  if (type === 'drawer') return makeDresser();
   const colors = {
-    cupboard: 0x8d6e63, fridge: 0xeceff1, drawer: 0xa1887f,
+    cupboard: 0x8d6e63,
     locker: 0x607d8b, crate: 0x8d6e63, toolbox: 0xd32f2f,
   };
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.5), mat(colors[type] || 0x888888));
-  m.position.y = 0.45;
-  m.castShadow = true;
-  return m;
+  const fallback = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.5), mat(colors[type] || 0x888888));
+  fallback.position.y = 0.45;
+  fallback.castShadow = true;
+  return modelGroup(type, fallback);
+}
+
+// A tall two-door refrigerator (base at y=0).
+function makeFridge() {
+  const g = new THREE.Group();
+  const W = 0.6, H = 1.5, D = 0.6;
+  const steel = mat(0xdfe3e6, { roughness: 0.35, metalness: 0.35 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), steel);
+  body.position.y = H / 2; body.castShadow = true; body.receiveShadow = true;
+  g.add(body);
+  // horizontal seam splitting the freezer (top) from the fridge (bottom)
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(W + 0.01, 0.02, 0.01), mat(0x7a8085));
+  seam.position.set(0, H * 0.62, D / 2 + 0.001);
+  g.add(seam);
+  // two vertical bar handles on the right side of each door
+  const handleMat = mat(0x3a3f44, { roughness: 0.4, metalness: 0.6 });
+  for (const [y, len] of [[H * 0.8, 0.42], [H * 0.3, 0.6]]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.04, len, 0.05), handleMat);
+    h.position.set(W / 2 - 0.09, y, D / 2 + 0.03); h.castShadow = true;
+    g.add(h);
+  }
+  return g;
+}
+
+// A chest of drawers / dresser (base at y=0).
+function makeDresser() {
+  const g = new THREE.Group();
+  const W = 0.7, H = 0.85, D = 0.45;
+  const wood = mat(0x8a5a2b);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wood);
+  body.position.y = H / 2; body.castShadow = true; body.receiveShadow = true;
+  g.add(body);
+  const frontMat = mat(0x6f4520);
+  const knobMat = mat(0x2b2b2b, { roughness: 0.4, metalness: 0.6 });
+  for (let i = 0; i < 3; i++) {
+    const y = 0.16 + i * 0.26;
+    const front = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.2, 0.03), frontMat);
+    front.position.set(0, y, D / 2 + 0.005);
+    g.add(front);
+    for (const x of [-0.12, 0.12]) {
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), knobMat);
+      knob.position.set(x, y, D / 2 + 0.03);
+      g.add(knob);
+    }
+  }
+  return g;
+}
+
+// A grenade: the GLB body (which shipped without a pin) plus a procedural
+// pull-ring + safety lever so it reads as a grenade. Used by the viewmodel,
+// thrown projectiles, dropped items, and the asset viewer.
+export function makeGrenade() {
+  const g = new THREE.Group();
+  const fallback = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), mat(0x33691e));
+  fallback.position.y = 0.06; fallback.castShadow = true;
+  g.add(modelGroup('grenade', fallback));
+  g.add(makeGrenadePin());
+  return g;
+}
+
+// The procedural pin: a pull-ring + safety lever sized to the ~0.12 m body.
+// Exported so the first-person viewmodel can add it alongside its own copy of
+// the body (which needs viewmodel-specific material tweaks).
+export function makeGrenadePin() {
+  const g = new THREE.Group();
+  const metal = mat(0x9aa0a6, { roughness: 0.4, metalness: 0.6 });
+  const top = 0.12; // roughly the top of the body
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.08, 0.024), metal);
+  lever.position.set(0.035, top - 0.02, 0.01); lever.castShadow = true;
+  g.add(lever);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.005, 8, 16), metal);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0.05, top + 0.01, 0.01); ring.castShadow = true;
+  g.add(ring);
+  return g;
 }
 
 // --- Humanoids: a capsule body + sphere head, tinted by role ---
@@ -115,7 +196,7 @@ export function makeStructure(type) {
       }
       const vise = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.4), mat(0x607d8b));
       vise.position.set(0.6, 1.1, 0); g.add(vise);
-      return g;
+      return modelGroup('workbench', g);
     }
     case 'wall': {
       const m = new THREE.Mesh(new THREE.BoxGeometry(2, 2.2, 0.4), mat(0x7f8c8d));
@@ -150,6 +231,28 @@ export function makeStructure(type) {
         plant.position.set((i % 3 - 1) * 0.8, 0.5, (Math.floor(i / 3) - 1) * 0.8);
         g.add(plant);
       }
+      return g;
+    }
+    case 'torch': {
+      const g = new THREE.Group();
+      // wooden post
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.1, 6), mat(0x5b3a21));
+      post.position.y = 0.55; post.castShadow = true; g.add(post);
+      // glowing flame (emissive so it reads as bright even in darkness)
+      const flameMat = new THREE.MeshStandardMaterial({
+        color: 0xff7a18, emissive: 0xff8a2a, emissiveIntensity: 2.2, roughness: 0.6,
+      });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.4, 8), flameMat);
+      flame.position.y = 1.25; g.add(flame);
+      // point light — shadow settings toggled per-frame by the shadow budget
+      const light = new THREE.PointLight(0xffa64d, 14, 11, 2);
+      light.position.y = 1.25;
+      light.shadow.mapSize.set(256, 256); // cube shadow = 6 passes; keep them tiny
+      light.shadow.bias = -0.005;
+      light.shadow.camera.near = 0.15;
+      g.add(light);
+      g.userData.torchLight = light;
+      g.userData.torchFlame = flame;
       return g;
     }
     default:

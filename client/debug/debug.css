@@ -1,0 +1,72 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #cdd3da; background: #14171b; overflow: hidden;
+}
+#app { display: flex; height: 100vh; }
+
+/* sidebars */
+#left, #right { width: 250px; flex: 0 0 250px; background: #1b1f24; overflow-y: auto; padding: 12px; }
+#left { border-right: 1px solid #2a2f36; }
+#right { border-left: 1px solid #2a2f36; }
+#center { flex: 1 1 auto; position: relative; min-width: 0; background: #14171b; }
+#view { width: 100%; height: 100%; display: block; }
+
+h1 { font-size: 15px; margin: 2px 0 12px; color: #eaeef2; letter-spacing: .3px; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #7f8a97; margin: 0 0 8px; }
+.section { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #23282e; }
+.section:last-child { border-bottom: 0; }
+.hint { color: #6a7581; font-size: 12px; }
+
+/* catalog */
+.cat-group { margin-bottom: 10px; }
+.cat-group > .cat-head { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #7f8a97; margin: 6px 0 4px; }
+.cat-item, .clip-item {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  background: #22272d; color: #cdd3da; border: 1px solid #2c333a; border-radius: 6px;
+  padding: 6px 9px; margin: 3px 0; font-size: 12.5px;
+}
+.cat-item:hover, .clip-item:hover { background: #2a3138; border-color: #3a434c; }
+.cat-item.active, .clip-item.active { background: #2e6f4e; border-color: #38a06a; color: #fff; }
+
+/* game-state buttons (play the exact clip the game maps per state) */
+#gamestates { gap: 4px; }
+.gs-btn {
+  flex: 1; cursor: pointer; text-align: center;
+  background: #22272d; color: #cdd3da; border: 1px solid #2c333a; border-radius: 6px;
+  padding: 6px 4px; font-size: 12px;
+}
+.gs-btn:hover { background: #2a3138; border-color: #3a434c; }
+.gs-btn.active { background: #2e6f4e; border-color: #38a06a; color: #fff; }
+.gs-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* animation clip list (top of the right-hand Animation panel) */
+#clips { max-height: 220px; overflow-y: auto; margin-bottom: 8px; }
+#clips:not(:empty) + #clips-empty { display: none; }
+#clips .clip-item { margin: 2px 0; }
+
+/* controls */
+.row { display: flex; align-items: center; gap: 8px; margin: 7px 0; flex-wrap: wrap; }
+.row input[type=range] { flex: 1 1 90px; min-width: 80px; }
+.val { color: #9aa4af; min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+label.row { cursor: pointer; }
+
+button {
+  background: #2a3138; color: #cdd3da; border: 1px solid #38424b; border-radius: 6px;
+  padding: 6px 10px; cursor: pointer; font-size: 12.5px;
+}
+button:hover { background: #333c45; }
+button.wide { flex: 1 1 auto; }
+.bg-btn { padding: 3px 10px; }
+.bg-btn.active { background: #2e6f4e; border-color: #38a06a; color: #fff; }
+
+/* info overlay */
+#info {
+  position: absolute; left: 12px; bottom: 12px; max-width: 60%;
+  background: rgba(10,12,15,.78); border: 1px solid #2a2f36; border-radius: 8px;
+  padding: 9px 12px; font-size: 12px; color: #c3cbd3; white-space: pre-wrap;
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+#info b { color: #eaeef2; }
+#info .err { color: #ff6b6b; }

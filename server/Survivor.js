@@ -26,6 +26,7 @@ export function makeHuman(world, opts = {}) {
     wandering: !!opts.wandering, // free survivor that can be recruited
     stationedBuilding: opts.stationedBuilding || null,
     belt: opts.belt || newBelt(),
+    inventory: opts.inventory || {}, // private id->qty store (only synced to the owner)
     equipped: -1,
     attackCd: 0,
     lastDamage: -999,
@@ -101,7 +102,7 @@ export function addToBelt(h, itemId, qty, itemDef) {
 
 // AI for non-player-controlled humans.
 export function tickHuman(world, h, dt, spawnProjectile) {
-  if (h.dead || h.controller) return; // player-controlled bodies are driven by input
+  if (h.dead || h.hp <= 0 || h.controller) return; // player-controlled bodies are driven by input
   if (h.attackCd > 0) h.attackCd -= dt;
 
   // Faction survivors posted at a tower or building auto-engage nearby zombies.
@@ -118,7 +119,7 @@ export function tickHuman(world, h, dt, spawnProjectile) {
       if (b) anchor = { x: b.pos.x, z: b.pos.z };
     }
     const zombies = [...world.zombies.values()];
-    const target = closestTarget(h.x, h.z, zombies, SURVIVOR.ENGAGE_RANGE, (z) => !z.dead);
+    const target = closestTarget(h.x, h.z, zombies, SURVIVOR.ENGAGE_RANGE, (z) => !z.dead && z.hp > 0);
     if (target) {
       h.target = target.id;
       const wId = equippedWeaponId(h);
@@ -132,9 +133,13 @@ export function tickHuman(world, h, dt, spawnProjectile) {
           h.attackCd = w.cooldown;
         }
       } else {
-        // melee: close in then swing
+        // melee: close in then swing (walls block the swing)
         if (d <= w.range) {
-          if (h.attackCd <= 0) {
+          const blocked = world.losBlocked(
+            h.x, (h.y ?? 0) + 1.2, h.z,
+            target.x, (target.y ?? 0) + 1.2, target.z
+          );
+          if (!blocked && h.attackCd <= 0) {
             applyDamage(target, w.damage);
             world.events.push({ kind: 'meleeHit', x: target.x, z: target.z });
             h.attackCd = w.cooldown;
