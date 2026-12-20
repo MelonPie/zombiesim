@@ -48,7 +48,8 @@ function drawLabels() {
   const seen = new Set(), near = cam.dist < 34;
   for (const p of now.people || []) {
     const g = entityView.humans.get(p.id)?.group;
-    if (g) label(p.id, g.position.x, g.position.y + (p.asleep ? 0.9 : 2.5), g.position.z, `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}${p.asleep ? ' 💤' : ''}${near && !p.asleep ? ` · ${p.doing}` : ''}`, p.hp < p.maxHp * 0.4 ? 'hurt' : p.boss ? 'boss' : '', seen);
+    if (g) label(p.id, g.position.x, g.position.y + (p.asleep ? 0.9 : -0.35), // at the feet: speech bubbles are above
+      g.position.z, `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}${p.asleep ? ' 💤' : ''}${near && !p.asleep ? ` · ${p.doing}` : ''}`, p.hp < p.maxHp * 0.4 ? 'hurt' : p.boss ? 'boss' : '', seen);
   }
   for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `House ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
   if (near) {

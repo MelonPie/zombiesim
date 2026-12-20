@@ -19,7 +19,7 @@ import { Stock, sizeOfAll } from './stock.js';
 import { Plans, sideAt, sideVec } from './plans.js';
 import { makeJob, runJob } from './jobs.js';
 import { pickJob, choices, propose, URGENT } from './autopilot.js';
-import { enlist, sameIdea } from './ideas.js';
+import { enlist, sameIdea, FX } from './ideas.js';
 
 const LOG_KEEP = 500;
 const GUNS = ['pistol', 'rifle', 'crossbow'];
@@ -98,6 +98,7 @@ export class LongSim {
   countOf(type) { let n = 0; for (const s of this.world.structures.values()) if (s.type === type || s.idea === type) n++; return n; }
   gunOf(h) { return (h.belt || []).find((s) => s && GUNS.includes(s.id))?.id || null; }
   nameOf(id) { return this.idea(id)?.name || ITEMS[id]?.name || id; }
+  some(id, n) { const w = this.nameOf(id).toLowerCase(); return `${n} ${w}${n > 1 && /(bandage|medkit|arrow|sapling|torch|pistol|knife|bat|crossbow|rifle)$/.test(w) ? (w.endsWith('ch') ? 'es' : 's') : ''}`; }
   idea(id) { return this.ideas.get(id) || null; }
   ideaItems(effect) { return [...this.ideas.values()].filter((d) => d.kind === 'item' && d.effect === effect).map((d) => d.id); }
   _find(table, what) {
@@ -119,8 +120,16 @@ export class LongSim {
     return best;
   }
   bodyAt(x, z, r = 0.85) { for (const m of [this.world.humans, this.world.zombies]) for (const e of m.values()) if (alive(e) && !e.spectator && Math.abs(e.x - x) < r && Math.abs(e.z - z) < r) return true; return false; }
-  // The strongest standing invention with this effect.
-  best(effect) { let b = 0; for (const s of this.world.structures.values()) if (s.effect === effect) b = Math.max(b, s.num); return b; }
+  // What the standing inventions with this effect add up to: a rain barrel and a compost
+  // heap both help, two rain barrels do not, and there is an end to it.
+  best(effect) {
+    if (this._fxAt !== this.world.structures.size || this._fxT !== Math.floor(this.t)) {
+      this._fxAt = this.world.structures.size; this._fxT = Math.floor(this.t); this._fx = {};
+      const seen = new Set();
+      for (const s of this.world.structures.values()) if (s.effect && !seen.has(s.idea)) { seen.add(s.idea); this._fx[s.effect] = (this._fx[s.effect] || 0) + s.num; }
+    }
+    return Math.min(this._fx[effect] || 0, (FX[effect]?.num[2] || 0) * 1.5);
+  }
   worn(h, effect) { let b = 0; for (const [id, v] of Object.entries(h.worn || {})) if (this.idea(id)?.effect === effect) b = Math.max(b, v); return b; }
   carryOf(h) { return SIM.CARRY + this.worn(h, 'carry'); }
   foodValue(id) { return (FOOD[id] ?? this.idea(id)?.num ?? 20) * (1 + this.best('cook') / 100); }
@@ -257,10 +266,10 @@ export class LongSim {
     const r = this.craftRecipe(what);
     this.tally(`made:${what}`, r.gives[1] * n);
     if (r.effect) { const e = this.book?.list.find((x) => x.def?.slug === r.slug); if (e) { e.made = (e.made || 0) + n; this.book.onChange(); } }
-    this.log('craft', `${h.name} made ${r.gives[1] * n} ${this.nameOf(r.gives[0]).toLowerCase()}`, h);
+    this.log('craft', `${h.name} made ${this.some(r.gives[0], r.gives[1] * n)}`, h);
   }
   looted(h, n) {
-    const got = Object.entries(h.cargo).map(([id, q]) => `${q} ${this.nameOf(id).toLowerCase()}`).join(', ');
+    const got = Object.entries(h.cargo).map(([id, q]) => this.some(id, q)).join(', ');
     this.log('loot', `${h.name} searched ${n ? `house ${n}` : 'the cupboards at home'}: ${got || 'nothing useful'}`, h);
   }
   // Looting puts things into the private inventory; here that is the load on their back.

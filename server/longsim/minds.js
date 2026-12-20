@@ -19,6 +19,8 @@ export const MIND = {
   PER_HOUR: 220, // calls, all together
   LEADER_EVERY: 120, LEADER_SOONEST: 35, // s of simulated time between two decisions
   MEMBER_GAP: 24, // s of real time between two survivors choosing
+  ALONE: 2, // times slower they think while nobody watches: it runs all night
+  PER_EFFECT: 3, // inventions that do the same thing
   BATTLE_EVERY: 28,
   WISH_GAP: 240, WISHES_PER_DAY: 3, IDLE_IDEAS: 260, // s; at most this many new inventions are judged per day
   PAUSE: 120, // s without calls after several failures in a row, doubling up to an hour
@@ -27,6 +29,7 @@ const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some
 
 export class Minds {
   constructor(sim, { readCfg, ask = chat }) {
+    this.watched = true;
     this.sim = sim; this.readCfg = readCfg; this.ask = ask;
     this.calls = []; this.fails = 0; this.pauseUntil = 0; this.pause = MIND.PAUSE;
     this.lead = 12; this.why = 'the settlement was just founded'; this.busy = false;
@@ -64,10 +67,10 @@ export class Minds {
     this.lead -= dt;
     if (sim.state === 'calm' && this.lead <= 0 && !this.busy && sim.boss()) {
       if (sim.boss().asleep && this.why === '') { this.lead = 20; return; }
-      this.lead = MIND.LEADER_EVERY; this.busy = true;
+      this.lead = MIND.LEADER_EVERY * (this.watched ? 1 : MIND.ALONE * 0.75); this.busy = true;
       this._lead().catch(oops).finally(() => { this.busy = false; this.lead = Math.max(this.lead, MIND.LEADER_SOONEST); });
     }
-    if (sim.state === 'calm' && !this.choosing && this.waiting.size && Date.now() - this.lastChoice > MIND.MEMBER_GAP * 1000) {
+    if (sim.state === 'calm' && !this.choosing && this.waiting.size && Date.now() - this.lastChoice > MIND.MEMBER_GAP * 1000 * (this.watched ? 1 : MIND.ALONE)) {
       const id = [...this.waiting][0]; this.waiting.delete(id);
       const h = sim.world.humans.get(id);
       if (h && sim.crew().includes(h) && h.job && !h.asleep && !h.todo.length && !h.next) {
@@ -221,18 +224,20 @@ export class Minds {
   }
 
   async judge(w) {
-    const sim = this.sim, have = [...Object.keys(BUILD), ...Object.keys(CRAFT), ...[...sim.ideas.values()].map((d) => d.name)].join(', ');
+    const sim = this.sim, have = [...Object.keys(BUILD), ...Object.keys(CRAFT), ...[...sim.ideas.values()].map((d) => `${d.name} (${d.effect})`)].join(', ');
     const raw = await this._call('judge', JUDGE_SYSTEM, judgePrompt(w, have), { big: true, tokens: 500, timeoutMs: 40000 });
     return raw ? parseJudge(raw) : null;
   }
   async _judge(h, w) {
     const sim = this.sim, o = await this.judge(w);
     if (!o) return;
-    const def = shapeIdea(o, w.name), fits = o.verdict === 'fits' && !!def;
+    const def = shapeIdea(o, w.name), same = def ? [...sim.ideas.values()].filter((d) => d.effect === def.effect).length : 0, enough = same >= MIND.PER_EFFECT;
+    if (enough && o.verdict === 'fits') o.reason = `it would do the same as ${same} things they have already`;
+    const fits = o.verdict === 'fits' && !!def && !enough;
     if (sim.book.like(w.name)) return;
     sim.book.add({ name: def?.name || w.name, wish: w, by: h.name, run: sim.id, day: dayOf(sim.t), status: fits ? 'built-in' : 'rejected', verdict: def || o.verdict !== 'fits' ? o.verdict : 'far-fetched', reason: o.reason || (def ? '' : 'nothing in this game it could do'), def });
     if (fits) { sim.adopt(def); sim.log('idea', `New: ${def.name}. ${def.about}`, h, { cost: def.cost, effect: def.effect, amount: def.num }); }
-    else sim.log('idea', `Noted but not built: ${w.name} (${o.verdict}). ${o.reason}`, h);
+    else sim.log('idea', `Noted but not built: ${w.name} (${enough && o.verdict === 'fits' ? 'nothing new' : o.verdict}). ${o.reason}`, h);
   }
 }
 const oops = (e) => console.warn('[longsim] a thought failed:', e?.message || e);

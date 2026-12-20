@@ -882,7 +882,7 @@ let tickMsAvg = 0, stateBytes = 0; // perf: EMA sim cost + last STATE payload si
 function tickRoom(room, dt) {
   const w = room.world;
   if (room.scene) { dt *= room.scene.speed; room.scene.before(dt); }
-  if (room.longsim) room.longsim.step(dt);
+  if (room.longsim) { if (longsim.sim?.minds) longsim.sim.minds.watched = room.clients.size > 0; longsim.step(dt); }
   else if (room.battle) for (let i = 0; i < room.battle.speed; i++) room.battle.step(dt);
   else w.tick(dt);
   room.scene?.after(dt);

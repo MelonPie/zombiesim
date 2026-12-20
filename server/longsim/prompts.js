@@ -154,7 +154,7 @@ export const JUDGE_SYSTEM = [
   `look is one of: ${LOOKS.join(', ')}. cost uses only: ${Object.keys(VALUE).join(', ')}; 2-4 materials that such a thing would really be made of, 1-12 of each.`,
   `Answer with ONE JSON object and nothing else: {"verdict":"${VERDICTS.join('|')}","reason":"at most 20 words","name":"at most 4 words","effect":"","amount":0,"look":"","cost":{"wood":4},"description":"one sentence: what it is and how it works"}`,
 ].join('\n');
-export const judgePrompt = (wish, have) => `WISH: ${wish.name}\nPURPOSE: ${wish.purpose || 'not said'}\nMATERIALS THEY THOUGHT OF: ${wish.materials.join(', ') || 'not said'}\nALREADY IN THE GAME: ${have}`;
+export const judgePrompt = (wish, have) => `WISH: ${wish.name}\nPURPOSE: ${wish.purpose || 'not said'}\nMATERIALS THEY THOUGHT OF: ${wish.materials.join(', ') || 'not said'}\nALREADY IN THE GAME: ${have}\nPick the effect by what the thing really does, not by what is missing.`;
 export function parseJudge(raw) {
   const o = readJson(raw);
   if (!o) return null;
