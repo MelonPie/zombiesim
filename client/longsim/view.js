@@ -12,7 +12,7 @@ const mix = (out, a, b, t) => out.setHex(a).lerp(c1.setHex(b), t);
 // right drag or Q/E turns. `follow` is a function returning the position to stay on.
 export class SettlementCamera {
   constructor(canvas, camera) {
-    this.camera = camera; this.at = new THREE.Vector3(0, 3, 1); this.dist = 42; this.turn = 0; this.tilt = 1.08; this.follow = null;
+    this.camera = camera; this.at = new THREE.Vector3(0, 3, 1); this.dist = 45; this.turn = 0; this.tilt = 1.08; this.follow = null;
     this.keys = {};
     const typing = (e) => /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '');
     addEventListener('keydown', (e) => { if (!typing(e)) this.keys[e.code] = true; });
@@ -56,7 +56,7 @@ export function daylight({ scene, sun, hemi }, phase, focus) {
   const dayF = smooth(-0.05, 0.25, elev), dusk = clamp01(1 - Math.abs(elev) * 4);
   if (day) mix(sun.color, DAYNIGHT.sunWarm, DAYNIGHT.sunNoon, smooth(0, 0.35, elev)); else sun.color.setHex(DAYNIGHT.moon);
   sun.intensity = day ? 0.35 + elev * 1.1 : 0.35;
-  hemi.intensity = 0.3 + dayF * 0.58;
+  hemi.intensity = 0.46 + dayF * 0.44;
   mix(scene.fog.color, DAYNIGHT.nightFog, DAYNIGHT.dayFog, dayF).lerp(c1.setHex(DAYNIGHT.duskFog), dusk * 0.6);
   if (scene.background?.isColor) scene.background.copy(scene.fog.color); else scene.background = scene.fog.color.clone();
 }

@@ -32,6 +32,21 @@ bugReport.setScreenshotSource(() => { renderer.render(scene, camera); return cap
 let now = { run: null, people: [], stock: {} }, slow = { ideas: [], past: [], chests: [], history: [], names: {} }, rows = [], seed = null, phase = 0.3, followed = null, connected = false;
 let tab = localStorage.getItem('longsim-tab') || 'log', filter = localStorage.getItem('longsim-filter') || 'all';
 
+// Red rings under the zombies, green ones under people: at night one sees little else.
+const ringGeo = new THREE.RingGeometry(0.5, 0.68, 20).rotateX(-Math.PI / 2);
+const ringsOf = (color, n) => { const m = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }), n); m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
+const zombieRings = ringsOf(0xff4a3d, 160), peopleRings = ringsOf(0x58a6ff, 24), at = new THREE.Matrix4();
+function drawRings() {
+  for (const [rings, map] of [[zombieRings, entityView.zombies], [peopleRings, entityView.humans]]) {
+    let n = 0;
+    for (const e of map.values()) if (n < rings.instanceMatrix.count && e.data.hp < 1e8) rings.setMatrixAt(n++, at.makeTranslation(e.group.position.x, e.group.position.y + 0.07, e.group.position.z));
+    rings.count = n; rings.instanceMatrix.needsUpdate = true;
+  }
+}
+// the middle of the picture is the middle between the panels
+const centre = () => { const off = (el('right').offsetWidth - el('left').offsetWidth) / 2; camera.setViewOffset(innerWidth, innerHeight, off, -14, innerWidth, innerHeight); };
+centre(); addEventListener('resize', centre);
+
 // ---- labels over people and places ----
 const labels = new Map(), v = new THREE.Vector3();
 function label(id, x, y, z, text, cls, seen) {
@@ -248,7 +263,7 @@ for (const b of document.querySelectorAll('[data-act]')) {
   b.addEventListener('click', () => {
     b.blur();
     const act = b.dataset.act;
-    if (act === 'home') { follow(null); cam.at.set(0, 3, 1); cam.dist = 42; cam.turn = 0; cam.tilt = 1.08; return; }
+    if (act === 'home') { follow(null); cam.at.set(0, 3, 1); cam.dist = 45; cam.turn = 0; cam.tilt = 1.08; return; }
     if (act === 'stop' && b.dataset.sure !== '1') { // twice, instead of a dialog
       b.dataset.sure = '1'; b.textContent = 'Really stop?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Stop run'; }, 3000); return;
     }
@@ -270,6 +285,7 @@ function frame(t) {
   if (now.run && !now.run.over) phase = (phase + (dt * now.run.speed) / 900) % 1;
   daylight({ scene, sun, hemi }, phase, focus);
   if (++frameNo % 3 === 0) renderer.shadowMap.needsUpdate = true;
+  drawRings();
   drawLabels();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
