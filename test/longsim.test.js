@@ -196,3 +196,14 @@ test('one run at a time; it resumes after a restart; approved ideas come with th
   assert.equal(m.past.length, 1);
   assert.doesNotThrow(() => JSON.stringify({ ...m.live(), ...m.slow() }));
 });
+
+test('felled planted trees are forgotten, the first ones stay felled', () => {
+  const w = village();
+  w.plantTree({ id: 'p1', x: 25, z: 25, scale: 1 }); w.plantTree({ id: 'p2', x: 30, z: 25, scale: 1 });
+  const first = w.trees[0];
+  w.destroyedTrees.add('p1'); w.destroyedTrees.add(first.id);
+  w.forgetFelled();
+  assert.deepEqual(w.planted.map((t) => t.id), ['p2']);
+  assert.deepEqual([...w.destroyedTrees], [first.id]);
+  assert.ok(w.treeAt(30, 25) && !w.treeAt(25, 25) && !w.treeAt(first.x, first.z));
+});

@@ -678,6 +678,17 @@ export class World {
     this.dirty = true;
   }
 
+  // Felled trees that were planted here: gone for good, or the list would grow for weeks.
+  forgetFelled() {
+    const gone = new Set(this.planted.filter((t) => this.destroyedTrees.has(t.id)).map((t) => t.id));
+    if (!gone.size) return;
+    this.trees = this.trees.filter((t) => !gone.has(t.id));
+    this.planted = this.planted.filter((t) => !gone.has(t.id));
+    for (const id of gone) this.destroyedTrees.delete(id);
+    this.treeBuckets.clear();
+    for (const t of this.trees) this._indexTree(t);
+  }
+
   // A tree is listed in every 4 m cell its trunk (and some room around it) reaches into, so a lookup is one cell.
   _indexTree(t) {
     const r = TREE.RADIUS * t.scale + 0.5, seen = new Set(); // 0.5: the widest `pad` asked for

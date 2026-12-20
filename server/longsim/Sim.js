@@ -745,6 +745,8 @@ export class LongSim {
     const d = dayOf(this.t), p = phaseOf(this.t);
     if (p > SIM.DAWN && this._morning !== d) {
       const first = !this._morning; this._morning = d;
+      this.world.forgetFelled();
+      for (const [k, t] of this.avoid) if (t < this.t) this.avoid.delete(k);
       if (!first) {
         const empty = Object.values(this.world.buildings).filter((b) => b.number).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
         const houses = new Set();
