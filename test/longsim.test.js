@@ -165,7 +165,9 @@ test('minds: orders arrive, impossible ones come back, a dead endpoint changes n
   assert.ok(sim.rows.some((r) => r.kind === 'decision' && r.more.jobs.some((j) => j.startsWith('Otto: chop')) && r.more.refused.some((x) => x.includes('spaceship'))));
   assert.ok(sim.buildRecipe('rain collector'));
   assert.equal(sim.book.list[0].status, 'built-in');
-  assert.ok(sim.crew().every((h) => h.job || h.foe), 'everybody has something to do');
+  const busy = new Set(); // between two jobs there is a moment without one
+  run(sim, 2 / 900, () => { for (const h of sim.crew()) if (h.job || h.foe) busy.add(h.name); });
+  assert.equal(busy.size, sim.crew().length, 'everybody has something to do');
 });
 
 const { SimManager } = await import('../server/longsim/manager.js');

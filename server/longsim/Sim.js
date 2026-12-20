@@ -158,7 +158,7 @@ export class LongSim {
   // With the rings closed the only ways through are the gates north and south, and that
   // detour is longer than a path search may take. So: first to the next gate, then on.
   gateOnTheWay(h, tx, tz) {
-    const inner = this._ringShut ??= this.plans.share() > 0.85, outer = this._outerShut ??= this.plans.outerShare() > 0.6;
+    const inner = this._ringShut ??= this.plans.share() > 0.85, outer = this._outerShut ??= this.plans.outerShare() > 0.97; // while there are gaps the path search finds them
     if (!inner && !outer) return null;
     const zone = (x, z) => { const m = Math.max(Math.abs(x), Math.abs(z)); return m < SIM.RING ? 0 : m < SIM.OUTER ? (inner || outer ? 1 : 2) : outer ? 2 : 1; };
     const from = zone(h.x, h.z), to = zone(tx, tz);

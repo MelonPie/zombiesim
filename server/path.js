@@ -344,8 +344,11 @@ export function findHumanPath(world, ent, tx, tz) {
     // the whole body has to fit; beside a wall it may lean away from it, but in a
     // gap in the wall line it may not (see cellEval: that way lies no way through)
     const b = columnInfo(world.vctx, gx, gz).b;
+    // The settlers of /longsim only lean in their own gates, which are as narrow as a body:
+    // round the end of a row of barricades it left them hanging on the corner.
+    const lean = !world.sim || world.structures.gates.some((s) => Math.abs(s.x - wx) < 0.6 && Math.abs(s.z - wz) < 1.2);
     const fits = bodyOpenAt(doorless, wx, wz)
-      || (!d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz)
+      || (lean && !d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz)
         && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz)));
     return fits ? { cost, chew: false, crawl: false, standY: fromY } : { cost: Infinity };
   };
