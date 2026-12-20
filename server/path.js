@@ -9,7 +9,7 @@
 // per-node (a node carries the stand height it was reached at) so hills, roofs
 // and dug pits work without a 3D search.
 
-import { structHalf, PLAYER, ZOMBIE, DOOR } from '../shared/constants.js';
+import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR } from '../shared/constants.js';
 import { styledAim } from './moveStyle.js';
 import {
   V,
@@ -50,7 +50,7 @@ const DIRS = [
 ];
 
 // Structure types you can walk through (mirrors World's WALKABLE_STRUCT).
-const WALKABLE_STRUCT = new Set(['torch', 'lamp']);
+const WALKABLE_STRUCT = new Set(['torch', 'lamp', ...Object.keys(STRUCTURES).filter((t) => STRUCTURES[t].walk)]);
 
 // Cheap global counters for the /pathdebug telemetry.
 export const pathStats = { searches: 0, expansions: 0 };
@@ -64,7 +64,7 @@ function chewSeconds(hp) {
 function structureCells(world) {
   const map = new Map();
   for (const s of world.structures.values()) {
-    if (WALKABLE_STRUCT.has(s.type) || (s.type === 'gate' && s.open)) continue;
+    if (WALKABLE_STRUCT.has(s.type) || s.walk || (s.type === 'gate' && s.open)) continue;
     const half = structHalf(s.type);
     const gx0 = Math.floor((s.x - half) / V), gx1 = Math.floor((s.x + half) / V);
     const gz0 = Math.floor((s.z - half) / V), gz1 = Math.floor((s.z + half) / V);
@@ -124,6 +124,8 @@ export function doorwayCells(world) {
 function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
   if (world.treeAt(wx, wz)) return { cost: Infinity }; // zombies can't chew trees
+  // nor squeeze between two of them (the village of /longsim stands in a wood)
+  if (world.sim && (world.treeAt(wx + 0.3, wz) || world.treeAt(wx - 0.3, wz) || world.treeAt(wx, wz + 0.3) || world.treeAt(wx, wz - 0.3))) return { cost: Infinity };
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;
@@ -336,6 +338,7 @@ export function findHumanPath(world, ent, tx, tz) {
     const d = lanes.get(`${gx},${gz}`);
     if (d && !d.open && !d.broken) cost += 1;
     if (gates.some((s) => Math.abs(s.x - wx) < 0.6 && Math.abs(s.z - wz) < 0.6)) cost += 0.5;
+    if (world.sim && world.structures.near(wx, wz).some((s) => s.hurts && Math.abs(s.x - wx) < 0.7 && Math.abs(s.z - wz) < 0.7)) cost += 2; // their own traps
     // the whole body has to fit; beside a wall it may lean away from it, but in a
     // gap in the wall line it may not (see cellEval: that way lies no way through)
     const b = columnInfo(world.vctx, gx, gz).b;

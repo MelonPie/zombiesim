@@ -223,6 +223,17 @@ export const STRUCTURES = {
   lamp: { health: 30 }, // hangs from a ceiling (walk-through: it is overhead)
   floodlight: { health: 80 }, // mast-mounted spot, aimed by its placement rotation
   generator: { health: 120 }, // powers every lamp/floodlight within POWER.RADIUS
+
+  // Only built by the settlers of /longsim (shared/longsimDefs.js). They stand on whole
+  // metres, so neighbours close up without a slit. `opaque` blocks sight, except through
+  // `slit` (metres above the ground); `walk` can be walked over.
+  palisade: { health: 260, half: 0.49, height: 2.3, opaque: true },
+  loophole: { health: 220, half: 0.49, height: 2.3, opaque: true, slit: [1.0, 1.95] },
+  spikes: { health: 100, half: 0.49, walk: true },
+  chest: { health: 120, half: 0.45, height: 0.8 },
+  bed: { health: 80, half: 0.5, walk: true },
+  sapling: { health: 30, half: 0.3, walk: true },
+  idea: { health: 100, half: 0.49, height: 1.1 }, // something they came up with themselves
 };
 
 // The fallen get up again as zombies, in their own clothes (report 4yr4u).

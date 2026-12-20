@@ -9,6 +9,9 @@ import { addToBelt, consumeAmmo, ammoCount, newBelt } from './Survivor.js';
 // bug report waiting to happen.
 const PREFERENCE = ['pistol', 'rifle', 'crossbow', 'bat', 'knife', 'knuckles', 'pickaxe'];
 
+// A melee weapon the settlers invented: better than a knife, behind every gun.
+export function preferWeapon(id) { if (!PREFERENCE.includes(id)) PREFERENCE.splice(PREFERENCE.indexOf('bat'), 0, id); }
+
 // [[itemId, qty]] over belt + inventory.
 export function gearList(h) {
   const all = new Map();
@@ -44,6 +47,7 @@ function unload(h, id) {
 
 const usable = (h, id) => {
   const w = WEAPONS[id];
+  if (!w) return false;
   return w.type !== 'ranged' || (h.mags?.[id] || 0) > 0 || ammoCount(h, w.ammo) > 0;
 };
 

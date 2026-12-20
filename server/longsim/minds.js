@@ -1,0 +1,230 @@
+// Who thinks, when, and what becomes of it. The leader (the larger model) sets goal,
+// focus and jobs; everybody else (the small one) picks their own next job and says why; the
+// zombie leader plans the next attack; a judge decides about wishes. As in HordeBrain no
+// call is ever awaited in a tick. Calls per hour are capped, because this runs for days with
+// nobody watching; without an answer the autopilot goes on.
+
+import { BUILD, CRAFT, SIDES, clockOf, dayOf, isNight } from '../../shared/longsimDefs.js';
+import { ammoCount } from '../Survivor.js';
+import { leaderName } from '../../shared/zombieNames.js';
+import { chat } from '../llm.js';
+import { choices } from './autopilot.js';
+import { shapeIdea, sameIdea } from './ideas.js';
+import {
+  LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, DIARY_SYSTEM,
+  WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
+} from './prompts.js';
+
+export const MIND = {
+  PER_HOUR: 220, // calls, all together
+  LEADER_EVERY: 120, LEADER_SOONEST: 35, // s of simulated time between two decisions
+  MEMBER_GAP: 24, // s of real time between two survivors choosing
+  BATTLE_EVERY: 28,
+  WISH_GAP: 240, WISHES_PER_DAY: 2, // s; at most this many new inventions are judged per day
+  PAUSE: 120, // s without calls after several failures in a row, doubling up to an hour
+};
+const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some' : n <= lots ? 'plenty' : 'a lot');
+
+export class Minds {
+  constructor(sim, { readCfg, ask = chat }) {
+    this.sim = sim; this.readCfg = readCfg; this.ask = ask;
+    this.calls = []; this.fails = 0; this.pauseUntil = 0; this.pause = MIND.PAUSE;
+    this.lead = 12; this.why = 'the settlement was just founded'; this.busy = false;
+    this.waiting = new Set(); this.choosing = false; this.lastChoice = 0;
+    this.battleT = 8; this.wishT = -999; this.wishDay = [0, 0]; this.tokens = 0; this.offline = false; this.total = 0;
+  }
+
+  get perHour() { const from = Date.now() - 3600e3; while (this.calls[0] < from) this.calls.shift(); return this.calls.length; }
+
+  // One question to a model. null when it may not, cannot or does not answer.
+  async _call(role, system, user, { big = false, tokens = 120, timeoutMs = 15000 } = {}) {
+    if (Date.now() < this.pauseUntil || this.perHour >= MIND.PER_HOUR) return null;
+    const cfg = await this.readCfg();
+    if (!cfg.enabled) { this.offline = true; return null; }
+    this.calls.push(Date.now()); this.total++;
+    const r = await this.ask({ ...cfg, think: big ? 'off' : cfg.think, temperature: Math.min(cfg.temperature ?? 0.8, 0.9) }, { system, user, model: big ? cfg.simModel || cfg.leaderModel : cfg.zombieModel, numPredict: tokens, timeoutMs, tag: `longsim-${role}` });
+    if (!r.ok) {
+      if (++this.fails >= 4) {
+        this.pauseUntil = Date.now() + this.pause * 1000;
+        this.sim.log('trouble', `The models do not answer (${String(r.err).slice(0, 90)}). Everybody goes by instinct for ${Math.round(this.pause / 60)} minutes.`);
+        this.pause = Math.min(3600, this.pause * 2); this.fails = 0; this.offline = true;
+      }
+      return null;
+    }
+    this.fails = 0; this.pause = MIND.PAUSE; this.offline = false;
+    return this.sim.over ? null : r.raw;
+  }
+
+  urge(why) { this.why = why; this.lead = Math.min(this.lead, 4); }
+  wantsToChoose(h) { this.waiting.add(h.id); }
+
+  tick(dt) {
+    const sim = this.sim;
+    if (sim.over) return;
+    this.lead -= dt;
+    if (sim.state === 'calm' && this.lead <= 0 && !this.busy && sim.boss()) {
+      if (sim.boss().asleep && this.why === '') { this.lead = 20; return; }
+      this.lead = MIND.LEADER_EVERY; this.busy = true;
+      this._lead().catch(oops).finally(() => { this.busy = false; this.lead = Math.max(this.lead, MIND.LEADER_SOONEST); });
+    }
+    if (sim.state === 'calm' && !this.choosing && this.waiting.size && Date.now() - this.lastChoice > MIND.MEMBER_GAP * 1000) {
+      const id = [...this.waiting][0]; this.waiting.delete(id);
+      const h = sim.world.humans.get(id);
+      if (h && sim.crew().includes(h) && h.job && !h.asleep && !h.todo.length && !h.next) {
+        this.choosing = true; this.lastChoice = Date.now();
+        this._choose(h).catch(oops).finally(() => { this.choosing = false; });
+      }
+    }
+    if (sim.state === 'fight' && (this.battleT -= dt) <= 0) { this.battleT = MIND.BATTLE_EVERY; this._battle().catch(oops); }
+    if (sim.state === 'calm') this.battleT = 8;
+  }
+
+  // ---- what they know ----
+
+  state(h) {
+    return [h.bleeding && 'bleeding', h.hp < h.maxHp * 0.4 ? 'badly wounded' : h.hp < h.maxHp * 0.75 && 'hurt', h.hunger < 25 ? 'starving' : h.hunger < 45 && 'hungry', h.rest < 20 ? 'dead tired' : h.rest < 40 && 'tired'].filter(Boolean).join(', ');
+  }
+  outlook() {
+    const s = this.sim, eta = s.expected();
+    return `DAY ${dayOf(s.t)}, ${clockOf(s.t)}${isNight(s.t) ? ' (night)' : ''}. ${s.state !== 'calm' ? 'AN ATTACK IS GOING ON.' : eta <= 0 ? 'An attack can come any minute.' : eta < 200 ? 'It will be dark soon, then they come.' : s._foughtTonight() ? 'Tonight\'s attack is over.' : 'Probably quiet until dark.'}`;
+  }
+  report() {
+    const s = this.sim, t = s.stock.total(), g = s.gardens(), P = s.plans;
+    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const n = b.containers.filter((c) => !c.searched).length; return `${b.number} ${n === 0 ? 'empty' : n === b.containers.length ? 'untouched' : `${n} unopened`}`; });
+    const last = s.waves.slice(-3).map((w) => `attack ${w.n} from ${w.sides.join('+')} (${w.tactic}, ${w.size} zombies): ${w.result || 'going on'}`);
+    const harmed = [...s.world.structures.values()].filter((x) => x.maxHp && x.hp < x.maxHp * 0.7 && x.type !== 'sapling').length;
+    return [
+      this.outlook(),
+      `PEOPLE: ${s.crew().map((h) => `${h.name} (${h.role}${h.boss ? ', that is you' : ''}; ${s.gunOf(h) || 'no gun'}${s.gunOf(h) ? `, ${ammoCount(h, s.gunOf(h) === 'crossbow' ? 'arrow' : 'bullet')} rounds` : ''}; ${this.state(h) || 'fine'}; ${h.asleep ? 'asleep' : h.job?.label || 'idle'}${h.todo.length ? `, then ${h.todo.map((j) => `${j.do} ${j.what || ''}`.trim()).join(', ')}` : ''})`).join(', ')}`,
+      `STORES: ${Object.entries(t).sort().map(([id, n]) => `${s.nameOf(id).toLowerCase()} ${n}`).join(', ') || 'empty'}. Chests ${Math.round(s.stock.fullness() * 100)}% full.`,
+      `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
+      `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
+      `HOUSES NEARBY: ${houses.join(', ')}.${s.world.droppedItems.size ? ` ${words(s.world.droppedItems.size, 3, 8, 20)} things lie around outside.` : ''}`,
+      last.length ? `LAST ATTACKS: ${last.join(' | ')}` : 'There has been no attack yet. The first one will come tonight.',
+      catalogue([...s.ideas.values()]),
+    ].join('\n');
+  }
+
+  // ---- the leader ----
+
+  async _lead() {
+    const sim = this.sim, boss = sim.boss(), why = this.why, refused = sim.refusals.splice(0);
+    this.why = '';
+    const raw = await this._call('leader', LEADER_SYSTEM, leaderPrompt(boss.name, this.report(), refused, why), { big: true, tokens: 900, timeoutMs: 40000 });
+    const o = raw && parseLeader(raw, sim.crew().map((h) => h.name));
+    if (!o || !sim.boss() || sim.state !== 'calm') { if (raw && !o) sim.log('trouble', 'The leader answered something nobody understood.'); return; }
+    const b = sim.boss();
+    if (o.goal) sim.goal = o.goal;
+    if (o.thinking) sim.plan = o.thinking;
+    if (o.focus.length) sim.focus = o.focus;
+    b.thought = o.thinking;
+    const done = [];
+    for (const [name, role] of Object.entries(o.roles)) { const h = sim.byName(name); if (h && h.role !== role) { h.role = role; done.push(`${name} is now ${role}`); } }
+    const seen = new Set();
+    for (const j of o.jobs) {
+      if (seen.has(j.who)) continue;
+      seen.add(j.who);
+      const no = sim.assign(j.who, j);
+      if (no) sim.refusals.push(no);
+      else done.push(`${j.who}: ${j.do} ${j.what || ''} ${j.where || ''}${j.count > 1 ? ` ×${j.count}` : ''}`.replace(/\s+/g, ' ').trim());
+    }
+    sim.log('decision', o.say || o.goal, b, { thinking: o.thinking, goal: o.goal, focus: o.focus, jobs: done, refused: sim.refusals.slice(-6) });
+    if (o.say) sim.world.events.push({ kind: 'say', id: b.id, text: o.say.slice(0, 70) });
+    if (o.wish) this.wish(b, o.wish);
+  }
+
+  // ---- the others ----
+
+  async _choose(h) {
+    const sim = this.sim, list = choices(sim, h, 5);
+    if (list.length < 2) return;
+    const name = (p) => `${p.spec.do}${p.spec.what ? ` ${sim.nameOf(p.spec.what)}` : ''}${p.spec.who ? ` ${p.spec.who}` : ''}${p.spec.where ? ` (${p.spec.where})` : ''}: ${p.spec.why}`;
+    const raw = await this._call('survivor', MEMBER_SYSTEM, memberPrompt({ name: h.name, trait: h.trait, role: h.role, state: this.state(h), goal: h.boss ? '' : sim.goal, now: this.outlook() }, list.map(name)), { tokens: 90 });
+    const o = raw && parseMember(raw, list.length, h.name);
+    if (!o || !sim.crew().includes(h)) return;
+    h.next = { ...list[o.pick].spec, by: 'choice' };
+    if (o.text) { h.thought = o.text; sim.say(h, o.text, 'choice'); }
+  }
+
+  // At dusk: two of them say what they miss, and the leader writes the diary.
+  council() {
+    const sim = this.sim, crew = sim.crew().filter((h) => !h.asleep);
+    for (const h of crew.sort(() => Math.random() - 0.5).slice(0, 2)) this._fire(h).catch(oops);
+    this._diary().catch(oops);
+  }
+  async _fire(h) {
+    const sim = this.sim, t = sim.waves.at(-1);
+    const raw = await this._call('evening', FIRE_SYSTEM, [`You are ${h.name}, ${h.trait}. Your trade: ${h.role}.${this.state(h) ? ` You feel: ${this.state(h)}.` : ''}`, this.report(), t ? '' : 'You have not been here for long.', 'JSON:'].join('\n'), { tokens: 220 });
+    const o = raw && parseFire(raw, h.name);
+    if (!o) return;
+    if (o.say) { h.thought = o.say; sim.say(h, o.say); }
+    if (o.wish) this.wish(h, o.wish);
+  }
+  async _diary() {
+    const sim = this.sim, b = sim.boss(), day = dayOf(sim.t);
+    const rows = sim.rows.filter((r) => t(r) && ['wave', 'damage', 'death', 'life', 'milestone', 'loot', 'idea', 'health', 'decision'].includes(r.kind)).slice(-45).map((r) => `${r.clock} ${r.who && !r.text.includes(r.who) ? `${r.who}: ` : ''}${r.text}`);
+    function t(r) { return r.day >= day - 1; }
+    if (!b) return;
+    const raw = await this._call('diary', DIARY_SYSTEM, `You are ${b.name}, ${b.trait}. Day ${day}.\nWHAT HAPPENED:\n${rows.join('\n')}`, { tokens: 180 });
+    if (raw) sim.log('diary', raw.replace(/\s+/g, ' ').replace(/[<>]/g, '').trim().slice(0, 500), b);
+  }
+
+  async _battle() {
+    const sim = this.sim, b = sim.boss(), f = sim.fight;
+    if (!b || !f) return;
+    const near = Object.fromEntries(SIDES.map((s) => [s, 0]));
+    for (const z of sim.world.zombies.values()) near[Math.abs(z.z) >= Math.abs(z.x) ? (z.z < 0 ? 'north' : 'south') : z.x > 0 ? 'east' : 'west']++;
+    const raw = await this._call('battle', BATTLE_SYSTEM, [`You are ${b.name}. The attack has been going on for ${Math.round(sim.t - f.t0)} seconds.`,
+      `ZOMBIES: ${SIDES.filter((s) => near[s]).map((s) => `${s} ${near[s]}`).join(', ') || 'none in sight'}; ${sim.inside || 0} of them inside the wall.`,
+      `WALL: ${SIDES.map((s) => { const d = sim.plans.side(s); return `${s} ${d.share >= 1 ? 'closed' : d.share > 0.7 ? 'has holes' : 'open'}`; }).join(', ')}.`,
+      `PEOPLE: ${sim.crew().map((h) => `${h.name} ${this.state(h) || 'fine'}`).join(', ')}.`].join('\n'), { tokens: 60, timeoutMs: 8000 });
+    const o = raw && parseBattle(raw, b.name);
+    if (!o || !sim.fight || !sim.boss()) return;
+    // falling back behind a closed wall would only give it up
+    sim.stance = o.stance === 'house' && sim.plans.share() > 0.97 && !sim.inside ? null : o.stance;
+    if (o.text) sim.say(sim.boss(), o.text, 'order');
+  }
+
+  // ---- the zombie leader ----
+
+  async warlord(next) {
+    const sim = this.sim, name = leaderName(`longsim:${sim.seed}`);
+    const sides = SIDES.map((s) => { const d = sim.plans.side(s); return `${s}: ${d.share >= 1 ? 'closed wall' : d.share > 0.5 ? 'wall with gaps' : d.share > 0 ? 'a few pieces of wall' : 'open ground'}${d.up ? (d.hp > 0.85 ? ', solid' : d.hp > 0.5 ? ', damaged' : ', weak') : ''}, ${d.traps > 8 ? 'many' : d.traps > 2 ? 'some' : d.traps ? 'few' : 'no'} traps${s === 'north' || s === 'south' ? ', a gate' : ''}`; });
+    const past = sim.waves.slice(-5).map((w) => `${w.sides.join('+')} ${w.tactic}: ${/nobody died/.test(w.result) ? 'killed nobody' : 'killed some'}, ${/^.*, 0 parts/.test(w.result) ? 'broke nothing' : 'broke through some wall'}`);
+    const raw = await this._call('warlord', WARLORD_SYSTEM, [`You are ${name}. You lead ${next.size} zombies tonight against ${words(sim.crew().length, 2, 5, 9)} survivors.`, 'THEIR SETTLEMENT:', ...sides, past.length ? `YOUR LAST ATTACKS:\n${past.join('\n')}` : 'This is your first attack.', 'One line:'].join('\n'), { tokens: 90 });
+    const o = raw && parseWarlord(raw);
+    if (o) next.plan = { ...o, name };
+    else next.name = name;
+  }
+
+  // ---- wishes ----
+
+  wish(h, w) {
+    const sim = this.sim, book = sim.book, day = dayOf(sim.t);
+    const known = sim.buildRecipe(w.name) || sim.craftRecipe(w.name) || [...sim.ideas.values()].find((d) => sameIdea(d.name, w.name));
+    if (known || !book) return;
+    const old = book.like(w.name);
+    if (old) { old.asked = (old.asked || 1) + 1; book.onChange(); return; } // judged before: that stands
+    if (this.wishDay[0] !== day) this.wishDay = [day, 0];
+    if (sim.t - this.wishT < MIND.WISH_GAP || this.wishDay[1] >= MIND.WISHES_PER_DAY) return;
+    this.wishT = sim.t; this.wishDay[1]++;
+    sim.log('idea', `${h.name} wishes for: ${w.name}. ${w.purpose}`, h);
+    this._judge(h, w).catch(oops);
+  }
+
+  async judge(w) {
+    const sim = this.sim, have = [...Object.keys(BUILD), ...Object.keys(CRAFT), ...[...sim.ideas.values()].map((d) => d.name)].join(', ');
+    const raw = await this._call('judge', JUDGE_SYSTEM, judgePrompt(w, have), { big: true, tokens: 500, timeoutMs: 40000 });
+    return raw ? parseJudge(raw) : null;
+  }
+  async _judge(h, w) {
+    const sim = this.sim, o = await this.judge(w);
+    if (!o) return;
+    const def = shapeIdea(o, w.name), fits = o.verdict === 'fits' && !!def;
+    if (sim.book.like(w.name)) return;
+    sim.book.add({ name: def?.name || w.name, wish: w, by: h.name, run: sim.id, day: dayOf(sim.t), status: fits ? 'built-in' : 'rejected', verdict: def || o.verdict !== 'fits' ? o.verdict : 'far-fetched', reason: o.reason || (def ? '' : 'nothing in this game it could do'), def });
+    if (fits) { sim.adopt(def); sim.log('idea', `New: ${def.name}. ${def.about}`, h, { cost: def.cost, effect: def.effect, amount: def.num }); }
+    else sim.log('idea', `Noted but not built: ${w.name} (${o.verdict}). ${o.reason}`, h);
+  }
+}
+const oops = (e) => console.warn('[longsim] a thought failed:', e?.message || e);

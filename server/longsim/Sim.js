@@ -1,0 +1,785 @@
+// The long time simulation: a settlement of survivors that lives on the server until it is
+// stopped or everybody is dead. This file is the run itself: time, attacks, hunger and
+// sleep, what got damaged, who does what, the log, saving and restoring. The thinking is in
+// minds.js, the work in jobs.js, what needs doing in autopilot.js.
+
+import {
+  SIM, FOOD, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
+} from '../../shared/longsimDefs.js';
+import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE } from '../../shared/constants.js';
+import { ITEMS, getItem } from '../../shared/items.js';
+import { groundSupportY, parseVkey, BODY_K } from '../../shared/voxel.js';
+import { generateVillageWorld } from '../../shared/worldgen.js';
+import { World } from '../World.js';
+import { spawnZombie } from '../Zombie.js';
+import { makeHuman, addToBelt, ammoCount, newBelt } from '../Survivor.js';
+import { dist, bodyOpenAt } from '../combat.js';
+import { stopWalking } from '../humanNav.js';
+import { Stock, sizeOfAll } from './stock.js';
+import { Plans, sideAt, sideVec } from './plans.js';
+import { makeJob, runJob } from './jobs.js';
+import { pickJob, choices, propose, URGENT } from './autopilot.js';
+import { enlist, sameIdea } from './ideas.js';
+
+const LOG_KEEP = 500;
+const GUNS = ['pistol', 'rifle', 'crossbow'];
+const KIT = [{ pistol: 1, bullet: 48, bat: 1 }, { bat: 1 }, { pistol: 1, bullet: 36 }, { bat: 1 }];
+const START = { wood: 24, nails: 14, cloth: 8, metal: 8, food: 12, seed: 3, bandage: 2, bullet: 30, sapling: 1 };
+const alive = (e) => e && !e.dead && e.hp > 0;
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+const newWorld = (seed) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
+
+export class LongSim {
+  // minds: the models (minds.js) or null; book: IdeaBook; onLog: every log row as it comes
+  constructor({ seed = Math.floor(Math.random() * 1e6), id = `run-${Date.now().toString(36)}`, book = null, onLog = null, saved = null } = {}) {
+    this.id = id; this.seed = saved?.seed ?? seed;
+    this.world = newWorld(this.seed);
+    this.world.sim = this;
+    this.stock = new Stock(this.world);
+    this.plans = new Plans(this.world);
+    this.book = book;
+    this.minds = null;
+    this.onLog = onLog;
+    this.rows = []; this.seq = 0;
+    this.t = 0; // s of simulated time
+    this.wave = 0; this.waves = [];
+    this.state = 'calm'; // calm | alarm | fight
+    this.over = null; // { why, t } once it has ended
+    this.focus = []; this.goal = ''; this.plan = ''; this.stance = null; this.refusals = [];
+    this.lost = new Set(); // ids of wall pieces and traps that were torn down
+    this.holes = []; // voxel keys missing from the home's walls
+    this.avoid = new Map();
+    this.ideas = new Map();
+    this.tallies = {}; this.history = []; this.ids = 1;
+    this.standing = new Map(); this._doors = new Map(); this._lossNotes = new Map();
+    this._slow = 0; this._defend = 0; this._hist = 0; this._idle = 0; this._shut = 0;
+    this._dusk = 0; this._morning = 0;
+    for (const d of book?.active() || []) this.adopt(d);
+    if (saved) this._restore(saved); else this._found();
+  }
+
+  // ---- founding ----
+
+  _found() {
+    const w = this.world;
+    this.add('chest', 4.9, 2, { items: { ...START }, rot: -Math.PI / 2, label: 'building' });
+    this.add('bench', 1.9, -1.4, { rot: Math.PI });
+    for (let i = 0; i < SIM.CREW; i++) {
+      const [name, role, trait] = PEOPLE[i];
+      this.newPerson({ name, role, trait, x: -1.5 + i, z: 1, kit: KIT[i] });
+    }
+    this.crew()[0].boss = true;
+    for (let i = 1; i <= 6; i++) if (Math.random() < 0.45) this._lurker(i);
+    this._schedule();
+    this._snapStanding();
+    this.log('life', `${this.crew().map((h) => h.name).join(', ')} settled in an abandoned house. ${this.crew()[0].name} leads them.`);
+    w.dirty = true;
+  }
+
+  newPerson({ name, role, trait, x, z, kit = {} }) {
+    const h = makeHuman(this.world, { name, x, z, faction: true });
+    Object.assign(h, {
+      role, trait, hunger: 80 + Math.random() * 15, rest: 78 + Math.random() * 18, bleeding: false, asleep: null, cargo: {}, worn: {},
+      job: null, todo: [], kills: 0, came: this.t, thought: '', skill: role, boss: false, next: null,
+    });
+    for (const [id, n] of Object.entries(kit)) addToBelt(h, id, n, getItem(id));
+    this.world.groundEntity(h);
+    return h;
+  }
+
+  // ---- looking things up ----
+
+  crew() { const out = []; for (const h of this.world.humans.values()) if (h.cargo && alive(h)) out.push(h); return out; }
+  byName(name) { const k = String(name || '').trim().toLowerCase(); return this.crew().find((h) => h.name.toLowerCase() === k) || null; }
+  boss() { return this.crew().find((h) => h.boss) || null; }
+  gardens() { return [...this.world.structures.values()].filter((s) => s.type === 'garden'); }
+  countOf(type) { let n = 0; for (const s of this.world.structures.values()) if (s.type === type || s.idea === type) n++; return n; }
+  gunOf(h) { return (h.belt || []).find((s) => s && GUNS.includes(s.id))?.id || null; }
+  nameOf(id) { return this.idea(id)?.name || ITEMS[id]?.name || id; }
+  idea(id) { return this.ideas.get(id) || null; }
+  ideaItems(effect) { return [...this.ideas.values()].filter((d) => d.kind === 'item' && d.effect === effect).map((d) => d.id); }
+  _find(table, what) {
+    const k = String(what || '').toLowerCase().trim().replace(/s$/, '');
+    if (!k) return null;
+    const hit = Object.keys(table).find((id) => id === k || id === `${k}s` || table[id].name.toLowerCase().replace(/s$/, '') === k)
+      || { wall: 'palisade', 'loophole wall': 'loophole', spike: 'spikes', trap: 'spikes', storage: 'chest', box: 'chest', workbench: 'bench', 'strawberry bed': 'garden', field: 'garden', bullet: 'bullet', ammo: 'bullet', ammunition: 'bullet', medicine: 'bandage' }[k];
+    return hit && table[hit] ? { key: hit, ...table[hit] } : null;
+  }
+  _idea(kind, what) {
+    for (const d of this.ideas.values()) if (d.kind === kind && (d.id === what || d.slug === what || sameIdea(d.name, String(what)))) return { key: d.id, like: d.on === 'front' ? null : 'small', ...d, bench: kind === 'item', gives: [d.id, 1] };
+    return null;
+  }
+  buildRecipe(what) { return this._find(BUILD, what) || this._idea('structure', what); }
+  craftRecipe(what) { return this._find(CRAFT, what) || this._idea('item', what); }
+  benchFor(h) {
+    let best = null;
+    for (const s of this.world.structures.values()) if (s.type === 'bench' && (!best || dist(s.x, s.z, h.x, h.z) < dist(best.x, best.z, h.x, h.z))) best = s;
+    return best;
+  }
+  bodyAt(x, z, r = 0.85) { for (const m of [this.world.humans, this.world.zombies]) for (const e of m.values()) if (alive(e) && !e.spectator && Math.abs(e.x - x) < r && Math.abs(e.z - z) < r) return true; return false; }
+  // The strongest standing invention with this effect.
+  best(effect) { let b = 0; for (const s of this.world.structures.values()) if (s.effect === effect) b = Math.max(b, s.num); return b; }
+  worn(h, effect) { let b = 0; for (const [id, v] of Object.entries(h.worn || {})) if (this.idea(id)?.effect === effect) b = Math.max(b, v); return b; }
+  carryOf(h) { return SIM.CARRY + this.worn(h, 'carry'); }
+  foodValue(id) { return (FOOD[id] ?? this.idea(id)?.num ?? 20) * (1 + this.best('cook') / 100); }
+  workTime(h, s, skill) { return +(s / ((h.skill === skill ? 1.3 : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1))).toFixed(2); }
+  craftTime(h, s) { return +(this.workTime(h, s, 'crafter') / (1 + this.best('workshop') / 100)).toFixed(2); }
+
+  // ---- what they know about the enemy ----
+
+  // Seconds until they have to reckon with an attack. They know the pattern, not the plan.
+  expected() {
+    if (this.state !== 'calm') return 0;
+    const p = phaseOf(this.t), from = SIM.NIGHT[0] - 0.01;
+    if (p < from) return (from - p) * SIM.DAY;
+    return this._foughtTonight() ? (1 - p + from) * SIM.DAY : 0;
+  }
+  _foughtTonight() { const l = this.waves.at(-1); return !!l && phaseOf(l.t) >= SIM.NIGHT[0] - 0.02 && this.t - l.t < SIM.DAY * 0.5; }
+  danger() { return this.state !== 'calm'; }
+  threatOf(side) { return this.waves.slice(-4).reduce((n, w, i, a) => n + (w.sides.includes(side) ? 2 + i - a.length * 0.2 : 0), side === 'south' ? 0.2 : side === 'north' ? 0.1 : 0); }
+  worstSide() { return [...SIDES].sort((a, b) => this.threatOf(b) - this.threatOf(a) || this.plans.side(a).share - this.plans.side(b).share)[0]; }
+
+  // At night people only see what is near or lit.
+  tooDark(a, b) {
+    if (!isNight(this.t)) return false;
+    const d = dist(a.x, a.z, b.x, b.z);
+    if (d < SIM.DARK_SIGHT) return false;
+    return !this.lights().some((l) => dist(l.x, l.z, b.x, b.z) < l.r);
+  }
+  lights() {
+    if (!this._lights || this._lightsAt !== this.world.structures.size) {
+      this._lightsAt = this.world.structures.size;
+      this._lights = [...this.world.structures.values()].filter((s) => s.type === 'torch' || s.effect === 'light').map((s) => ({ x: s.x, z: s.z, r: s.type === 'torch' ? 9 : s.num }));
+    }
+    return this._lights;
+  }
+
+  // ---- the log ----
+
+  log(kind, text, who = null, more = null) {
+    const row = { i: ++this.seq, t: Math.round(this.t), day: dayOf(this.t), clock: clockOf(this.t), kind, text, ...(who ? { who: who.name } : {}), ...(more ? { more } : {}) };
+    this.rows.push(row);
+    if (this.rows.length > LOG_KEEP) this.rows.splice(0, this.rows.length - LOG_KEEP);
+    this.onLog?.(row);
+    return row;
+  }
+  tally(k, n = 1) { this.tallies[k] = (this.tallies[k] || 0) + n; }
+  say(h, text, kind = 'talk') {
+    const line = String(text || '').trim();
+    if (!line) return;
+    this.world.events.push({ kind: 'say', id: h.id, text: line.length > 60 ? `${line.slice(0, 58)}…` : line });
+    this.log(kind, line, h);
+  }
+
+  // ---- putting things into the world ----
+
+  add(type, x, z, more = {}) {
+    const id = more.id || `ls${this.ids++}`, hp = more.hp || STRUCTURES[type]?.health || 100;
+    const s = { id, type, x, z, rot: 0, hp, maxHp: hp, buildingId: null, ...more };
+    this.world.structures.set(id, s);
+    this.standing.set(id, { type, x, z, name: this.labelOf(s) });
+    this.world.dirty = true;
+    return s;
+  }
+  labelOf(s) { return (s.idea ? this.idea(s.idea)?.name || s.name : BUILD[s.type]?.name || s.type).toLowerCase(); }
+
+  place(site, h) {
+    const r = this.buildRecipe(site.type), base = { id: site.id || undefined, rot: site.rot || 0 };
+    if (!base.id) delete base.id;
+    let s;
+    if (r.effect) {
+      const low = r.on === 'front';
+      s = this.add('idea', site.x, site.z, { ...base, idea: r.id, name: r.name, look: r.look, effect: r.effect, num: r.num, hp: r.effect === 'barrier' || r.effect === 'decoy' ? r.num : 100,
+        ...(r.effect === 'trap' ? { hurts: r.num, walk: true } : {}), ...(low ? { high: 1 } : {}), ...(r.effect === 'storage' ? { items: {}, room: r.num, label: this.stock.nextLabel() } : {}) });
+      const e = this.book?.find(r.slug) || this.book?.list.find((x) => x.def?.slug === r.slug);
+      if (e) { e.made = (e.made || 0) + 1; this.book.onChange(); }
+    } else {
+      s = this.add(site.type, site.x, site.z, {
+        ...base, ...(site.type === 'spikes' ? { hurts: 5 } : {}), ...(site.type === 'gate' ? { slim: true } : {}),
+        ...(site.type === 'chest' ? { items: {}, label: this.stock.nextLabel() } : {}), ...(site.type === 'garden' ? { sown: false, crop: 0, growth: 0 } : {}),
+      });
+    }
+    this.lost.delete(s.id);
+    this.world.events.push({ kind: 'place', structure: s.type, x: s.x, z: s.z });
+    this.tally('built'); this.tally(`built:${site.type}`);
+    if (h.job && !h.job.noted) { // one line per job, not per piece
+      h.job.noted = true;
+      this.log('build', `${h.name} is ${h.job.label}`, h);
+    }
+    if (site.side && site.row === undefined && this.plans.closed() && !this.ringDone) { this.ringDone = true; this.log('milestone', 'The wall around the settlement is closed.'); }
+  }
+
+  made(what, n, h) {
+    const r = this.craftRecipe(what);
+    this.tally(`made:${what}`, r.gives[1] * n);
+    if (r.effect) { const e = this.book?.list.find((x) => x.def?.slug === r.slug); if (e) { e.made = (e.made || 0) + n; this.book.onChange(); } }
+    this.log('craft', `${h.name} made ${r.gives[1] * n} ${this.nameOf(r.gives[0]).toLowerCase()}`, h);
+  }
+  looted(h, n) {
+    const got = Object.entries(h.cargo).map(([id, q]) => `${q} ${this.nameOf(id).toLowerCase()}`).join(', ');
+    this.log('loot', `${h.name} searched ${n ? `house ${n}` : 'the cupboards at home'}: ${got || 'nothing useful'}`, h);
+  }
+  // Looting puts things into the private inventory; here that is the load on their back.
+  pocket(h) { for (const [id, n] of Object.entries(h.inventory || {})) { h.cargo[id] = (h.cargo[id] || 0) + n; delete h.inventory[id]; } }
+
+  _roll(table, rolls) {
+    const total = table.reduce((n, e) => n + e[3], 0), out = [];
+    for (let i = 0; i < rolls; i++) {
+      let r = Math.random() * total;
+      for (const [id, lo, hi, w] of table) { r -= w; if (r <= 0) { out.push([id, lo + Math.floor(Math.random() * (hi - lo + 1))]); break; } }
+    }
+    return out;
+  }
+  loot(type) { return this._roll(LOOT[type] || LOOT.crate, 2 + (Math.random() < 0.4)); }
+  spill(x, z, items, y = null) {
+    for (const [id, n] of items) {
+      if (!(n > 0) || this.world.droppedItems.size > 160) continue;
+      const px = x + (Math.random() - 0.5) * 0.8, pz = z + (Math.random() - 0.5) * 0.8, key = `ld${this.ids++}`;
+      this.world.droppedItems.set(key, { id: key, itemId: id, qty: n, x: +px.toFixed(2), y: +((y ?? groundSupportY(this.world.vctx, px, pz)) + 0.3).toFixed(2), z: +pz.toFixed(2) });
+    }
+  }
+  drops(z) {
+    this.tally('kills');
+    if (Math.random() < SIM.DROP) this.spill(z.x, z.z, this._roll(DROPS, 1), z.y);
+  }
+
+  bite(h, z) {
+    if (!h.cargo) return;
+    const a = this.worn(h, 'armor');
+    if (a) h.hp = Math.min(h.maxHp, h.hp + (ZOMBIE.ATTACK_DAMAGE * a) / 100);
+    if (h.asleep) this.wake(h);
+    if (!h.bleeding && Math.random() < SIM.BITE_BLEEDS * (1 - a / 100)) { h.bleeding = true; this.log('health', `${h.name} was bitten and is bleeding`, h); }
+  }
+
+  tickGarden(s, dt) {
+    if (!s.sown || (s.crop || 0) >= CROP.STAGES - 1) return;
+    s.growth = (s.growth || 0) + dt * (1 + this.best('water') / 100);
+    const stage = Math.min(CROP.STAGES - 1, Math.floor(s.growth / (SIM.GROW / (CROP.STAGES - 1))));
+    if (stage !== s.crop) { s.crop = stage; this.world.dirty = true; }
+  }
+
+  // ---- inventions ----
+  adopt(def) { this.ideas.set(def.id, def); enlist(def); }
+  // Taken back by whoever watches: gone from the recipes, and what stood is torn down with
+  // half the material returned.
+  revoke(slug) {
+    const d = [...this.ideas.values()].find((x) => x.slug === slug);
+    if (!d) return 0;
+    this.ideas.delete(d.id);
+    let n = 0;
+    for (const s of [...this.world.structures.values()]) if (s.idea === d.id) {
+      this.world.structures.delete(s.id); this.standing.delete(s.id); this.lost.delete(s.id); n++;
+      for (const [id, q] of Object.entries(d.cost)) { const c = this.stock.chestFor(id); if (c) this.stock.put(c, id, Math.ceil(q / 2)); }
+      for (const [id, q] of Object.entries(s.items || {})) { const c = this.stock.chestFor(id); if (c) this.stock.put(c, id, q); }
+    }
+    for (const c of this.stock.chests()) delete c.items[d.id];
+    for (const h of this.crew()) {
+      delete h.worn[d.id]; delete h.cargo[d.id];
+      h.belt = h.belt.map((s) => (s?.id === d.id ? null : s));
+      h.lookIn = 0;
+      if (h.job?.what === d.id) this.drop(h);
+    }
+    this.world.dirty = true;
+    this.log('idea', `"${d.name}" was taken back by the watcher${n ? `; ${many(n, 'piece')} torn down` : ''}`);
+    return n;
+  }
+
+  // ---- work ----
+
+  // What somebody should still take out of the stores before a fight.
+  gearFor(h) {
+    const want = [], st = this.stock, gun = this.gunOf(h), has = (id) => ammoCount(h, id) + (id === 'bullet' ? (h.mags?.pistol || 0) + (h.mags?.rifle || 0) : 0);
+    if (!gun) { const g = GUNS.find((id) => st.count(id) > 0 && st.count(WEAPONS[id].ammo) + has(WEAPONS[id].ammo) >= 5); if (g) { want.push([g, 1], [WEAPONS[g].ammo, Math.min(36, st.count(WEAPONS[g].ammo))]); } }
+    if (!(h.belt || []).some((s) => s && WEAPONS[s.id]?.type === 'melee')) { const m = [...this.ideaItems('weapon'), 'bat', 'knife', 'knuckles'].find((id) => st.count(id) > 0); if (m) want.push([m, 1]); }
+    if (gun) {
+      const a = WEAPONS[gun].ammo, gunners = this.crew().filter((o) => WEAPONS[this.gunOf(o)]?.ammo === a).length || 1, fair = Math.min(60, Math.floor(st.count(a) / gunners) + has(a));
+      if (has(a) < Math.min(26, fair)) { const n = Math.min(st.count(a), fair - has(a)); if (n >= 4) want.push([a, n]); }
+    }
+    if (has('bandage') < 1 && st.count('bandage') > 1) want.push(['bandage', 1]);
+    for (const d of this.ideas.values()) if (['carry', 'tool', 'armor'].includes(d.effect) && !h.worn[d.id] && st.count(d.id) > 0) want.push([d.id, 1]);
+    return want;
+  }
+
+  give(h, job) {
+    this.drop(h);
+    h.job = job;
+    h.order = { type: 'job', x: h.x, z: h.z };
+    h.idleFor = 0;
+  }
+  drop(h) {
+    if (h.asleep) this.wake(h);
+    h.job = null;
+    if (h.order?.type === 'job') h.order = null;
+    stopWalking(h);
+    this.world.searches.delete(h.id);
+    this.pocket(h);
+  }
+  // Called from survivorAI for everybody whose order is `job`.
+  work(h, dt) { if (h.job) runJob(this, h, dt); else h.order = null; }
+  jobDone(h) { this.tally('jobs'); h.last = h.job.label; this.drop(h); }
+  jobFailed(h, why) {
+    const j = h.job, key = j.what ? `${j.do}:${j.what}` : j.do;
+    this.avoid.set(`${h.id}:${key}`, this.t + 60);
+    this.tally('failed'); this.tally(`failed:${j.do}: ${why}`);
+    if (j.by === 'leader') { this.refusals.push(`${h.name} could not finish ${j.label}: ${why}`); this.log('trouble', `${h.name} gave up ${j.label}: ${why}`, h); }
+    this.drop(h);
+  }
+
+  sleep(h, where) {
+    if (h.asleep) return;
+    h.asleep = where;
+    const bed = this.world.structures.get(where);
+    h.bedTop = bed ? 0.42 : 0;
+    if (bed) { h.x = bed.x; h.z = bed.z; h.yaw = bed.rot || 0; }
+    stopWalking(h);
+  }
+  wake(h) { h.asleep = null; h.bedTop = 0; }
+
+  // An order from the leader: goes to the front of somebody's list. Returns why not.
+  assign(name, spec) {
+    const h = this.byName(name);
+    if (!h) return `there is no ${name} here`;
+    if (h.todo.length >= 3) return `${h.name} has enough to do`;
+    const r = makeJob(this, h, spec);
+    if (r.no) return `${h.name}: ${r.no}`;
+    h.todo.push({ ...spec, by: 'leader' });
+    return null;
+  }
+
+  _nextJob(h) {
+    const top = propose(this, h)[0];
+    const urgent = top && top.score >= URGENT ? pickJob(this, h, { min: URGENT }) : null;
+    if (urgent) { this.give(h, urgent.job); return; }
+    while (h.todo.length) { // what the leader asked for
+      const spec = h.todo.shift(), r = makeJob(this, h, spec);
+      if (r.job && (!r.job.out || this._mayLeave(spec))) { this.give(h, r.job); return; }
+      this.refusals.push(`${h.name}, ${spec.do} ${spec.what || spec.where || ''}: ${r.no || 'too dangerous to go out now'}`);
+    }
+    if (h.next) { // their own choice, made while they were busy
+      const spec = h.next; h.next = null;
+      const r = makeJob(this, h, spec);
+      if (r.job && (!r.job.out || this._mayLeave(spec))) { this.give(h, r.job); this.minds?.wantsToChoose(h); return; }
+    }
+    const best = pickJob(this, h);
+    if (best) this.give(h, best.job);
+    this.minds?.wantsToChoose(h);
+  }
+  // Nobody goes looting into an attack, whatever the leader says.
+  _mayLeave(spec) { return this.state === 'calm' && this.expected() > (/loot|search|expedition/.test(spec.do) ? 95 : 40) && !(isNight(this.t) && /loot|search|expedition|chop/.test(spec.do)); }
+
+  // ---- attacks ----
+
+  _schedule() {
+    const today = Math.floor(this.t / SIM.DAY + SIM.START), at = (d, p) => (d + p - SIM.START) * SIM.DAY, night = (d) => at(d, SIM.NIGHT[0] + Math.random() * (SIM.NIGHT[1] - SIM.NIGHT[0]));
+    let t = this.wave === 0 ? at(0, SIM.FIRST) : night(today);
+    if (t < this.t + SIM.DAY * 0.3) t = night(today + 1);
+    const noon = at(dayOf(t) - 1, 0.42 + Math.random() * 0.2);
+    if (dayOf(t) >= SIM.DAY_ATTACK_FROM && noon > this.t + SIM.DAY * 0.25 && Math.random() < SIM.DAY_ATTACK) t = noon;
+    this.next = { t, size: 0, plan: null };
+  }
+
+  sizeOf(wave) {
+    const people = Math.max(1, this.crew().length);
+    return Math.round(Math.min(SIM.MAX, (SIM.SIZE + SIM.PER_WAVE * (wave - 1)) * Math.min(1.5, Math.max(0.6, (people / 4) ** 0.6))));
+  }
+  // What the zombie leader comes up with when no model answers.
+  instinct() {
+    const weak = [...SIDES].sort((a, b) => { const p = this.plans.side(a), q = this.plans.side(b); return p.share + p.hp * 0.5 + p.traps * 0.03 - q.share - q.hp * 0.5 - q.traps * 0.03; });
+    const r = Math.random();
+    return { side: r < 0.5 ? weak[0] : pick(SIDES), tactic: this.wave < 2 ? 'rush' : pick(['rush', 'breach', 'breach', 'swarm', 'split']), text: pick(['They smell of fear. Go.', 'Eat the wall, then eat them.', 'All together. No stopping.', 'Their fire is small. We are many.']), offline: true };
+  }
+
+  _warnTime() { return (this.crew().some((h) => h.job?.watch && !h.asleep) ? SIM.WARN_WATCH : SIM.WARN) + this.best('alarm'); }
+
+  _alarm() {
+    this.state = 'alarm';
+    const watch = this.crew().find((h) => h.job?.watch);
+    this.log('alarm', watch ? `${watch.name} saw them first: zombies are coming!` : 'Noises in the dark: zombies are coming!', watch);
+    if (watch) this.world.events.push({ kind: 'say', id: watch.id, text: 'They are coming!' });
+    for (const h of this.crew()) { this.drop(h); h.todo = []; h.next = null; }
+    this.stance = null; this._defend = 0;
+  }
+
+  _startWave() {
+    this.wave++;
+    this.state = 'fight';
+    const plan = this.next.plan || this.instinct(), size = this.next.size || this.sizeOf(this.wave);
+    const opposite = { north: 'south', south: 'north', east: 'west', west: 'east' };
+    const sides = plan.tactic === 'split' ? [plan.side, plan.second && plan.second !== plan.side ? plan.second : opposite[plan.side]] : plan.tactic === 'surround' ? SIDES : [plan.side];
+    this.fight = { t0: this.t, n: size, left: size, spawnT: 0, plan, sides, gone: false, hp0: 0, deaths: 0, broke: 0, shots: this._rounds() };
+    this.waves.push({ n: this.wave, t: this.t, size, sides, tactic: plan.tactic, text: plan.text, result: '' });
+    if (this.waves.length > 60) this.waves.shift();
+    this.log('wave', `Attack ${this.wave}: ${many(size, 'zombie')} from the ${sides.join(' and the ')} (${plan.tactic}). ${plan.name || 'Their leader'}: "${plan.text}"`);
+    this._schedule();
+  }
+  _rounds() { return this.stock.count('bullet') + this.crew().reduce((n, h) => n + ammoCount(h, 'bullet') + (h.mags?.pistol || 0) + (h.mags?.rifle || 0), 0); }
+
+  _spawn() {
+    const f = this.fight, side = f.sides[(f.n - f.left) % f.sides.length], v = sideVec(side), w = this.world;
+    for (let i = 0; i < 12; i++) {
+      const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = SIM.SPAWN_R + Math.random() * 5, x = Math.sin(a) * r, z = Math.cos(a) * r;
+      if (!bodyOpenAt(w, x, z)) continue;
+      const m = spawnZombie(w, null, x, z);
+      Object.assign(m, { relentless: true, wave: this.wave, zside: side, move: pick(['straight', 'straight', 'zigzag', 'spread']) });
+      w.groundEntity(m);
+      this._order(m);
+      break;
+    }
+    f.left--;
+  }
+
+  // Sends a zombie where its leader wants it: to a piece of wall to chew, or a place to gather.
+  _order(z) {
+    const f = this.fight, v = sideVec(z.zside), t = f.plan.tactic, w = this.world;
+    if (t === 'swarm' && !f.gone) {
+      z.order = { x: v.x * 33, z: v.z * 33, hold: true };
+    } else {
+      const decoy = !z.fooled && [...w.structures.values()].find((s) => s.effect === 'decoy');
+      let s = null;
+      if (decoy && Math.random() < 0.4) { z.fooled = true; const d = Math.hypot(decoy.x, decoy.z) || 1; s = { x: decoy.x, z: decoy.z, v: { x: decoy.x / d, z: decoy.z / d } }; }
+      else {
+        const spots = this.plans.slots.filter((q) => q.side === z.zside && Math.abs(q.i) < 9), gate = t === 'rush' && spots.find((q) => q.kind === 'gate');
+        const target = (f.target ||= {});
+        const q = gate || (t === 'breach' ? (target[z.zside] ||= this.plans.weakest(z.zside)) : spots[Math.floor(Math.random() * spots.length)]);
+        if (q && this.plans.at(q)) s = { x: q.x, z: q.z, v };
+      }
+      if (!s) { z.order = null; return; } // nothing stands there: straight at them
+      z.order = { x: s.x + s.v.x * 1.25, z: s.z + s.v.z * 1.25, chew: { x: s.x, z: s.z }, through: { x: s.x - s.v.x * 1.6, z: s.z - s.v.z * 1.6 } };
+    }
+    z.orderDone = false; z.orderBest = Infinity; z.orderSince = undefined;
+    z.orderUntil = w.time + 60;
+    z.obey = 0.8 + Math.random() * 0.2;
+  }
+
+  _tickWave(dt) {
+    const f = this.fight, w = this.world;
+    const mine = [...w.zombies.values()].filter((z) => z.relentless && alive(z));
+    for (const z of mine) if (z.order?.chew && bodyOpenAt(w, z.order.chew.x, z.order.chew.z)) z.order.chew = null; // bitten through: now walk
+    if (f.left > 0 && mine.length < SIM.ALIVE && (f.spawnT -= dt) <= 0) { f.spawnT = 0.7; this._spawn(); }
+    if (f.plan.tactic === 'swarm' && !f.gone) {
+      const there = mine.filter((z) => z.order?.hold && dist(z.x, z.z, z.order.x, z.order.z) < 7).length;
+      if ((f.left <= 0 && there >= mine.length * 0.7) || this.t - f.t0 > 55) { f.gone = true; for (const z of mine) if (z.order?.hold || !z.order) this._order(z); }
+    }
+    const late = this.t - f.t0 > SIM.LIMIT;
+    if (late) for (const z of mine) if (!this.crew().some((h) => dist(h.x, h.z, z.x, z.z) < 18)) w.zombies.delete(z.id); // they wander off
+    if (this.t - f.t0 > SIM.LIMIT * 2) for (const z of mine) w.zombies.delete(z.id);
+    if (f.left <= 0 && !mine.length) this._endWave();
+  }
+
+  _endWave() {
+    const f = this.fight, rec = this.waves.at(-1), used = Math.max(0, f.shots - this._rounds());
+    const sides = f.broke ? `They tore down ${many(f.broke, 'part')} of the defences.` : 'The walls held.';
+    rec.result = `${f.deaths ? `${many(f.deaths, 'survivor')} killed` : 'nobody died'}, ${many(f.broke, 'part')} of the defences broken, ${used} rounds used, ${Math.round(this.t - f.t0)} s`;
+    this.log('wave', `Attack ${this.wave} is over after ${Math.round(this.t - f.t0)} s. ${sides} ${f.deaths ? `${many(f.deaths, 'survivor')} died.` : 'Everybody is alive.'} ${used} rounds used.`);
+    this.state = 'calm'; this.fight = null; this.stance = null;
+    for (const h of this.crew()) if (h.order?.type === 'post' || h.order?.hunt) h.order = null;
+    this._newcomer();
+    this.minds?.urge('the attack is over');
+  }
+
+  // Where everybody stands while it lasts. Guns go where the zombies are, in proportion;
+  // without a gun they wait behind them; whoever is badly hurt goes indoors.
+  _defence() {
+    const w = this.world, count = Object.fromEntries(SIDES.map((s) => [s, 0]));
+    let inside = 0;
+    for (const z of w.zombies.values()) {
+      if (!alive(z) || Math.max(Math.abs(z.x), Math.abs(z.z)) > 48) continue;
+      const deep = Math.max(Math.abs(z.x), Math.abs(z.z)) < SIM.RING - 0.6;
+      if (deep) inside++;
+      count[sideAt(z.x, z.z)] += deep ? 2 : 1;
+    }
+    if (!SIDES.some((s) => count[s])) for (const s of this.fight?.sides || [this.worstSide()]) count[s] = 1;
+    const crew = this.crew(), walled = this.plans.share() > 0.9, guns = [], rest = [];
+    const house = this.stance === 'house' || (!this.stance && (!walled || inside > crew.length * 1.2));
+    const busiest = [...SIDES].sort((a, b) => count[b] - count[a]);
+    const load = Object.fromEntries(SIDES.map((s) => [s, 0])), taken = new Set();
+    crew.forEach((h, i) => {
+      if (h.asleep) this.wake(h);
+      if (h.job && ['bandage', 'gear', 'treat'].includes(h.job.do)) return; // let them finish
+      const gun = this.gunOf(h), loaded = gun && ammoCount(h, WEAPONS[gun].ammo) + (h.mags?.[gun] || 0) > 0;
+      const near = [...w.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 5);
+      if (!near && h.bleeding) { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); return; } }
+      if (!near && h.hp < h.maxHp * 0.4) { const r = makeJob(this, h, { do: 'treat' }); if (r.job) { this.give(h, r.job); return; } }
+      if (!near && (!loaded || ammoCount(h, WEAPONS[gun].ammo) < 5)) {
+        const ammo = gun ? this.stock.count(WEAPONS[gun].ammo) : 0, r = ammo >= 4 || !gun ? makeJob(this, h, { do: 'gear' }) : {};
+        if (r.job) { this.give(h, r.job); return; }
+      }
+      if (h.hp < h.maxHp * 0.3) { this._post(h, this.plans.shelter(i), 'shelter'); return; }
+      (loaded ? guns : rest).push(h);
+    });
+    const share = (side) => (count[side] + 0.01) / (load[side] + 1);
+    // whoever is on a side that still needs them stays there
+    const places = (side) => this.plans.posts(side).filter((p) => (house ? p.at === 'house' : true));
+    const windows = (side) => { const was = this.plans.closed; if (!house) return places(side); const keep = this.plans.side; this.plans.closed = () => false; this.plans.side = () => ({ share: 0 }); const l = this.plans.posts(side); this.plans.closed = was; this.plans.side = keep; return l; };
+    for (const h of guns.sort((a, b) => (b.postSide ? 1 : 0) - (a.postSide ? 1 : 0))) {
+      let side = SIDES.reduce((b, s) => (share(s) * (s === h.postSide ? 1.5 : 1) > share(b) * (b === h.postSide ? 1.5 : 1) ? s : b), busiest[0]);
+      load[side]++;
+      const list = windows(side), spot = list.find((p) => !taken.has(`${p.x},${p.z}`)) || list[0] || this.plans.shelter(0);
+      taken.add(`${spot.x},${spot.z}`);
+      this._post(h, spot, side);
+    }
+    rest.forEach((h, i) => {
+      const side = busiest[0], v = sideVec(side);
+      if (house || !walled) { const p = this.plans.shelter(i); this._post(h, { ...p, face: { x: v.x * 40, z: v.z * 40 } }, side); return; }
+      this._post(h, { x: v.x * (SIM.RING - 3) + -v.z * (i * 2 - rest.length + 1), z: v.z * (SIM.RING - 3) + v.x * (i * 2 - rest.length + 1), face: { x: v.x * 40, z: v.z * 40 } }, side);
+    });
+    this.inside = inside;
+    // only a few left and they do not come: two of the armed ones go and get them
+    const f = this.fight;
+    if (f && !f.left && this.t - f.t0 > 75) {
+      const last = [...w.zombies.values()].filter((z) => z.relentless && alive(z));
+      if (last.length <= 3) for (const h of guns.filter((g) => g.hp > g.maxHp * 0.6).slice(0, 2)) {
+        const z = last.sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+        if (z) h.order = { type: 'stay', x: z.x, z: z.z, hunt: true };
+      }
+    }
+  }
+  _post(h, p, side) {
+    h.postSide = side;
+    if (h.order?.type === 'post' && Math.abs(h.order.x - p.x) < 0.1 && Math.abs(h.order.z - p.z) < 0.1) return;
+    if (h.job) this.drop(h);
+    h.order = { type: 'post', post: side, x: p.x, z: p.z, face: p.face };
+  }
+
+  // ---- people coming and going ----
+
+  _newcomer() {
+    const crew = this.crew(), since = this.wave - (this.lastNewcomer || 0);
+    if (crew.length >= SIM.CREW_MAX || since < (crew.length < SIM.CREW ? SIM.NEWCOMER_SHORT : SIM.NEWCOMER)) return;
+    const t = this.stock.total(), meals = (t.food || 0) + (t.strawberry || 0) * 0.4;
+    if (crew.length >= SIM.CREW && meals < crew.length * 1.5) { this.log('life', 'A stranger came by, but there is not enough food for another mouth.'); this.lastNewcomer = this.wave - 3; return; }
+    const used = new Set([...crew.map((h) => h.name), ...(this.names || [])]), who = PEOPLE.filter((p) => !used.has(p[0]));
+    const [name, role, trait] = who.length ? pick(who) : [`Stranger ${this.wave}`, pick(ROLES), 'came from far away'];
+    const a = Math.random() * Math.PI * 2;
+    let x = Math.sin(a) * 47, z = Math.cos(a) * 47;
+    for (let i = 0; i < 20 && this.world.isSolid(x, z); i++) { x += 0.7; z += 0.4; }
+    const h = this.newPerson({ name, role, trait, x, z, kit: pick([{ bat: 1 }, { knife: 1, bandage: 1 }, { pistol: 1, bullet: 12 }, { crossbow: 1, arrow: 12 }]) });
+    h.hunger = 40; h.rest = 50;
+    (this.names ||= []).push(name);
+    this.lastNewcomer = this.wave;
+    this.log('life', `${name} (${trait}) came out of the woods and joins the settlement.`, h);
+    const boss = this.boss();
+    if (boss) this.world.events.push({ kind: 'say', id: boss.id, text: `Welcome, ${name}!` });
+    this.minds?.urge(`${name} joined`);
+  }
+
+  _buryDead() {
+    for (const h of this.world.deadHumans || []) {
+      this.world.humans.delete(h.id);
+      if (!h.cargo) continue;
+      this.pocket(h);
+      const bag = { ...h.cargo };
+      for (const s of h.belt || []) if (s) bag[s.id] = (bag[s.id] || 0) + s.qty;
+      for (const [id, n] of Object.entries(h.mags || {})) if (n && WEAPONS[id]) bag[WEAPONS[id].ammo] = (bag[WEAPONS[id].ammo] || 0) + n;
+      this.spill(h.x, h.z, Object.entries(bag), h.y);
+      if (this.fight) this.fight.deaths++;
+      const how = h.hunger <= 0 ? 'starved' : h.bleeding ? 'bled to death' : 'was killed';
+      this.log('death', `${h.name} ${how} on day ${dayOf(this.t)} after ${((this.t - h.came) / SIM.DAY).toFixed(1)} days and ${many(h.kills, 'kill')}.`, h);
+      this.dead = [...(this.dead || []), { name: h.name, day: dayOf(this.t), how, days: +((this.t - h.came) / SIM.DAY).toFixed(1) }].slice(-40);
+      const left = this.crew();
+      if (h.boss && left.length) {
+        const heir = left.sort((a, b) => a.came - b.came || b.kills - a.kills)[0];
+        heir.boss = true;
+        this.log('life', `${heir.name} takes over as leader.`, heir);
+      }
+      this.minds?.urge(`${h.name} died`);
+    }
+    this.world.deadHumans = [];
+    if (!this.crew().length && !this.over) this.end('everybody is dead');
+  }
+
+  end(why) {
+    this.over = { why, t: this.t };
+    this.log('end', `The run is over: ${why}. ${dayOf(this.t)} days, ${this.wave} attacks, ${this.tallies.kills || 0} zombies killed.`);
+  }
+
+  // ---- what was torn down ----
+
+  _snapStanding() { for (const s of this.world.structures.values()) if (!this.standing.has(s.id)) this.standing.set(s.id, { type: s.type, x: s.x, z: s.z, name: this.labelOf(s) }); }
+  _damage() {
+    const w = this.world, gone = new Map();
+    for (const [id, s] of this.standing) {
+      const now = w.structures.get(id);
+      if (now) { if (now.items) s.items = now.items; continue; }
+      this.standing.delete(id);
+      const side = /^(ring|front):/.test(id) ? id.split(':')[1] : sideAt(s.x, s.z);
+      if (id.startsWith('ring:')) { this.lost.add(id); this.ringDone = false; }
+      if (this.fight) this.fight.broke++;
+      if (s.items && Object.keys(s.items).length) this.spill(s.x, s.z, Object.entries(s.items));
+      const k = `${s.name}|${side}`;
+      gone.set(k, (gone.get(k) || 0) + 1);
+    }
+    for (const [k, n] of gone) { const [name, side] = k.split('|'); this._note(`${side}:${name}`, n, (m) => `Zombies destroyed ${m} ${name}${m > 1 && !name.endsWith('s') ? 's' : ''} on the ${side} side`); }
+    for (const d of w.doors.values()) {
+      if (d.buildingId !== 'ls-home') continue;
+      if (d.broken && !this._doors.get(d.id)) { this.log('damage', `Zombies broke the ${d.side > 0 ? 'south' : 'north'} door of the house`); if (this.fight) this.fight.broke++; }
+      this._doors.set(d.id, d.broken);
+    }
+    if (w.destroyed.size !== this._destroyed) {
+      this._destroyed = w.destroyed.size;
+      const v = w.buildings['ls-home'].vox, before = this.holes.length;
+      this.holes = [...w.destroyed].filter((k) => { const [x, y, z] = parseVkey(k); return x >= v.gx0 && x < v.gx0 + v.nx && z >= v.gz0 && z < v.gz0 + v.nz && y > v.baseVy && y <= v.baseVy + BODY_K + 2; });
+      if (this.holes.length > before && !before) this.log('damage', 'Zombies chewed a hole into the house wall');
+    }
+    for (const [k, n] of this._lossNotes) if (this.t - n.t > 6) { this._lossNotes.delete(k); this.log('damage', n.text(n.n)); }
+  }
+  // The same damage within a few seconds is one line.
+  _note(key, n, text) { const o = this._lossNotes.get(key); if (o) { o.n += n; o.text = text; } else this._lossNotes.set(key, { n, t: this.t, text }); }
+
+  // ---- bodies and things, once a second ----
+
+  _needs(dt) {
+    const w = this.world, heal = this.best('heal'), soft = 1 + this.best('comfort') / 100;
+    for (const h of this.crew()) {
+      h.hunger = Math.max(0, h.hunger - SIM.HUNGER * dt * (h.asleep ? 0.6 : 1));
+      if (h.asleep) {
+        h.rest = Math.min(100, h.rest + (h.asleep === 'floor' ? SIM.SLEEP_FLOOR : SIM.SLEEP * soft) * dt);
+        if (h.rest >= 99 || (h.rest > 70 && h.hunger < 25) || h.bleeding || [...w.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 7)) { this.wake(h); if (h.job) this.jobDone(h); }
+      } else h.rest = Math.max(0, h.rest - SIM.TIRED * dt);
+      // worn out or starving: less health, worse aim
+      const top = 100 - (h.rest < 8 ? 40 : h.rest < 25 ? 20 : 0) - (h.hunger < 20 ? 20 : 0);
+      if (h.maxHp !== top) { h.maxHp = top; h.hp = Math.min(h.hp, top); }
+      h.shaky = h.rest < 8 ? 2.8 : h.rest < 25 ? 1.9 : h.hunger < 20 ? 1.4 : 1;
+      if (h.bleeding) { h.hp -= SIM.BLEED * dt; h.lastDamage = w.time; }
+      else if (h.hunger <= 0) h.hp -= SIM.STARVE * dt;
+      else if (h.hunger > 30 && w.time - h.lastDamage > 8 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + (SIM.HEAL * (h.asleep ? 2.2 : 1) + heal) * dt);
+      if (h.hp < 0) h.hp = 0;
+      for (const [k, at, line] of [['hunger', 20, 'is starving'], ['rest', 12, 'can barely stay awake']]) {
+        if (h[k] < at && !h[`warn_${k}`]) { h[`warn_${k}`] = true; this.log('health', `${h.name} ${line}`, h); }
+        else if (h[k] > at + 25) h[`warn_${k}`] = false;
+      }
+    }
+  }
+
+  _things(dt) {
+    const w = this.world;
+    for (const s of [...w.structures.values()]) {
+      if (s.hurts) {
+        for (const z of w.zombies.values()) {
+          if (!alive(z) || Math.abs(z.x - s.x) > 0.75 || Math.abs(z.z - s.z) > 0.75) continue;
+          z.hp -= s.hurts * dt; z.lastDamage = w.time;
+          s.hp -= 5 * dt;
+        }
+        if (s.hp <= 0) { w.structures.delete(s.id); this.standing.delete(s.id); w.dirty = true; this._note(`worn:${s.id.split(':')[1]}`, 1, (n) => `${many(n, 'trap')} on the ${s.id.split(':')[1] || ''} side worn out by zombies`); }
+      } else if (s.type === 'sapling') {
+        const age = (this.t - s.born) / SIM.TREE_GROW, stage = 1 + Math.min(3, Math.floor(age * 4));
+        if (age >= 1 && !this.bodyAt(s.x, s.z, 0.8)) { w.structures.delete(s.id); this.standing.delete(s.id); w.plantTree({ id: `p${this.ids++}`, x: s.x, z: s.z, scale: +(0.7 + Math.random() * 0.35).toFixed(2) }); this.tally('grown'); }
+        else if (stage !== s.stage) { s.stage = stage; w.dirty = true; }
+      }
+    }
+    // doors and gates nobody is using are shut: an open gate is no gate
+    if ((this._shut += dt) >= 2) {
+      this._shut = 0;
+      const near = (d) => [...w.humans.values(), ...w.zombies.values()].some((e) => alive(e) && !e.spectator && dist(e.x, e.z, d.x, d.z) < 2.2);
+      for (const g of w.structures.gates) if (g.open && !near(g)) w.toggleGate(g);
+      for (const d of w.doors.values()) if (d.buildingId === 'ls-home' && d.open && !d.broken && !near(d)) { d.open = false; w.dirty = true; }
+    }
+  }
+
+  _lurker(n) {
+    const b = Object.values(this.world.buildings).find((x) => x.number === n), z = spawnZombie(this.world, b.id, b.pos.x, b.pos.z);
+    this.world.groundEntity(z);
+  }
+  _dayTurns() {
+    const d = dayOf(this.t), p = phaseOf(this.t);
+    if (p > SIM.DAWN && this._morning !== d) {
+      const first = !this._morning; this._morning = d;
+      if (!first) {
+        const empty = Object.values(this.world.buildings).filter((b) => b.number).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
+        const houses = new Set();
+        for (let i = 0; i < SIM.REFILL + Math.floor(this.crew().length / 4) && empty.length; i++) { const [b, c] = empty.splice(Math.floor(Math.random() * empty.length), 1)[0]; c.searched = false; this.world.containerItems.delete(c.id); houses.add(b.number); }
+        for (const n of houses) if (Math.random() < 0.35) this._lurker(n);
+        this.world.dirty = true;
+        const t = this.stock.total();
+        this.log('day', `Day ${d} begins. ${many(this.crew().length, 'survivor')}, ${t.food || 0} food, ${t.strawberry || 0} strawberries, ${this._rounds()} bullets, wall ${Math.round(this.plans.share() * 100)}%.${houses.size ? ` Somebody passed through house ${[...houses].join(' and ')} at night and left things behind.` : ''}`);
+      }
+    }
+    if (p > SIM.DUSK && this._dusk !== d) { this._dusk = d; this.minds?.council(); }
+  }
+
+  // ---- one step ----
+
+  step(dt) {
+    if (this.over) return;
+    const w = this.world;
+    this.t += dt;
+    w.tick(dt);
+    for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
+    this._buryDead();
+    if (this.over) return;
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._needs(s); this._things(s); this._damage(); this._dayTurns(); }
+    if (!this.next.asked && this.t > this.next.t - 50) {
+      this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
+      this.minds?.warlord(this.next);
+    }
+    if (this.state === 'calm' && this.t > this.next.t - this._warnTime()) this._alarm();
+    if (this.state === 'alarm' && this.t >= this.next.t) this._startWave();
+    if (this.fight) this._tickWave(dt);
+    if (this.state !== 'calm') { if ((this._defend -= dt) <= 0) { this._defend = 1.5; this._defence(); } }
+    else if ((this._idle -= dt) <= 0) {
+      this._idle = 0.4;
+      for (const h of this.crew()) if (!h.job && !(h.foe && alive(w.zombies.get(h.foe)))) this._nextJob(h);
+      this._interrupt();
+    }
+    this.minds?.tick(dt);
+    if ((this._hist -= dt) <= 0) {
+      this._hist = 60;
+      const t = this.stock.total();
+      this.history.push({ t: Math.round(this.t), food: Math.round((t.food || 0) + (t.strawberry || 0) * 0.4), wood: t.wood || 0, metal: t.metal || 0, ammo: this._rounds() + (t.arrow || 0), crew: this.crew().length, wall: Math.round(this.plans.share() * 100) });
+      if (this.history.length > 480) this.history = this.history.filter((_, i) => i % 2); // older than that, half as fine
+    }
+  }
+  _killer(e) { // the one aiming at it, near enough
+    let best = null, bd = Infinity;
+    for (const h of this.crew()) if (h.foe === e.id || h.target === e.id) { const d = dist(h.x, h.z, e.x, e.z); if (d < bd) { bd = d; best = h; } }
+    return best;
+  }
+  // Blood and hunger do not wait until a job is finished.
+  _interrupt() {
+    for (const h of this.crew()) {
+      if (!h.job || h.asleep || ['bandage', 'eat', 'treat'].includes(h.job.do)) continue;
+      if (h.bleeding && this.stock.count('bandage') + ammoCount(h, 'bandage') > 0) { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); continue; } }
+      if (h.job.out && this.expected() < 25 && !this._foughtTonight()) this.drop(h); // time to go home
+    }
+  }
+
+  // ---- saving ----
+
+  snapshot() {
+    const w = this.world;
+    const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo });
+    return {
+      v: 1, id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
+      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0,
+      ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
+      people: this.crew().map(person),
+      zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
+      structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
+      doors: [...w.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
+      boxes: Object.values(w.buildings).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [c.id, w.containerItems.get(c.id) || []])),
+    };
+  }
+
+  _restore(s) {
+    const w = this.world;
+    Object.assign(this, { id: s.id, t: s.t, wave: s.wave, waves: s.waves, state: s.state, next: s.next, fight: s.fight, over: s.over, focus: s.focus || [], goal: s.goal || '', plan: s.plan || '', lost: new Set(s.lost), tallies: s.tallies, history: s.history, ids: s.ids, dead: s.dead, names: s.names, lastNewcomer: s.lastNewcomer, ringDone: s.ringDone, _dusk: s.dusk, _morning: s.morning, rows: s.rows, seq: s.seq });
+    w.time = s.time;
+    for (const x of s.structures) w.structures.set(x.id, x);
+    for (const k of s.destroyed) w.destroyed.add(k);
+    w.voxHealth = new Map(s.voxHealth);
+    for (const id of s.trees) w.destroyedTrees.add(id);
+    for (const t of s.planted) w.plantTree(t);
+    for (const d of s.drops) w.droppedItems.set(d.id, d);
+    for (const d of s.doors) { const x = w.doors.get(d.id); if (x) Object.assign(x, { open: d.open, hp: d.hp ?? DOOR.HP, broken: d.broken }); this._doors.set(d.id, d.broken); }
+    const boxes = new Map(s.boxes);
+    for (const b of Object.values(w.buildings)) for (const c of b.containers) if (boxes.has(c.id)) { c.searched = true; w.containerItems.set(c.id, boxes.get(c.id)); }
+    for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { job: null, next: null, asleep: null, belt: p.belt || newBelt() }); }
+    for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
+    this._snapStanding();
+    w.dirty = true;
+  }
+}
+
+export { choices, CHEST_ROOM, sizeOfAll };

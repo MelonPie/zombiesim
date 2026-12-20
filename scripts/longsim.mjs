@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+// The long time simulation without a browser.
+//   node scripts/longsim.mjs [days=10] [--runs 5] [--seed 7] [--log] [--kinds wave,death]   no model, as fast as it goes
+//   node scripts/longsim.mjs log [n=80] [--kinds wave,decision]   the log of the run on this machine (data/longsim)
+import { LongSim } from '../server/longsim/Sim.js';
+import { SIM, dayOf } from '../shared/longsimDefs.js';
+
+const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
+const kinds = arg('kinds', '')?.split(',').filter(Boolean);
+const show = (r) => (!kinds.length || kinds.includes(r.kind)) && console.log(`D${r.day} ${r.clock} ${r.kind.padEnd(9)} ${r.who ? `[${r.who}] ` : ''}${r.text}`);
+if (process.argv[2] === 'log') {
+  const { readLog, readRun } = await import('../server/longsim/store.js');
+  const run = await readRun();
+  if (!run) { console.log('no run'); process.exit(0); }
+  for (const r of await readLog(run.id, +process.argv[3] || 80)) show(r);
+  process.exit(0);
+}
+const days = +process.argv[2] || 10, runs = +arg('runs', 1), log = process.argv.includes('--log');
+const ends = [];
+for (let r = 0; r < runs; r++) {
+  const t0 = performance.now(), sim = new LongSim({ seed: +arg('seed', 7) + r, onLog: log ? show : null });
+  while (!sim.over && sim.t < days * SIM.DAY) { sim.step(1 / 15); sim.world.events.length = 0; }
+  const t = sim.stock.total(), T = sim.tallies;
+  if (process.argv.includes('--why')) console.log(Object.entries(T).filter(([k]) => k.startsWith('failed:')).sort((a, b) => b[1] - a[1]).slice(0, 12));
+  ends.push(sim.over ? sim.t / SIM.DAY : Infinity);
+  console.log(`seed ${sim.seed}: ${sim.over ? `DEAD day ${dayOf(sim.t)}` : `alive after ${days} days`}, ${sim.wave} attacks, crew ${sim.crew().length}, died ${(sim.dead || []).map((d) => `${d.name} d${d.day} ${d.how}`).join(', ') || 'nobody'} | kills ${T.kills || 0} wall ${Math.round(sim.plans.share() * 100)}% lost ${sim.lost.size} traps ${sim.countOf('spikes')} beds ${sim.countOf('bed')} gardens ${sim.countOf('garden')} chests ${sim.countOf('chest')} towers ${sim.countOf('tower')} | jobs ${T.jobs} failed ${T.failed || 0} | ${JSON.stringify(t)} rounds ${sim._rounds()} | ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+}
+if (runs > 1) console.log(`${ends.filter((e) => e === Infinity).length} of ${runs} still alive; the others lasted ${ends.filter((e) => e !== Infinity).map((e) => e.toFixed(1)).join(', ')} days`);

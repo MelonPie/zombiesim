@@ -1,0 +1,147 @@
+// What needs doing, and how urgently. Every job somebody could take gets a score of 0 to
+// 100; the settlement would do fine on these alone. The leader's focus shifts them, and
+// each survivor picks from the top of their own list (minds.js). From URGENT up nobody is
+// asked: that is blood, hunger and holes in the wall.
+
+import { SIM, SIDES, phaseOf, isNight } from '../../shared/longsimDefs.js';
+import { WEAPONS } from '../../shared/constants.js';
+import { makeJob } from './jobs.js';
+import { sizeOfAll } from './stock.js';
+
+export const URGENT = 78;
+export const FOCUS = {
+  food: ['plant', 'harvest', 'build:garden', 'loot', 'collect'], walls: ['build:palisade', 'build:loophole', 'build:gate', 'reinforce', 'repair'],
+  traps: ['build:spikes'], ammo: ['craft:bullet', 'craft:arrow', 'loot', 'collect'], medicine: ['craft:bandage', 'craft:medkit', 'treat', 'bandage'],
+  beds: ['build:bed', 'sleep'], storage: ['build:chest', 'organize', 'store'], wood: ['chop', 'planttree'], loot: ['loot', 'collect'],
+  repairs: ['repair', 'reinforce'], weapons: ['craft:crossbow', 'craft:pistol', 'craft:rifle', 'craft:bat'], watch: ['guard'], light: ['build:torch'], towers: ['build:tower'],
+};
+const ROLE = { guard: ['guard', 'craft:bullet', 'craft:arrow'], builder: ['build', 'repair', 'reinforce', 'chop'], medic: ['bandage', 'treat', 'craft:bandage', 'craft:medkit'], farmer: ['plant', 'harvest', 'planttree', 'build:garden'], scout: ['loot', 'collect'], crafter: ['craft', 'organize', 'build:bed', 'build:chest'] };
+const fits = (list, key) => list.some((k) => key === k || key.startsWith(`${k}:`));
+
+export function propose(sim, h) {
+  const out = [], st = sim.stock, t = st.total(), n = (id) => t[id] || 0, crew = sim.crew(), people = crew.length;
+  const night = isNight(sim.t), ph = phaseOf(sim.t), eta = sim.expected(); // s until they reckon with the next attack
+  const doing = (kind, what) => crew.filter((o) => o !== h && o.job?.do === kind && (!what || o.job.what === what)).length;
+  const add = (score, spec, why) => {
+    if (score <= 0) return;
+    const key = spec.what ? `${spec.do}:${spec.what}` : spec.do;
+    if (sim.avoid.get(`${h.id}:${key}`) > sim.t) return;
+    if (score < URGENT) {
+      const f = sim.focus.findIndex((x) => FOCUS[x] && fits(FOCUS[x], key));
+      if (f >= 0) score += Math.max(3, 14 - f * 4);
+      if (fits(ROLE[h.role] || [], key)) score += 7;
+      score = Math.min(score, URGENT - 1);
+    }
+    out.push({ score, key, spec: { ...spec, why } });
+  };
+
+  // ---- the body ----
+  if (h.bleeding) add(99, { do: 'bandage' }, 'I am bleeding');
+  for (const o of crew) if (o !== h && o.bleeding && !o.job?.claims?.includes(`blood:${o.id}`)) add(h.role === 'medic' ? 94 : 82, { do: 'bandage', who: o.name }, `${o.name} is bleeding`);
+  if (h.hunger < 70) add(h.hunger < 22 ? 97 : h.hunger < 42 ? 86 : h.hunger < 55 ? 52 : 20, { do: 'eat' }, 'I am hungry');
+  if (h.hp < h.maxHp * 0.5) add(84, { do: 'treat' }, 'I am wounded');
+  for (const o of crew) if (o !== h && o.hp < o.maxHp * 0.4) add(h.role === 'medic' ? 80 : 60, { do: 'treat', who: o.name }, `${o.name} is badly hurt`);
+  if (night) add(h.rest < 80 ? Math.min(90, 101 - h.rest * 0.55) - (eta < 60 ? 25 : 0) : 0, { do: 'sleep' }, 'it is night and I am tired');
+  else if (h.rest < 45) add(h.rest < 18 ? 88 : h.rest < 30 ? 66 : 25, { do: 'sleep' }, 'I can hardly keep my eyes open');
+  if (sizeOfAll(h.cargo) > 0) add(79, { do: 'store' }, 'my hands are full');
+  const gear = sim.gearFor(h);
+  if (gear.length) add(gear.some(([id]) => WEAPONS[id] || id === 'bullet' || id === 'arrow') ? 81 : 56, { do: 'gear' }, 'I need equipment');
+
+  // ---- damage ----
+  const broken = [...sim.world.doors.values()].some((d) => d.buildingId === 'ls-home' && d.broken);
+  if (broken || sim.holes.length) add(80, { do: 'repair' }, broken ? 'a house door is gone' : 'there are holes in the house');
+  const lost = [...sim.lost].filter((id) => !sim.world.structures.has(id));
+  if (lost.length) for (const side of new Set(lost.map((id) => id.split(':')[1]))) add(80 - doing('build') * 2, { do: 'repair', where: side }, `the ${side} wall has holes`);
+  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling').length;
+  if (hurt) add(Math.min(66, 46 + hurt * 3) - doing('repair') * 12, { do: 'repair' }, 'the walls took damage');
+
+  // ---- what lies around ----
+  const drops = [...sim.world.droppedItems.values()].filter((i) => !(sim.avoid.get(i.id) > sim.t)).length;
+  const safeOut = eta > 45 && !sim.danger();
+  if (drops && safeOut) add((night ? 48 : 70) + Math.min(6, drops) - doing('collect') * 9, { do: 'collect' }, 'the dead left things behind');
+
+  // ---- supplies ----
+  if (!sim.benchFor(h)) add(77, { do: 'build', what: 'bench' }, 'we need a workbench');
+  const berries = n('food') * 35 + n('strawberry') * 14, days = berries / (people * 67); // how long the food lasts
+  const gardens = sim.gardens(), sown = gardens.filter((g) => g.sown).length;
+  if (gardens.some((g) => g.sown && (g.crop || 0) >= 3)) add(days < 1 ? 77 : 67, { do: 'harvest' }, 'the strawberries are ripe');
+  if (n('seed') && sown < gardens.length) add(68, { do: 'plant' }, 'a bed is empty');
+  if (gardens.length < Math.min(8, Math.ceil(people * 0.9)) && (n('seed') > 0 || gardens.length < 2) && gardens.length - sown < 2) add(gardens.length < 2 ? 64 : 50, { do: 'build', what: 'garden' }, 'we have to grow our own food');
+
+  const standing = sim.world.trees.length - sim.world.destroyedTrees.size;
+  const closed = sim.plans.share(), want = closed < 1 ? 45 : 30;
+  if (!night && safeOut && standing > 5) add((n('wood') < 8 ? 69 : n('wood') < 20 ? 58 : n('wood') < want ? 46 : n('wood') < want * 1.8 ? 22 : 0) - doing('chop') * 9, { do: 'chop', count: 3 }, 'we are short of wood');
+  if (!night && safeOut && n('sapling')) add(standing < 50 ? 60 : 47, { do: 'planttree', count: 3 }, 'the forest has to grow back');
+
+  const arrows = crew.some((o) => (o.belt || []).some((s) => s?.id === 'crossbow'));
+  const rounds = n('bullet') + crew.reduce((m, o) => m + (o.belt || []).reduce((k, s) => k + (s?.id === 'bullet' ? s.qty : 0), 0), 0);
+  const perHead = rounds / Math.max(1, crew.filter((o) => sim.gunOf(o)).length);
+  if (n('metal') >= 2) add((perHead < 25 ? 76 : perHead < 45 ? 66 : perHead < 80 ? 42 : perHead < 130 ? 18 : 0) - doing('craft', 'bullet') * 25, { do: 'craft', what: 'bullet', count: Math.min(5, Math.floor(n('metal') / 2)) }, 'we must not run out of bullets');
+  if (arrows) add(n('arrow') < 20 ? 62 : n('arrow') < 50 ? 34 : 0, { do: 'craft', what: 'arrow', count: 3 }, 'the crossbow needs arrows');
+  if (n('cloth') >= 2) add((n('bandage') < 2 ? 70 : n('bandage') < people ? 50 : n('bandage') < people * 2 ? 24 : 0) - doing('craft', 'bandage') * 40, { do: 'craft', what: 'bandage', count: 2 }, 'we need bandages');
+  if (n('medkit') < 2) add(34, { do: 'craft', what: 'medkit' }, 'a medkit in reserve');
+  const unarmed = crew.filter((o) => !sim.gunOf(o)).length - n('pistol') - n('rifle') - n('crossbow');
+  if (unarmed > 0 && perHead > 18) { add(57, { do: 'craft', what: 'pistol' }, 'not everybody has a gun'); if (!arrows) add(50, { do: 'craft', what: 'crossbow' }, 'a crossbow saves bullets'); }
+  if (crew.some((o) => !(o.belt || []).some((s) => s && WEAPONS[s.id]))) add(60, { do: 'craft', what: 'bat' }, 'somebody has no weapon at all');
+
+  // ---- the place ----
+  const beds = sim.countOf('bed');
+  if (beds < people) add((ph > 0.5 ? 64 : 54) - doing('build', 'bed') * 14, { do: 'build', what: 'bed' }, 'not everybody has a bed');
+  const full = st.fullness();
+  if (full > 0.8) add(full > 1 ? 71 : 60, { do: 'build', what: 'chest' }, 'the chests are full');
+  if (st.misplaced().length > 2 || st.chests().some((c) => !c.label)) add(30, { do: 'organize' }, 'the stores are a mess');
+  // the wall: gates first, then the sides they expect to be attacked from
+  const gaps = sim.plans.openSlots(null, sim.lost);
+  if (gaps.length) {
+    const rank = [...SIDES].sort((a, b) => sim.threatOf(b) - sim.threatOf(a)), busy = doing('build');
+    rank.forEach((side, i) => {
+      const s = sim.plans.side(side);
+      if (s.share >= 1) return;
+      add(57 - i * 3 + s.share * 7 - busy, { do: 'build', what: 'palisade', where: side, count: 5 }, s.share ? `the ${side} wall is not finished` : `the ${side} side is open`);
+    });
+    const gate = gaps.find((s) => s.kind === 'gate');
+    if (gate && closed > 0.85) add(64, { do: 'build', what: 'gate', where: gate.side }, 'the wall needs its gate');
+  }
+  rankTraps(sim, add, closed, n, doing);
+  if (sim.countOf('torch') < Math.min(12, 2 + people)) add(closed > 0.5 ? 40 : 32, { do: 'build', what: 'torch' }, 'we are blind at night');
+  if (closed >= 1 && n('metal') > 14 && n('nails') > 10) add(36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
+  if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');
+  for (const d of sim.ideas.values()) {
+    if (d.kind === 'structure') { if (sim.countOf(d.id) < Math.min(d.max, d.on === 'front' ? 4 : d.max)) add(52, { do: 'build', what: d.id, count: 2 }, `we wanted a ${d.name.toLowerCase()}`); }
+    else if (n(d.id) + crew.filter((o) => o.worn?.[d.id]).length < Math.min(people, 4)) add(44, { do: 'craft', what: d.id }, `we wanted a ${d.name.toLowerCase()}`);
+  }
+
+  // ---- out there ----
+  const fit = h.hp > h.maxHp * 0.65 && h.hunger > 25 && h.rest > 22 && !h.bleeding, away = crew.filter((o) => o.job?.out && o.job.do === 'loot').length;
+  if (!night && ph < 0.62 && eta > 130 && fit && !sim.danger() && away < Math.max(1, Math.floor(people / 2))) {
+    const need = (days < 1.5 ? 12 : 0) + (perHead < 40 && n('metal') < 8 ? 9 : 0) + (n('cloth') < 4 ? 4 : 0) + (n('seed') < 1 && sown < 2 ? 5 : 0);
+    add(50 + need - away * 4, { do: 'loot' }, days < 1.5 ? 'we are running out of food' : 'the houses still have things we need');
+  }
+  if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
+  const watch = doing('guard');
+  if (!watch) add(night ? 74 : ph > 0.7 ? 62 : 22, { do: 'guard' }, 'somebody has to keep watch');
+  add(6, { do: 'rest' }, 'nothing urgent');
+  return out.sort((a, b) => b.score - a.score);
+}
+
+function rankTraps(sim, add, closed, n, doing) {
+  const side = sim.worstSide(), traps = sim.plans.side(side).traps, goal = Math.min(20, 4 + sim.wave * 0.8);
+  if (traps < goal) add((closed >= 1 ? 50 : closed > 0.5 ? 42 : 30) - doing('build', 'spikes') * 8 - (n('wood') < 12 ? 15 : 0), { do: 'build', what: 'spikes', where: side, count: 4 }, `traps in front of the ${side} wall`);
+}
+
+// The best job that can really be done, with the list it was picked from.
+export function pickJob(sim, h, { min = 0, skip = 0 } = {}) {
+  let left = skip;
+  for (const p of propose(sim, h)) {
+    if (p.score < min) return null;
+    const r = makeJob(sim, h, { ...p.spec, by: 'self' });
+    if (r.job && left-- <= 0) return { ...p, job: r.job };
+  }
+  return null;
+}
+// Up to `n` different things worth doing right now, for the model to choose from.
+export function choices(sim, h, n = 5) {
+  const out = [];
+  for (const p of propose(sim, h)) { if (out.length >= n) break; if (!makeJob(sim, h, p.spec).no) out.push(p); }
+  return out;
+}

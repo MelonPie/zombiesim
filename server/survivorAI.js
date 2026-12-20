@@ -31,6 +31,7 @@ const alive = (e) => e && !e.dead && e.hp > 0;
 const say = (world, h, text) => world.events.push({ kind: 'say', id: h.id, text });
 
 export function sees(world, a, b) {
+  if (world.sim?.tooDark(a, b)) return false;
   return !world.losBlocked(a.x, (a.y ?? 0) + 1.5, a.z, b.x, (b.y ?? 0) + (b.crawl ? 0.4 : 1.2), b.z);
 }
 
@@ -251,6 +252,7 @@ export function tickHuman(world, h, dt) {
   if (h.dead || h.hp <= 0 || h.controller || h.frozen) return;
   if (h.attackCd > 0) h.attackCd -= dt;
   if (h.downUntil > world.time) { lieDown(world, h, dt); return; }
+  if (h.asleep) { h.mind = 'sleep'; return; }
   h.lookIn = (h.lookIn ?? Math.random() * LOOK_EVERY) - dt;
   if (h.lookIn <= 0) { h.lookIn = LOOK_EVERY; look(world, h); }
 
@@ -357,7 +359,7 @@ function shootAt(world, h, z, d, id, w, dt) {
   }
   const origin = { x: h.x, y: (h.y ?? 0) + 1.4, z: h.z };
   const t = d / (w.projectileSpeed || 35);
-  const aim = (n) => n + (Math.random() - 0.5) * 0.05 * d; // steady, not perfect
+  const aim = (n) => n + (Math.random() - 0.5) * 0.05 * d * (h.shaky || 1); // steady, not perfect
   const shot = world.spawnProjectile(h, w, origin, {
     x: aim(z.x) - origin.x,
     y: (z.y ?? 0) + (z.crawl ? 0.35 : 1.05) - origin.y + 4.9 * t * t, // the drop on the way
@@ -515,6 +517,8 @@ const ACTIONS = {
   patrol(world, h, dt) { stroll(world, h, h.order, SURVIVOR.PATROL_AREA, 5 + Math.random() * 4, dt); },
 
   guard(world, h) { h.order = null; }, // kept as stationedBuilding
+
+  job(world, h, dt) { world.sim?.work(h, dt); }, // the settlers' work (longsim/jobs.js)
 
   loot(world, h, dt) {
     const o = h.order;

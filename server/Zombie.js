@@ -398,6 +398,7 @@ export function tickZombie(world, z, dt, humans) {
         if (z.attackCd <= 0) {
           applyDamage(target, ZOMBIE.ATTACK_DAMAGE, pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
           target.lastDamage = world.time;
+          world.sim?.bite(target, z);
           z.bites = (z.bites || 0) + 1; // organized horde: what its faction achieved
           z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
           world.events.push({ kind: 'hit', x: target.x, z: target.z, target: target.id });

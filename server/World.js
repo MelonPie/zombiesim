@@ -50,6 +50,7 @@ import { EXPLOSION, WATER, POWER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
 import { ITEMS, getItem, LOOT_TABLES, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
+import { StructMap } from './structMap.js';
 import { dist, dist2, applyDamage, pushFrom, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
 import { spawnZombie, populateZombies, tickZombie } from './Zombie.js';
 import {
@@ -81,9 +82,14 @@ const STRUCT_HEIGHT = {
 };
 // Structure types you can walk through (not collidable). A lamp is up on the
 // ceiling: its cell is free floor.
-const WALKABLE_STRUCT = new Set(['torch', 'ladder', 'lamp']);
+const WALKABLE_STRUCT = new Set(['torch', 'ladder', 'lamp', ...Object.keys(STRUCTURES).filter((t) => STRUCTURES[t].walk)]);
 // Does a placed structure stand in the way? An open gate does not.
-const blocks = (s) => !WALKABLE_STRUCT.has(s.type) && !(s.type === 'gate' && s.open);
+const blocks = (s) => !WALKABLE_STRUCT.has(s.type) && !s.walk && !(s.type === 'gate' && s.open);
+const treeCell = (x, z) => Math.floor(x / 4) * 100003 + Math.floor(z / 4);
+// The settlers' walls fill their square for bodies, but they are boards: sight and shots
+// only meet them in the middle, or nobody could hit what is gnawing at the piece next door.
+const missesBoards = (s, x, z) => STRUCTURES[s.type]?.opaque && Math.abs((x - s.x) * Math.sin(s.rot || 0) + (z - s.z) * Math.cos(s.rot || 0)) > 0.16;
+const heightOf = (s) => s.high ?? STRUCTURES[s.type]?.height ?? STRUCT_HEIGHT[s.type] ?? 2;
 // Placed structures a melee swing knocks loose again: type -> item dropped.
 const RECLAIMABLE_STRUCT = { torch: 'torch' };
 
@@ -104,7 +110,7 @@ export class World {
     this.globalInventory = {}; // materialId -> qty
     this.humans = new Map(); // id -> human (survivors + player bodies)
     this.zombies = new Map();
-    this.structures = new Map();
+    this.structures = new StructMap();
     this.projectiles = new Map();
     // searching containers (search.js documents these)
     this.searches = new Map();
@@ -140,13 +146,12 @@ export class World {
     this._waterTick = 0;
 
     // solid, destructible trees (deterministic) + a spatial bucket index
-    this.trees = layout.trees === false ? [] : generateTrees(seed, this.buildings);
+    this.trees = layout.trees === false ? [] : Array.isArray(layout.trees) ? [...layout.trees] : generateTrees(seed, this.buildings);
+    this.planted = []; // trees that were not there when the world was made
     this.destroyedTrees = new Set();
     this.treeBuckets = new Map();
-    for (const t of this.trees) {
-      const k = `${Math.floor(t.x / 10)},${Math.floor(t.z / 10)}`;
-      (this.treeBuckets.get(k) || this.treeBuckets.set(k, []).get(k)).push(t);
-    }
+    for (const t of this.trees) this._indexTree(t);
+    this.sim = null; // the settlement this world belongs to (longsim/Sim.js), if any
 
     // Real doors in every generated doorway gap (+ standalone course doors).
     // Main world spawns them OPEN — idle/migrating AI moves without A* and
@@ -391,7 +396,7 @@ export class World {
     if (safetyChanged.length) this.dirty = true;
 
     // health regen for humans standing in a safe building
-    for (const h of this.humans.values()) {
+    if (!this.sim) for (const h of this.humans.values()) {
       if (h.dead || h.hp >= h.maxHp) continue;
       if (this.time - h.lastDamage < PLAYER.REGEN_DELAY) continue;
       if (this.inSafeArea(h.x, h.z)) {
@@ -449,7 +454,7 @@ export class World {
       const z = spawnZombie(this, null, r.x, r.z);
       Object.assign(z, { y: r.y, yaw: r.yaw, from: r.from, was: r.name, risingUntil: this.time + RISE.UP });
       // in the arenas everything hunts; out in the world it is after whoever comes near
-      z.relentless = ['horde', 'battle'].includes(this.layout.mode);
+      z.relentless = ['horde', 'battle', 'longsim'].includes(this.layout.mode);
       this.groundEntity(z);
     }
   }
@@ -625,6 +630,8 @@ export class World {
           s.cooldown = s.garrison ? def.cooldown * 0.5 : def.cooldown;
           this.events.push({ kind: 'towerFire', from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } });
         }
+      } else if (s.type === 'garden' && this.sim) {
+        this.sim.tickGarden(s, dt);
       } else if (s.type === 'garden') {
         s.timer = (s.timer || 0) + dt;
         const def = STRUCTURES.garden;
@@ -663,20 +670,29 @@ export class World {
     return null;
   }
 
+  // A tree that has grown since the world was made.
+  plantTree(t) {
+    this.trees.push(t);
+    this.planted.push(t);
+    this._indexTree(t);
+    this.dirty = true;
+  }
+
+  // A tree is listed in every 4 m cell its trunk reaches into, so a lookup is one cell.
+  _indexTree(t) {
+    const r = TREE.RADIUS * t.scale, seen = new Set();
+    for (const x of [t.x - r, t.x + r]) for (const z of [t.z - r, t.z + r]) seen.add(treeCell(x, z));
+    for (const k of seen) { const c = this.treeBuckets.get(k); if (c) c.push(t); else this.treeBuckets.set(k, [t]); }
+  }
+
   // Nearest live tree whose trunk overlaps (x,z), or null. The trunk radius
   // scales with the tree so big trees feel as solid as they look.
   treeAt(x, z) {
-    const cx = Math.floor(x / 10), cz = Math.floor(z / 10);
-    for (let bx = cx - 1; bx <= cx + 1; bx++) {
-      for (let bz = cz - 1; bz <= cz + 1; bz++) {
-        const bucket = this.treeBuckets.get(`${bx},${bz}`);
-        if (!bucket) continue;
-        for (const t of bucket) {
-          if (this.destroyedTrees.has(t.id)) continue;
-          const r = TREE.RADIUS * t.scale;
-          const dx = x - t.x, dz = z - t.z;
-          if (dx * dx + dz * dz <= r * r) return t;
-        }
+    const near = this.treeBuckets.get(treeCell(x, z));
+    if (near) {
+      for (const t of near) {
+        const r = TREE.RADIUS * t.scale, dx = x - t.x, dz = z - t.z;
+        if (dx * dx + dz * dz <= r * r && !this.destroyedTrees.has(t.id)) return t;
       }
     }
     return null;
@@ -839,7 +855,7 @@ export class World {
     if (!ignoreDoors && this.doorBlockingAt(x, z)) return true;
     if (buildingBlockedAt(this.vctx, x, z, crawl ? CRAWL_BODY_K : BODY_K)) return true;
     if (this.treeAt(x, z)) return true;
-    for (const s of this.structures.values()) {
+    for (const s of this.structures.near(x, z)) {
       if (!blocks(s) || (ignoreDoors && s.type === 'gate')) continue; // walkable
       const half = structHalf(s.type);
       if (Math.abs(x - s.x) <= half && Math.abs(z - s.z) <= half) return true;
@@ -859,13 +875,13 @@ export class World {
       const base = surfaceY(this.vctx, t.x, t.z);
       if (y >= base && y <= base + TREE.HEIGHT * t.scale) return true;
     }
-    for (const s of this.structures.values()) {
+    for (const s of this.structures.near(x, z)) {
       if (!blocks(s)) continue;
       const half = structHalf(s.type);
-      if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
-      const base = groundSupportY(this.vctx, s.x, s.z);
-      const h = STRUCT_HEIGHT[s.type] || 2;
-      if (y >= base && y <= base + h) return true;
+      if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half || missesBoards(s, x, z)) continue;
+      const base = groundSupportY(this.vctx, s.x, s.z), slit = STRUCTURES[s.type]?.slit;
+      if (slit && y > base + slit[0] && y < base + slit[1]) continue; // shot through the loophole
+      if (y >= base && y <= base + heightOf(s)) return true;
     }
     return false;
   }
@@ -879,7 +895,7 @@ export class World {
   // The raised bed covering (x,z), with the height of its rim. Lower than a step, so the
   // body tests above step height never notice it (report 7siih).
   bedAt(x, z) {
-    for (const s of this.structures.values()) {
+    for (const s of this.structures.near(x, z)) {
       const half = structHalf(s.type);
       if (s.type !== 'garden' || Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
       return { s, top: groundSupportY(this.vctx, s.x, s.z) + STRUCT_HEIGHT.garden };
@@ -901,7 +917,24 @@ export class World {
     if (raycastVoxel(this.vctx, ax, ay, az, dx, dy, dz, d)) return true;
     // closed doors block sight/bites too (they're only 0.4 m thick — without
     // this, zombies bite players straight through the panel)
-    return this._doorLosBlocked(ax, ay, az, bx, by, bz);
+    return this._doorLosBlocked(ax, ay, az, bx, by, bz) || this._wallLosBlocked(ax, ay, az, bx, by, bz);
+  }
+
+  // The settlers' walls (STRUCTURES[..].opaque) block sight, except through a loophole.
+  _wallLosBlocked(ax, ay, az, bx, by, bz) {
+    if (!this.structures.opaque) return false;
+    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.2);
+    for (let i = 1; i < n; i++) {
+      const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      for (const s of this.structures.near(x, z)) {
+        const def = STRUCTURES[s.type];
+        if (!def?.opaque || Math.abs(x - s.x) > def.half || Math.abs(z - s.z) > def.half || missesBoards(s, x, z)) continue;
+        const up = ay + (by - ay) * t - groundSupportY(this.vctx, s.x, s.z);
+        if (up > def.height || (def.slit && up > def.slit[0] && up < def.slit[1])) continue;
+        return true;
+      }
+    }
+    return false;
   }
 
   // Does a solid voxel/structure occupy the vertical body span [yFeet,yHead] at (x,z)?
@@ -914,12 +947,12 @@ export class World {
       const base = surfaceY(this.vctx, t.x, t.z);
       if (base < yHead && base + TREE.HEIGHT * t.scale > yFeet) return true;
     }
-    for (const s of this.structures.values()) {
+    for (const s of this.structures.near(x, z)) {
       if (!blocks(s)) continue;
       const half = structHalf(s.type);
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
       const base = groundSupportY(this.vctx, s.x, s.z);
-      const top = base + (STRUCT_HEIGHT[s.type] || 2);
+      const top = base + heightOf(s);
       if (base < yHead && top > yFeet) return true;
     }
     return false;
@@ -1375,12 +1408,14 @@ export class World {
         this.dirty = true;
         return true;
       }
-      for (const [id, s] of this.structures) {
+      for (const s of this.structures.near(x, zz)) {
+        const id = s.id;
         if (!blocks(s)) continue;
         const half = structHalf(s.type);
         if (Math.abs(x - s.x) > half || Math.abs(zz - s.z) > half) continue;
         const base = groundSupportY(this.vctx, s.x, s.z);
-        if (y < base || y > base + (STRUCT_HEIGHT[s.type] || 2)) continue;
+        // a low thing is still something to bite
+        if (y < base || y > base + Math.max(heightOf(s), STRUCTURES[s.type]?.height ? 2 : 0)) continue;
         s.hp -= ZOMBIE.BLOCK_DAMAGE;
         this.events.push({ kind: 'dig', x: s.x, y: base + 1, z: s.z });
         if (s.hp <= 0) {
@@ -1851,6 +1886,7 @@ export class World {
   // Sometimes drop materials where a zombie died (pickup via E, same world-item
   // flow as player drops). Capped so mass deaths can't flood the state broadcast.
   _dropZombieLoot(z) {
+    if (this.sim) { this.sim.drops(z); return; }
     if (Math.random() >= ZOMBIE.DROP_CHANCE) return;
     if (this.droppedItems.size > 150) return;
     const y = supportY(this.vctx, z.x, z.z, (z.y ?? 0) + PLAYER.STEP) + 0.3;
@@ -1864,6 +1900,7 @@ export class World {
   }
 
   _rollLoot(type) {
+    if (this.sim) return this.sim.loot(type);
     return this._rollLootTable(LOOT_TABLES[type] || LOOT_TABLES.crate);
   }
 
@@ -1893,7 +1930,7 @@ export class World {
         id: h.id,
         name: h.username || h.name,
         x: +h.x.toFixed(2),
-        y: +(h.y || 0).toFixed(2),
+        y: +((h.y || 0) + (h.asleep ? h.bedTop || 0 : 0)).toFixed(2),
         z: +h.z.toFixed(2),
         yaw: +h.yaw.toFixed(2),
         hp: Math.round(h.hp),
@@ -1903,7 +1940,7 @@ export class World {
         controlled: !!h.controller,
         stationed: h.stationedBuilding || null,
         tower: h.stationedStructure || null,
-        weapon: equippedWeaponId(h) || 'fists',
+        weapon: WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
         ...(h.crouch ? { crouch: 1 } : {}), // drives the client's crawl pose
         // AI humans: what they are doing (wheel), calling for help, mid-swing
@@ -1911,7 +1948,7 @@ export class World {
           mind: h.mind || 'idle',
           ...(h.order ? { order: h.order.type } : {}),
           ...(h.callUntil > this.time ? { call: 1 } : {}),
-          ...(h.downUntil - GET_UP > this.time ? { down: 1 } : {}), // knocked over
+          ...(h.downUntil - GET_UP > this.time || h.asleep ? { down: 1 } : {}), // knocked over, or in bed
           ...(this.time - (h.struckAt ?? -9) < 0.45 && !h.shooting ? { hit: 1 } : {}),
           ...(this.time - (h.struckAt ?? -9) < 1.6 && h.shooting ? { aim: 1 } : {}),
         }),
@@ -1975,6 +2012,7 @@ export class World {
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),
         ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height
+        ...(s.look || s.slim || s.tier || s.stage ? { look: s.look, slim: s.slim, tier: s.tier, stage: s.stage } : {}), // longsim
       });
     }
     const doors = [];
@@ -1989,6 +2027,7 @@ export class World {
       structures,
       doors,
       destroyedTrees: [...this.destroyedTrees],
+      ...(this.planted.length ? { planted: this.planted } : {}),
       vox: { destroyed: [...this.destroyed], health: this._voxHealthFracs() },
     };
   }
@@ -2080,7 +2119,7 @@ export class World {
       this.water = new Map(snap.water);
       this.waterActive = new Set(this.water.keys());
     }
-    this.structures = new Map();
+    this.structures = new StructMap();
     for (const s of snap.structures || []) {
       this.structures.set(s.id, s);
       const n = parseInt(String(s.id).slice(1), 10);

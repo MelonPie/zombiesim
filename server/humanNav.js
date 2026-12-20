@@ -67,7 +67,7 @@ export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3) {
 export function stopWalking(h) { if (h.nav) { h.nav.path = null; h.nav.goal = null; } }
 
 // Doors of buildings and placed gates, as one kind of thing.
-const openings = (world) => [...world.doors.values(), ...[...world.structures.values()].filter((s) => s.type === 'gate')];
+const openings = (world) => [...world.doors.values(), ...world.structures.gates];
 const isGate = (d) => d.type === 'gate';
 
 function swing(world, d) {
