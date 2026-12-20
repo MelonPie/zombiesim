@@ -4,6 +4,7 @@ import { modelGroup } from './models.js';
 import { modelOverride, modelFor } from './assetConfig.js';
 import { initContainer } from './container.js';
 import { makeFlame } from './flame.js';
+import { makeSettlerStructure } from './settlement.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
 import { POWER, WALL_TORCH } from '@shared/constants.js';
 
@@ -197,6 +198,8 @@ export function makeHumanoid(kind, controlled = false) {
 // change the build (currently only the pathdebug course's `post` walls).
 export function makeStructure(type, s = null) {
   if (type === 'wall' && s?.post) return wallPost();
+  const own = makeSettlerStructure(type, s); // palisades, beds, what they invented (/longsim)
+  if (own) return own;
   // /debug-configured GLB replaces the default look; the default build stays as
   // the loading fallback. A torch carries no light of its own — world.js points
   // its pooled point lights at the nearest ones — so the swap is just visuals.

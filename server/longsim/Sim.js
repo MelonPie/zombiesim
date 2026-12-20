@@ -141,6 +141,47 @@ export class LongSim {
   threatOf(side) { return this.waves.slice(-4).reduce((n, w, i, a) => n + (w.sides.includes(side) ? 2 + i - a.length * 0.2 : 0), side === 'south' ? 0.2 : side === 'north' ? 0.1 : 0); }
   worstSide() { return [...SIDES].sort((a, b) => this.threatOf(b) - this.threatOf(a) || this.plans.side(a).share - this.plans.side(b).share)[0]; }
 
+  // Things that do not wait for a zombie some way off: blood, hunger, an empty gun.
+  hasToWork(h, foe) {
+    if (!h.job || dist(h.x, h.z, foe.x, foe.z) < 6) return false;
+    return ['bandage', 'eat', 'treat', 'gear', 'sleep'].includes(h.job.do) || h.hunger < 25 || h.bleeding;
+  }
+  // With the rings closed the only ways through are the gates north and south, and that
+  // detour is longer than a path search may take. So: first to the next gate, then on.
+  gateOnTheWay(h, tx, tz) {
+    const inner = this._ringShut ??= this.plans.share() > 0.85, outer = this._outerShut ??= this.plans.outerShare() > 0.6;
+    if (!inner && !outer) return null;
+    const zone = (x, z) => { const m = Math.max(Math.abs(x), Math.abs(z)); return m < SIM.RING ? 0 : m < SIM.OUTER ? (inner || outer ? 1 : 2) : outer ? 2 : 1; };
+    const from = zone(h.x, h.z), to = zone(tx, tz);
+    if (from === to) { h.gate = null; return null; }
+    // whichever is the shorter way round, and no changing one's mind halfway
+    if (!h.gate || Math.hypot(h.gate.tx - tx, h.gate.tz - tz) > 8) { const d = (s) => dist(h.x, h.z, 0, s * 15) + dist(0, s * 15, tx, tz); h.gate = { s: d(1) < d(-1) ? 1 : -1, tx, tz }; }
+    const s = h.gate.s, out = to > from;
+    const spot = (r) => ({ x: 0, z: s * r });
+    if (out) return from === 0 ? spot(SIM.RING + 1.5) : spot(SIM.OUTER + 1.5);
+    // coming home: line up in front of the gate first
+    const front = from === 2 ? SIM.OUTER + 1.6 : SIM.RING + 1.5, through = from === 2 ? SIM.RING + 1.5 : SIM.RING - 1.5;
+    return Math.abs(h.x) < 0.9 && Math.abs(h.z * s - front) < 1.6 || (Math.abs(h.x) < 0.6 && h.z * s < front + 0.5 && h.z * s > through) ? spot(through) : spot(front);
+  }
+  // Would the bullet end in a tower, a chest or somebody's strawberry bed?
+  shotBlocked(h, z, d) {
+    const y0 = (h.y ?? 0) + 1.4, y1 = (z.y ?? 0) + (z.crawl ? 0.35 : 1.05), n = Math.ceil(d / 0.3);
+    for (let i = 2; i < n - 1; i++) { const t = i / n; if (this.world.solidPointAt(h.x + (z.x - h.x) * t, y0 + (y1 - y0) * t, h.z + (z.z - h.z) * t)) return true; }
+    return false;
+  }
+  // Whoever is fought for half a minute without losing any health is let be for a while. Once
+  // a whole settlement starved beside full chests, firing at a zombie behind a tower.
+  _giveUp() {
+    const w = this.world, now = new Set();
+    for (const h of this.crew()) if (h.foe) now.add(h.foe);
+    for (const id of now) {
+      const z = w.zombies.get(id);
+      if (!alive(z)) continue;
+      if (z.lastHp === undefined || z.hp < z.lastHp - 0.5) { z.lastHp = z.hp; z.foughtSince = this.t; } else if (this.t - z.foughtSince > 30) { z.spared = w.time + 40; z.foughtSince = this.t + 40; }
+    }
+    for (const z of w.zombies.values()) if (!now.has(z.id) && !(z.spared > w.time)) z.lastHp = undefined;
+  }
+
   // At night people only see what is near or lit.
   tooDark(a, b) {
     if (!isNight(this.t)) return false;
@@ -208,7 +249,8 @@ export class LongSim {
       h.job.noted = true;
       this.log('build', `${h.name} is ${h.job.label}`, h);
     }
-    if (site.side && site.row === undefined && this.plans.closed() && !this.ringDone) { this.ringDone = true; this.log('milestone', 'The wall around the settlement is closed.'); }
+    if (site.id?.startsWith('outer:') && this.plans.outerShare() === 1 && !this.tallies.outer) { this.tally('outer'); this.log('milestone', 'The outer ring of barricades is complete.', h); }
+    if (site.id?.startsWith('ring:') && this.plans.closed() && !this.ringDone) { this.log(this.tallies.closed ? 'repair' : 'milestone', this.tallies.closed ? `${h.name} closed the last gap: the wall is whole again` : 'The wall around the settlement is closed.', h); this.ringDone = true; this.tally('closed'); }
   }
 
   made(what, n, h) {
@@ -232,7 +274,7 @@ export class LongSim {
     }
     return out;
   }
-  loot(type) { return this._roll(LOOT[type] || LOOT.crate, 2 + (Math.random() < 0.4)); }
+  loot(type) { return this._roll(LOOT[type] || LOOT.crate, 1 + (Math.random() < 0.65)); }
   spill(x, z, items, y = null) {
     for (const [id, n] of items) {
       if (!(n > 0) || this.world.droppedItems.size > 160) continue;
@@ -318,7 +360,9 @@ export class LongSim {
   }
   // Called from survivorAI for everybody whose order is `job`.
   work(h, dt) { if (h.job) runJob(this, h, dt); else h.order = null; }
-  jobDone(h) { this.tally('jobs'); h.last = h.job.label; this.drop(h); }
+  jobDone(h) {
+    if (h.job.do === 'repair' && !h.job.noted && h.job.label.startsWith('repairing')) this.log('repair', `${h.name} finished ${h.job.label}`, h);
+    this.tally('jobs'); h.last = h.job.label; this.drop(h); }
   jobFailed(h, why) {
     const j = h.job, key = j.what ? `${j.do}:${j.what}` : j.do;
     this.avoid.set(`${h.id}:${key}`, this.t + 60);
@@ -420,7 +464,7 @@ export class LongSim {
     const f = this.fight, side = f.sides[(f.n - f.left) % f.sides.length], v = sideVec(side), w = this.world;
     for (let i = 0; i < 12; i++) {
       const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = SIM.SPAWN_R + Math.random() * 5, x = Math.sin(a) * r, z = Math.cos(a) * r;
-      if (!bodyOpenAt(w, x, z)) continue;
+      if (!bodyOpenAt(w, x, z) || w.treeAt(x, z, 0.5)) continue;
       const m = spawnZombie(w, null, x, z);
       Object.assign(m, { relentless: true, wave: this.wave, zside: side, move: pick(['straight', 'straight', 'zigzag', 'spread']) });
       w.groundEntity(m);
@@ -469,6 +513,7 @@ export class LongSim {
   }
 
   _endWave() {
+    this._damage(); // what fell in the last second counts
     const f = this.fight, rec = this.waves.at(-1), used = Math.max(0, f.shots - this._rounds());
     const sides = f.broke ? `They tore down ${many(f.broke, 'part')} of the defences.` : 'The walls held.';
     rec.result = `${f.deaths ? `${many(f.deaths, 'survivor')} killed` : 'nobody died'}, ${many(f.broke, 'part')} of the defences broken, ${used} rounds used, ${Math.round(this.t - f.t0)} s`;
@@ -497,10 +542,11 @@ export class LongSim {
     const load = Object.fromEntries(SIDES.map((s) => [s, 0])), taken = new Set();
     crew.forEach((h, i) => {
       if (h.asleep) this.wake(h);
-      if (h.job && ['bandage', 'gear', 'treat'].includes(h.job.do)) return; // let them finish
+      if (h.job && ['bandage', 'gear', 'treat', 'eat'].includes(h.job.do)) return; // let them finish
       const gun = this.gunOf(h), loaded = gun && ammoCount(h, WEAPONS[gun].ammo) + (h.mags?.[gun] || 0) > 0;
       const near = [...w.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 5);
       if (!near && h.bleeding) { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); return; } }
+      if (!near && h.hunger < 12) { const r = makeJob(this, h, { do: 'eat' }); if (r.job) { this.give(h, r.job); return; } }
       if (!near && h.hp < h.maxHp * 0.4) { const r = makeJob(this, h, { do: 'treat' }); if (r.job) { this.give(h, r.job); return; } }
       if (!near && (!loaded || ammoCount(h, WEAPONS[gun].ammo) < 5)) {
         const ammo = gun ? this.stock.count(WEAPONS[gun].ammo) : 0, r = ammo >= 4 || !gun ? makeJob(this, h, { do: 'gear' }) : {};
@@ -604,7 +650,7 @@ export class LongSim {
       const now = w.structures.get(id);
       if (now) { if (now.items) s.items = now.items; continue; }
       this.standing.delete(id);
-      const side = /^(ring|front):/.test(id) ? id.split(':')[1] : sideAt(s.x, s.z);
+      const side = /^(ring|front|outer):/.test(id) ? id.split(':')[1] : sideAt(s.x, s.z);
       if (id.startsWith('ring:')) { this.lost.add(id); this.ringDone = false; }
       if (this.fight) this.fight.broke++;
       if (s.items && Object.keys(s.items).length) this.spill(s.x, s.z, Object.entries(s.items));
@@ -641,13 +687,17 @@ export class LongSim {
       // worn out or starving: less health, worse aim
       const top = 100 - (h.rest < 8 ? 40 : h.rest < 25 ? 20 : 0) - (h.hunger < 20 ? 20 : 0);
       if (h.maxHp !== top) { h.maxHp = top; h.hp = Math.min(h.hp, top); }
-      h.shaky = h.rest < 8 ? 2.8 : h.rest < 25 ? 1.9 : h.hunger < 20 ? 1.4 : 1;
+      h.shaky = (h.rest < 8 ? 2.8 : h.rest < 25 ? 1.9 : h.hunger < 20 ? 1.4 : 1) * (1 - Math.min(20, h.drill || 0) * 0.02);
       if (h.bleeding) { h.hp -= SIM.BLEED * dt; h.lastDamage = w.time; }
       else if (h.hunger <= 0) h.hp -= SIM.STARVE * dt;
       else if (h.hunger > 30 && w.time - h.lastDamage > 8 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + (SIM.HEAL * (h.asleep ? 2.2 : 1) + heal) * dt);
       if (h.hp < 0) h.hp = 0;
       for (const [k, at, line] of [['hunger', 20, 'is starving'], ['rest', 12, 'can barely stay awake']]) {
-        if (h[k] < at && !h[`warn_${k}`]) { h[`warn_${k}`] = true; this.log('health', `${h.name} ${line}`, h); }
+        if (h[k] < at && !h[`warn_${k}`]) {
+          h[`warn_${k}`] = true;
+          // what they were doing instead: this is where a bug would show
+          this.log('health', `${h.name} ${line}`, h, { busy: h.job?.label || h.mind, foe: h.foe || null, food: this.stock.count('food') + this.stock.count('strawberry'), state: this.state });
+        }
         else if (h[k] > at + 25) h[`warn_${k}`] = false;
       }
     }
@@ -709,7 +759,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._needs(s); this._things(s); this._damage(); this._dayTurns(); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = undefined; this._needs(s); this._things(s); this._damage(); this._giveUp(); this._dayTurns(); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);
@@ -720,7 +770,12 @@ export class LongSim {
     if (this.state !== 'calm') { if ((this._defend -= dt) <= 0) { this._defend = 1.5; this._defence(); } }
     else if ((this._idle -= dt) <= 0) {
       this._idle = 0.4;
-      for (const h of this.crew()) if (!h.job && !(h.foe && alive(w.zombies.get(h.foe)))) this._nextJob(h);
+      for (const h of this.crew()) {
+        if (h.job) continue;
+        const foe = h.foe && w.zombies.get(h.foe);
+        if (!alive(foe)) this._nextJob(h);
+        else if (dist(foe.x, foe.z, h.x, h.z) > 6) { const u = pickJob(this, h, { min: URGENT }); if (u) this.give(h, u.job); }
+      }
       this._interrupt();
     }
     this.minds?.tick(dt);
@@ -749,7 +804,7 @@ export class LongSim {
 
   snapshot() {
     const w = this.world;
-    const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo });
+    const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0 });
     return {
       v: 1, id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
       focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0,

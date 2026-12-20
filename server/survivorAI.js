@@ -222,6 +222,7 @@ function pickFoe(world, h, weapon) {
   const friend = h.helping && world.humans.get(h.helping);
   let best = null, bs = Infinity;
   const weigh = (z, forFriend) => {
+    if (z.spared > world.time) return; // longsim: shot at for long enough without effect
     const d = dist(h.x, h.z, z.x, z.z);
     const mine = z.target === h.id;
     if (!forFriend) {
@@ -271,7 +272,7 @@ export function tickHuman(world, h, dt) {
 
   if (h.fleeing) { h.mind = 'flee'; flee(world, h, threat, dt); return; }
   if (h.order?.type === 'post') { holdPost(world, h, threat, dt); return; }
-  if (foe) {
+  if (foe && !world.sim?.hasToWork(h, foe)) {
     h.mind = h.helping ? 'help' : 'fight';
     interrupt(world, h);
     fight(world, h, foe, dt);
@@ -352,7 +353,7 @@ function shootAt(world, h, z, d, id, w, dt) {
   face(h, z);
   if (h.reload || h.attackCd > 0) return;
   if (usesMag(w) && magRounds(h, id, w) <= 0) { if (!world.startReload(h)) h.lookIn = 0; return; } // dry: look again, take something else
-  if (friendInLine(world, h, z, d)) { // step aside until the shot is clear
+  if (friendInLine(world, h, z, d) || world.sim?.shotBlocked(h, z, d)) { // step aside until the shot is clear
     const a = h.yaw + (hash(h.id) % 2 ? Math.PI / 2 : -Math.PI / 2);
     tryMove(world, h, h.x + Math.sin(a) * SURVIVOR.MOVE_SPEED * dt, h.z + Math.cos(a) * SURVIVOR.MOVE_SPEED * dt);
     return;

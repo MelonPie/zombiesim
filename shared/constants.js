@@ -229,6 +229,7 @@ export const STRUCTURES = {
   // `slit` (metres above the ground); `walk` can be walked over.
   palisade: { health: 260, half: 0.49, height: 2.3, opaque: true },
   loophole: { health: 220, half: 0.49, height: 2.3, opaque: true, slit: [1.0, 1.95] },
+  barricade: { health: 170, half: 0.49, height: 0.9 }, // low: zombies chew, people shoot over it
   spikes: { health: 100, half: 0.49, walk: true },
   chest: { health: 120, half: 0.45, height: 0.8 },
   bed: { health: 80, half: 0.5, walk: true },

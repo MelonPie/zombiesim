@@ -1,0 +1,277 @@
+// The long time simulation (/longsim). The run lives on the server (server/longsim/) and
+// goes on without this page; here one watches it, reads what they decided, looks into their
+// chests and lets inventions in or takes them back. Every text from a model is added as a
+// text node, never as HTML.
+
+import * as THREE from 'three';
+import { createScene } from '../render/scene.js';
+import { WorldView } from '../render/world.js';
+import { EntityView } from '../render/entities.js';
+import { Net, S2C, C2S } from '../net.js';
+import { loadAssetConfig } from '../render/assetConfig.js';
+import { bugReport } from '../ui/devbar.js';
+import { captureCanvas } from '../ui/bugreport.js';
+import { GROUPS } from '@shared/longsimDefs.js';
+import { SettlementCamera, daylight } from './view.js';
+
+const el = (id) => document.getElementById(id);
+const node = (tag, cls = '', text = null, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; e.append(...kids); return e; };
+const row = (a, b, cls = '') => node('div', `row ${cls}`, null, node('span', '', a), node('span', '', String(b)));
+
+// ---- the scene ----
+const canvas = el('game');
+const { renderer, scene, camera, sun, hemi } = createScene(canvas);
+scene.getObjectByName('sky')?.removeFromParent(); // seen from above there is none
+const worldView = new WorldView(scene);
+worldView.setRoofless(true);
+const entityView = new EntityView(scene, worldView);
+const cam = new SettlementCamera(canvas, camera);
+camera.fov = 45; camera.updateProjectionMatrix();
+bugReport.setScreenshotSource(() => { renderer.render(scene, camera); return captureCanvas(canvas); });
+
+let now = { run: null, people: [], stock: {} }, slow = { ideas: [], past: [], chests: [], history: [], names: {} }, rows = [], seed = null, phase = 0.3, followed = null, connected = false;
+let tab = localStorage.getItem('longsim-tab') || 'log', filter = localStorage.getItem('longsim-filter') || 'all';
+
+// ---- labels over people and places ----
+const labels = new Map(), v = new THREE.Vector3();
+function label(id, x, y, z, text, cls, seen) {
+  v.set(x, y, z).project(camera);
+  if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;
+  seen.add(id);
+  let d = labels.get(id);
+  if (!d) { d = node('div'); el('labels').append(d); labels.set(id, d); }
+  if (d.textContent !== text) d.textContent = text;
+  if (d.className !== cls) d.className = cls;
+  d.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -50%)`;
+}
+function drawLabels() {
+  const seen = new Set(), near = cam.dist < 34;
+  for (const p of now.people || []) {
+    const g = entityView.humans.get(p.id)?.group;
+    if (g) label(p.id, g.position.x, g.position.y + (p.asleep ? 0.9 : 2.5), g.position.z, `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}${p.asleep ? ' 💤' : ''}${near && !p.asleep ? ` · ${p.doing}` : ''}`, p.hp < p.maxHp * 0.4 ? 'hurt' : p.boss ? 'boss' : '', seen);
+  }
+  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `House ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
+  if (near) {
+    for (const c of slow.chests || []) label(c.id, c.x, 4.4, c.z, `${c.label || c.name} ${c.fill}%`, 'place', seen);
+    for (const s of Object.values(worldView.structures)) if (s.userData.type === 'idea') label(s.userData.id, s.position.x, s.position.y + 1.9, s.position.z, ideaName(s.userData.id), 'place', seen);
+  }
+  for (const [id, d] of labels) if (!seen.has(id)) { d.remove(); labels.delete(id); }
+}
+const ideaName = (id) => worldView.structureData[id]?.name || 'own invention';
+
+// ---- left: time and people ----
+const STATE = { calm: 'quiet', alarm: 'ALARM', fight: 'ATTACK' };
+const span = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
+function showStatus() {
+  const r = now.run, running = r && !r.over;
+  el('start').style.display = connected && !running ? 'flex' : 'none';
+  if (!r) el('startwhy').textContent = 'Four survivors, one house, zombies every night. It runs on the server until you stop it or nobody is left, also when you close this page.';
+  else if (r.over) el('startwhy').textContent = `The last run ended on day ${r.day}: ${r.over.why}. ${r.wave} attacks, ${r.kills} zombies killed. Approved ideas will be in the next one.`;
+  for (const b of document.querySelectorAll('#controls [data-act=start]')) b.style.display = running ? 'none' : '';
+  for (const b of document.querySelectorAll('[data-act=stop]')) b.style.display = running ? '' : 'none';
+  for (const b of document.querySelectorAll('[data-act=speed]')) { b.classList.toggle('on', r?.speed === +b.dataset.v); b.disabled = !running; }
+  if (!r) { el('clock').textContent = connected ? 'No run yet' : 'connecting…'; el('status').replaceChildren(); el('goal').replaceChildren(); return; }
+  el('clock').textContent = `${r.night ? '🌙' : '☀️'} Day ${r.day}, ${r.clock}`;
+  el('status').replaceChildren(
+    node('div', r.state === 'calm' ? 'dim' : 'bad', r.over ? 'over' : r.state === 'fight' ? `ATTACK ${r.wave} from the ${r.sides.join(' + ')} · ${r.left} zombies left` : r.state === 'alarm' ? 'ALARM: they are coming' : `quiet · attack ${r.wave + 1} in about ${span(r.next / r.speed)}`),
+    node('div', 'dim', `${now.people.length} people · ${r.kills} zombies killed · running for ${span(r.t)}`),
+    node('div', r.offline ? 'mid' : 'dim', r.offline ? 'models offline: they go by instinct' : `${r.thinking ? 'the leader is thinking… · ' : ''}${r.calls}/${r.cap} model calls in the last hour`),
+  );
+  el('goal').replaceChildren(...(r.goal ? [node('div', 'k-decision', `Goal: ${r.goal}`)] : []));
+}
+const color = (p) => (p < 25 ? '#ff5a4d' : p < 50 ? '#d29922' : '#3fb950');
+const bar = (name, p) => { const i = node('i'); i.style.width = `${Math.max(0, Math.min(100, p))}%`; i.style.background = color(p); return [node('span', '', name), node('div', 'bar', null, i)]; };
+let peopleKey = '';
+function showPeople() {
+  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.rest, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo]), followed, slow.dead?.length]);
+  if (key === peopleKey) return;
+  peopleKey = key;
+  el('people').replaceChildren(...list.map((p) => {
+    const d = node('div', `person${p.boss ? ' boss' : ''}${followed === p.id ? ' on' : ''}`);
+    d.title = `${p.trait}. ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow.`;
+    d.append(
+      node('div', 'row', null, node('b', '', `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}`), node('span', 'dim', `${p.role} · ${p.gun ? `${p.gun} ${p.rounds}` : 'no gun'}`)),
+      node('div', p.asleep ? 'dim' : '', p.asleep ? 'asleep 💤' : p.doing), ...(p.todo.length ? [node('div', 'dim', `next: ${p.todo.join(', ')}`)] : []),
+      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('sleep', p.rest)),
+      ...(p.thought ? [node('div', 'say', `“${p.thought}”`)] : []));
+    d.onclick = () => follow(followed === p.id ? null : p.id);
+    return d;
+  }), ...((slow.dead || []).length ? [node('h3', '', 'Lost'), ...slow.dead.slice().reverse().map((d) => row(`✝ ${d.name}`, `day ${d.day}, ${d.how}`, 'dim'))] : []));
+}
+function follow(id) {
+  followed = id; peopleKey = '';
+  cam.follow = id ? () => entityView.humans.get(id)?.group.position || null : null;
+  if (id) cam.dist = Math.min(cam.dist, 20);
+  showPeople();
+}
+
+// ---- right: the four tabs ----
+const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'diary'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
+const ICON = { decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
+function logLine(r) {
+  const p = node('p', `k-${r.kind}`);
+  p.append(node('time', '', `D${r.day} ${r.clock}`), `${ICON[r.kind] || '·'} `, ...(r.who && !r.text.includes(r.who) ? [node('b', '', `${r.who}: `)] : []), r.text);
+  const m = r.more;
+  if (m?.jobs?.length || m?.thinking || m?.refused?.length) {
+    p.append(node('details', '', null, node('summary', '', m.jobs?.length ? `${m.jobs.length} order${m.jobs.length > 1 ? 's' : ''}` : 'why'),
+      ...(m.thinking ? [node('div', '', m.thinking)] : []), ...(m.focus?.length ? [node('div', '', `Focus: ${m.focus.join(', ')}`)] : []), ...(m.jobs || []).map((j) => node('div', '', `→ ${j}`)), ...(m.refused || []).map((j) => node('div', 'mid', `✗ ${j}`))));
+  } else if (m?.cost) p.append(node('div', 'dim', `Costs ${Object.entries(m.cost).map(([k, n]) => `${n} ${k}`).join(', ')}`));
+  return p;
+}
+const passes = (r) => !FILTERS[filter] || FILTERS[filter].includes(r.kind);
+function showLog(fresh = null) {
+  const box = el('panel');
+  let log = el('log');
+  if (!log || !fresh) {
+    log = node('div'); log.id = 'log';
+    const chips = node('div', 'chips', null, ...Object.keys(FILTERS).map((f) => { const b = node('button', f === filter ? 'on' : '', f); b.onclick = () => { filter = f; localStorage.setItem('longsim-filter', f); showLog(); }; return b; }));
+    if (now.run) { const a = node('button', '', 'whole log ↗'); a.onclick = () => open(`${import.meta.env.BASE_URL}longsim-data/log?run=${encodeURIComponent(now.run.id)}&n=20000`); chips.append(a); }
+    log.append(...rows.filter(passes).map(logLine));
+    if (!log.children.length) log.append(node('p', 'dim', 'Nothing here yet.'));
+    box.replaceChildren(chips, log);
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+  const end = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
+  log.append(...fresh.filter(passes).map(logLine));
+  while (log.children.length > 600) log.firstChild.remove();
+  if (end) box.scrollTop = box.scrollHeight;
+}
+
+function chart(key, name, c) {
+  const h = slow.history || [], s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('class', 'chart'); s.setAttribute('viewBox', '0 0 300 60'); s.setAttribute('preserveAspectRatio', 'none');
+  const top = Math.max(1, ...h.map((x) => x[key])), t0 = h[0]?.t || 0, t1 = Math.max(t0 + 1, h.at(-1)?.t || 1);
+  const line = document.createElementNS(s.namespaceURI, 'polyline');
+  line.setAttribute('points', h.map((x) => `${(((x.t - t0) / (t1 - t0)) * 300).toFixed(1)},${(57 - (x[key] / top) * 52).toFixed(1)}`).join(' '));
+  line.setAttribute('fill', 'none'); line.setAttribute('stroke', c); line.setAttribute('stroke-width', '1.6'); line.setAttribute('vector-effect', 'non-scaling-stroke');
+  s.append(line);
+  return [node('div', 'row legend', null, node('span', '', name), node('span', '', `now ${h.at(-1)?.[key] ?? 0} · most ${h.length ? top : 0}`)), s];
+}
+const nameOf = (id) => slow.names?.[id] || id;
+const items = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([id, n]) => node('span', 'item', null, node('span', '', nameOf(id)), node('b', '', String(n))));
+function showStores() {
+  const all = now.stock || {}, left = new Set(Object.keys(all)), out = [node('h2', '', 'Everything they own', node('small', '', `${(slow.chests || []).length} chests`))];
+  for (const [g, ids] of Object.entries(GROUPS)) {
+    const mine = Object.fromEntries(ids.filter((i) => all[i]).map((i) => [i, all[i]]));
+    for (const i of ids) left.delete(i);
+    if (Object.keys(mine).length) out.push(node('h3', '', g), node('div', '', null, ...items(mine)));
+  }
+  if (left.size) out.push(node('h3', '', 'own inventions'), node('div', '', null, ...items(Object.fromEntries([...left].map((i) => [i, all[i]])))));
+  out.push(node('h3', '', 'Over time'), ...chart('food', 'Food (meals)', '#7ee787'), ...chart('ammo', 'Ammunition, carried and stored', '#f1d77a'), ...chart('wood', 'Wood', '#c69c6d'), ...chart('metal', 'Metal', '#9aa7b0'), ...chart('wall', 'Outer wall (percent)', '#a5d6ff'), ...chart('crew', 'People', '#ff9c8f'));
+  out.push(node('h3', '', 'Chest by chest'));
+  for (const c of slow.chests || []) out.push(node('div', 'idea', null, node('div', 'row', null, node('b', '', `${c.name}${c.label ? `: ${c.label}` : ''}`), node('span', c.fill > 100 ? 'bad' : 'dim', `${c.fill}% full`)), node('div', '', null, ...(Object.keys(c.items).length ? items(c.items) : [node('span', 'dim', 'empty')]))));
+  el('panel').replaceChildren(...out);
+}
+
+const WHAT = { 'built-in': 'in the game', approved: 'comes with the next run', rejected: 'not built', reverted: 'taken back' };
+function showIdeas() {
+  const card = (e) => {
+    const d = e.def, act = ['built-in', 'approved'].includes(e.status) ? ['revert', e.status === 'approved' ? 'Cancel' : 'Take it back'] : ['approve', 'Allow in the next run'];
+    const b = node('button', '', act[1]);
+    b.onclick = () => { b.disabled = true; net.send(C2S.LONGSIM, { action: act[0], id: e.id }); };
+    return node('div', 'idea', null,
+      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.status}`, WHAT[e.status])),
+      node('div', '', d?.about || e.wish?.purpose || ''),
+      ...(d ? [node('div', 'dim', `${e.does} (${d.num}). Costs ${Object.entries(d.cost).map(([k, n]) => `${n} ${k}`).join(', ')}.${e.made ? ` Made ${e.made}×.` : ''}`)] : []),
+      node('div', e.verdict === 'fits' ? 'dim' : 'mid', `${e.verdict}: ${e.reason}`),
+      node('div', 'foot', null, node('span', 'dim', `wished for by ${e.by}, day ${e.day}${e.asked > 1 ? `, asked ${e.asked}×` : ''}`), b));
+  };
+  const l = slow.ideas || [], part = (t, f, none) => { const x = l.filter(f); return [node('h3', '', `${t} (${x.length})`), ...(x.length ? x.map(card) : [node('p', 'dim', none)])]; };
+  el('panel').replaceChildren(node('h2', '', 'What they wished for'),
+    ...part('Built into the game', (e) => e.status === 'built-in', 'Nothing yet.'), ...part('Coming with the next run', (e) => e.status === 'approved', 'Allow something below and it will be there when you start again.'),
+    ...part('Not built', (e) => e.status === 'rejected', 'Nothing was turned down yet.'), ...part('Taken back', (e) => e.status === 'reverted', 'Nothing.'));
+}
+
+function showPlan() {
+  const r = now.run, out = [];
+  if (r) {
+    out.push(node('h2', '', 'What the leader has in mind'), node('p', '', r.plan || 'Still thinking.'), ...(r.focus?.length ? [node('div', 'dim', `Focus: ${r.focus.join(', ')}`)] : []));
+    out.push(node('h3', '', 'Who does what'), ...(now.people || []).map((p) => row(`${p.name}: ${p.asleep ? 'asleep' : p.doing}`, { leader: 'ordered', choice: 'own choice', self: 'routine' }[p.by] || '', p.by === 'leader' ? 'k-decision' : '')));
+    out.push(node('h3', '', 'The wall'), ...(slow.sides || []).map((s) => row(s.side, `${s.share}% built · ${s.hp}% intact · ${s.traps} traps${s.outer ? ` · outer ring ${s.outer}%` : ''}`, s.share < 100 ? 'mid' : '')));
+    out.push(node('h3', '', 'Standing'), node('div', '', null, ...Object.entries(slow.built || {}).map(([k, n]) => node('span', 'item', null, node('span', '', k), node('b', '', String(n))))));
+    out.push(node('h3', '', 'Attacks, newest first'), ...((slow.waves || []).length ? slow.waves.map((w) => node('div', 'idea', null, row(`${w.n}. ${w.sides.join(' + ')} · ${w.tactic}`, `${w.size} zombies`), node('div', 'k-wave', `“${w.text}”`), node('div', 'dim', w.result || 'going on'))) : [node('p', 'dim', 'None yet.')]));
+  }
+  if (slow.past?.length) out.push(node('h3', '', 'Earlier runs'), ...slow.past.map((p) => row(`day ${p.day}, ${p.waves} attacks, ${p.kills} kills`, p.why, 'dim')));
+  el('panel').replaceChildren(...(out.length ? out : [node('p', 'dim', 'No run yet.')]));
+}
+const SHOW = { log: showLog, stores: showStores, ideas: showIdeas, plan: showPlan };
+function openTab(t) { tab = SHOW[t] ? t : 'log'; localStorage.setItem('longsim-tab', tab); for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab); SHOW[tab](); if (tab !== 'log') el('panel').scrollTop = 0; }
+for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => openTab(b.dataset.tab);
+// rebuilt only when something changed, and where it was scrolled to
+let tabKey = '';
+function refreshTab() {
+  if (tab === 'log') return;
+  const key = JSON.stringify([tab, slow.ideas, tab === 'ideas' ? 0 : [slow.history?.length, slow.chests, now.stock, slow.waves, slow.sides, now.run?.plan, tab === 'plan' && now.people?.map((p) => p.doing)]]);
+  if (key === tabKey) return;
+  tabKey = key;
+  const y = el('panel').scrollTop; SHOW[tab](); el('panel').scrollTop = y;
+}
+
+// ---- network ----
+const net = new Net();
+net.on('close', () => { connected = false; el('clock').textContent = 'reconnecting…'; });
+net.on(S2C.WELCOME, (m) => {
+  if (seed !== null && seed !== m.seed) { location.reload(); return; } // a new run is a new village
+  connected = true; seed = m.seed;
+  entityView.setLocalId(m.id);
+  entityView.setSeed(m.seed);
+  if (!worldView.vctx) worldView.buildLayout(m.layout);
+  for (const b of Object.values(worldView.buildings)) b.marker.removeFromParent();
+  worldView.setDrawDistance(95);
+  entityView.setCullDistance(95);
+  scene.fog.near = 170; scene.fog.far = 420;
+  worldView.applyWorld(m.world);
+});
+net.on(S2C.STATE, (m) => {
+  m.players = m.players.filter((p) => Math.abs(p.hp) < 1e8); // not the ones who only watch
+  entityView.applyState(m);
+  for (const e of m.events || []) {
+    if (e.kind === 'say') entityView.say(e.id, e.text);
+    if (e.kind === 'towerFire') worldView.aimTower(e.from, e.to);
+    if (e.kind === 'zombieDie') entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push);
+    if (e.kind === 'humanDie') entityView.spawnCorpse(e.x, e.z, e.y, 'human', e.id, e.push);
+  }
+});
+net.on(S2C.WORLD, (m) => worldView.applyWorld(m));
+let noticeT = 0;
+net.on(S2C.LONGSIM, (m) => {
+  if (m.notice) { el('notice').textContent = m.notice; el('notice').style.display = 'block'; clearTimeout(noticeT); noticeT = setTimeout(() => { el('notice').style.display = 'none'; }, 3500); return; }
+  if ('run' in m) { now = { people: [], stock: {}, ...m }; if (m.run) phase = m.run.phase; }
+  if (m.ideas) slow = { names: {}, ...m };
+  if (m.full) { rows = m.rows || []; showStatus(); showPeople(); openTab(tab); return; }
+  if (m.rows?.length) { const last = rows.at(-1)?.i || 0, fresh = m.rows.filter((r) => r.i > last); rows.push(...fresh); if (rows.length > 900) rows.splice(0, 300); if (tab === 'log' && fresh.length) showLog(fresh); }
+  showStatus(); showPeople(); refreshTab();
+});
+for (const b of document.querySelectorAll('[data-act]')) {
+  b.addEventListener('click', () => {
+    b.blur();
+    const act = b.dataset.act;
+    if (act === 'home') { follow(null); cam.at.set(0, 3, 1); cam.dist = 42; cam.turn = 0; cam.tilt = 1.08; return; }
+    if (act === 'stop' && b.dataset.sure !== '1') { // twice, instead of a dialog
+      b.dataset.sure = '1'; b.textContent = 'Really stop?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Stop run'; }, 3000); return;
+    }
+    net.send(C2S.LONGSIM, { action: act, value: b.dataset.v ? +b.dataset.v : undefined });
+  });
+}
+const rand = Math.random().toString(36).slice(2, 8);
+loadAssetConfig().finally(() => net.connect(`ls-${rand}`, `ls-${rand}`));
+
+let last = performance.now(), frameNo = 0;
+const focus = new THREE.Vector3();
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000);
+  last = t;
+  cam.update(dt);
+  focus.copy(cam.at);
+  entityView.interpolate(dt, focus);
+  worldView.update(focus, dt);
+  if (now.run && !now.run.over) phase = (phase + (dt * now.run.speed) / 900) % 1;
+  daylight({ scene, sun, hemi }, phase, focus);
+  if (++frameNo % 3 === 0) renderer.shadowMap.needsUpdate = true;
+  drawLabels();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__dbg = { worldView, entityView, camera, cam, net, follow, get now() { return now; }, get slow() { return slow; }, get rows() { return rows; } };

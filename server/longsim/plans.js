@@ -12,18 +12,18 @@ export const sideAt = (x, z) => sideOfPoint(0, 0, x, z);
 const GATES = { north: 0, south: 0 };
 
 // Every metre of the perimeter. A side owns its corners clockwise, so none is there twice.
-export function ringSlots() {
+export function ringSlots(R = SIM.RING, name = 'ring') {
   const out = [];
   for (const side of SIDES) {
     const v = sideVec(side), along = { x: -v.z, z: v.x };
     for (let i = -R; i < R; i++) {
-      const kind = GATES[side] === i ? 'gate' : (i + R) % 3 === 1 && Math.abs(i) < R - 1 ? 'loophole' : 'palisade';
-      out.push({ id: `ring:${side}:${i}`, side, i, kind, x: v.x * R + along.x * i, z: v.z * R + along.z * i, rot: Math.atan2(v.x, v.z) });
+      const kind = GATES[side] === i ? 'gate' : name === 'outer' ? 'barricade' : (i + R) % 3 === 1 && Math.abs(i) < R - 1 ? 'loophole' : 'palisade';
+      out.push({ id: `${name}:${side}:${i}`, side, i, kind, x: v.x * R + along.x * i, z: v.z * R + along.z * i, rot: Math.atan2(v.x, v.z) });
     }
   }
   return out;
 }
-const RING = ringSlots();
+const RING = ringSlots(), OUTER = ringSlots(SIM.OUTER, 'outer');
 const FRONT = SIDES.flatMap((side) => {
   const v = sideVec(side), along = { x: -v.z, z: v.x };
   return [1.6, 2.8].flatMap((off, row) => Array.from({ length: 2 * R - 2 }, (_, k) => k - R + 1).map((i) => ({
@@ -60,8 +60,12 @@ export class Plans {
     const mine = this.slots.filter((s) => s.side === side), up = mine.filter((s) => this.at(s));
     const traps = this.front.filter((s) => s.side === side && this.at(s));
     const hp = up.length ? up.reduce((n, s) => { const t = this.at(s); return n + t.hp / (t.maxHp || STRUCTURES[t.type].health); }, 0) / up.length : 0;
-    return { side, total: mine.length, up: up.length, share: up.length / mine.length, hp, traps: traps.length };
+    return { side, total: mine.length, up: up.length, share: up.length / mine.length, hp, traps: traps.length, outer: this.outerShare(side) };
   }
+
+  // The low ring further out, from the middle of a side outwards.
+  openOuter(side) { return OUTER.filter((s) => (!side || s.side === side) && !this.at(s) && !this.world.treeAt(s.x, s.z)).sort((a, b) => Math.abs(a.i) - Math.abs(b.i)); }
+  outerShare(side = null) { const l = OUTER.filter((s) => !side || s.side === side); return l.filter((s) => this.at(s)).length / l.length; }
 
   closed() { return this.slots.every((s) => this.at(s)); }
   share() { return this.slots.filter((s) => this.at(s)).length / this.slots.length; }

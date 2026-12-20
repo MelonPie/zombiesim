@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Long time simulation</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; font-family: system-ui, sans-serif; color: #e6edf3; }
+      #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .side { position: absolute; top: 48px; bottom: 12px; box-sizing: border-box; z-index: 10; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.42; pointer-events: none; }
+      #left { left: 10px; width: 286px; } #right { right: 10px; width: 372px; bottom: 58px; }
+      .box { background: rgba(13,17,23,0.9); border: 1px solid #30363d; border-radius: 8px; padding: 9px 11px; pointer-events: auto; }
+      .scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #30363d transparent; min-height: 0; }
+      h2 { margin: 0 0 5px; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; } h2 small { color: #8b949e; font-weight: 400; }
+      h3 { margin: 12px 0 4px; font-size: 12px; color: #adbac7; font-weight: 600; } h3:first-child { margin-top: 0; }
+      .good { color: #3fb950; } .mid { color: #d29922; } .bad { color: #ff7b72; } .dim { color: #8b949e; }
+      .row { display: flex; justify-content: space-between; gap: 8px; }
+      #clock { font-size: 22px; font-weight: 700; line-height: 1.15; }
+      .person { border-left: 4px solid #58a6ff; padding: 3px 6px 4px 8px; margin: 0 0 7px; cursor: pointer; border-radius: 0 5px 5px 0; }
+      .person:hover, .person.on { background: rgba(88,166,255,0.1); } .person.boss { border-color: #f1c40f; } .person .say { color: #a5b4c3; font-style: italic; }
+      .bars { display: grid; grid-template-columns: 44px 1fr; gap: 1px 6px; align-items: center; font-size: 10.5px; color: #8b949e; margin: 2px 0; }
+      .bar { height: 4px; background: #30363d; border-radius: 2px; } .bar i { display: block; height: 100%; border-radius: 2px; background: #3fb950; }
+      #tabs { display: flex; gap: 4px; } #tabs button { flex: 1; }
+      button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+      button:hover { background: #30363d; } button.on { background: #1f6feb; border-color: #1f6feb; } button:disabled { opacity: 0.45; cursor: default; }
+      button.go { background: #238636; border-color: #2ea043; } button.stop { background: #6e2a2a; border-color: #8e3a3a; }
+      #panel { flex: 1 1 0; }
+      #log p { margin: 0 0 4px; overflow-wrap: anywhere; } #log time { color: #6e7681; font-size: 11px; margin-right: 5px; } #log details { color: #8b949e; margin: 1px 0 3px 10px; } #log summary { cursor: pointer; }
+      .k-decision { color: #f1d77a; } .k-choice, .k-talk { color: #a5d6ff; } .k-wave, .k-alarm, .k-order { color: #ff9c8f; } .k-damage, .k-trouble { color: #e3b341; } .k-death, .k-end { color: #ff5a4d; font-weight: 600; }
+      .k-idea { color: #d2a8ff; } .k-milestone, .k-life { color: #7ee787; } .k-diary { color: #cdbfa5; font-style: italic; } .k-day { color: #fff; font-weight: 600; }
+      .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; } .chips button { padding: 2px 7px; font-size: 11px; }
+      .item { display: inline-flex; gap: 5px; background: #161b22; border: 1px solid #30363d; border-radius: 5px; padding: 2px 7px; margin: 0 4px 4px 0; } .item b { font-variant-numeric: tabular-nums; }
+      .idea { border: 1px solid #30363d; border-radius: 7px; padding: 7px 9px; margin-bottom: 7px; } .idea .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 5px; }
+      .tag { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; background: #30363d; white-space: nowrap; } .tag.built-in { background: #1a4d2a; } .tag.approved { background: #1b3f70; } .tag.rejected { background: #553; } .tag.reverted { background: #5a2a2a; }
+      svg.chart { width: 100%; height: 64px; display: block; background: #0f141a; border-radius: 5px; } .legend { font-size: 11px; color: #8b949e; }
+      #controls { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 12px; align-items: center; background: rgba(13,17,23,0.9); border: 1px solid #30363d; border-radius: 8px; padding: 7px 12px; font-size: 12px; color: #8b949e; white-space: nowrap; }
+      #controls span { display: flex; gap: 4px; align-items: center; }
+      #start { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; pointer-events: none; }
+      #start div { pointer-events: auto; max-width: 420px; text-align: center; padding: 22px 26px; font-size: 14px; line-height: 1.5; } #start button { font-size: 15px; padding: 9px 22px; margin-top: 10px; }
+      #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+      #labels div { position: absolute; left: 0; top: 0; background: rgba(13,17,23,0.78); font-size: 11px; padding: 0 6px; border-radius: 4px; white-space: nowrap; } #labels .boss { color: #f1d77a; } #labels .place { background: rgba(13,17,23,0.5); color: #b8c2cc; } #labels .hurt { color: #ff9c8f; }
+      #notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 30; background: #5a2a2a; border-radius: 6px; padding: 6px 14px; font-size: 13px; display: none; }
+      @media (max-width: 900px) { #left { width: 210px; } #right { width: 250px; } }
+    </style>
+  </head>
+  <body data-mode="longsim">
+    <canvas id="game"></canvas>
+    <div id="left" class="side">
+      <div class="box"><div id="clock">connecting…</div><div id="status" class="dim"></div><div id="goal"></div></div>
+      <div class="box scroll" id="people"></div>
+    </div>
+    <div id="right" class="side">
+      <div class="box" id="tabs"><button data-tab="log">Log</button><button data-tab="stores">Stores</button><button data-tab="ideas">Ideas</button><button data-tab="plan">Plan</button></div>
+      <div class="box scroll" id="panel"></div>
+    </div>
+    <div id="labels"></div>
+    <div id="notice"></div>
+    <div id="start"><div class="box"><b>Long time simulation</b><br /><span id="startwhy"></span><br /><button class="go" data-act="start">Start a new run</button></div></div>
+    <div id="controls">
+      <button class="go" data-act="start">Start</button><button class="stop" data-act="stop">Stop run</button>
+      <span>Speed <button data-act="speed" data-v="1">1×</button><button data-act="speed" data-v="2">2×</button><button data-act="speed" data-v="4">4×</button></span>
+      <button data-act="home">Center</button><span class="dim">WASD move · wheel zoom · right drag turn</span>
+    </div>
+    <script type="module" src="./longsim/main.js"></script>
+  </body>
+</html>

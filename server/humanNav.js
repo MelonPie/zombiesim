@@ -20,6 +20,12 @@ export function laneClear(world, h, tx, tz) {
 // One step towards (tx,tz). True once within `stop` metres. h.nav.blocked is set
 // while the goal is known to be out of reach.
 export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3) {
+  const gate = world.sim?.gateOnTheWay(h, tx, tz); // the settlers of /longsim live behind walls
+  if (gate) { step(world, h, gate.x, gate.z, speed, dt, 0.5); return false; }
+  return step(world, h, tx, tz, speed, dt, stop);
+}
+
+function step(world, h, tx, tz, speed, dt, stop) {
   const nav = h.nav || (h.nav = { check: 0, stuck: 0 });
   shutDoor(world, h, nav);
   if (dist2(h.x, h.z, tx, tz) <= stop * stop) { nav.path = null; nav.stuck = 0; nav.blocked = false; return true; }

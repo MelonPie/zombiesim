@@ -36,8 +36,8 @@ const MAKE = {
     const r = sim.buildRecipe(what);
     if (!r) return no(`nobody knows how to build "${what}"`);
     what = r.key;
-    const side = SIDES.includes(where) ? where : null;
-    let n = Math.max(1, Math.min(r.on === 'ring' || r.on === 'front' ? 5 : 1, count || 1)), sites;
+    const side = SIDES.includes(where) ? where : null, outside = r.on === 'front' || r.on === 'outer';
+    let n = Math.max(1, Math.min(r.on === 'ring' || outside ? 5 : 1, count || 1)), sites;
     if (r.on === 'ring') {
       const open = sim.plans.openSlots(side, sim.lost).filter((s) => !claimedBy(sim, h, s.id));
       sites = (what === 'palisade' ? open.filter((s) => s.kind !== 'gate') : open.filter((s) => s.kind === what)).slice(0, n)
@@ -47,8 +47,8 @@ const MAKE = {
       const have = sim.countOf(what);
       if (have >= (r.max ?? 99)) return no(`there are ${have} already, that is enough`);
       n = Math.min(n, (r.max ?? 99) - have);
-      if (r.on === 'front') {
-        sites = sim.plans.openFront(side || sim.worstSide()).filter((s) => !claimedBy(sim, h, s.id)).slice(0, n).map((s) => ({ ...s, type: what }));
+      if (outside) {
+        sites = (r.on === 'outer' ? sim.plans.openOuter(side) : sim.plans.openFront(side || sim.worstSide())).filter((s) => !claimedBy(sim, h, s.id)).slice(0, n).map((s) => ({ ...s, type: r.on === 'outer' ? s.kind : what }));
       } else {
         const p = sim.plans.spotFor(r.like || (what === 'chest' ? 'chest' : what));
         sites = p && !claimedBy(sim, h, `spot:${p.x}:${p.z}`) ? [{ ...p, id: null, claim: `spot:${p.x}:${p.z}`, type: what }] : [];
@@ -56,7 +56,7 @@ const MAKE = {
       if (!sites.length) return no('there is no room for it');
     }
     // as many as the stores and one back allow
-    const costOf = (s) => (r.on === 'ring' ? sim.buildRecipe(s.type).cost : r.cost);
+    const costOf = (s) => (r.on === 'ring' || r.on === 'outer' ? sim.buildRecipe(s.type).cost : r.cost);
     const sum = (list) => { const c = {}; for (const s of list) for (const [id, q] of Object.entries(costOf(s))) c[id] = (c[id] || 0) + q; return c; };
     while (sites.length > 1 && (shortOf(sim, h, sum(sites)) || sizeOfAll(sum(sites)) > sim.carryOf(h))) sites.pop();
     const needs = sum(sites), short = shortOf(sim, h, needs);
@@ -65,11 +65,11 @@ const MAKE = {
     for (const s of sites) {
       const inner = s.side ? sideVec(s.side) : { x: 0, z: 0 }, back = s.row === undefined ? 1.25 : -1.1;
       // at the corners that spot would be inside the next wall
-      const in1 = (v) => (s.side && s.row === undefined ? Math.max(1.3 - SIM.RING, Math.min(SIM.RING - 1.3, v)) : v);
+      const in1 = (v) => (r.on === 'ring' ? Math.max(1.3 - SIM.RING, Math.min(SIM.RING - 1.3, v)) : v);
       steps.push({ go: [in1(s.x - inner.x * back), in1(s.z - inner.z * back)], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
     }
     const at = side || sites[0].side;
-    return { steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : r.name.toLowerCase()}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : `× ${r.name.toLowerCase()}`) };
+    return { out: outside, steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : r.name.toLowerCase()}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : r.on === 'outer' ? 'barricades' : `× ${r.name.toLowerCase()}`) };
   },
 
   repair(sim, h, { where }) {
@@ -259,15 +259,25 @@ const MAKE = {
     return { needs: Object.fromEntries(want), label: 'getting equipped', steps: [...want.map(([id, n]) => ({ fetch: { [id]: n }, soft: 1 })), { do: 'equip', want }] };
   },
 
+  // Nothing better to do: practice makes a steadier hand.
+  train(sim, h) {
+    if (!sim.gunOf(h)) return no('that needs a gun');
+    if ((h.drill || 0) >= 20) return no(`${h.name} cannot get much better`);
+    const x = -9 + (sim.crew().indexOf(h) % 6) * 3.5;
+    return { label: 'practising to aim', steps: [{ go: [x, 11], stop: 0.8 }, { work: 22, face: [x, 30] }, { do: 'drill' }] };
+  },
+
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
-const ALIAS = { farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', make: 'craft', equip: 'gear' };
+const ALIAS = { farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
 export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); return MAKE[s] ? s : ALIAS[s] || null; };
 
 // -> { job } or { no: reason }
 export function makeJob(sim, h, spec) {
-  const kind = kindOf(spec.do);
+  let kind = kindOf(spec.do);
+  if (kind === 'craft' && !sim.craftRecipe(spec.what) && sim.buildRecipe(spec.what)) kind = 'build'; // "craft a torch"
+  else if (kind === 'build' && !sim.buildRecipe(spec.what) && sim.craftRecipe(spec.what)) kind = 'craft';
   if (!kind) return no(`nobody knows what "${spec.do}" means`);
   if (kind === 'plant' && sim.gardens().some((g) => g.sown && (g.crop || 0) >= 3)) { const r = MAKE.harvest(sim, h, spec); if (r.steps) return { job: finish(r, 'harvest', spec) }; }
   const r = MAKE[kind](sim, h, spec);
@@ -336,6 +346,7 @@ const DO = {
     sim.tally('berries', n); sim.log('farm', `${h.name} picked ${n} strawberries`, h);
     return true;
   },
+  drill(sim, h) { h.drill = (h.drill || 0) + 1; return true; },
   looted(sim, h, { n }) { sim.looted(h, n); return true; },
   pick(sim, h, { id }) {
     const i = sim.world.droppedItems.get(id);

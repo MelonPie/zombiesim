@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The long time simulation without a browser.
-//   node scripts/longsim.mjs [days=10] [--runs 5] [--seed 7] [--log] [--kinds wave,death]   no model, as fast as it goes
+//   node scripts/longsim.mjs [days=10] [--runs 5] [--seed 7] [--log] [--kinds wave,death] [--jump 35@4]   no model, as fast as it goes
 //   node scripts/longsim.mjs log [n=80] [--kinds wave,decision]   the log of the run on this machine (data/longsim)
 import { LongSim } from '../server/longsim/Sim.js';
 import { SIM, dayOf } from '../shared/longsimDefs.js';
@@ -19,7 +19,8 @@ const days = +process.argv[2] || 10, runs = +arg('runs', 1), log = process.argv.
 const ends = [];
 for (let r = 0; r < runs; r++) {
   const t0 = performance.now(), sim = new LongSim({ seed: +arg('seed', 7) + r, onLog: log ? show : null });
-  while (!sim.over && sim.t < days * SIM.DAY) { sim.step(1 / 15); sim.world.events.length = 0; }
+  const [to, at] = arg('jump', '0@0').split('@').map(Number); // --jump 35@4: go on with attack 35 on day 4
+  while (!sim.over && sim.t < days * SIM.DAY) { if (to && sim.wave < to && sim.t > at * SIM.DAY) sim.wave = to; sim.step(1 / 15); sim.world.events.length = 0; }
   const t = sim.stock.total(), T = sim.tallies;
   if (process.argv.includes('--why')) console.log(Object.entries(T).filter(([k]) => k.startsWith('failed:')).sort((a, b) => b[1] - a[1]).slice(0, 12));
   ends.push(sim.over ? sim.t / SIM.DAY : Infinity);

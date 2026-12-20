@@ -3,7 +3,7 @@
 Multiplayer three.js zombie scavenging game. Authoritative node server (`server/index.js`,
 plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: game `index.html`,
 asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`,
-pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, LLM settings `llm.html` — every page must be
+pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, long time simulation `longsim.html`, LLM settings `llm.html` — every page must be
 listed in `vite.config.js` `rollupOptions.input`).
 
 - `/debug` — asset/animation viewer. Characters map locomotion states to GLB clips;
@@ -306,6 +306,42 @@ listed in `vite.config.js` `rollupOptions.input`).
   feet, which in a real cavity is the hole, so the unbury rule (report 7t495) never fires.
   The tunnel is genuine persistent voxels: it renders for free, later waves reuse it, and
   a crouched player can crawl through it.
+
+- **Long time simulation** (`/longsim`) — a settlement of LLM survivors that lives on the
+  server until it is stopped or everybody is dead, with or without viewers. One run at a
+  time; it is saved every 20 s and on shutdown and resumes after a restart, so deploying is
+  safe. Files in `data/longsim/` (`run.json`, `ideas.json`, `past.json`, `runs/ID.jsonl`).
+  Everything is in `server/longsim/`, numbers and recipes in `shared/longsimDefs.js`; its
+  items, recipes and loot must never enter `CRAFT_RECIPES`/`BUILD_RECIPES`/`LOOT_TABLES`,
+  the normal game does not know them. `World`, `Zombie`, `survivorAI` and `path.js` only
+  have small hooks behind `world.sim`.
+
+  *Models decide, code carries out.* `minds.js`: the leader (`simModel` on /llm) sets goal,
+  focus, roles and jobs about every two minutes; everybody else (`zombieModel`) picks their
+  next job from the five best and says why; the zombie leader picks side and tactic; a judge
+  rules on wishes. No call is awaited in a tick, calls per hour are capped (`MIND`), and
+  after four failures in a row they go by instinct for a while. `autopilot.js` scores
+  everything worth doing; from `URGENT` up (blood, hunger, holes) no model is asked.
+  `makeJob` in `jobs.js` answers why something cannot be done, and the leader reads that.
+
+  *Inventions* (`ideas.js`): a wish becomes one of the fixed effects in `FX` with a clamped
+  number and a price that matches it. Generated text never becomes code. "Take it back" on
+  the page removes it from the running world as well, "Allow" brings a rejected one into
+  the next run. A new kind of effect needs an entry in `FX`, its use in `Sim.js`
+  (`best(effect)` / `worn`), and a look in `client/render/settlement.js`.
+
+  Without browser or model: `node scripts/longsim.mjs 8 --seed 7 --log --why [--jump 35@4]`
+  (a day takes about 6 s); the log of the real run, on prod inside the container:
+  `node scripts/longsim.mjs log 100 --kinds wave,decision,trouble`. Do a few seeds before
+  and after touching anything. What cost whole settlements during development:
+  - *A zombie that can be seen but not hit* stopped all work; they starved beside full
+    chests. Hence `hasToWork`, `shotBlocked` and `_giveUp`.
+  - *An order is not done on arrival.* Zombies that had chewed through stepped forward,
+    were "not there any more" and stepped back, all night. `_tickWave` drops `chew` as soon
+    as the gap is open.
+  - *Two rings are further than one path search.* `gateOnTheWay` leads people through the
+    gates; without it they give up half of their jobs outside.
+  - *Cells beside a trunk look free* but nobody can slide past: `treeAt(x, z, pad)`.
 
 - **Powered lighting** — three buildables beyond the hand-planted torch: a `lamp`
   (hangs from a ceiling), a `floodlight` (mast + aimed beam) and the `generator`

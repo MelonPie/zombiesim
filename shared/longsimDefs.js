@@ -10,6 +10,7 @@ export const SIM = {
   DUSK: 0.75, DAWN: 0.25, // phases
   CREW: 4,
   CREW_MAX: 14,
+  OUTER: 17, // m: the low outer ring, a project for when the wall stands
   RING: 13, // m from the middle of the home to the perimeter wall
   // --- attacks ---
   FIRST: 0.82, // phase of the first attack, on day one
@@ -17,7 +18,7 @@ export const SIM = {
   DAY_ATTACK: 0.3, // chance of one by daylight as well, from DAY_ATTACK_FROM on
   DAY_ATTACK_FROM: 4,
   SPAWN_R: 62, // m
-  SIZE: 4, PER_WAVE: 1.1, MAX: 42, ALIVE: 22,
+  SIZE: 4, PER_WAVE: 1.3, MAX: 90, ALIVE: 28,
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch
   LIMIT: 210, // s after which the last stragglers lose interest
   NEWCOMER: 10, NEWCOMER_SHORT: 5, // waves between newcomers; the second when people died
@@ -75,6 +76,7 @@ export const BUILD = {
   palisade: { name: 'Palisade', cost: { wood: 2 }, time: 3.5, on: 'ring' },
   loophole: { name: 'Loophole wall', cost: { wood: 2, nails: 1 }, time: 4.5, on: 'ring' },
   gate: { name: 'Gate', cost: { wood: 4, nails: 2 }, time: 7, on: 'ring' },
+  barricade: { name: 'Barricade', cost: { wood: 3 }, time: 4, on: 'outer' },
   spikes: { name: 'Spike trap', cost: { wood: 3 }, time: 5, on: 'front' },
   chest: { name: 'Chest', cost: { wood: 4, nails: 2 }, time: 7, max: 14 },
   bed: { name: 'Bed', cost: { wood: 4, cloth: 2 }, time: 8, max: SIM.CREW_MAX },

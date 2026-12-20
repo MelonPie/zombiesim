@@ -17,6 +17,7 @@ const fields = {
   apiKey: el('f-apikey'),
   leaderModel: el('f-leader'),
   zombieModel: el('f-zombie'),
+  simModel: el('f-sim'),
   think: el('f-think'),
   temperature: el('f-temp'),
   planLead: el('f-planlead'),
@@ -47,6 +48,7 @@ async function load() {
     fields.baseUrl.value = cfg.baseUrl || '';
     fields.leaderModel.value = cfg.leaderModel || '';
     fields.zombieModel.value = cfg.zombieModel || '';
+    fields.simModel.value = cfg.simModel || '';
     fields.think.value = cfg.think || 'off';
     fields.temperature.value = cfg.temperature ?? 0.8;
     fields.planLead.value = cfg.planLead ?? 20;
@@ -64,6 +66,7 @@ async function save() {
     baseUrl: fields.baseUrl.value.trim(),
     leaderModel: fields.leaderModel.value.trim(),
     zombieModel: fields.zombieModel.value.trim(),
+    simModel: fields.simModel.value.trim(),
     think: fields.think.value,
     temperature: Number(fields.temperature.value),
     planLead: Number(fields.planLead.value),

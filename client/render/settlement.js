@@ -1,0 +1,111 @@
+// What the settlers of /longsim build: palisades, loopholes, gates, spikes, chests, beds,
+// saplings, and a look for every kind of thing they may invent. All of it procedural from
+// the same weathered boards as the barricade, so an invention always has a body.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { modelGroup } from './models.js';
+import { makeFlame } from './flame.js';
+import { DEFAULT_MODELS } from '@shared/looks.js';
+
+const mats = {};
+const flat = (color, more = {}) => (mats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more }));
+let _wood = null;
+function wood() {
+  if (!_wood) {
+    const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL || '/'}textures/planks.jpg`);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    _wood = new THREE.MeshStandardMaterial({ map, color: 0xb3ab9e, roughness: 0.95 });
+  }
+  return _wood;
+}
+
+// Boards merged into one geometry: [w, h, d, x, y, z, rotation about z?, about x?]
+function boards(list) {
+  return mergeGeometries(list.map(([w, h, d, x, y, z, rz = 0, rx = 0], n) => {
+    const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, up = h > w;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i);
+      uv.setXY(i, (up ? v : u) * Math.max(w, h) * 0.45 + n * 0.21, (n * 0.37) % 1 + (up ? u : v) * 0.14);
+    }
+    if (rx) g.rotateX(rx);
+    if (rz) g.rotateZ(rz);
+    return g.translate(x, y, z);
+  }));
+}
+const geos = {};
+const geo = (key, make) => (geos[key] ||= make());
+function mesh(g, m) { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; return o; }
+const group = (...parts) => { const g = new THREE.Group(); g.add(...parts); return g; };
+
+// Pointed stakes side by side, each a little different.
+function stakes(cut) {
+  const parts = [];
+  for (let i = 0; i < 4; i++) {
+    const x = -0.375 + i * 0.25, h = 2.05 + ((i * 7) % 4) * 0.07;
+    if (cut) { parts.push([0.235, 1.0, 0.15, x, 0.5, 0], [0.235, h - 1.72, 0.15, x, 1.72 + (h - 1.72) / 2, 0]); } else parts.push([0.235, h, 0.15, x, h / 2, 0]);
+  }
+  parts.push([1, 0.14, 0.08, 0, 0.42, -0.11], [1, 0.14, 0.08, 0, cut ? 0.93 : 1.6, -0.11]);
+  if (cut) parts.push([0.12, 0.78, 0.14, -0.46, 1.35, 0], [1.02, 0.1, 0.24, 0, 1.0, 0]);
+  return boards(parts);
+}
+const plates = () => mergeGeometries([[0.4, 0.5, -0.25, 0.62], [0.44, 0.4, 0.22, 0.72], [0.38, 0.36, -0.05, 1.95]].map(([w, h, x, y]) => new THREE.BoxGeometry(w, h, 0.04).translate(x, y, 0.11)));
+
+const MAKE = {
+  palisade: (s) => withPlates(mesh(geo('pal', () => stakes(false)), wood()), s),
+  loophole: (s) => withPlates(mesh(geo('loop', () => stakes(true)), wood()), s),
+  barricade: () => mesh(geo('barricade', () => boards([[1.02, 0.16, 0.12, 0, 0.74, 0], [1.02, 0.16, 0.12, 0, 0.34, 0.02], ...[-0.34, 0.34].flatMap((x) => [[0.12, 1.05, 0.1, x, 0.43, 0.12, 0, 0.5], [0.12, 1.05, 0.1, x, 0.43, -0.12, 0, -0.5]])])), wood()),
+  spikes: () => mesh(geo('spikes', () => boards([
+    [1, 0.1, 0.1, 0, 0.16, 0], ...[-0.38, -0.13, 0.13, 0.38].flatMap((x, i) => [[0.07, 1.05, 0.07, x, 0.42, 0.18, 0, 0.75], ...(i % 2 ? [[0.07, 0.8, 0.07, x + 0.06, 0.3, -0.16, 0, -0.8]] : [])]),
+  ])), wood()),
+  bed: () => group(
+    mesh(geo('bedframe', () => boards([[0.95, 0.16, 1.95, 0, 0.2, 0], [0.95, 0.62, 0.08, 0, 0.36, -0.97], [0.95, 0.4, 0.08, 0, 0.26, 0.97], ...[-0.42, 0.42].flatMap((x) => [[0.09, 0.3, 0.09, x, 0.1, -0.9], [0.09, 0.3, 0.09, x, 0.1, 0.9]])])), wood()),
+    mesh(geo('mattress', () => new THREE.BoxGeometry(0.86, 0.14, 1.82).translate(0, 0.34, 0)), flat(0xb8ad97)),
+    mesh(geo('blanket', () => new THREE.BoxGeometry(0.9, 0.07, 1.15).translate(0, 0.42, 0.34)), flat(0x5d6f5a)),
+    mesh(geo('pillow', () => new THREE.BoxGeometry(0.6, 0.1, 0.34).translate(0, 0.45, -0.68)), flat(0xd8d2c4)),
+  ),
+  chest: () => modelGroup(DEFAULT_MODELS.crate, mesh(geo('chest', () => boards([[0.85, 0.6, 0.55, 0, 0.3, 0], [0.9, 0.1, 0.6, 0, 0.65, 0]])), wood())),
+  sapling: (s) => { const g = modelGroup(DEFAULT_MODELS.tree, mesh(geo('sprout', () => new THREE.ConeGeometry(0.25, 0.7, 6).translate(0, 0.35, 0)), flat(0x4a6b35))); g.userData.onModel = () => rootTree(g); g.scale.setScalar(0.12 + (s?.stage || 1) * 0.11); return g; },
+  idea: (s) => { const look = LOOKS[s?.look] || LOOKS.crate, g = look(); if (['campfire', 'lantern', 'smoker', 'pot'].includes(s?.look)) g.userData.glows = true; return g; },
+};
+// the pine's origin is the middle of its crown, not its foot
+function rootTree(g) { const b = new THREE.Box3().setFromObject(g); const y = (b.min.y - g.getWorldPosition(new THREE.Vector3()).y) / g.scale.y; for (const c of g.children) c.position.y -= y; }
+
+function withPlates(m, s) { return s?.tier ? group(m, mesh(geo('plates', plates), flat(0x6f777c, { metalness: 0.45, roughness: 0.55 }))) : group(m); }
+const cyl = (r, h, y, color, r2 = r) => mesh(new THREE.CylinderGeometry(r2, r, h, 12).translate(0, y, 0), flat(color));
+const frame = (key, list) => mesh(geo(key, () => boards(list)), wood());
+const fire = (y, size = 0.6) => { const f = makeFlame(size); f.position.y = y; return f; };
+const stones = () => group(...Array.from({ length: 7 }, (_, i) => { const a = (i / 7) * Math.PI * 2, o = mesh(geo('stone', () => new THREE.DodecahedronGeometry(0.14)), flat(0x77736c)); o.position.set(Math.sin(a) * 0.38, 0.08, Math.cos(a) * 0.38); o.rotation.y = i; return o; }));
+
+const LOOKS = {
+  campfire: () => group(stones(), frame('logs', [[0.6, 0.1, 0.1, 0, 0.1, 0.05, 0.2], [0.1, 0.1, 0.6, 0.02, 0.14, 0], [0.5, 0.09, 0.09, 0, 0.2, -0.05, -0.3]]), fire(0.2)),
+  pot: () => group(stones(), frame('tripod', [[0.06, 1.2, 0.06, -0.3, 0.55, 0, -0.5], [0.06, 1.2, 0.06, 0.3, 0.55, 0, 0.5]]), cyl(0.2, 0.28, 0.52, 0x2b2d2f, 0.24), fire(0.08, 0.4)),
+  smoker: () => group(frame('smoker', [[0.8, 1.3, 0.06, 0, 0.75, -0.35], [0.06, 1.3, 0.7, -0.38, 0.75, 0], [0.06, 1.3, 0.7, 0.38, 0.75, 0], [0.9, 0.08, 0.85, 0, 1.42, 0, 0, 0.12]]), fire(0.1, 0.35)),
+  barrel: () => group(cyl(0.34, 0.85, 0.43, 0x4f6f86), cyl(0.36, 0.05, 0.2, 0x39424a), cyl(0.36, 0.05, 0.66, 0x39424a), mesh(geo('funnel', () => new THREE.ConeGeometry(0.62, 0.3, 4, 1, true).rotateX(Math.PI).translate(0, 1.05, 0)), flat(0x8fa5ad, { side: THREE.DoubleSide }))),
+  well: () => group(cyl(0.45, 0.6, 0.3, 0x77736c), frame('well', [[0.08, 1.5, 0.08, -0.42, 0.75, 0], [0.08, 1.5, 0.08, 0.42, 0.75, 0], [1, 0.08, 0.5, 0, 1.5, 0.15, 0, 0.5], [1, 0.08, 0.5, 0, 1.5, -0.15, 0, -0.5]])),
+  bell: () => group(frame('bell', [[0.09, 1.8, 0.09, -0.4, 0.9, 0], [0.09, 1.8, 0.09, 0.4, 0.9, 0], [0.95, 0.1, 0.1, 0, 1.8, 0]]), mesh(geo('bellbody', () => new THREE.CylinderGeometry(0.09, 0.22, 0.34, 12).translate(0, 1.5, 0)), flat(0xa88436, { metalness: 0.6, roughness: 0.4 }))),
+  sandbags: () => group(...[[0, 0.14, -0.3], [0, 0.14, 0.3], [0, 0.4, 0], [0, 0.66, 0]].map(([x, y, z], i) => { const o = mesh(geo('bag', () => new THREE.CapsuleGeometry(0.15, 0.62, 3, 8).rotateZ(Math.PI / 2)), flat(0x9a8a66)); o.position.set(x + (i % 2) * 0.05, y, z); return o; })),
+  scarecrow: () => group(frame('scare', [[0.08, 1.7, 0.08, 0, 0.85, 0], [1.1, 0.07, 0.07, 0, 1.3, 0]]), mesh(geo('coat', () => new THREE.ConeGeometry(0.36, 0.9, 8).translate(0, 1.0, 0)), flat(0x6d4c3d)), mesh(geo('sack', () => new THREE.SphereGeometry(0.17, 10, 8).translate(0, 1.68, 0)), flat(0xb59f74))),
+  rack: () => frame('rack', [[0.07, 1.4, 0.4, -0.45, 0.7, 0], [0.07, 1.4, 0.4, 0.45, 0.7, 0], ...[0.25, 0.7, 1.15].map((y) => [0.95, 0.05, 0.42, 0, y, 0])]),
+  table: () => frame('table', [[1, 0.07, 0.75, 0, 0.78, 0], ...[-0.42, 0.42].flatMap((x) => [[0.08, 0.76, 0.08, x, 0.38, -0.3], [0.08, 0.76, 0.08, x, 0.38, 0.3]])]),
+  tent: () => group(mesh(geo('tent', () => new THREE.ConeGeometry(0.85, 1.35, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.68, 0)), flat(0x7c7a55, { side: THREE.DoubleSide }))),
+  crate: () => frame('icrate', [[0.8, 0.7, 0.7, 0, 0.35, 0], [0.86, 0.08, 0.76, 0, 0.1, 0], [0.86, 0.08, 0.76, 0, 0.66, 0]]),
+  stakes: () => frame('istakes', [-0.35, -0.12, 0.12, 0.35].map((x, i) => [0.08, 0.95, 0.08, x, 0.36, (i % 2) * 0.2 - 0.1, 0.1 * (i % 2 ? 1 : -1), 0.6])),
+  wire: () => group(frame('wireposts', [[0.07, 0.8, 0.07, -0.45, 0.4, 0], [0.07, 0.8, 0.07, 0.45, 0.4, 0]]), ...[0, 1, 2].map((i) => { const o = mesh(geo('coil', () => new THREE.TorusGeometry(0.26, 0.013, 5, 18).rotateY(Math.PI / 2)), flat(0x8b8f92, { metalness: 0.7, roughness: 0.4 })); o.position.set(-0.3 + i * 0.3, 0.34, 0); o.rotation.y = 0.3 * (i - 1); return o; })),
+  flag: () => group(cyl(0.04, 2.2, 1.1, 0x5b4636), mesh(geo('cloth', () => new THREE.BoxGeometry(0.75, 0.45, 0.02).translate(0.4, 1.95, 0)), flat(0x9c3b2e))),
+  lantern: () => group(cyl(0.05, 1.5, 0.75, 0x5b4636), cyl(0.12, 0.26, 1.6, 0xffd27a), fire(1.5, 0.25)),
+  windmill: () => group(cyl(0.06, 2, 1, 0x5b4636), mesh(geo('blades', () => mergeGeometries([0, 1, 2, 3].map((i) => new THREE.BoxGeometry(0.14, 0.75, 0.03).translate(0, 0.4, 0).rotateZ((i * Math.PI) / 2).translate(0, 2, 0.1)))), flat(0xb9b2a0))),
+};
+
+// null: not one of these, the normal game draws it.
+export function makeSettlerStructure(type, s) {
+  if (type === 'gate' && s?.slim) { // one metre wide, its leaf swings on the hinge
+    const g = new THREE.Group(), leaf = mesh(geo('leaf', () => boards([...[0, 1, 2, 3].map((i) => [0.23, 2.0, 0.08, 0.12 + i * 0.24, 1.05, 0]), [0.96, 0.14, 0.06, 0.48, 0.5, 0.07], [0.96, 0.14, 0.06, 0.48, 1.6, 0.07], [1.2, 0.12, 0.05, 0.48, 1.05, 0.08, 0.82]])), wood());
+    leaf.position.x = -0.48;
+    g.add(leaf, mesh(geo('gateposts', () => boards([[0.14, 2.35, 0.2, -0.52, 1.17, 0], [0.14, 2.35, 0.2, 0.52, 1.17, 0]])), wood()));
+    g.userData.leaf = leaf;
+    return g;
+  }
+  return Object.hasOwn(MAKE, type) ? MAKE[type](s) : null;
+}

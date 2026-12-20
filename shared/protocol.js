@@ -30,6 +30,7 @@ export const C2S = {
   USE_DOOR: 'useDoor', // { doorId } toggle a door (or a placed gate, by its structure id)
   HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
   CONSUME: 'consume', // { } eat the equipped consumable (heals)
+  LONGSIM: 'longsim', // { action: start|stop|speed|approve|revert, value?, id? } the long time simulation
   PATHDEBUG: 'pathdebug', // { action } pathfinding debug level control (reset)
 };
 
@@ -41,6 +42,7 @@ export const S2C = {
   INVENTORY: 'inventory', // { global, belt, player } (belt + private player inv only to owner)
   CREW_BAG: 'crewBag', // { survivorId, items: [[id, qty]] | null } the open bag (null = out of reach)
   BATTLE: 'battle', // /battle telemetry: plans, posts, chats, who obeys (server/battle.js)
+  LONGSIM: 'longsim', // /longsim: run, people, stores, ideas, new log rows (server/longsim/manager.js)
   SURVIVORS: 'survivors', // survivor test tab telemetry
   CONTAINER: 'container', // { containerId, items: [[id, qty]] | null } your loot window (null = closed)
   EVENT: 'event', // { kind, ...} transient: sounds, hit markers, notifications

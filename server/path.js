@@ -124,8 +124,9 @@ export function doorwayCells(world) {
 function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
   if (world.treeAt(wx, wz)) return { cost: Infinity }; // zombies can't chew trees
-  // nor squeeze between two of them (the village of /longsim stands in a wood)
-  if (world.sim && (world.treeAt(wx + 0.3, wz) || world.treeAt(wx - 0.3, wz) || world.treeAt(wx, wz + 0.3) || world.treeAt(wx, wz - 0.3))) return { cost: Infinity };
+  // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
+  // look free one by one, and zombies got stuck on them for whole nights.
+  if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;
@@ -334,6 +335,7 @@ export function findHumanPath(world, ent, tx, tz) {
   const doorless = { isSolid: (x, z, crawl) => world.isSolid(x, z, crawl, true) };
   const cell = (gx, gz, fromY) => {
     const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
+    if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
     let cost = WALK;
     const d = lanes.get(`${gx},${gz}`);
     if (d && !d.open && !d.broken) cost += 1;

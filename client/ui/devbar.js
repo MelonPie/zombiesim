@@ -22,6 +22,7 @@ const TABS = [
   { href: 'pathdebug.html', match: /\/pathdebug(\.html)?$/, label: '🧭 Pathfinding' },
   { href: 'survivors.html', match: /\/survivors(\.html)?$/, label: '🤝 Survivors' },
   { href: 'battle.html', match: /\/battle(\.html)?$/, label: '⚔️ Battle' },
+  { href: 'longsim.html', match: /\/longsim(\.html)?$/, label: '⏳ Long time simulation' },
   { href: 'llm.html', match: /\/llm(\.html)?$/, label: '🤖 LLM' },
   { href: 'bugs.html', match: /\/bugs(\.html)?$/, label: '🐞 Bugs' },
   { href: 'credits.html', match: /\/credits(\.html)?$/, label: '🎨 Credits' },

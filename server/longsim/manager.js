@@ -1,0 +1,156 @@
+// The one run there is, whether anybody watches or not: starting, stopping, saving,
+// resuming after a restart, and what the page gets to see.
+
+import { generateVillageWorld } from '../../shared/worldgen.js';
+import { SIM, BUILD, dayOf, phaseOf, clockOf, isNight, SIDES, CHEST_ROOM } from '../../shared/longsimDefs.js';
+import { World } from '../World.js';
+import { LongSim, sizeOfAll } from './Sim.js';
+import { Minds, MIND } from './minds.js';
+import { IdeaBook, FX, shapeIdea } from './ideas.js';
+import * as files from './store.js';
+
+const SAVE_EVERY = 20_000, LOG_EVERY = 2_000; // ms
+export const SPEEDS = [1, 2, 4];
+const empty = () => new World(1, { layout: generateVillageWorld(1), wanderers: false, migration: false, water: false, populate: false });
+
+export class SimManager {
+  // onWorld(world): the run was replaced, everybody watching needs the new village
+  constructor({ readCfg, onWorld = () => {}, store = files }) {
+    this.readCfg = readCfg; this.onWorld = onWorld; this.store = store;
+    this.sim = null; this.world = empty();
+    this.speed = 1; this.past = []; this.book = new IdeaBook(); this.pending = [];
+    this._saved = Date.now(); this._logged = Date.now(); this._writing = null; this.ready = false;
+  }
+
+  async boot() {
+    this.book = new IdeaBook(await this.store.readIdeas(), () => { this.bookDirty = true; });
+    this.past = await this.store.readPast();
+    const saved = await this.store.readRun();
+    if (saved?.v === 1) {
+      try {
+        this._take(new LongSim({ saved, book: this.book, onLog: (r) => this.pending.push(r) }));
+        this.speed = SPEEDS.includes(saved.speed) ? saved.speed : 1;
+        if (!this.sim.over) { this.sim.log('run', 'The server was restarted. The run goes on.'); console.log(`[longsim] resumed ${saved.id} on day ${dayOf(saved.t)}`); }
+      } catch (e) { console.warn('[longsim] could not resume the saved run:', e); }
+    }
+    this.ready = true;
+    return this;
+  }
+
+  _take(sim) {
+    this.sim = sim; this.world = sim.world;
+    sim.minds = new Minds(sim, { readCfg: this.readCfg });
+  }
+  get running() { return !!this.sim && !this.sim.over; }
+
+  // ---- the buttons ----
+
+  start(seed) {
+    if (!this.ready || this.running) return 'a run is going on already';
+    this.book.forNewRun();
+    this.pending = [];
+    this._take(new LongSim({ ...(Number.isInteger(seed) ? { seed } : {}), book: this.book, onLog: (r) => this.pending.push(r) }));
+    this.speed = 1;
+    console.log(`[longsim] started ${this.sim.id}`);
+    this.onWorld(this.world);
+    this._flush(); this.save();
+    this.store.tidyLogs?.();
+    return null;
+  }
+  stop() {
+    if (!this.running) return 'nothing is running';
+    this.sim.end('stopped by the watcher');
+    this._ended();
+    return null;
+  }
+  setSpeed(v) { if (SPEEDS.includes(v)) this.speed = v; }
+
+  // approve: in from the next run. revert: out of the game, here and now. reject: noted only.
+  async idea(id, action) {
+    const e = this.book.find(id);
+    if (!e) return 'no such idea';
+    if (action === 'revert' && ['built-in', 'approved'].includes(e.status)) {
+      this.book.set(id, e.verdict === 'fits' ? 'reverted' : 'rejected');
+      if (e.def && this.running) this.sim.revoke(e.def.slug);
+    } else if (action === 'approve' && ['rejected', 'reverted'].includes(e.status)) {
+      if (!e.def) { // the judge saw nothing the game could do: ask for the closest thing
+        const o = await this.sim?.minds?.judge({ ...e.wish, purpose: `${e.wish?.purpose || ''} (it was approved: find the closest version that can exist)` }).catch(() => null);
+        e.def = shapeIdea(o, e.name) || shapeIdea({ name: e.name, effect: 'comfort', amount: 15, look: 'crate', cost: { wood: 6, nails: 4 }, description: e.wish?.purpose });
+      }
+      this.book.set(id, 'approved');
+      this.sim?.log?.('idea', `"${e.name}" was approved by the watcher and will be in the next run`);
+    } else return 'not possible';
+    this._saveBook();
+    return null;
+  }
+
+  // ---- time ----
+
+  step(dt) {
+    if (this.running) {
+      for (let i = 0; i < this.speed && !this.sim.over; i++) this.sim.step(dt);
+      if (this.sim.over) this._ended();
+    }
+    const now = Date.now();
+    if (now - this._logged > LOG_EVERY) { this._logged = now; this._flush(); if (this.bookDirty) this._saveBook(); }
+    if (this.running && now - this._saved > SAVE_EVERY) this.save();
+  }
+
+  _ended() {
+    const s = this.sim;
+    this.past.push({ id: s.id, seed: s.seed, ended: Date.now(), why: s.over.why, days: +(s.t / SIM.DAY).toFixed(1), day: dayOf(s.t), waves: s.wave, kills: s.tallies.kills || 0, crew: s.crew().length, dead: (s.dead || []).length });
+    this.store.writePast(this.past).catch(warn);
+    this._flush(); this.save();
+    console.log(`[longsim] ${s.id} over: ${s.over.why}, day ${dayOf(s.t)}, ${s.wave} attacks`);
+  }
+
+  _flush() {
+    if (!this.sim || !this.pending.length) return;
+    this.store.appendLog(this.sim.id, this.pending.splice(0)).catch(warn);
+  }
+  _saveBook() { this.bookDirty = false; return this.store.writeIdeas(this.book.list).catch(warn); }
+  // One write at a time, and never an older state over a newer one.
+  save() {
+    this._saved = Date.now();
+    if (!this.sim || this._writing) return this._writing;
+    this._writing = this.store.writeRun({ ...this.sim.snapshot(), speed: this.speed }).catch(warn).finally(() => { this._writing = null; });
+    return this._writing;
+  }
+  async shutdown() { this._flush(); await this._writing; await this.save(); await this._saveBook(); }
+
+  // ---- what the page sees ----
+
+  live() {
+    const s = this.sim;
+    if (!s) return { run: null };
+    const r = (n) => Math.round(n * 10) / 10, t = s.stock.total();
+    return {
+      run: {
+        id: s.id, over: s.over, speed: this.speed, t: Math.round(s.t), day: dayOf(s.t), clock: clockOf(s.t), phase: +phaseOf(s.t).toFixed(4), night: isNight(s.t), state: s.state, wave: s.wave,
+        next: Math.max(0, Math.round(s.next.t - s.t)), left: s.fight ? s.fight.left + [...s.world.zombies.values()].filter((z) => z.relentless && z.hp > 0).length : 0, sides: s.fight?.sides || null,
+        goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
+      },
+      people: s.crew().map((h) => ({
+        id: h.id, name: h.name, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), rest: Math.round(h.rest), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
+        doing: s.state !== 'calm' && h.order?.type === 'post' ? (h.order.post === 'shelter' ? 'sheltering' : `defending the ${h.order.post} side`) : h.job?.label || (h.mind === 'fight' ? 'fighting' : 'looking around'), why: h.job?.why || '', by: h.job?.by || '',
+        todo: h.todo.map((j) => `${j.do} ${j.what || ''} ${j.where || ''}`.replace(/\s+/g, ' ').trim()), thought: h.thought, gun: s.gunOf(h), rounds: s.gunOf(h) ? (h.belt || []).reduce((n, b) => n + (b && (b.id === 'bullet' || b.id === 'arrow') ? b.qty : 0), 0) : 0,
+        load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
+      })),
+      stock: t,
+    };
+  }
+  slow() {
+    const s = this.sim, out = { ideas: this.book.list.slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '' })), past: this.past.slice(-10).reverse() };
+    if (!s) return out;
+    const names = Object.fromEntries([...new Set([...Object.keys(s.stock.total()), ...s.ideas.keys()])].map((id) => [id, s.nameOf(id)]));
+    return {
+      ...out, names, dead: s.dead || [], history: s.history, waves: s.waves.slice(-12).reverse(), tallies: Object.fromEntries(Object.entries(s.tallies).filter(([k]) => !k.startsWith('failed:'))),
+      chests: s.stock.chests().map((c) => ({ id: c.id, name: c.name || 'Chest', label: c.label || '', fill: Math.round((100 * sizeOfAll(c.items)) / (c.room || CHEST_ROOM)), items: c.items, x: c.x, z: c.z })),
+      sides: SIDES.map((x) => { const d = s.plans.side(x); return { side: x, share: Math.round(d.share * 100), hp: Math.round(d.hp * 100), traps: d.traps, outer: Math.round(d.outer * 100) }; }),
+      built: Object.fromEntries([...Object.keys(BUILD), ...s.ideas.keys()].map((k) => [s.ideas.get(k)?.name || BUILD[k].name, s.countOf(k)]).filter((e) => e[1])),
+      houses: Object.values(s.world.buildings).filter((b) => b.number).map((b) => ({ n: b.number, name: b.name, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
+    };
+  }
+  rows(after = 0) { return this.sim ? this.sim.rows.filter((r) => r.i > after) : []; }
+}
+const warn = (e) => console.warn('[longsim] saving failed:', e?.message || e);

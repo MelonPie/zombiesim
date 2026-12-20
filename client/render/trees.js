@@ -12,10 +12,13 @@ const REST_TIME = 1.6; // seconds a felled tree lies before disappearing
 // solid + destructible server-side; destroyed ones tip over around their base,
 // lie for a moment, then disappear.
 export class TreeView {
-  constructor(scene, seed, buildings) {
+  // `list`: the trees of a map that brings its own; `terrain`: its ground
+  constructor(scene, seed, buildings, list = null, terrain = undefined) {
     this.scene = scene;
     this.seed = seed;
-    this.trees = generateTrees(seed, buildings);
+    this.terrain = terrain;
+    this.trees = list ? [...list] : generateTrees(seed, buildings);
+    this.known = new Set(this.trees.map((t) => t.id));
     this.index = new Map(); // tree id -> instance index
     this.hidden = new Set();
     this.falling = []; // { i, base, axis, angle, vel, rest }
@@ -53,7 +56,7 @@ export class TreeView {
     this._base.set((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
     const mat = src.material;
     mat.vertexColors = !!geo.attributes.color; // the old stock tree has no texture
-    const n = this.trees.length;
+    const n = this.trees.length + (this.terrain ? 400 : 0); // room for the ones planted later
     this.mesh = new THREE.InstancedMesh(geo, mat, n);
     // three computes the instanced bounding sphere ONCE (here: while every
     // matrix is still the zero placeholder → a point at the origin), so frustum
@@ -70,6 +73,20 @@ export class TreeView {
     this.mesh.count = 0; // the first cull reveals the ones in range
     this._cullDirty = true;
     this.scene.add(this.mesh);
+  }
+
+  // Trees that have grown since (planted in /longsim).
+  applyPlanted(list) {
+    for (const t of list) {
+      if (this.known.has(t.id)) continue;
+      this.known.add(t.id);
+      this.trees.push(t);
+      const i = this.trees.length - 1;
+      if (!this.mesh) continue; // _build takes them along
+      this.index.set(t.id, i);
+      this.uprights[i] = this._upright(t);
+      this._cullDirty = true;
+    }
   }
 
   // Set the tree draw distance (metres). Trees beyond it are hidden so they don't
@@ -91,7 +108,7 @@ export class TreeView {
       const t = this.trees[i];
       if (this.hidden.has(t.id)) continue;
       const dx = t.x - cx, dz = t.z - cz;
-      if (dx * dx + dz * dz <= this.renderDist2) this.mesh.setMatrixAt(n++, this.uprights[i]);
+      if (dx * dx + dz * dz <= this.renderDist2 && n < this.mesh.instanceMatrix.count) this.mesh.setMatrixAt(n++, this.uprights[i]);
     }
     for (const f of this.falling) { f.slot = n++; this._setFallen(f); } // animated by update()
     this.mesh.count = n;
@@ -100,7 +117,7 @@ export class TreeView {
 
   // Ground height at a tree (blocky terrain top; trees never sit on footprints).
   _groundY(t) {
-    return (surfaceVyTerrain(Math.floor(t.x / V), Math.floor(t.z / V), this.seed) + 1) * V;
+    return (surfaceVyTerrain(Math.floor(t.x / V), Math.floor(t.z / V), this.seed, this.terrain) + 1) * V;
   }
 
   // Upright instance matrix: shift by -_base*scale so the model-space trunk

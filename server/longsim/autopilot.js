@@ -11,7 +11,7 @@ import { sizeOfAll } from './stock.js';
 export const URGENT = 78;
 export const FOCUS = {
   food: ['plant', 'harvest', 'build:garden', 'loot', 'collect'], walls: ['build:palisade', 'build:loophole', 'build:gate', 'reinforce', 'repair'],
-  traps: ['build:spikes'], ammo: ['craft:bullet', 'craft:arrow', 'loot', 'collect'], medicine: ['craft:bandage', 'craft:medkit', 'treat', 'bandage'],
+  traps: ['build:spikes', 'build:barricade'], ammo: ['craft:bullet', 'craft:arrow', 'loot', 'collect'], medicine: ['craft:bandage', 'craft:medkit', 'treat', 'bandage'],
   beds: ['build:bed', 'sleep'], storage: ['build:chest', 'organize', 'store'], wood: ['chop', 'planttree'], loot: ['loot', 'collect'],
   repairs: ['repair', 'reinforce'], weapons: ['craft:crossbow', 'craft:pistol', 'craft:rifle', 'craft:bat'], watch: ['guard'], light: ['build:torch'], towers: ['build:tower'],
 };
@@ -64,12 +64,12 @@ export function propose(sim, h) {
   if (!sim.benchFor(h)) add(77, { do: 'build', what: 'bench' }, 'we need a workbench');
   const berries = n('food') * 35 + n('strawberry') * 14, days = berries / (people * 67); // how long the food lasts
   const gardens = sim.gardens(), sown = gardens.filter((g) => g.sown).length;
-  if (gardens.some((g) => g.sown && (g.crop || 0) >= 3)) add(days < 1 ? 77 : 67, { do: 'harvest' }, 'the strawberries are ripe');
-  if (n('seed') && sown < gardens.length) add(68, { do: 'plant' }, 'a bed is empty');
+  if (gardens.some((g) => g.sown && (g.crop || 0) >= 3)) add(days < 1 ? 77 : days > 6 ? 30 : 67, { do: 'harvest' }, 'the strawberries are ripe');
+  if (n('seed') && sown < gardens.length) add(days > 5 ? 12 : days > 3 ? 40 : 68, { do: 'plant' }, 'a bed is empty');
   if (gardens.length < Math.min(8, Math.ceil(people * 0.9)) && (n('seed') > 0 || gardens.length < 2) && gardens.length - sown < 2) add(gardens.length < 2 ? 64 : 50, { do: 'build', what: 'garden' }, 'we have to grow our own food');
 
   const standing = sim.world.trees.length - sim.world.destroyedTrees.size;
-  const closed = sim.plans.share(), want = closed < 1 ? 45 : 30;
+  const closed = sim.plans.share(), want = closed < 1 || sim.plans.outerShare() < 1 ? 45 : 30;
   if (!night && safeOut && standing > 5) add((n('wood') < 8 ? 69 : n('wood') < 20 ? 58 : n('wood') < want ? 46 : n('wood') < want * 1.8 ? 22 : 0) - doing('chop') * 9, { do: 'chop', count: 3 }, 'we are short of wood');
   if (!night && safeOut && n('sapling')) add(standing < 50 ? 60 : 47, { do: 'planttree', count: 3 }, 'the forest has to grow back');
 
@@ -102,12 +102,14 @@ export function propose(sim, h) {
     const gate = gaps.find((s) => s.kind === 'gate');
     if (gate && closed > 0.85) add(64, { do: 'build', what: 'gate', where: gate.side }, 'the wall needs its gate');
   }
-  rankTraps(sim, add, closed, n, doing);
+  if (!night && safeOut) rankTraps(sim, add, closed, n, doing);
+  if (!night && safeOut && closed >= 1 && sim.plans.outerShare() < 1) add(n('wood') > 20 ? 45 - doing('build', 'barricade') * 6 : 24, { do: 'build', what: 'barricade', where: [...SIDES].sort((a, b) => (sim.threatOf(b) - sim.threatOf(a)) * 0.2 + sim.plans.outerShare(b) - sim.plans.outerShare(a))[0], count: 5 }, 'a second ring keeps them away from the wall');
+  if (!night) add(26 - (h.drill || 0), { do: 'train' }, 'a steady hand saves bullets');
   if (sim.countOf('torch') < Math.min(12, 2 + people)) add(closed > 0.5 ? 40 : 32, { do: 'build', what: 'torch' }, 'we are blind at night');
   if (closed >= 1 && n('metal') > 14 && n('nails') > 10) add(36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
   if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');
   for (const d of sim.ideas.values()) {
-    if (d.kind === 'structure') { if (sim.countOf(d.id) < Math.min(d.max, d.on === 'front' ? 4 : d.max)) add(52, { do: 'build', what: d.id, count: 2 }, `we wanted a ${d.name.toLowerCase()}`); }
+    if (d.kind === 'structure') { if (sim.countOf(d.id) < Math.min(d.max, d.on === 'front' ? 4 : 2)) add(61, { do: 'build', what: d.id, count: 2 }, `we wanted a ${d.name.toLowerCase()}`); }
     else if (n(d.id) + crew.filter((o) => o.worn?.[d.id]).length < Math.min(people, 4)) add(44, { do: 'craft', what: d.id }, `we wanted a ${d.name.toLowerCase()}`);
   }
 

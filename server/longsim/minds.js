@@ -20,7 +20,7 @@ export const MIND = {
   LEADER_EVERY: 120, LEADER_SOONEST: 35, // s of simulated time between two decisions
   MEMBER_GAP: 24, // s of real time between two survivors choosing
   BATTLE_EVERY: 28,
-  WISH_GAP: 240, WISHES_PER_DAY: 2, // s; at most this many new inventions are judged per day
+  WISH_GAP: 240, WISHES_PER_DAY: 3, IDLE_IDEAS: 260, // s; at most this many new inventions are judged per day
   PAUSE: 120, // s without calls after several failures in a row, doubling up to an hour
 };
 const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some' : n <= lots ? 'plenty' : 'a lot');
@@ -75,6 +75,12 @@ export class Minds {
         this._choose(h).catch(oops).finally(() => { this.choosing = false; });
       }
     }
+    // nothing urgent to do is when ideas come
+    if ((this.idleT = (this.idleT ?? MIND.IDLE_IDEAS) - dt) <= 0 && sim.state === 'calm' && !isNight(sim.t)) {
+      const h = sim.crew().filter((x) => ['rest', 'train', 'guard', 'organize'].includes(x.job?.do)).sort(() => Math.random() - 0.5)[0];
+      this.idleT = h ? MIND.IDLE_IDEAS : 15;
+      if (h) this._fire(h, true).catch(oops);
+    }
     if (sim.state === 'fight' && (this.battleT -= dt) <= 0) { this.battleT = MIND.BATTLE_EVERY; this._battle().catch(oops); }
     if (sim.state === 'calm') this.battleT = 8;
   }
@@ -97,7 +103,7 @@ export class Minds {
       this.outlook(),
       `PEOPLE: ${s.crew().map((h) => `${h.name} (${h.role}${h.boss ? ', that is you' : ''}; ${s.gunOf(h) || 'no gun'}${s.gunOf(h) ? `, ${ammoCount(h, s.gunOf(h) === 'crossbow' ? 'arrow' : 'bullet')} rounds` : ''}; ${this.state(h) || 'fine'}; ${h.asleep ? 'asleep' : h.job?.label || 'idle'}${h.todo.length ? `, then ${h.todo.map((j) => `${j.do} ${j.what || ''}`.trim()).join(', ')}` : ''})`).join(', ')}`,
       `STORES: ${Object.entries(t).sort().map(([id, n]) => `${s.nameOf(id).toLowerCase()} ${n}`).join(', ') || 'empty'}. Chests ${Math.round(s.stock.fullness() * 100)}% full.`,
-      `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
+      `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${P.closed() ? ` Outer ring of barricades: ${Math.round(P.outerShare() * 100)}% built.` : ''}${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
       `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
       `HOUSES NEARBY: ${houses.join(', ')}.${s.world.droppedItems.size ? ` ${words(s.world.droppedItems.size, 3, 8, 20)} things lie around outside.` : ''}`,
       last.length ? `LAST ATTACKS: ${last.join(' | ')}` : 'There has been no attack yet. The first one will come tonight.',
@@ -152,9 +158,11 @@ export class Minds {
     for (const h of crew.sort(() => Math.random() - 0.5).slice(0, 2)) this._fire(h).catch(oops);
     this._diary().catch(oops);
   }
-  async _fire(h) {
+  async _fire(h, idle = false) {
     const sim = this.sim, t = sim.waves.at(-1);
-    const raw = await this._call('evening', FIRE_SYSTEM, [`You are ${h.name}, ${h.trait}. Your trade: ${h.role}.${this.state(h) ? ` You feel: ${this.state(h)}.` : ''}`, this.report(), t ? '' : 'You have not been here for long.', 'JSON:'].join('\n'), { tokens: 220 });
+    const raw = await this._call('evening', FIRE_SYSTEM, [`You are ${h.name}, ${h.trait}. Your trade: ${h.role}.${this.state(h) ? ` You feel: ${this.state(h)}.` : ''}`, this.report(), t ? '' : 'You have not been here for long.',
+      idle ? 'You have a quiet hour and look around: what would make life here safer, easier or better? Think of something nobody has made yet.' : '',
+      sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.slice(-25).map((e) => e.name).join(', ')}.` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 220 });
     const o = raw && parseFire(raw, h.name);
     if (!o) return;
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }

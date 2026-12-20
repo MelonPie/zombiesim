@@ -23,6 +23,7 @@ export const EMPTY_CONFIG = {
   apiKey: '',
   leaderModel: 'gemma4:31b',
   zombieModel: 'gemma4:31b',
+  simModel: 'glm-5.4', // the leader and the judge of inventions in /longsim: plans days ahead
   temperature: 0.8,
   planLead: 20, // s before a wave starts that the leaders are asked to plan
   // Reasoning budget. 'off' suits models that don't reason (gemma4
@@ -56,7 +57,7 @@ export function validateConfig(cfg) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'baseUrl must be http(s)';
   }
   if (cfg.apiKey !== undefined && (typeof cfg.apiKey !== 'string' || cfg.apiKey.length > 500)) return 'bad apiKey';
-  for (const k of ['leaderModel', 'zombieModel']) {
+  for (const k of ['leaderModel', 'zombieModel', 'simModel']) {
     if (cfg[k] === undefined) continue;
     if (typeof cfg[k] !== 'string' || !cfg[k] || cfg[k].length > 100) return `bad ${k}`;
     if (!MODEL_RE.test(cfg[k])) return `bad ${k}`;

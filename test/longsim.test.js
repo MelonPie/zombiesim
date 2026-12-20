@@ -66,3 +66,133 @@ test('stores: nothing is lost, things go where they belong', () => {
   st.put(b, 'wood', 10);
   assert.equal(st.count('wood'), 10);
 });
+
+const { LongSim } = await import('../server/longsim/Sim.js');
+export const run = (sim, days, each = null) => { const end = sim.t + days * 900; while (!sim.over && sim.t < end) { sim.step(1 / 15); each?.(); sim.world.events.length = 0; } };
+
+test('a zombie nobody can kill does not keep them from eating', () => {
+  const sim = new LongSim({ seed: 21 });
+  sim.next.t = Infinity; // no attacks: only that one
+  const z = spawnZombie(sim.world, null, 8.4, 9.6);
+  Object.assign(z, { god: true, frozen: true, relentless: false });
+  let least = 100;
+  run(sim, 1.6, () => { z.x = 8.4; z.z = 9.6; z.attackCd = 9; for (const h of sim.crew()) least = Math.min(least, h.hunger); });
+  assert.equal(sim.crew().length, 4);
+  assert.ok(least > 8, `somebody was down to ${least.toFixed(0)}`);
+});
+
+// ---- saving ----
+
+test('saved in the middle of an attack, it goes on with the same people, walls and stores', () => {
+  const sim = new LongSim({ seed: 5 });
+  run(sim, 0.4);
+  sim.wave = 5; sim.next = { t: sim.t + 2, size: 9, plan: { side: 'south', tactic: 'rush', text: 'Go.' }, asked: true };
+  run(sim, 12 / 900);
+  assert.equal(sim.state, 'fight');
+  const snap = JSON.parse(JSON.stringify(sim.snapshot()));
+  const two = new LongSim({ saved: snap });
+  assert.equal(two.state, 'fight');
+  assert.deepEqual(two.crew().map((h) => h.name), sim.crew().map((h) => h.name));
+  assert.deepEqual(two.stock.total(), sim.stock.total());
+  assert.equal(two.world.structures.size, sim.world.structures.size);
+  assert.equal(two.world.zombies.size, sim.world.zombies.size);
+  assert.equal(two.gunOf(two.crew()[0]), 'pistol');
+  const kills = two.tallies.kills || 0;
+  run(two, 0.35);
+  assert.equal(two.state, 'calm', 'the attack ends');
+  assert.ok((two.tallies.kills || 0) > kills);
+  const id = two.ids; two.add('torch', 11, 11);
+  assert.ok(two.ids > id && two.world.structures.size > 0);
+});
+
+// ---- what models answer ----
+
+const P = await import('../server/longsim/prompts.js');
+const { shapeIdea, IdeaBook, sameIdea, FX, VALUE } = await import('../server/longsim/ideas.js');
+const { Minds } = await import('../server/longsim/minds.js');
+
+test('leader answers: good ones are understood, nonsense is dropped', () => {
+  const names = ['Greta', 'Otto'];
+  const o = P.parseLeader('Sure!\n```json\n{"thinking":"x","say":"Walls first.","goal":"walls","focus":["walls","love"],"jobs":[{"who":"otto","do":"build","what":"palisade","where":"South side","count":99},{"who":"Nobody","do":"build"},{"who":"Greta","do":"fly"},null],"roles":{"Otto":"king","Greta":"medic"},"wish":{"name":"null"}}\n```', names);
+  assert.deepEqual(o.focus, ['walls']);
+  assert.deepEqual(o.jobs, [{ who: 'Otto', do: 'build', what: 'palisade', where: 'south', count: 6, why: '' }]);
+  assert.deepEqual(o.roles, { Greta: 'medic' });
+  assert.equal(o.wish, null);
+  for (const bad of ['', null, 'I cannot help with that.', '{"say":', '[]', '{}', '{"jobs":"all"}', '<think>{"say":"no"}</think>']) assert.equal(P.parseLeader(bad, names), null, String(bad));
+  assert.equal(P.parseMember('7|too high', 5), null);
+  assert.deepEqual(P.parseMember('I think...\n2|Let me do it.', 5), { pick: 1, text: 'Let me do it.' });
+  assert.equal(P.parseWarlord('up|down|fly|yes'), null);
+  assert.equal(P.parseWarlord('West|-|Breach|Eat the wall').tactic, 'breach');
+  assert.equal(P.parseBattle('run away!', 'Greta'), null);
+});
+
+test('inventions: numbers are clamped, strong things are dear, nonsense is nothing', () => {
+  const d = shapeIdea({ name: '<b>Death Ray</b>', effect: 'weapon', amount: 9999, cost: { wood: 1, unobtainium: 5, constructor: 3 }, look: 'laser' });
+  assert.equal(d.num, FX.weapon.num[2]);
+  assert.ok(!/[<>]/.test(d.name));
+  assert.deepEqual(Object.keys(d.cost), ['wood']);
+  assert.ok(Object.entries(d.cost).reduce((n, [id, q]) => n + q * VALUE[id], 0) >= 17);
+  for (const bad of [null, 'x', {}, { name: 'a', effect: 'nuke' }, { name: '', effect: 'light' }, { name: 'x', effect: '__proto__' }, { name: 'x', effect: 'toString' }]) assert.equal(shapeIdea(bad), null);
+  assert.ok(sameIdea('rain collector', 'Rainwater Collector') && !sameIdea('rain collector', 'watch tower'));
+});
+
+test('an invention is built, and gone when it is taken back', () => {
+  const book = new IdeaBook(), sim = new LongSim({ seed: 3, book });
+  const def = shapeIdea({ name: 'Cooking fire', effect: 'cook', amount: 30, look: 'campfire', cost: { wood: 4 } });
+  book.add({ name: def.name, status: 'built-in', def });
+  sim.adopt(def);
+  const before = sim.foodValue('food');
+  run(sim, 0.35);
+  assert.equal(sim.countOf(def.id), 1, 'somebody built it');
+  assert.ok(sim.foodValue('food') > before);
+  assert.equal(sim.revoke(def.slug), 1);
+  assert.equal(sim.countOf(def.id), 0);
+  assert.equal(sim.buildRecipe('cooking fire'), null);
+  run(sim, 0.05);
+  assert.ok(!sim.over);
+});
+
+test('minds: orders arrive, impossible ones come back, a dead endpoint changes nothing', async () => {
+  const sim = new LongSim({ seed: 4, book: new IdeaBook() }), asked = [];
+  const answers = { 'longsim-leader': '{"say":"Go.","goal":"wood","focus":["wood"],"jobs":[{"who":"Otto","do":"chop","count":2},{"who":"Ilse","do":"build","what":"spaceship"}],"wish":{"name":"Rain collector","purpose":"water","materials":["plastic"]}}',
+    'longsim-judge': '{"verdict":"fits","reason":"simple","name":"Rain collector","effect":"water","amount":30,"look":"barrel","cost":{"plastic":2,"wood":3},"description":"Catches rain."}' };
+  sim.minds = new Minds(sim, { readCfg: async () => ({ enabled: true }), ask: async (cfg, q) => { asked.push(q.tag); const raw = answers[q.tag]; return raw ? { ok: true, raw } : { ok: false, err: 'offline' }; } });
+  sim.minds.lead = 0;
+  for (let i = 0; i < 600; i++) { sim.step(1 / 15); sim.world.events.length = 0; if (i % 5 === 0) await null; }
+  await new Promise((r) => setTimeout(r, 5));
+  assert.ok(asked.includes('longsim-leader') && asked.includes('longsim-judge'));
+  assert.equal(sim.goal, 'wood');
+  assert.ok(sim.rows.some((r) => r.kind === 'decision' && r.more.jobs.some((j) => j.startsWith('Otto: chop')) && r.more.refused.some((x) => x.includes('spaceship'))));
+  assert.ok(sim.buildRecipe('rain collector'));
+  assert.equal(sim.book.list[0].status, 'built-in');
+  assert.ok(sim.crew().every((h) => h.job || h.foe), 'everybody has something to do');
+});
+
+const { SimManager } = await import('../server/longsim/manager.js');
+test('one run at a time; it resumes after a restart; approved ideas come with the next run', async () => {
+  const disk = { run: null, ideas: [], past: [], log: [] };
+  const store = { readRun: async () => disk.run, writeRun: async (s) => { disk.run = JSON.parse(JSON.stringify(s)); }, readIdeas: async () => disk.ideas, writeIdeas: async (l) => { disk.ideas = JSON.parse(JSON.stringify(l)); }, readPast: async () => disk.past, writePast: async (l) => { disk.past = [...l]; }, appendLog: async (id, r) => { disk.log.push(...r); } };
+  const make = () => new SimManager({ readCfg: async () => ({ enabled: false }), store }).boot();
+  let m = await make();
+  assert.equal(m.live().run, null);
+  assert.equal(m.start(9), null);
+  assert.ok(m.start(), 'a second one is refused');
+  for (let i = 0; i < 900; i++) m.step(1 / 15);
+  const bad = m.book.add({ name: 'Minigun', wish: { name: 'Minigun' }, status: 'rejected', verdict: 'overpowered', def: shapeIdea({ name: 'Minigun', effect: 'weapon', amount: 20, cost: { metal: 8 } }) });
+  assert.equal(await m.idea(bad.id, 'approve'), null);
+  assert.equal(m.sim.craftRecipe('minigun'), null, 'not in this run');
+  await m.shutdown();
+  const t = m.sim.t;
+  m = await make();
+  assert.ok(m.running && Math.abs(m.sim.t - t) < 0.1);
+  assert.equal(m.stop(), null);
+  assert.ok(m.stop(), 'nothing left to stop');
+  await m.shutdown();
+  m = await make();
+  assert.ok(!m.running && m.live().run.over);
+  assert.equal(m.start(), null);
+  assert.ok(m.sim.craftRecipe('minigun'), 'in the next one');
+  assert.ok(m.sim.craftRecipe('minigun').num <= FX.weapon.num[2]);
+  assert.equal(m.past.length, 1);
+  assert.doesNotThrow(() => JSON.stringify({ ...m.live(), ...m.slow() }));
+});

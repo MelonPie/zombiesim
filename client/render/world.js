@@ -15,7 +15,7 @@ import { ChunkedVoxelWorld } from './voxelworld.js';
 import { setContainerOpen, tickContainer } from './container.js';
 import { VIEWMODEL_LAYER } from './viewmodel.js';
 import { tickFlames } from './flame.js';
-import { structHalf, POWER } from '@shared/constants.js';
+import { structHalf, STRUCTURES, POWER } from '@shared/constants.js';
 import { isPowered } from '@shared/power.js';
 
 const DRAW_DIST_DEFAULT = 80; // metres of ground streaming radius (≈ old RENDER_RADIUS 10)
@@ -126,7 +126,7 @@ export class WorldView {
     if (this._roofless) this.voxelWorld.setRoofless(true);
     // solid, destructible trees (deterministic, shared with the server);
     // treeless maps (horde arena) skip the whole view
-    this.treeView = layout.trees === false ? null : new TreeView(this.scene, layout.seed, this.buildingList);
+    this.treeView = layout.trees === false ? null : new TreeView(this.scene, layout.seed, this.buildingList, Array.isArray(layout.trees) ? layout.trees : null, Array.isArray(layout.trees) ? layout.terrain : undefined);
     this._applyDrawDistance();
   }
 
@@ -275,6 +275,11 @@ export class WorldView {
       const spots = [];
       for (const mesh of Object.values(this.structures)) {
         const t = mesh.userData.type;
+        if (t === 'idea' && mesh.userData.glows) { // a fire or lantern the settlers came up with
+          const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
+          points.push({ mesh, torch: true, d: dx * dx + dz * dz });
+          continue;
+        }
         if (t !== 'torch' && t !== 'lamp' && t !== 'floodlight') continue;
         // powered fixtures go dark the moment their generator does
         const lit = t === 'torch' || isPowered(records, mesh.position.x, mesh.position.z);
@@ -392,6 +397,11 @@ export class WorldView {
       for (const s of world.structures) {
         seen.add(s.id);
         this.structureData[s.id] = s;
+        const shape = `${s.tier || ''}/${s.stage || ''}`; // longsim: plated walls, growing saplings
+        if (this.structures[s.id] && (this.structures[s.id].userData.shape ?? '/') !== shape) {
+          this.scene.remove(this.structures[s.id]);
+          delete this.structures[s.id];
+        }
         if (!this.structures[s.id]) {
           const mesh = makeStructure(s.type, s);
           // ceiling fixtures carry their own height; everything else stands on
@@ -400,6 +410,7 @@ export class WorldView {
           mesh.rotation.y = s.rot || 0;
           mesh.userData.type = s.type;
           mesh.userData.id = s.id;
+          mesh.userData.shape = shape;
           this.scene.add(mesh);
           this.structures[s.id] = mesh;
           this._nearPoints = null; // a new emitter (or generator) reshuffles the pools
@@ -407,6 +418,7 @@ export class WorldView {
         // gates swing open and shut like the containers' doors (container.js)
         if (s.type === 'gate') {
           const gate = this.structures[s.id];
+          if (gate.userData.leaf) gate.userData.leaf.rotation.y = s.open ? -1.7 : 0;
           if (!!gate.userData.isOpen !== !!s.open && gate.userData.parts) {
             setContainerOpen(gate, !!s.open, gate.userData.isOpen === undefined);
             this.movingContainers.add(gate);
@@ -459,6 +471,7 @@ export class WorldView {
         }
       }
     }
+    if (world.planted && this.treeView) this.treeView.applyPlanted(world.planted);
     if (world.destroyedTrees && this.treeView) this.treeView.applyDestroyed(world.destroyedTrees);
     if (world.vox && this.voxelWorld) {
       // diff the destroyed list against our set; mutate IN PLACE (vctx holds it)
@@ -497,7 +510,7 @@ export class WorldView {
     if (this.vctx && buildingBlockedAt(this.vctx, x, z)) return true;
     for (const mesh of Object.values(this.structures)) {
       const t = mesh.userData.type;
-      if (t === 'torch' || t === 'ladder' || t === 'lamp') continue; // walkable
+      if (t === 'torch' || t === 'ladder' || t === 'lamp' || STRUCTURES[t]?.walk) continue; // walkable
       const half = structHalf(t);
       if (Math.abs(x - mesh.position.x) <= half && Math.abs(z - mesh.position.z) <= half) return true;
     }
@@ -510,7 +523,7 @@ export class WorldView {
     for (const mesh of Object.values(this.structures)) {
       const { type, id } = mesh.userData, p = mesh.position;
       if (Math.abs(x - p.x) > 6 || Math.abs(z - p.z) > 6) continue;
-      const height = { wall: 2.2, gate: 2.2, tower: 2.4, generator: 0.9, bench: 0.9, garden: 0.46 }[type];
+      const height = { wall: 2.2, gate: 2.2, tower: 2.4, generator: 0.9, bench: 0.9, garden: 0.46, palisade: 2.2, loophole: 2.2, chest: 0.7 }[type];
       if (!height || (type === 'gate' && this.structureData[id]?.open)) continue;
       boxes.push({ x: p.x, z: p.z, half: type === 'bench' || type === 'generator' || type === 'tower' ? 0.6 : structHalf(type), y0: p.y, y1: p.y + height });
     }

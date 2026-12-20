@@ -678,20 +678,20 @@ export class World {
     this.dirty = true;
   }
 
-  // A tree is listed in every 4 m cell its trunk reaches into, so a lookup is one cell.
+  // A tree is listed in every 4 m cell its trunk (and some room around it) reaches into, so a lookup is one cell.
   _indexTree(t) {
-    const r = TREE.RADIUS * t.scale, seen = new Set();
+    const r = TREE.RADIUS * t.scale + 0.5, seen = new Set(); // 0.5: the widest `pad` asked for
     for (const x of [t.x - r, t.x + r]) for (const z of [t.z - r, t.z + r]) seen.add(treeCell(x, z));
     for (const k of seen) { const c = this.treeBuckets.get(k); if (c) c.push(t); else this.treeBuckets.set(k, [t]); }
   }
 
   // Nearest live tree whose trunk overlaps (x,z), or null. The trunk radius
   // scales with the tree so big trees feel as solid as they look.
-  treeAt(x, z) {
+  treeAt(x, z, pad = 0) {
     const near = this.treeBuckets.get(treeCell(x, z));
     if (near) {
       for (const t of near) {
-        const r = TREE.RADIUS * t.scale, dx = x - t.x, dz = z - t.z;
+        const r = TREE.RADIUS * t.scale + pad, dx = x - t.x, dz = z - t.z;
         if (dx * dx + dz * dz <= r * r && !this.destroyedTrees.has(t.id)) return t;
       }
     }
@@ -2012,6 +2012,7 @@ export class World {
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),
         ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height
+        ...(s.name ? { name: s.name } : {}),
         ...(s.look || s.slim || s.tier || s.stage ? { look: s.look, slim: s.slim, tier: s.tier, stage: s.stage } : {}), // longsim
       });
     }

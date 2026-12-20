@@ -44,6 +44,8 @@ import { HordeBrain } from './HordeBrain.js';
 import { SurvivorSceneController } from './survivordebug.js';
 import { SCENES, SCENE_IDS } from './survivorScenes.js';
 import { BattleController } from './battle.js';
+import { SimManager } from './longsim/manager.js';
+import { readLog } from './longsim/store.js';
 import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.js';
 import { handleChat, handleCheat, chatHello } from './chat.js';
 import { inheritGear, strip } from './survivorGear.js';
@@ -93,6 +95,10 @@ if (snap) {
 } else {
   console.log(`[server] fresh world (seed ${world.seed})`);
 }
+
+// before the port opens: whoever connects finds the run already going on
+const longsim = new SimManager({ readCfg: () => readLlmConfig() });
+await longsim.boot();
 
 if (DEBUG) {
   world.placeDebugStructures();
@@ -147,6 +153,16 @@ const httpServer = createServer(async (req, res) => {
     await handleLlmConfig(req, res, urlNoQuery);
     return;
   }
+  // The long time simulation: its state and the full log of a run, as JSON
+  if (req.method === 'GET' && urlNoQuery.startsWith('/longsim-data/')) {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const data = urlNoQuery === '/longsim-data/log'
+      ? await readLog(q.get('run') || longsim.sim?.id || '', Math.min(20000, +q.get('n') || 2000))
+      : { ...longsim.live(), ...longsim.slow() };
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(data));
+    return;
+  }
   if (!SERVE_STATIC) {
     res.writeHead(404);
     res.end('client not built (run `npm run build`)');
@@ -162,6 +178,7 @@ const httpServer = createServer(async (req, res) => {
   if (urlPath === '/credits' || urlPath === '/credits/') urlPath = '/credits.html';
   if (urlPath === '/llmzombie' || urlPath === '/llmzombie/') urlPath = '/llmzombie.html';
   if (urlPath === '/battle' || urlPath === '/battle/') urlPath = '/battle.html';
+  if (urlPath === '/longsim' || urlPath === '/longsim/') urlPath = '/longsim.html';
   if (urlPath === '/survivors' || urlPath === '/survivors/') urlPath = '/survivors.html';
   if (urlPath === '/pathdebug' || urlPath === '/pathdebug/') urlPath = '/pathdebug.html';
   if (urlPath === '/llm' || urlPath === '/llm/') urlPath = '/llm.html';
@@ -598,6 +615,29 @@ function battleRoom() {
   return room;
 }
 
+// The long time simulation (/longsim): one run, always ticking while it lasts. A new run
+// means a new village, so the room is swapped and everybody watching moves over.
+longsim.onWorld = (w) => {
+  const old = rooms.get('longsim'), room = makeRoom('longsim', w, false);
+  room.longsim = longsim;
+  for (const [connId, c] of old?.clients || []) {
+    const body = observer(w, connId);
+    room.clients.set(connId, { ...c, humanId: body.id });
+    sendWelcome(room, c.ws, body);
+  }
+  rooms.set('longsim', room);
+};
+longsim.onWorld(longsim.world);
+
+// A body for somebody who only watches: invisible to zombies, never sends input.
+function observer(w, connId, x = 40, z = 40) {
+  const body = makeHuman(w, { x, z, faction: true, hp: 1e9, name: 'Beobachter' });
+  body.maxHp = 1e9;
+  body.spectator = true;
+  body.controller = connId;
+  return body;
+}
+
 // Bring a downed horde client back with a fresh body (start of each wave).
 function respawnHordeClient(room, connId) {
   const c = room.clients.get(connId);
@@ -680,7 +720,7 @@ wss.on('connection', (ws, req) => {
   const params = new URL(req.url, 'http://x').searchParams;
   const token = (params.get('token') || '').slice(0, 64);
   const rawMode = params.get('mode');
-  const mode = rawMode === 'horde' ? 'horde' : rawMode === 'pathdebug' ? 'pathdebug' : rawMode === 'survivors' ? 'survivors' : rawMode === 'battle' ? 'battle' : 'main';
+  const mode = rawMode === 'horde' ? 'horde' : rawMode === 'pathdebug' ? 'pathdebug' : rawMode === 'survivors' ? 'survivors' : rawMode === 'battle' || rawMode === 'longsim' ? rawMode : 'main';
   const scene = SCENE_IDS.includes(params.get('scenario')) ? params.get('scenario') : SCENE_IDS[0];
   const scenario = PATHDEBUG_SCENARIOS.includes(params.get('scenario'))
     ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
@@ -693,10 +733,10 @@ wss.on('connection', (ws, req) => {
   // The horde room object is REPLACED on reset — always re-resolve by id.
   const roomNow = () => (mode === 'horde' ? rooms.get('horde')
     : mode === 'pathdebug' ? rooms.get(`pathdebug:${scenario}`)
-      : mode === 'survivors' ? rooms.get(`survivors:${scene}`) : mode === 'battle' ? rooms.get('battle') : mainRoom);
+      : mode === 'survivors' ? rooms.get(`survivors:${scene}`) : mode === 'battle' || mode === 'longsim' ? rooms.get(mode) : mainRoom);
   const room = mode === 'horde' ? hordeRoom()
     : mode === 'pathdebug' ? pathdebugRoom(scenario)
-      : mode === 'survivors' ? survivorRoom(scene) : mode === 'battle' ? battleRoom() : mainRoom;
+      : mode === 'survivors' ? survivorRoom(scene) : mode === 'battle' ? battleRoom() : mode === 'longsim' ? rooms.get('longsim') : mainRoom;
   let body;
   if (mode === 'horde') {
     // self-contained arena: account = identity only, no belt/inventory binding
@@ -704,18 +744,14 @@ wss.on('connection', (ws, req) => {
     room.waves?.onJoin();
   } else if (mode === 'survivors' || mode === 'battle') {
     // observer: invisible to zombies, ignored by the survivors, never sends input
-    body = makeHuman(room.world, { x: 40, z: 40, faction: true, hp: 1e9, name: 'Beobachter' });
-    body.maxHp = 1e9;
-    body.spectator = true;
-    body.controller = connId;
+    body = observer(room.world, connId);
+  } else if (mode === 'longsim') {
+    body = observer(room.world, connId);
   } else if (mode === 'pathdebug') {
     // observer body beside the course: unkillable, invisible to the zombies
     // (factionAndControlled skips spectators), never sends input
     const c = room.world.layout.course;
-    body = makeHuman(room.world, { x: c.spawn.x + 6, z: c.spawn.z, faction: true, hp: 1e9, name: 'Beobachter' });
-    body.maxHp = 1e9;
-    body.spectator = true;
-    body.controller = connId;
+    body = observer(room.world, connId, c.spawn.x + 6, c.spawn.z);
   } else {
     // spawn a body in the world and bind it to the account's persistent belt
     body = DEBUG ? spawnFreshBody(world, connId) : claimBody(world, connId);
@@ -729,6 +765,7 @@ wss.on('connection', (ws, req) => {
   logAction({ playerId: body.id, ip, action: 'join', detail: { username: profile.username, mode } });
   sendWelcome(room, ws, body);
   send(ws, S2C.CHAT, chatHello(room));
+  if (room.longsim) send(ws, S2C.LONGSIM, { ...longsim.live(), ...longsim.slow(), rows: longsim.rows(), full: true });
 
   ws.on('message', (raw) => {
     const msg = decode(raw.toString());
@@ -778,6 +815,12 @@ wss.on('connection', (ws, req) => {
         case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
         case C2S.HARVEST: w.handleHarvest(h, msg); break;
         case C2S.CONSUME: w.handleConsume(h); break;
+        case C2S.LONGSIM: {
+          const no = msg.action === 'start' ? longsim.start() : msg.action === 'stop' ? longsim.stop() : msg.action === 'speed' ? longsim.setSpeed(msg.value)
+            : ['approve', 'revert'].includes(msg.action) ? longsim.idea(String(msg.id), msg.action) : 'unknown';
+          Promise.resolve(no).then((why) => { if (why) send(ws, S2C.LONGSIM, { notice: why }); });
+          break;
+        }
         case C2S.PATHDEBUG: (room.pathdebug || room.scene || room.battle)?.handle(h, msg); break;
         case C2S.RECRUIT: recruit(w, h, msg.survivorId); break;
         case C2S.STATION: station(w, h, msg.survivorId, msg.buildingId); break;
@@ -839,7 +882,8 @@ let tickMsAvg = 0, stateBytes = 0; // perf: EMA sim cost + last STATE payload si
 function tickRoom(room, dt) {
   const w = room.world;
   if (room.scene) { dt *= room.scene.speed; room.scene.before(dt); }
-  if (room.battle) for (let i = 0; i < room.battle.speed; i++) room.battle.step(dt);
+  if (room.longsim) room.longsim.step(dt);
+  else if (room.battle) for (let i = 0; i < room.battle.speed; i++) room.battle.step(dt);
   else w.tick(dt);
   room.scene?.after(dt);
   room.brain?.tick(dt); // refreshes faction orders (never awaits an LLM call)
@@ -878,6 +922,12 @@ function tickRoom(room, dt) {
     w.dirty = true;
   }
 
+  if (!room.clients.size && room.longsim) { // nobody watches: nothing to send
+    w.events.length = 0;
+    w.containerUpdates.clear(); w.crewUpdates.clear(); w._beltDirty?.clear();
+    return;
+  }
+
   // broadcast dynamic state every tick, then clear the per-broadcast event queue
   const stateMsg = encode(S2C.STATE, w.netState());
   stateBytes = stateMsg.length;
@@ -887,6 +937,11 @@ function tickRoom(room, dt) {
   // pathfinding debug overlay data (tiny room, tiny payload)
   if (room.scene) broadcastRoom(room, S2C.SURVIVORS, room.scene.telemetry());
   if (room.battle && (room.beat = ((room.beat || 0) + 1) % 4) === 0) broadcastRoom(room, S2C.BATTLE, room.battle.telemetry());
+  if (room.longsim && (room.beat = ((room.beat || 0) + 1) % 30) % 6 === 0) {
+    const rows = longsim.rows(room.rowsSent ?? longsim.sim?.seq ?? 0);
+    room.rowsSent = longsim.sim?.seq || 0;
+    broadcastRoom(room, S2C.LONGSIM, { ...longsim.live(), ...(room.beat === 0 ? longsim.slow() : {}), ...(rows.length ? { rows } : {}) });
+  }
   if (room.pathdebug) broadcastRoom(room, S2C.PATHDEBUG, room.pathdebug.telemetry());
 
   // organized-horde plans + new lobby chat rows. Only on change, and only the
@@ -937,7 +992,7 @@ function tickRoom(room, dt) {
 setInterval(() => {
   const tickStart = performance.now();
   for (const room of [...rooms.values()]) {
-    if (!room.persist && room.clients.size === 0) continue; // idle arena: frozen
+    if (!room.persist && !room.longsim && room.clients.size === 0) continue; // idle arena: frozen
     tickRoom(room, dt);
   }
   tickMsAvg += (performance.now() - tickStart - tickMsAvg) * 0.1;
@@ -974,13 +1029,18 @@ setInterval(() => {
   });
 }, 1000);
 
-process.on('SIGINT', async () => {
+let leaving = false;
+const shutdown = async () => {
+  if (leaving) return;
+  leaving = true;
   console.log('\n[server] saving + shutting down...');
   for (const c of mainRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
     if (h && c.token) saveBelt(c.token, h.belt, h.inventory);
   }
   saveAccounts();
-  await saveSnapshot(world);
+  await Promise.all([saveSnapshot(world), longsim.shutdown()]);
   process.exit(0);
-});
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown); // docker stop

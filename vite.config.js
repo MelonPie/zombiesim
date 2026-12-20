@@ -39,6 +39,10 @@ export default defineConfig({
       '/llm-config': {
         target: 'http://localhost:8080',
       },
+      // Log and state of the long time simulation; not /longsim, that is the page
+      '/longsim-data': {
+        target: 'http://localhost:8080',
+      },
     },
   },
   resolve: {
@@ -62,6 +66,7 @@ export default defineConfig({
         pathdebug: new URL('./client/pathdebug.html', import.meta.url).pathname,
         survivors: new URL('./client/survivors.html', import.meta.url).pathname,
         battle: new URL('./client/battle.html', import.meta.url).pathname,
+        longsim: new URL('./client/longsim.html', import.meta.url).pathname,
         llm: new URL('./client/llm.html', import.meta.url).pathname,
       },
     },
