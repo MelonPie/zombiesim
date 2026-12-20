@@ -342,6 +342,15 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Two rings are further than one path search.* `gateOnTheWay` leads people through the
     gates; without it they give up half of their jobs outside.
   - *Cells beside a trunk look free* but nobody can slide past: `treeAt(x, z, pad)`.
+  - *A zombie outside the wall is not "close"* (`wallBetween`): they bled to death at their
+    loopholes with bandages in the chest. Work outside the wall finds its place with
+    `standBy`; a fixed offset puts people inside the wall.
+
+  Attacks get worse in kind, not only in number (`_kind`: runners, brutes, all of them
+  tougher). A run saved before those existed meets them gradually (`grimFrom`). Before
+  touching that curve, copy the real `run.json` from prod and continue it a few times
+  headless: fresh villages never get far enough to show what it does. The first version
+  looked fine there and wiped out the day-30 settlement in three of six tries.
 
 - **Powered lighting** — three buildables beyond the hand-planted torch: a `lamp`
   (hangs from a ceiling), a `floodlight` (mast + aimed beam) and the `generator`

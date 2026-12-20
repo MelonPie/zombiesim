@@ -18,7 +18,8 @@ export const SIM = {
   DAY_ATTACK: 0.3, // chance of one by daylight as well, from DAY_ATTACK_FROM on
   DAY_ATTACK_FROM: 4,
   SPAWN_R: 62, // m
-  SIZE: 4, PER_WAVE: 1.3, MAX: 90, ALIVE: 28,
+  SIZE: 4, PER_WAVE: 1.3, MAX: 110, ALIVE: 28,
+  RUNNERS: 8, BRUTES: 14, TOUGHER: 18, // attack from which they come, and from which all get tougher
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch
   LIMIT: 210, // s after which the last stragglers lose interest
   NEWCOMER: 10, NEWCOMER_SHORT: 5, // waves between newcomers; the second when people died
@@ -83,7 +84,7 @@ export const BUILD = {
   garden: { name: 'Strawberry bed', cost: { wood: 5 }, time: 9, max: 8 },
   bench: built('bench', 9, { max: 2 }),
   torch: { name: 'Torch', cost: { wood: 1, cloth: 1 }, time: 3, max: 12 },
-  tower: built('tower', 22, { max: 3 }),
+  tower: built('tower', 22, { max: 6 }),
 };
 
 // [item, min, max, weight]

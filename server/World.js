@@ -1410,7 +1410,7 @@ export class World {
       const x = z.x + dx * t, y = ay + dy * t, zz = z.z + dz * t;
       const dr = this.doorBlockingAt(x, zz);
       if (dr && y >= dr.y && y <= dr.y + DOOR.HEIGHT) {
-        dr.hp -= ZOMBIE.BLOCK_DAMAGE;
+        dr.hp -= ZOMBIE.BLOCK_DAMAGE * (z.jaws || 1);
         this.events.push({ kind: 'dig', x: dr.x, y: dr.y + 1, z: dr.z });
         if (dr.hp <= 0) {
           dr.broken = true;
@@ -1427,7 +1427,7 @@ export class World {
         const base = groundSupportY(this.vctx, s.x, s.z);
         // a low thing is still something to bite
         if (y < base || y > base + Math.max(heightOf(s), STRUCTURES[s.type]?.height ? 2 : 0)) continue;
-        s.hp -= ZOMBIE.BLOCK_DAMAGE;
+        s.hp -= ZOMBIE.BLOCK_DAMAGE * (z.jaws || 1);
         this.events.push({ kind: 'dig', x: s.x, y: base + 1, z: s.z });
         if (s.hp <= 0) {
           if (s.garrison) { const g = this.humans.get(s.garrison); if (g) g.stationedStructure = null; }
@@ -1461,7 +1461,7 @@ export class World {
       if (z.crawl) return false; // crawl-sized hole already open
       gy = hit.gy;
     }
-    const res = this.damageVoxel(hit.gx, gy, hit.gz, ZOMBIE.BLOCK_DAMAGE);
+    const res = this.damageVoxel(hit.gx, gy, hit.gz, ZOMBIE.BLOCK_DAMAGE * (z.jaws || 1));
     if (!res) return false; // bedrock
     this.events.push({ kind: 'dig', x: (hit.gx + 0.5) * V, y: (gy + 0.5) * V, z: (hit.gz + 0.5) * V });
     return true;
@@ -1970,6 +1970,8 @@ export class World {
       const zn = { id: z.id, x: +z.x.toFixed(2), y: +(z.y || 0).toFixed(2), z: +z.z.toFixed(2), yaw: +(z.yaw || 0).toFixed(2), hp: Math.round(z.hp), state: z.state };
       if (z.crawl) zn.crawl = 1; // drives the client's crawl animation
       if (z.from) zn.from = z.from; // [element, look key, whose body]: a fallen human
+      if (z.maxHp) zn.maxHp = z.maxHp; // longsim: tougher ones
+      if (z.type) zn.type = z.type;
       if (z.faction != null) zn.f = z.faction; // organized horde: which leader's plan it follows
       zombies.push(zn);
     }

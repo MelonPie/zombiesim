@@ -5,7 +5,7 @@
 import { SIM, FOOD, SIDES, sizeOf, CHEST_ROOM } from '../../shared/longsimDefs.js';
 import { STRUCTURES, WEAPONS, SEARCH } from '../../shared/constants.js';
 import { V, parseVkey } from '../../shared/voxel.js';
-import { dist } from '../combat.js';
+import { dist, bodyOpenAt } from '../combat.js';
 import { walkTo, stopWalking } from '../humanNav.js';
 import { startSearch } from '../search.js';
 import { ammoCount, consumeAmmo } from '../Survivor.js';
@@ -20,6 +20,21 @@ export const roomLeft = (sim, h) => sim.carryOf(h) - sizeOfAll(h.cargo);
 const houseNo = (sim, n) => Object.values(sim.world.buildings).find((b) => b.number === n);
 const claimedBy = (sim, h, key) => sim.crew().some((o) => o !== h && o.job?.claims?.includes(key));
 
+// Where somebody can stand to work on a thing: beside it, where a body really fits, as far
+// in as possible. Straight "behind it" put people inside the wall whenever a trap in the
+// first row needed mending.
+export function standBy(sim, s) {
+  let best = null, bs = Infinity;
+  for (const r of [1.05, 1.3, 1.6]) for (let k = 0; k < 16; k++) {
+    const x = s.x + Math.sin((k * Math.PI) / 8) * r, z = s.z + Math.cos((k * Math.PI) / 8) * r;
+    if (!bodyOpenAt(sim.world, x, z) || sim.world.treeAt(x, z, 0.45)) continue;
+    const score = Math.max(Math.abs(x), Math.abs(z)) + r * 0.5;
+    if (score < bs) { bs = score; best = [x, z]; }
+  }
+  return best;
+}
+const outside = (s) => Math.max(Math.abs(s.x), Math.abs(s.z)) > SIM.RING + 0.6;
+
 // Enough in the stores, not counting what others are already on their way to fetch?
 export function shortOf(sim, h, cost) {
   for (const [id, n] of Object.entries(cost)) {
@@ -31,13 +46,15 @@ export function shortOf(sim, h, cost) {
   return null;
 }
 
+const kitIn = (sim) => ['medkit', ...sim.ideaItems('medicine')].find((id) => sim.stock.count(id) > 0);
+
 const MAKE = {
   build(sim, h, { what, where, count = 1 }) {
     const r = sim.buildRecipe(what);
     if (!r) return no(`nobody knows how to build "${what}"`);
     what = r.key;
-    const side = SIDES.includes(where) ? where : null, outside = r.on === 'front' || r.on === 'outer';
-    let n = Math.max(1, Math.min(r.on === 'ring' || outside ? 5 : 1, count || 1)), sites;
+    const side = SIDES.includes(where) ? where : null, beyond = r.on === 'front' || r.on === 'outer';
+    let n = Math.max(1, Math.min(r.on === 'ring' || beyond ? 5 : 1, count || 1)), sites;
     if (r.on === 'ring') {
       const open = sim.plans.openSlots(side, sim.lost).filter((s) => !claimedBy(sim, h, s.id));
       sites = (what === 'palisade' ? open.filter((s) => s.kind !== 'gate') : open.filter((s) => s.kind === what)).slice(0, n)
@@ -47,7 +64,7 @@ const MAKE = {
       const have = sim.countOf(what);
       if (have >= (r.max ?? 99)) return no(`there are ${have} already, that is enough`);
       n = Math.min(n, (r.max ?? 99) - have);
-      if (outside) {
+      if (beyond) {
         sites = (r.on === 'outer' ? sim.plans.openOuter(side) : sim.plans.openFront(side || sim.worstSide())).filter((s) => !claimedBy(sim, h, s.id)).slice(0, n).map((s) => ({ ...s, type: r.on === 'outer' ? s.kind : what }));
       } else {
         const p = sim.plans.spotFor(r.like || (what === 'chest' ? 'chest' : what));
@@ -66,10 +83,11 @@ const MAKE = {
       const inner = s.side ? sideVec(s.side) : { x: 0, z: 0 }, back = s.row === undefined ? 1.25 : -1.1;
       // at the corners that spot would be inside the next wall
       const in1 = (v) => (r.on === 'ring' ? Math.max(1.3 - SIM.RING, Math.min(SIM.RING - 1.3, v)) : v);
-      steps.push({ go: [in1(s.x - inner.x * back), in1(s.z - inner.z * back)], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
+      const free = beyond && standBy(sim, s);
+      steps.push(free ? { go: free, stop: 0.5 } : { go: [in1(s.x - inner.x * back), in1(s.z - inner.z * back)], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
     }
     const at = side || sites[0].side;
-    return { out: outside, steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : `a ${r.name.toLowerCase()}`}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : r.on === 'outer' ? 'barricades' : `× ${r.name.toLowerCase()}`) };
+    return { out: beyond, steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : `a ${r.name.toLowerCase()}`}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : r.on === 'outer' ? 'barricades' : `× ${r.name.toLowerCase()}`) };
   },
 
   repair(sim, h, { where }) {
@@ -92,19 +110,21 @@ const MAKE = {
       const gap = sim.plans.openSlots(side, sim.lost).find((s) => sim.lost.has(s.id) && !claimedBy(sim, h, s.id));
       if (gap) { const j = MAKE.build(sim, h, { what: gap.kind, where: gap.side, count: 4 }); if (j.steps) j.label = `closing holes in the ${gap.side} wall`; return j; }
     }
-    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id))
+    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
     if (!hurt.length) return no(side ? `nothing on the ${side} side is damaged` : 'nothing is damaged');
-    const mine = hurt.filter((s) => dist(s.x, s.z, hurt[0].x, hurt[0].z) < 7).slice(0, 5);
-    const needs = { wood: Math.max(1, Math.ceil(mine.reduce((n, s) => n + (s.maxHp - s.hp) / 160, 0))) }, short = shortOf(sim, h, needs);
+    // one trip stays on one side of the wall
+    const mine = hurt.filter((s) => outside(s) === outside(hurt[0]) && dist(s.x, s.z, hurt[0].x, hurt[0].z) < 7).slice(0, 5)
+      .map((s) => ({ s, at: standBy(sim, s) })).filter((m) => m.at);
+    if (!mine.length) { sim.avoid.set(`mend:${hurt[0].id}`, sim.t + 300); return no('nobody can get at the damaged part'); }
+    const needs = { wood: Math.max(1, Math.ceil(mine.reduce((n, { s }) => n + (s.maxHp - s.hp) / 160, 0))) }, short = shortOf(sim, h, needs);
     if (short) return no(short);
     const steps = [{ fetch: needs }];
-    for (const s of mine) {
-      const r = Math.hypot(s.x, s.z) || 1, off = s.hurts ? 1.1 : 1.25;
-      steps.push({ go: [s.x - (s.x / r) * off, s.z - (s.z / r) * off], stop: 0.9 }, { work: sim.workTime(h, 2.5, 'builder'), face: [s.x, s.z] }, { do: 'mend', id: s.id });
+    for (const { s, at } of mine) {
+      steps.push({ go: at, stop: 0.45, soft: `mend:${s.id}`, skip: 2 }, { work: sim.workTime(h, 2.5, 'builder'), face: [s.x, s.z] }, { do: 'mend', id: s.id });
     }
     steps.push({ do: 'spend', cost: needs });
-    return { needs, claims: mine.map((s) => s.id), label: `repairing ${plural(mine.length, 'damaged part')} (${sideAt(mine[0].x, mine[0].z)})`, steps };
+    return { out: outside(mine[0].s), needs, claims: mine.map((m) => m.s.id), label: `repairing ${plural(mine.length, 'damaged part')} (${sideAt(mine[0].s.x, mine[0].s.z)})`, steps };
   },
 
   reinforce(sim, h, { where }) {
@@ -241,13 +261,17 @@ const MAKE = {
     if (!p.bleeding) return no(`${p.name} is not bleeding`);
     if (claimedBy(sim, h, `blood:${p.id}`)) return no(`somebody is already helping ${p.name}`);
     const own = ammoCount(h, 'bandage') > 0, short = own ? null : shortOf(sim, h, { bandage: 1 });
-    if (short) return no('there are no bandages');
+    if (short) { // a medkit will do, and cloth is a bandage in five seconds
+      if (kitIn(sim)) return MAKE.treat(sim, h, { who: p.name });
+      if (!shortOf(sim, h, sim.craftRecipe('bandage').cost)) { const j = MAKE.craft(sim, h, { what: 'bandage' }); if (j.steps) return { ...j, claims: [`blood:${p.id}`], steps: [...j.steps.slice(0, -1), ...(p === h ? [] : [{ to: p.id }]), { work: 3 }, { do: 'bandage', who: p.id }], label: 'making a bandage in a hurry' }; }
+      return no('there are no bandages');
+    }
     return { needs: own ? {} : { bandage: 1 }, claims: [`blood:${p.id}`], label: p === h ? 'bandaging the wound' : `bandaging ${p.name}`, steps: [...(own ? [] : [{ fetch: { bandage: 1 } }]), ...(p === h ? [] : [{ to: p.id }]), { work: sim.workTime(h, 3, 'medic') }, { do: 'bandage', who: p.id }] };
   },
 
   treat(sim, h, { who }) {
-    const p = (who && sim.byName(who)) || h, kit = ['medkit', ...sim.ideaItems('medicine')].find((id) => sim.stock.count(id) > 0);
-    if (p.hp > p.maxHp * 0.75) return no(`${p.name} does not need it`);
+    const p = (who && sim.byName(who)) || h, kit = kitIn(sim);
+    if (p.hp > p.maxHp * 0.75 && !p.bleeding) return no(`${p.name} does not need it`);
     if (!kit) return no('there is no medicine');
     if (claimedBy(sim, h, `care:${p.id}`)) return no(`somebody is already helping ${p.name}`);
     return { needs: { [kit]: 1 }, claims: [`care:${p.id}`], label: p === h ? 'treating the wounds' : `treating ${p.name}`, steps: [{ fetch: { [kit]: 1 } }, ...(p === h ? [] : [{ to: p.id }]), { work: sim.workTime(h, 4, 'medic') }, { do: 'treat', who: p.id, id: kit }] };
@@ -423,7 +447,7 @@ export function runJob(sim, h, dt) {
     if (j.goal !== j.i || !j.from || dist(h.x, h.z, j.from[0], j.from[1]) > 1.5) { j.goal = j.i; j.from = [h.x, h.z]; j.stuck = 0; } else j.stuck += dt;
     if (j.stuck > 6 || j.t > 80) {
       if (h.nav) h.nav.blocked = false;
-      if (s.soft) { sim.avoid.set(s.soft, sim.t + 200); next(); return false; }
+      if (s.soft) { sim.avoid.set(s.soft, sim.t + 200); next(); j.i += s.skip || 0; return false; } // that one not, the others yet
       sim.jobFailed(h, 'there is no way to get there');
     }
     return false;

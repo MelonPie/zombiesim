@@ -32,15 +32,22 @@ bugReport.setScreenshotSource(() => { renderer.render(scene, camera); return cap
 let now = { run: null, people: [], stock: {} }, slow = { ideas: [], past: [], chests: [], history: [], names: {} }, rows = [], seed = null, phase = 0.3, followed = null, connected = false;
 let tab = localStorage.getItem('longsim-tab') || 'log', filter = localStorage.getItem('longsim-filter') || 'all';
 
-// Red rings under the zombies, green ones under people: at night one sees little else.
+// Rings under everybody: red zombies, yellow runners, big purple brutes, blue people: at night one sees little else.
 const ringGeo = new THREE.RingGeometry(0.5, 0.68, 20).rotateX(-Math.PI / 2);
 const ringsOf = (color, n) => { const m = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }), n); m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
-const zombieRings = ringsOf(0xff4a3d, 160), peopleRings = ringsOf(0x58a6ff, 24), at = new THREE.Matrix4();
+const RED = new THREE.Color(0xff4a3d), WHITE = new THREE.Color(0xffffff), RING = { brute: new THREE.Color(0xc04dff), runner: new THREE.Color(0xffd23d) };
+const zombieRings = ringsOf(0xffffff, 160), peopleRings = ringsOf(0x58a6ff, 24), at = new THREE.Matrix4();
 function drawRings() {
   for (const [rings, map] of [[zombieRings, entityView.zombies], [peopleRings, entityView.humans]]) {
     let n = 0;
-    for (const e of map.values()) if (n < rings.instanceMatrix.count && e.data.hp < 1e8) rings.setMatrixAt(n++, at.makeTranslation(e.group.position.x, e.group.position.y + 0.07, e.group.position.z));
+    for (const e of map.values()) if (n < rings.instanceMatrix.count && e.data.hp < 1e8) {
+      const size = e.data.type === 'brute' ? 1.7 : e.data.type === 'runner' ? 0.85 : 1;
+      at.makeScale(size, 1, size).setPosition(e.group.position.x, e.group.position.y + 0.07, e.group.position.z);
+      rings.setColorAt(n, map === entityView.zombies ? RING[e.data.type] || RED : WHITE);
+      rings.setMatrixAt(n++, at);
+    }
     rings.count = n; rings.instanceMatrix.needsUpdate = true;
+    if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
   }
 }
 // the middle of the picture is the middle between the panels

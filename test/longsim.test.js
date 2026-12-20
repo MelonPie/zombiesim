@@ -209,3 +209,53 @@ test('felled planted trees are forgotten, the first ones stay felled', () => {
   assert.deepEqual([...w.destroyedTrees], [first.id]);
   assert.ok(w.treeAt(30, 25) && !w.treeAt(25, 25) && !w.treeAt(first.x, first.z));
 });
+
+const { makeJob, standBy } = await import('../server/longsim/jobs.js');
+const { bodyOpenAt } = await import('../server/combat.js');
+test('a worn trap right in front of the closed wall gets mended', () => {
+  const sim = new LongSim({ seed: 7 });
+  sim.next.t = Infinity;
+  for (const s of sim.plans.slots) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.kind === 'gate' ? { slim: true } : {}) });
+  for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
+  const traps = sim.plans.front.filter((s) => s.side === 'east' && s.row === 0 && s.i > 1 && s.i < 5).map((s) => sim.add('spikes', s.x, s.z, { id: s.id, hurts: 5 }));
+  for (const t of traps) { t.hp = 20; const at = standBy(sim, t); assert.ok(at && bodyOpenAt(sim.world, ...at)); }
+  const h = sim.crew()[1], r = makeJob(sim, h, { do: 'repair', where: 'east' });
+  assert.ok(r.job?.out, r.no);
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  sim.give(h, r.job);
+  run(sim, 0.1);
+  assert.ok(traps.every((t) => t.hp === t.maxHp), traps.map((t) => t.hp).join());
+});
+
+test('later attacks bring runners and brutes, the first ones do not', () => {
+  const sim = new LongSim({ seed: 7 }), kinds = (w) => Array.from({ length: 400 }, () => sim._kind(w));
+  assert.ok(kinds(5).every((k) => !k.type && k.hp === 60));
+  const late = kinds(40);
+  assert.ok(late.some((k) => k.type === 'brute') && late.some((k) => k.type === 'runner') && late.filter((k) => k.type).length < 260);
+  assert.ok(sim.sizeOf(40) > sim.sizeOf(20));
+});
+
+test('bleeding behind the closed wall, they bandage although something scratches outside', () => {
+  const sim = new LongSim({ seed: 7 });
+  for (const s of sim.plans.slots) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.kind === 'gate' ? { slim: true } : {}) });
+  for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
+  sim.wave = 4; sim.next = { t: sim.t + 1, size: 3, plan: { side: 'east', tactic: 'breach', text: 'Go.' }, asked: true };
+  run(sim, 8 / 900);
+  const h = sim.crew()[0];
+  Object.assign(h, { x: 12.05, z: -6, bleeding: true, hp: 24 });
+  const z = spawnZombie(sim.world, null, 14.2, -6);
+  Object.assign(z, { god: true });
+  assert.ok(sim.wallBetween(h, z));
+  run(sim, 40 / 900, () => { z.x = 14.2; z.z = -6; z.attackCd = 9; });
+  assert.equal(h.bleeding, false);
+});
+
+test('a settlement from before gets the new zombies bit by bit', () => {
+  const old = new LongSim({ seed: 7 }); old.wave = 35;
+  const snap = JSON.parse(JSON.stringify(old.snapshot()));
+  delete snap.grim; delete snap.grimFrom;
+  const sim = new LongSim({ saved: snap }), brutes = (w) => Array.from({ length: 600 }, () => sim._kind(w)).filter((k) => k.type === 'brute').length;
+  assert.equal(brutes(36), 0);
+  assert.ok(brutes(60) > 60);
+  assert.equal(new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) }).grimFrom, 35, 'and a restart does not begin that again');
+});

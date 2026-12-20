@@ -42,6 +42,7 @@ const REPATH_AGE = 2.5; // s before an en-route path refresh is requested
 const RETARGET_DIST2 = 9; // refresh when the target moved > 3 m from the path goal
 const WAYPOINT_RADIUS2 = 0.35 * 0.35;
 const STUCK_CHEW_DELAY = 0.9; // s of continuous stuck before the blind chew fallback
+const paceOf = (z) => (z.crawl ? ZOMBIE.CRAWL_SPEED : ZOMBIE.CHASE_SPEED * (z.pace || 1)); // `pace`: longsim's runners and brutes
 const CRAWL_CHEW_MULT = 1.5; // chewing from the ground is slower per bite-second
 
 const DIRS = [
@@ -484,7 +485,7 @@ function followPath(world, z, dt) {
   // raw waypoint is kept for the stuck test below
   z._aimRaw = { x: wp.ax, z: wp.az };
   const aim = styledAim(world, z, wp.ax, wp.az, z.pathTarget, world.time);
-  moveToward(world, z, aim.x, aim.z, z.crawl ? ZOMBIE.CRAWL_SPEED : ZOMBIE.CHASE_SPEED, dt);
+  moveToward(world, z, aim.x, aim.z, paceOf(z), dt);
   return true;
 }
 
@@ -522,7 +523,7 @@ export function chaseMove(world, z, target, dt) {
     setCrawl(world, z, false); // upright unless still squeezed in a hole
     z._aimRaw = { x: target.x, z: target.z };
     const aim = styledAim(world, z, target.x, target.z, target, world.time);
-    moveToward(world, z, aim.x, aim.z, z.crawl ? ZOMBIE.CRAWL_SPEED : ZOMBIE.CHASE_SPEED, dt);
+    moveToward(world, z, aim.x, aim.z, paceOf(z), dt);
   }
 
   // Pressed against an obstacle? Measured as progress ALONG the intended
@@ -530,7 +531,7 @@ export function chaseMove(world, z, target, dt) {
   // which tryMove does by design) covers ground without getting anywhere, and
   // raw displacement would read that as fine — it would then never trip the
   // chew fallback and would gnaw through nothing.
-  const step = (z.crawl ? ZOMBIE.CRAWL_SPEED : ZOMBIE.CHASE_SPEED) * dt;
+  const step = paceOf(z) * dt;
   const goal = z._aimRaw || { x: target.x, z: target.z };
   let gx = goal.x - px, gz = goal.z - pz;
   const gl = Math.hypot(gx, gz) || 1;

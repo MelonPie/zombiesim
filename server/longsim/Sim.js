@@ -147,6 +147,7 @@ export class LongSim {
   }
   _foughtTonight() { const l = this.waves.at(-1); return !!l && phaseOf(l.t) >= SIM.NIGHT[0] - 0.02 && this.t - l.t < SIM.DAY * 0.5; }
   danger() { return this.state !== 'calm'; }
+  safeOut() { return this.state === 'calm' && this.expected() > 45 && !isNight(this.t); }
   threatOf(side) { return this.waves.slice(-4).reduce((n, w, i, a) => n + (w.sides.includes(side) ? 2 + i - a.length * 0.2 : 0), side === 'south' ? 0.2 : side === 'north' ? 0.1 : 0); }
   worstSide() { return [...SIDES].sort((a, b) => this.threatOf(b) - this.threatOf(a) || this.plans.side(a).share - this.plans.side(b).share)[0]; }
 
@@ -171,6 +172,12 @@ export class LongSim {
     // coming home: line up in front of the gate first
     const front = from === 2 ? SIM.OUTER + 1.6 : SIM.RING + 1.5, through = from === 2 ? SIM.RING + 1.5 : SIM.RING - 1.5;
     return Math.abs(h.x) < 0.9 && Math.abs(h.z * s - front) < 1.6 || (Math.abs(h.x) < 0.6 && h.z * s < front + 0.5 && h.z * s > through) ? spot(through) : spot(front);
+  }
+  // On the other side of a closed wall is not close, however few steps it is: people bled to
+  // death at their loopholes because something scratched at the outside.
+  wallBetween(h, z) {
+    const inside = (e) => Math.max(Math.abs(e.x), Math.abs(e.z)) < SIM.RING;
+    return (this._ringShut ??= this.plans.share() > 0.85) && inside(h) !== inside(z);
   }
   // Would the bullet end in a tower, a chest or somebody's strawberry bed?
   shotBlocked(h, z, d) {
@@ -298,6 +305,7 @@ export class LongSim {
 
   bite(h, z) {
     if (!h.cargo) return;
+    h.bitten = this.world.time;
     const a = this.worn(h, 'armor');
     if (a) h.hp = Math.min(h.maxHp, h.hp + (ZOMBIE.ATTACK_DAMAGE * a) / 100);
     if (h.asleep) this.wake(h);
@@ -429,13 +437,24 @@ export class LongSim {
     let t = this.wave === 0 ? at(0, SIM.FIRST) : night(today);
     if (t < this.t + SIM.DAY * 0.3) t = night(today + 1);
     const noon = at(dayOf(t) - 1, 0.42 + Math.random() * 0.2);
-    if (dayOf(t) >= SIM.DAY_ATTACK_FROM && noon > this.t + SIM.DAY * 0.25 && Math.random() < SIM.DAY_ATTACK) t = noon;
+    if (dayOf(t) >= SIM.DAY_ATTACK_FROM && noon > this.t + SIM.DAY * 0.25 && Math.random() < Math.min(0.75, SIM.DAY_ATTACK + (dayOf(t) - SIM.DAY_ATTACK_FROM) * 0.015)) t = noon;
     this.next = { t, size: 0, plan: null };
   }
 
+  // What this one is. The longer the settlement stands, the more of them are not the slow
+  // ones any more: runners are there before the guns are, brutes take the wall apart.
+  _kind(n) {
+    // a settlement from before there were any gets to know them bit by bit
+    const wave = this.grimFrom ? Math.min(n, SIM.RUNNERS + (n - this.grimFrom) * 2.5) : n;
+    const r = Math.random(), runner = wave < SIM.RUNNERS ? 0 : Math.min(0.22, 0.06 + (wave - SIM.RUNNERS) * 0.006), brute = wave < SIM.BRUTES ? 0 : Math.min(0.13, 0.03 + (wave - SIM.BRUTES) * 0.0025);
+    const tough = 1 + Math.min(0.5, Math.max(0, wave - SIM.TOUGHER) * 0.005); // slowly all of them
+    if (r < brute) return { type: 'brute', hp: Math.round(170 * tough), pace: 0.8, jaws: 2.4, hurt: 1.5 };
+    if (r < brute + runner) return { type: 'runner', hp: Math.round(42 * tough), pace: 1.45, jaws: 0.8, hurt: 1 };
+    return { hp: Math.round(ZOMBIE.MAX_HEALTH * tough), jaws: Math.min(1.4, 1 + Math.max(0, wave - SIM.TOUGHER) * 0.006) };
+  }
   sizeOf(wave) {
     const people = Math.max(1, this.crew().length);
-    return Math.round(Math.min(SIM.MAX, (SIM.SIZE + SIM.PER_WAVE * (wave - 1)) * Math.min(1.5, Math.max(0.6, (people / 4) ** 0.6))));
+    return Math.round(Math.min(SIM.MAX, (SIM.SIZE + SIM.PER_WAVE * Math.min(wave - 1, 35) + 0.6 * Math.max(0, wave - 36)) * Math.min(1.5, Math.max(0.6, (people / 4) ** 0.6))));
   }
   // What the zombie leader comes up with when no model answers.
   instinct() {
@@ -464,6 +483,7 @@ export class LongSim {
     this.fight = { t0: this.t, n: size, left: size, spawnT: 0, plan, sides, gone: false, hp0: 0, deaths: 0, broke: 0, shots: this._rounds() };
     this.waves.push({ n: this.wave, t: this.t, size, sides, tactic: plan.tactic, text: plan.text, result: '' });
     if (this.waves.length > 60) this.waves.shift();
+    for (const [k, from, text] of [['runners', SIM.RUNNERS, 'Some of them run now.'], ['brutes', SIM.BRUTES, 'Brutes are among them: huge, and they tear walls apart.']]) if ((this.grimFrom ? SIM.RUNNERS + (this.wave - this.grimFrom) * 2.5 : this.wave) >= from && !this.tallies[k]) { this.tally(k); this.log('trouble', text); }
     this.log('wave', `Attack ${this.wave}: ${many(size, 'zombie')} from the ${sides.join(' and the ')} (${plan.tactic}). ${plan.name || 'Their leader'}: "${plan.text}"`);
     this._schedule();
   }
@@ -475,7 +495,8 @@ export class LongSim {
       const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = SIM.SPAWN_R + Math.random() * 5, x = Math.sin(a) * r, z = Math.cos(a) * r;
       if (!bodyOpenAt(w, x, z) || w.treeAt(x, z, 0.5)) continue;
       const m = spawnZombie(w, null, x, z);
-      Object.assign(m, { relentless: true, wave: this.wave, zside: side, move: pick(['straight', 'straight', 'zigzag', 'spread']) });
+      const kind = this._kind(this.wave);
+      Object.assign(m, kind, { maxHp: kind.hp, relentless: true, wave: this.wave, zside: side, move: pick(['straight', 'straight', 'zigzag', 'spread']) });
       w.groundEntity(m);
       this._order(m);
       break;
@@ -510,7 +531,7 @@ export class LongSim {
     const f = this.fight, w = this.world;
     const mine = [...w.zombies.values()].filter((z) => z.relentless && alive(z));
     for (const z of mine) if (z.order?.chew && bodyOpenAt(w, z.order.chew.x, z.order.chew.z)) z.order.chew = null; // bitten through: now walk
-    if (f.left > 0 && mine.length < SIM.ALIVE && (f.spawnT -= dt) <= 0) { f.spawnT = 0.7; this._spawn(); }
+    if (f.left > 0 && mine.length < Math.min(36, SIM.ALIVE + Math.max(0, this.wave - 20) * 0.2) && (f.spawnT -= dt) <= 0) { f.spawnT = Math.max(0.35, 0.7 - this.wave * 0.006); this._spawn(); }
     if (f.plan.tactic === 'swarm' && !f.gone) {
       const there = mine.filter((z) => z.order?.hold && dist(z.x, z.z, z.order.x, z.order.z) < 7).length;
       if ((f.left <= 0 && there >= mine.length * 0.7) || this.t - f.t0 > 55) { f.gone = true; for (const z of mine) if (z.order?.hold || !z.order) this._order(z); }
@@ -551,9 +572,9 @@ export class LongSim {
     const load = Object.fromEntries(SIDES.map((s) => [s, 0])), taken = new Set();
     crew.forEach((h, i) => {
       if (h.asleep) this.wake(h);
-      if (h.job && ['bandage', 'gear', 'treat', 'eat'].includes(h.job.do)) return; // let them finish
+      if (h.job && (['bandage', 'gear', 'treat', 'eat'].includes(h.job.do) || h.job.label === 'making a bandage in a hurry')) return; // let them finish
       const gun = this.gunOf(h), loaded = gun && ammoCount(h, WEAPONS[gun].ammo) + (h.mags?.[gun] || 0) > 0;
-      const near = [...w.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 5);
+      const near = [...w.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 5 && !this.wallBetween(h, z));
       if (!near && h.bleeding) { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); return; } }
       if (!near && h.hunger < 12) { const r = makeJob(this, h, { do: 'eat' }); if (r.job) { this.give(h, r.job); return; } }
       if (!near && h.hp < h.maxHp * 0.4) { const r = makeJob(this, h, { do: 'treat' }); if (r.job) { this.give(h, r.job); return; } }
@@ -630,7 +651,7 @@ export class LongSim {
       for (const [id, n] of Object.entries(h.mags || {})) if (n && WEAPONS[id]) bag[WEAPONS[id].ammo] = (bag[WEAPONS[id].ammo] || 0) + n;
       this.spill(h.x, h.z, Object.entries(bag), h.y);
       if (this.fight) this.fight.deaths++;
-      const how = h.hunger <= 0 ? 'starved' : h.bleeding ? 'bled to death' : 'was killed';
+      const how = h.hunger <= 0 ? 'starved' : h.bleeding && !(this.world.time - h.bitten < 3) ? 'bled to death' : 'was killed';
       this.log('death', `${h.name} ${how} on day ${dayOf(this.t)} after ${((this.t - h.came) / SIM.DAY).toFixed(1)} days and ${many(h.kills, 'kill')}.`, h);
       this.dead = [...(this.dead || []), { name: h.name, day: dayOf(this.t), how, days: +((this.t - h.came) / SIM.DAY).toFixed(1) }].slice(-40);
       const left = this.crew();
@@ -806,7 +827,7 @@ export class LongSim {
   _interrupt() {
     for (const h of this.crew()) {
       if (!h.job || h.asleep || ['bandage', 'eat', 'treat'].includes(h.job.do)) continue;
-      if (h.bleeding && this.stock.count('bandage') + ammoCount(h, 'bandage') > 0) { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); continue; } }
+      if (h.bleeding && h.job.label !== 'making a bandage in a hurry') { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); continue; } }
       if (h.job.out && this.expected() < 25 && !this._foughtTonight()) this.drop(h); // time to go home
     }
   }
@@ -818,10 +839,10 @@ export class LongSim {
     const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0 });
     return {
       v: 1, id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
-      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0,
+      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
-      zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
+      zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
       structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
       doors: [...w.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
       boxes: Object.values(w.buildings).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [c.id, w.containerItems.get(c.id) || []])),
@@ -830,7 +851,7 @@ export class LongSim {
 
   _restore(s) {
     const w = this.world;
-    Object.assign(this, { id: s.id, t: s.t, wave: s.wave, waves: s.waves, state: s.state, next: s.next, fight: s.fight, over: s.over, focus: s.focus || [], goal: s.goal || '', plan: s.plan || '', lost: new Set(s.lost), tallies: s.tallies, history: s.history, ids: s.ids, dead: s.dead, names: s.names, lastNewcomer: s.lastNewcomer, ringDone: s.ringDone, _dusk: s.dusk, _morning: s.morning, rows: s.rows, seq: s.seq });
+    Object.assign(this, { id: s.id, t: s.t, wave: s.wave, waves: s.waves, state: s.state, next: s.next, fight: s.fight, over: s.over, focus: s.focus || [], goal: s.goal || '', plan: s.plan || '', lost: new Set(s.lost), tallies: s.tallies, history: s.history, ids: s.ids, dead: s.dead, names: s.names, lastNewcomer: s.lastNewcomer, grimFrom: s.grim ? s.grimFrom : s.wave > SIM.RUNNERS ? s.wave : 0, ringDone: s.ringDone, _dusk: s.dusk, _morning: s.morning, rows: s.rows, seq: s.seq });
     w.time = s.time;
     for (const x of s.structures) w.structures.set(x.id, x);
     for (const k of s.destroyed) w.destroyed.add(k);

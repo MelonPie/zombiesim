@@ -270,7 +270,7 @@ export function tickHuman(world, h, dt) {
   if (h.hp < h.maxHp * SURVIVOR.FLEE_BELOW && threat) h.fleeing = true;
   else if (h.fleeing && (h.hp > h.maxHp * 0.5 || !threat)) h.fleeing = false;
 
-  if (h.fleeing) { h.mind = 'flee'; flee(world, h, threat, dt); return; }
+  if (h.fleeing && !(threat && world.sim?.wallBetween(h, threat))) { h.mind = 'flee'; flee(world, h, threat, dt); return; }
   if (h.order?.type === 'post') { holdPost(world, h, threat, dt); return; }
   if (foe && !world.sim?.hasToWork(h, foe)) {
     h.mind = h.helping ? 'help' : 'fight';

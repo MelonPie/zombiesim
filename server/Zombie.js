@@ -396,7 +396,7 @@ export function tickZombie(world, z, dt, humans) {
       if (!blocked) {
         setCrawl(world, z, false); // stand up to bite (unless still in a hole)
         if (z.attackCd <= 0) {
-          applyDamage(target, ZOMBIE.ATTACK_DAMAGE, pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
+          applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
           target.lastDamage = world.time;
           world.sim?.bite(target, z);
           z.bites = (z.bites || 0) + 1; // organized horde: what its faction achieved

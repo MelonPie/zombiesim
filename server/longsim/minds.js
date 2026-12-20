@@ -4,7 +4,7 @@
 // call is ever awaited in a tick. Calls per hour are capped, because this runs for days with
 // nobody watching; without an answer the autopilot goes on.
 
-import { BUILD, CRAFT, SIDES, clockOf, dayOf, isNight } from '../../shared/longsimDefs.js';
+import { SIM, BUILD, CRAFT, SIDES, clockOf, dayOf, isNight } from '../../shared/longsimDefs.js';
 import { ammoCount } from '../Survivor.js';
 import { leaderName } from '../../shared/zombieNames.js';
 import { chat } from '../llm.js';
@@ -109,9 +109,10 @@ export class Minds {
       `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${P.closed() ? ` Outer ring of barricades: ${Math.round(P.outerShare() * 100)}% built.` : ''}${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
       `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
       `HOUSES NEARBY: ${houses.join(', ')}.${s.world.droppedItems.size ? ` ${words(s.world.droppedItems.size, 3, 8, 20)} things lie around outside.` : ''}`,
+      s.wave >= SIM.RUNNERS ? `They get worse with every attack: ${s.wave >= SIM.BRUTES ? 'runners, and brutes that tear a wooden wall down in seconds. Plates (reinforce), traps and towers stop them.' : 'some of them run now.'}` : '',
       last.length ? `LAST ATTACKS: ${last.join(' | ')}` : 'There has been no attack yet. The first one will come tonight.',
       catalogue([...s.ideas.values()]),
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   // ---- the leader ----

@@ -18,12 +18,15 @@ export const FOCUS = {
 const ROLE = { guard: ['guard', 'craft:bullet', 'craft:arrow'], builder: ['build', 'repair', 'reinforce', 'chop'], medic: ['bandage', 'treat', 'craft:bandage', 'craft:medkit'], farmer: ['plant', 'harvest', 'planttree', 'build:garden'], scout: ['loot', 'collect'], crafter: ['craft', 'organize', 'build:bed', 'build:chest'] };
 const fits = (list, key) => list.some((k) => key === k || key.startsWith(`${k}:`));
 
+const OUTDOORS = ['loot', 'collect', 'chop', 'planttree'];
+
 export function propose(sim, h) {
   const out = [], st = sim.stock, t = st.total(), n = (id) => t[id] || 0, crew = sim.crew(), people = crew.length;
   const night = isNight(sim.t), ph = phaseOf(sim.t), eta = sim.expected(); // s until they reckon with the next attack
   const doing = (kind, what) => crew.filter((o) => o !== h && o.job?.do === kind && (!what || o.job.what === what)).length;
+  const weak = h.bleeding || h.hp < h.maxHp * 0.4; // nobody goes out like that
   const add = (score, spec, why) => {
-    if (score <= 0) return;
+    if (score <= 0 || (weak && OUTDOORS.includes(spec.do))) return;
     const key = spec.what ? `${spec.do}:${spec.what}` : spec.do;
     if (sim.avoid.get(`${h.id}:${key}`) > sim.t) return;
     if (score < URGENT) {
@@ -52,7 +55,7 @@ export function propose(sim, h) {
   if (broken || sim.holes.length) add(80, { do: 'repair' }, broken ? 'a house door is gone' : 'there are holes in the house');
   const lost = [...sim.lost].filter((id) => !sim.world.structures.has(id));
   if (lost.length) for (const side of new Set(lost.map((id) => id.split(':')[1]))) add(80 - doing('build') * 2, { do: 'repair', where: side }, `the ${side} wall has holes`);
-  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling').length;
+  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (Math.max(Math.abs(s.x), Math.abs(s.z)) < SIM.RING + 0.6 || sim.safeOut())).length;
   if (hurt) add(Math.min(66, 46 + hurt * 3) - doing('repair') * 12, { do: 'repair' }, 'the walls took damage');
 
   // ---- what lies around ----
@@ -106,7 +109,7 @@ export function propose(sim, h) {
   if (!night && safeOut && closed >= 1 && sim.plans.outerShare() < 1) add(n('wood') > 20 ? 45 - doing('build', 'barricade') * 6 : 24, { do: 'build', what: 'barricade', where: [...SIDES].sort((a, b) => (sim.threatOf(b) - sim.threatOf(a)) * 0.2 + sim.plans.outerShare(b) - sim.plans.outerShare(a))[0], count: 5 }, 'a second ring keeps them away from the wall');
   if (!night) add(26 - (h.drill || 0), { do: 'train' }, 'a steady hand saves bullets');
   if (sim.countOf('torch') < Math.min(12, 2 + people)) add(closed > 0.5 ? 40 : 32, { do: 'build', what: 'torch' }, 'we are blind at night');
-  if (closed >= 1 && n('metal') > 14 && n('nails') > 10) add(36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
+  if (closed >= 1 && n('metal') > (sim.wave >= SIM.BRUTES - 2 ? 5 : 14) && n('nails') > 10) add(sim.wave >= SIM.BRUTES - 2 ? 56 : 36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
   if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');
   for (const d of sim.ideas.values()) {
     if (d.kind === 'structure') { if (sim.countOf(d.id) < Math.min(d.max, d.on === 'front' ? 4 : 2)) add(61, { do: 'build', what: d.id, count: 2 }, `we wanted a ${d.name.toLowerCase()}`); }
