@@ -9,6 +9,15 @@
   <body>
     <canvas id="game"></canvas>
 
+    <!-- Startup loading overlay (preloads all models/textures before gameplay) -->
+    <div id="loading">
+      <div class="login-box">
+        <h2>ZombieSim</h2>
+        <p id="loading-text">Loading assets…</p>
+        <div class="loading-bar"><div id="loading-fill" class="loading-fill"></div></div>
+      </div>
+    </div>
+
     <!-- Login overlay (pick a persistent username) -->
     <div id="login">
       <div class="login-box">
@@ -33,11 +42,15 @@
     <!-- Debug perf stats -->
     <div id="stats"></div>
 
-    <!-- HUD -->
+    <!-- HUD (the survivor tally is main-world only — the horde arena has no crew) -->
     <div id="hud">
+      <div id="survivors" class="hidden"></div>
       <div id="healthbar"><div id="healthfill"></div><span id="healthtext"></span></div>
       <div id="ammo">—</div>
     </div>
+
+    <!-- Death/downed banner: the local body is gone, all input is locked out -->
+    <div id="downed" class="hidden"></div>
 
     <!-- Contextual interaction prompt -->
     <div id="prompt" class="hidden"></div>
@@ -120,24 +133,24 @@
         <input type="range" id="set-uiscale" min="70" max="150" step="10" value="100" />
         <span id="set-uiscale-val" class="set-val">100%</span>
       </label>
+      <label class="set-row">
+        <span>Searching</span>
+        <select id="set-search">
+          <option value="window">Loot window</option>
+          <option value="quick">Quick search (take everything)</option>
+        </select>
+      </label>
+      <!-- CC-BY models require visible attribution; this is the public route to it -->
+      <p class="set-hint"><a id="credits-link" href="./credits.html" target="_blank" rel="noopener">Model credits &amp; licences</a></p>
       <div class="set-buttons"><button id="settingsclose">Close</button></div>
     </div>
 
-    <!-- Bug report -->
-    <button id="bugbtn" title="Report a bug">🐞 Report Bug</button>
-    <div id="bugmodal" class="hidden">
-      <h3>Report a Bug</h3>
-      <textarea id="bugtext" maxlength="4000" placeholder="Describe what went wrong…"></textarea>
-      <div class="bug-buttons">
-        <button id="bugsubmit">Submit</button>
-        <button id="bugcancel">Cancel</button>
-      </div>
-    </div>
+    <!-- Bug report button + modal are injected by ui/bugreport.js -->
 
     <!-- Help -->
     <div id="help">
-      WASD move • Mouse look • <b>LMB</b> attack • <b>E</b> interact •
-      <b>I</b> inventory • <b>B</b> build • <b>F</b> flashlight • <b>V</b> view • <b>1-8</b> belt
+      WASD move • Mouse look • <b>LMB</b> attack • <b>R</b> reload • <b>E</b> interact •
+      <b>I</b> inventory • <b>M</b> map • <b>B</b> build • <b>C</b> crouch • <b>F</b> flashlight • <b>V</b> view • <b>1-8</b> belt • <b>Enter</b> chat
     </div>
 
     </div><!-- /uiroot -->

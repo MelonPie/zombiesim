@@ -1,0 +1,102 @@
+// Walking for AI humans: straight while the way is clear, along an A* path when it
+// is not, opening doors on the way and shutting them again behind.
+
+import { dist2, moveToward, bodyOpenAt } from './combat.js';
+import { findHumanPath, waypointAim } from './path.js';
+
+const CHECK_EVERY = 0.5; // s between looks at whether the straight way is clear
+const LANE_MAX = 40; // m; further than this a path is planned regardless
+const DOOR_REACH = 1.3; // m at which a door in the way gets opened
+
+// Could a body walk straight from h to (tx,tz)?
+export function laneClear(world, h, tx, tz) {
+  const dx = tx - h.x, dz = tz - h.z, d = Math.hypot(dx, dz);
+  if (d > LANE_MAX) return false;
+  const n = Math.ceil(d / 0.4);
+  for (let i = 1; i < n; i++) if (!bodyOpenAt(world, h.x + (dx * i) / n, h.z + (dz * i) / n)) return false;
+  return true;
+}
+
+// One step towards (tx,tz). True once within `stop` metres. h.nav.blocked is set
+// while the goal is known to be out of reach.
+export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3) {
+  const nav = h.nav || (h.nav = { check: 0, stuck: 0 });
+  shutDoor(world, h, nav);
+  if (dist2(h.x, h.z, tx, tz) <= stop * stop) { nav.path = null; nav.stuck = 0; nav.blocked = false; return true; }
+
+  const moved = !nav.goal || dist2(nav.goal.x, nav.goal.z, tx, tz) > 1.5 * 1.5;
+  if (moved) { nav.goal = { x: tx, z: tz }; nav.check = Math.min(nav.check, 0.1); nav.blocked = false; }
+  nav.cooldown = Math.max(0, (nav.cooldown || 0) - dt);
+  nav.check -= dt;
+  if (nav.check <= 0) {
+    nav.check = CHECK_EVERY + Math.random() * 0.2;
+    if (laneClear(world, h, tx, tz)) { nav.path = null; nav.blocked = false; }
+    else if (!nav.cooldown && world.humanPathBudget > 0
+      && (!nav.path?.length || nav.stuck > 0.6 || dist2(nav.pathGoal.x, nav.pathGoal.z, tx, tz) > 4)) {
+      world.humanPathBudget--;
+      const r = findHumanPath(world, h, tx, tz);
+      nav.path = r.path;
+      nav.pathGoal = { x: tx, z: tz };
+      nav.blocked = !r.done;
+      nav.cooldown = r.done ? 0.4 : 2; // an unreachable goal floods the search: don't repeat it
+      nav.stuck = 0;
+    }
+  }
+
+  const path = nav.path;
+  while (path?.length) {
+    const wp = waypointAim(world, path[0]);
+    if (dist2(h.x, h.z, wp.ax, wp.az) < 0.35 * 0.35
+      || (path.length > 1 && dist2(h.x, h.z, path[1].x, path[1].z) < dist2(wp.x, wp.z, path[1].x, path[1].z))) path.shift();
+    else break;
+  }
+  const aim = path?.length ? { x: path[0].ax, z: path[0].az } : { x: tx, z: tz };
+  openDoor(world, h, nav, aim);
+
+  const px = h.x, pz = h.z;
+  moveToward(world, h, aim.x, aim.z, speed, dt);
+  nav.stuck = Math.hypot(h.x - px, h.z - pz) < speed * dt * 0.25 ? nav.stuck + dt : 0;
+  if (nav.stuck > 1.5) { // wedged against something the grid does not know about
+    const a = Math.random() * Math.PI * 2;
+    moveToward(world, h, h.x + Math.sin(a), h.z + Math.cos(a), speed, dt * 4);
+    nav.path = null; nav.check = 0;
+  }
+  return false;
+}
+
+export function stopWalking(h) { if (h.nav) { h.nav.path = null; h.nav.goal = null; } }
+
+// Doors of buildings and placed gates, as one kind of thing.
+const openings = (world) => [...world.doors.values(), ...[...world.structures.values()].filter((s) => s.type === 'gate')];
+const isGate = (d) => d.type === 'gate';
+
+function swing(world, d) {
+  if (isGate(d)) return world.toggleGate(d);
+  if (d.open && world._entityInDoorway(d)) return false;
+  d.open = !d.open;
+  world.events.push({ kind: 'doorToggle', x: d.x, z: d.z, open: d.open });
+  world.dirty = true;
+  return true;
+}
+
+function openDoor(world, h, nav, aim) {
+  for (const d of openings(world)) {
+    if (d.open || d.broken || dist2(h.x, h.z, d.x, d.z) > DOOR_REACH * DOOR_REACH) continue;
+    // only one we are walking at, not every door we pass
+    const ax = aim.x - h.x, az = aim.z - h.z, len = Math.hypot(ax, az) || 1;
+    if (((d.x - h.x) * ax + (d.z - h.z) * az) / len <= 0.1) continue;
+    if (isGate(d) && Math.abs((d.x - h.x) * az - (d.z - h.z) * ax) / len > 0.8) continue; // beside the way, not in it
+    swing(world, d);
+    nav.door = d.id;
+    for (const wp of nav.path || []) delete wp.ax; // these were nudged around the closed leaf
+  }
+}
+
+// Close the door we opened once we are through and nobody is right behind us.
+function shutDoor(world, h, nav) {
+  const d = nav.door && (world.doors.get(nav.door) || world.structures.get(nav.door));
+  if (!d || !d.open || d.broken) { nav.door = null; return; }
+  if (dist2(h.x, h.z, d.x, d.z) < 2 * 2) return;
+  for (const o of world.humans.values()) if (o !== h && !o.dead && !o.spectator && dist2(o.x, o.z, d.x, d.z) < 5 * 5) return;
+  if (swing(world, d)) nav.door = null;
+}

@@ -4,7 +4,16 @@ dist/
 data/world.json
 data/players.json
 data/reports/
+data/assetConfig.json
+data/llmConfig.json
 *.log
 .DS_Store
-# raw asset packs (zips/unitypackages), too big for git
-source/
+# raw asset packs (zips/unitypackages/fbx), too big for git. Ignore the contents
+# rather than the directory itself — git can't re-include a file whose parent
+# directory is excluded, and the character import recipe has to stay tracked
+# where you'll be dropping the files.
+source/*
+!source/characters/
+source/characters/*
+!source/characters/README.md
+.env

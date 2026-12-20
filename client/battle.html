@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Battle</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; font-family: system-ui, sans-serif; color: #e6edf3; }
+      #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .side {
+        position: absolute; top: 48px; bottom: 58px; /* controls and the report button */ width: 300px; box-sizing: border-box; z-index: 10;
+        display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.4; pointer-events: none;
+      }
+      #left { left: 10px; } #right { right: 10px; }
+      .box { background: rgba(13,17,23,0.88); border: 1px solid #30363d; border-radius: 8px; padding: 9px 11px; pointer-events: auto; }
+      .box h2 { margin: 0 0 5px; font-size: 13px; display: flex; justify-content: space-between; }
+      .box h2 small { color: #8b949e; font-weight: 400; }
+      .big { font-size: 26px; font-weight: 700; line-height: 1.1; }
+      .good { color: #3fb950; } .mid { color: #d29922; } .bad { color: #ff7b72; } .dim { color: #8b949e; }
+      .row { display: flex; justify-content: space-between; gap: 8px; }
+      .card { border-left: 4px solid #444; padding: 3px 0 3px 8px; margin-top: 6px; }
+      .card b { font-size: 12.5px; } .card .tag { color: #adbac7; text-transform: uppercase; font-size: 10.5px; letter-spacing: .6px; }
+      .chat { flex: 1 1 0; min-height: 60px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #30363d transparent; }
+      .chat p { margin: 2px 0; overflow-wrap: anywhere; } .chat p.order { color: #a5d6ff; } .chat p.help { color: #ffa198; } .chat p.back { color: #e3b341; }
+      .bar { height: 3px; background: #30363d; border-radius: 2px; margin-top: 2px; } .bar i { display: block; height: 100%; background: #3fb950; border-radius: 2px; }
+      #top {
+        position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 10; text-align: center;
+        background: rgba(13,17,23,0.88); border: 1px solid #30363d; border-radius: 8px; padding: 6px 16px; font-size: 13px; white-space: nowrap;
+      }
+      #controls { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 14px; align-items: center; background: rgba(13,17,23,0.88); border: 1px solid #30363d; border-radius: 8px; padding: 7px 12px; font-size: 12px; color: #8b949e; white-space: nowrap; }
+      #controls span { display: flex; gap: 4px; align-items: center; }
+      #controls button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+      #controls button:hover { background: #30363d; } #controls button.on { background: #1f6feb; border-color: #1f6feb; }
+      #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+      #labels div { position: absolute; transform: translate(-50%, 12px); background: rgba(13,17,23,0.8); font-size: 11px; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+      #labels .was { color: #d2b3ff; background: rgba(50,20,80,0.85); }
+      #labels .z.own { color: #e3b341 !important; background: rgba(60,45,10,0.85) !important; }
+      #labels .z { color: #ff7b72; background: rgba(60,10,10,0.85); }
+    </style>
+  </head>
+  <body data-mode="battle">
+    <canvas id="game"></canvas>
+    <div id="top">connecting…</div>
+    <div id="left" class="side">
+      <div class="box"><h2>🧟 Zombies who obey <small id="zn"></small></h2><div id="zscore"></div></div>
+      <div class="box"><h2>Their leaders' plans</h2><div id="plans"></div></div>
+      <div class="box chat" id="zchat"></div>
+    </div>
+    <div id="right" class="side">
+      <div class="box"><h2>🤝 Survivors on their post <small id="sn"></small></h2><div id="sscore"></div></div>
+      <div class="box"><h2>Squad <small id="brain"></small></h2><div id="squad"></div></div>
+      <div class="box chat" id="schat"></div>
+      <div class="box" id="roundsbox"><h2>Last rounds</h2><div id="rounds"></div></div>
+    </div>
+    <div id="labels"></div>
+    <div id="controls">
+      <button data-act="restart">New round</button>
+      <span>Speed <button data-act="speed" data-v="1">1×</button><button data-act="speed" data-v="2">2×</button><button data-act="speed" data-v="4">4×</button></span>
+      <span>Zombies <button data-act="zombies" data-v="9">9</button><button data-act="zombies" data-v="18">18</button><button data-act="zombies" data-v="30">30</button></span>
+      <span>Survivors <button data-act="squad" data-v="2">2</button><button data-act="squad" data-v="4">4</button><button data-act="squad" data-v="6">6</button></span>
+      <button data-act="clear">Reset score</button>
+    </div>
+    <script type="module" src="./battle/main.js"></script>
+  </body>
+</html>

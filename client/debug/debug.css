@@ -7,9 +7,13 @@ body {
 #app { display: flex; height: 100vh; }
 
 /* sidebars */
-#left, #right { width: 250px; flex: 0 0 250px; background: #1b1f24; overflow-y: auto; padding: 12px; }
-#left { border-right: 1px solid #2a2f36; }
-#right { border-left: 1px solid #2a2f36; }
+#left, #right, #objects, #actions { background: #1b1f24; overflow-y: auto; padding: 12px; }
+/* the fixed 🐞 button floats over the bottom-right corner — keep the last
+   controls in the right panel scrollable clear of it */
+#right { padding-bottom: 56px; }
+#left, #objects, #actions { width: 190px; flex: 0 0 190px; border-right: 1px solid #2a2f36; }
+#actions { width: 210px; flex: 0 0 210px; }
+#right { width: 250px; flex: 0 0 250px; border-left: 1px solid #2a2f36; }
 #center { flex: 1 1 auto; position: relative; min-width: 0; background: #14171b; }
 #view { width: 100%; height: 100%; display: block; }
 
@@ -30,6 +34,51 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #7
 .cat-item:hover, .clip-item:hover { background: #2a3138; border-color: #3a434c; }
 .cat-item.active, .clip-item.active { background: #2e6f4e; border-color: #38a06a; color: #fff; }
 
+/* object list (available GLBs) + save feedback */
+/* the element -> GLB mapping, spelled out above the list */
+#objects-current:not(:empty) {
+  font-size: 11.5px; color: #38a06a; background: #1e2a23; border: 1px solid #2b4437;
+  border-radius: 6px; padding: 5px 8px; margin-bottom: 8px; word-break: break-all;
+}
+/* who made the model in use — CC-BY ones must stay attributed */
+#objects-credit {
+  font-size: 11px; color: #7f8a97; margin-bottom: 8px; line-height: 1.5;
+}
+#objects-credit .lic {
+  display: inline-block; padding: 1px 6px; border-radius: 8px; margin-right: 4px;
+  background: #22272d; border: 1px solid #2c333a; color: #9aa4af; font-size: 10px;
+}
+#objects-credit a { color: #6ea8fe; }
+#objects-list .cat-item.default { color: #9aa4af; font-style: italic; }
+/* a model borrowed from another element (assigned before the list was filtered) */
+#objects-list .cat-item.foreign { border-style: dashed; }
+#objects-empty { margin: 4px 0 8px; }
+#allmodels-row { font-size: 12px; color: #7f8a97; }
+/* what drives an action that has no clip to map (procedural recoil/swing) */
+.action-row .action-source { font-size: 11.5px; color: #9aa4af; font-style: italic; }
+#save-status { margin-top: 8px; min-height: 16px; }
+#save-status.err { color: #ff6b6b; }
+
+/* actions panel: one row per in-game action with a clip dropdown */
+.action-row { margin: 0 0 10px; }
+.action-row .action-name { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #7f8a97; margin-bottom: 3px; }
+.action-row select {
+  width: 100%; background: #22272d; color: #cdd3da; border: 1px solid #2c333a;
+  border-radius: 6px; padding: 5px 6px; font-size: 12.5px;
+}
+.action-row select:hover { border-color: #3a434c; }
+.action-row select.overridden { border-color: #38a06a; }
+/* per-action sliders: "Anim speed" (animation timeScale) + "Move speed" (m/s,
+   server-applied) — the label column keeps the two rows aligned */
+.action-row .speed-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.action-row .speed-row .lbl {
+  flex: 0 0 62px; font-size: 10.5px; color: #7f8a97;
+  white-space: nowrap; cursor: help;
+}
+.action-row .speed-row input[type=range] { flex: 1 1 60px; min-width: 50px; }
+.action-row .speed-row .val { min-width: 44px; font-size: 11px; text-align: right; }
+.action-row .speed-row .val.overridden { color: #38a06a; }
+
 /* game-state buttons (play the exact clip the game maps per state) */
 #gamestates { gap: 4px; }
 .gs-btn {
@@ -47,6 +96,9 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #7
 #clips .clip-item { margin: 2px 0; }
 
 /* controls */
+/* .row's display would otherwise beat the UA stylesheet's [hidden] rule, so the
+   panel's hidden rows (character vs weapon states) stayed on screen */
+[hidden] { display: none !important; }
 .row { display: flex; align-items: center; gap: 8px; margin: 7px 0; flex-wrap: wrap; }
 .row input[type=range] { flex: 1 1 90px; min-width: 80px; }
 .val { color: #9aa4af; min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }

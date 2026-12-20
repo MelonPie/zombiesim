@@ -2,21 +2,31 @@ import * as THREE from 'three';
 import { createScene, DAYNIGHT } from './render/scene.js';
 import { WorldView } from './render/world.js';
 import { EntityView } from './render/entities.js';
-import { ViewModel } from './render/viewmodel.js';
+import { ViewModel, VIEWMODEL_LAYER } from './render/viewmodel.js';
+import { MapView } from './ui/map.js';
+import { Chat } from './ui/chat.js';
 import { FpsControls } from './controls/fpsControls.js';
 import { BuildCamera } from './controls/buildCamera.js';
 import { Net, S2C, C2S } from './net.js';
 import { startLogin, hideLogin } from './ui/login.js';
+import { showLoading, hideLoading, updateLoadingProgress } from './ui/loading.js';
+import { preloadAssets } from './render/preload.js';
 import { HUD } from './ui/hud.js';
+import { HordeLLM } from './ui/hordellm.js';
+import { LootWindow } from './ui/loot.js';
+import { OrderWheel } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
 import { BuildMenu } from './ui/buildMenu.js';
 import { TowerPanel } from './ui/towerPopup.js';
 import { BuildPlacer } from './game/building.js';
-import { nearestStationable } from './game/survivors.js';
+import { nearestStationable, nearestHealable } from './game/survivors.js';
 import { attack, AttackGate } from './game/combat.js';
 import { sfx } from './audio/sfx.js';
-import { logClient, getClientLog, installErrorCapture } from './clientLog.js';
-import { PLAYER, STRUCTURES } from '@shared/constants.js';
+import { logClient, installErrorCapture } from './clientLog.js';
+import { mountBugReport, captureCanvas } from './ui/bugreport.js';
+import { loadAssetConfig } from './render/assetConfig.js';
+import { PLAYER, STRUCTURES, CROP, DAYCYCLE } from '@shared/constants.js';
+import { getItem } from '@shared/items.js';
 
 installErrorCapture();
 import { pointInBuilding } from '@shared/worldgen.js';
@@ -28,26 +38,79 @@ const { renderer, scene, camera, sun, hemi } = createScene(canvas);
 const sky = scene.getObjectByName('sky');
 const net = new Net();
 const worldView = new WorldView(scene);
-const entityView = new EntityView(scene);
+const entityView = new EntityView(scene, worldView);
 const viewModel = new ViewModel(scene, camera);
 const fps = new FpsControls(canvas, camera);
 const buildCam = new BuildCamera(canvas, camera);
+const chat = new Chat(net, { // player chat + the cheat menu it can unlock
+  onFocus: () => fps.setEnabled(false),
+  onBlur: () => releaseMouse(),
+  toast: (msg, color) => hud.toast(msg, color),
+});
+const map = new MapView(worldView, entityView); // M: the muddy paper map
 const hud = new HUD();
+const hordeLlm = new HordeLLM(); // organized horde plans + lobby chat (llmzombie.html only)
 const inventory = new Inventory(net);
 const buildMenu = new BuildMenu(net, inventory);
 const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
 const gate = new AttackGate();
+const loot = new LootWindow(net, { onClose: () => releaseMouse() });
 
-// counts faction survivors available to garrison (not controlled, not already in a tower)
-function availableSurvivorCount() {
-  let n = 0;
+// Talking to a survivor: the wheel first, their bag from there.
+const wheel = new OrderWheel({
+  onPick: (id, what) => {
+    if (what === 'join') net.recruit(id);
+    else if (what === 'bag') net.crewBag(id); // answered with S2C.CREW_BAG
+    else net.crewOrder(id, what);
+  },
+  onClose: (id, keep) => { if (!keep) { net.crewTalk(id, false); releaseMouse(); } },
+});
+function openWheel(id) {
+  const e = entityView.humans.get(id);
+  if (!e) return;
+  map.close();
+  loot.close();
+  net.crewTalk(id, true);
+  wheel.show(id, e.data);
+  fps.setEnabled(false);
+}
+// Back to looking around, unless another panel still needs the mouse.
+function releaseMouse() {
+  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !chat.typing && !chat.menuOpen) fps.setEnabled(true);
+}
+function closeBag() {
+  if (!inventory.crew) return;
+  net.crewTalk(inventory.crew.id, false);
+  inventory.setCrew(null);
+}
+
+// Non-weapon items with a first-person viewmodel of their own (see PLACEMENTS in
+// render/viewmodel.js).
+const HELD_ITEMS = new Set(['torch', 'strawberry', 'medkit', 'flashlight']);
+
+// One pass over the streamed humans (the server broadcasts all of them, so these
+// counts are world-wide, not just what is on screen):
+//   crew      recruited faction survivors — player bodies are not crew
+//   idle      of those, neither stationed in a building nor manning a tower
+//   available of those, free to garrison a tower (stationed ones may be pulled)
+//   free      wanderers nobody has recruited yet
+function surveySurvivors() {
+  const c = { crew: 0, idle: 0, available: 0, free: 0 };
   for (const [id, e] of entityView.humans) {
     if (id === game.localId) continue;
-    if (e.data.faction && !e.data.controlled && !e.data.tower) n++;
+    const d = e.data;
+    if (d.controlled) continue; // another player, not a survivor of ours
+    if (d.faction) {
+      c.crew++;
+      if (!d.tower) c.available++;
+      if (!d.tower && !d.stationed) c.idle++;
+    } else if (d.wandering) {
+      c.free++;
+    }
   }
-  return n;
+  return c;
 }
-const towerPanel = new TowerPanel(net, worldView, availableSurvivorCount);
+const towerPanel = new TowerPanel(net, worldView, () => surveySurvivors().available);
 
 const game = {
   localId: null,
@@ -55,19 +118,48 @@ const game = {
   buildMode: false,
   interaction: null, // { type, label, ... }
   flashlightOn: false,
+  dead: false, // no body on the server: every gameplay input is a no-op
 };
 
-// Flashlight: craftable item; owning one (belt or global inventory) lets F
-// toggle a camera-mounted spot. No castShadow — an extra shadow pass per frame
-// would undo the shadow-budget perf work.
+// Death lock. The server drops a downed client's body (horde: until the wave is
+// cleared) and then ignores its messages — but the client kept firing muzzle
+// flashes, gunshots and viewmodel kicks over a frozen health bar, so being dead
+// looked exactly like being alive (report oh6cg: "i was dead with 10 hp left and
+// could still shoot while being dead"). One flag gates every input path.
+function setDead(on, text = '') {
+  if (game.dead === on) return;
+  game.dead = on;
+  hud.setDowned(on, text);
+  if (on) {
+    map.close();
+    stopSearch();
+    wheel.close();
+    inventory.setCrew(null);
+    loot.close(false); // the server dropped us from it already
+    // close the gameplay panels only — a bug report being typed when the wave
+    // caught you must survive (that is exactly when people file one)
+    if (inventory.open) { inventory.toggle(); fps.setEnabled(true); }
+    if (game.craftingOpen) closeCrafting();
+    if (towerPanel.open) towerPanel.close();
+    if (game.buildMode) toggleBuildMode(); // its camera has no body to return to
+    setFlashlight(false);
+    hud.setPrompt('');
+    game.interaction = null;
+  }
+}
+
+// Flashlight: craftable item; it has to be *carried* (belt or the private
+// player inventory) for F to toggle the camera-mounted spot — one sitting in the
+// shared global stash is back at base, not in your hand. No castShadow — an extra
+// shadow pass per frame would undo the shadow-budget perf work.
 const flashlight = new THREE.SpotLight(0xfff2d0, 0, 30, 0.48, 0.45, 1.4);
+flashlight.layers.enable(VIEWMODEL_LAYER); // also lights the in-hand weapon pass
 flashlight.position.set(0.12, -0.18, 0); // just off the eye, like a hand-held lamp
 camera.add(flashlight);
 flashlight.target.position.set(0, -0.25, -4);
 camera.add(flashlight.target); // viewModel already put the camera in the scene
 
 function hasFlashlight() {
-  if ((inventory.global?.flashlight || 0) > 0) return true;
   if ((inventory.player?.flashlight || 0) > 0) return true;
   return !!inventory.belt?.some((s) => s && s.id === 'flashlight');
 }
@@ -79,7 +171,13 @@ function setFlashlight(on) {
 
 function toggleFlashlight() {
   if (!hasFlashlight()) {
-    hud.toast('You need a flashlight — craft one at a workbench', '#e74c3c');
+    // distinguish "you own one, it's just in the stash" from "you have none"
+    hud.toast(
+      (inventory.global?.flashlight || 0) > 0
+        ? 'Your flashlight is in the stash — take it with you (I)'
+        : 'You need a flashlight — craft one at a workbench',
+      '#e74c3c',
+    );
     sfx.error();
     return;
   }
@@ -93,22 +191,37 @@ net.on(S2C.WELCOME, (m) => {
   game.localId = m.id;
   entityView.setLocalId(m.id);
   entityView.setSeed(m.seed);
-  if (!worldView.buildingList.length) worldView.buildLayout(m.layout);
+  setDayPhase(m.dayPhase); // time of day is the server's — a fresh run starts in the morning
+  // a different seed means a brand-new world (horde arena reset after a game
+  // over) — WorldView can't rebuild in place, so reload the page cleanly
+  if (worldView.buildingList.length && worldView.seed !== m.seed) {
+    location.reload();
+    return;
+  }
+  if (!worldView.buildingList.length) { worldView.buildLayout(m.layout); map.setWorld(m.layout, net.name || ''); }
   worldView.setDrawDistance(drawDist); // apply the saved performance setting
   entityView.setCullDistance(drawDist);
   worldView.applyWorld(m.world);
   worldView.setWater(m.water);
   inventory.setGlobal(m.global);
   inventory.setPlayer(m.playerInv);
+  inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
+  setDead(false); // a welcome always comes with a fresh, living body
   hud.toast('You are alive. Survive.', '#2ecc71');
 });
 
 net.on(S2C.WATER, (m) => worldView.applyWaterChanges(m.changes));
 
+// Organized horde: leader plans + lobby chat (only ever sent to horde clients)
+net.on(S2C.CHAT, (m) => chat.apply(m));
+net.on(S2C.HORDE, (m) => hordeLlm.apply(m));
+
 net.on(S2C.STATE, (m) => {
   entityView.applyState(m);
   updateLocalHud(m.players);
+  hud.setSurvivors(surveySurvivors());
+  if (m.wave) hud.setWave(m.wave); // horde mode wave counter
   handleEvents(m.events || []);
   if (towerPanel.open) towerPanel.refresh();
 });
@@ -121,25 +234,67 @@ net.on(S2C.WORLD, (m) => {
 net.on(S2C.INVENTORY, (m) => {
   if (m.global) inventory.setGlobal(m.global);
   if (m.player) inventory.setPlayer(m.player);
+  if (m.mags) inventory.setMags(m.mags);
   if (m.belt) inventory.setBelt(m.belt);
   if (buildMenu.open) buildMenu.render();
+});
+
+// Your loot window: contents when it opens or changes, null when you walked off.
+net.on(S2C.CONTAINER, (m) => {
+  stopSearch();
+  if (!m.items?.length) { // null: you walked off; []: someone took the last of it
+    if (loot.open) loot.close(!!m.items);
+    else if (m.items) net.closeContainer();
+    return;
+  }
+  if (!loot.open && (inventory.open || game.craftingOpen || game.buildMode || game.settingsOpen)) { net.closeContainer(); return; }
+  const type = worldView.containerPositions[m.containerId]?.type || 'container';
+  map.close();
+  loot.show(m.containerId, type, m.items);
+  fps.setEnabled(false); // free the mouse to pick items
+});
+
+// A survivor's bag: opens the inventory with their things beside yours; null when
+// they are out of reach (you walked off, or a fight called them away).
+net.on(S2C.CREW_BAG, (m) => {
+  const name = entityView.humans.get(m.survivorId)?.data.name || 'Survivor';
+  if (!m.items) {
+    if (inventory.crew?.id !== m.survivorId) return;
+    inventory.setCrew(null);
+    if (inventory.open) { inventory.toggle(); releaseMouse(); }
+    return;
+  }
+  inventory.setCrew(m.survivorId, name, m.items);
+  if (!inventory.open) { inventory.toggle(); fps.setEnabled(false); }
 });
 
 net.on(S2C.SERVERSTATS, (m) => { game.serverStats = m; });
 
 net.on(S2C.DEATH, () => {
-  hud.toast('You died!', '#e74c3c');
+  const horde = document.body.dataset.mode === 'horde';
+  // In the main world RESPAWN follows in the same tick (you take over a
+  // survivor), so the lock lifts again before the next frame is drawn.
+  setDead(true, horde ? 'YOU ARE DOWN\nback when this wave is cleared' : 'YOU DIED');
+  hud.toast(horde ? 'You are down — back when this wave is cleared' : 'You died!', '#e74c3c');
   sfx.zombieDie();
 });
 net.on(S2C.RESPAWN, (m) => {
   game.localId = m.id;
   entityView.setLocalId(m.id);
+  setDead(false);
   hud.toast('You took over a survivor.', '#3498db');
 });
 
 net.on('open', () => { console.log('[net] connected'); hideLogin(); });
 net.on(S2C.AUTH_ERROR, (m) => { if (net.onAuthError) net.onAuthError(m.reason); });
-startLogin(net); // shows the username overlay, then connects
+// Preload every model/texture (with a progress bar) before the player can
+// connect, so first-use loads never happen mid-game (see render/preload.js).
+// Fetch the asset overrides (set via /debug) first — the entity and world
+// factories read the config synchronously once server state arrives.
+showLoading();
+loadAssetConfig()
+  .then(() => preloadAssets(updateLoadingProgress))
+  .finally(() => { hideLoading(); startLogin(net); }); // shows the username overlay, then connects
 
 // ---- HUD from local player state ----
 function updateLocalHud(players) {
@@ -149,13 +304,18 @@ function updateLocalHud(players) {
   hud.setHealth(me.hp, me.maxHp);
   // server is authoritative on which belt slot is equipped
   if (typeof me.equipped === 'number') inventory.setEquipped(me.equipped);
-  const { weapon, ammo } = inventory.equippedAmmo();
-  hud.setWeapon(weapon, ammo);
+  const { weapon, ammo, mag } = inventory.equippedAmmo();
+  hud.setWeapon(weapon, ammo, mag);
   // dropping/losing the flashlight while it's on switches it off
   if (game.flashlightOn && !hasFlashlight()) setFlashlight(false);
-  // placeables (torch) aren't weapons — show their own viewmodel
-  viewModel.setWeapon(inventory.equippedItemId() === 'torch' ? 'torch' : weapon);
+  // placeables (torch) and consumables (strawberry, medkit) aren't weapons —
+  // they show their own viewmodel
+  const held = inventory.equippedItemId();
+  viewModel.setWeapon(HELD_ITEMS.has(held) ? held : weapon);
 }
+
+// 1 right here .. 0 out of earshot
+function nearness(e) { return Math.max(0, 1 - Math.hypot(e.x - camera.position.x, e.z - camera.position.z) / 60); }
 
 let lastHp = PLAYER.MAX_HEALTH;
 function handleEvents(events) {
@@ -163,8 +323,9 @@ function handleEvents(events) {
     switch (e.kind) {
       case 'scavenge':
         if (e.by === game.localId) {
+          stopSearch();
           const txt = e.loot.map(([id, q]) => `${q} ${id}`).join(', ');
-          hud.toast(`Found: ${txt}`, '#f1c40f');
+          hud.toast(txt ? `Found: ${txt}` : 'Nothing inside', '#f1c40f');
           sfx.scavenge();
         }
         break;
@@ -175,21 +336,73 @@ function handleEvents(events) {
       case 'garrison': if (e.by === game.localId) hud.toast('Survivor manning the tower.', '#3498db'); break;
       case 'ungarrison': hud.toast('Tower vacated.', '#999'); break;
       case 'humanDie':
-        entityView.spawnCorpse(e.x, e.z, e.y);
+        entityView.spawnCorpse(e.x, e.z, e.y, 'human', e.id, e.push);
         sfx.humanDie();
         if (e.faction && !e.controlled) hud.toast('A survivor died!', '#e74c3c');
         break;
-      case 'explosion': entityView.spawnExplosion(e.x, e.y, e.z, e.radius); sfx.explosion(); break;
+      case 'explosion':
+        if (e.hit && e.by === game.localId) hud.hitMarker(e.kill);
+        entityView.spawnExplosion(e.x, e.y, e.z, e.radius); sfx.explosion(); break;
       case 'dig': sfx.dig(); break;
-      case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie'); sfx.zombieDie(); break;
-      case 'arrowHit': sfx.arrowHit(); break;
-      case 'meleeHit': sfx.meleeHit(); break;
-      case 'towerFire': sfx.tower(); break;
+      case 'dayPhase': setDayPhase(e.phase); break; // someone turned the clock
+      case 'doorToggle': sfx.place(); break;
+      case 'doorBreak': sfx.dig(); break;
+      case 'doorBlockedBy': if (e.target === game.localId) { hud.toast('Something is in the way', '#e74c3c'); sfx.error(); } break;
+      case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push); sfx.zombieDie(); break;
+      case 'arrowHit':
+        if (e.head && e.by === game.localId) { sfx.headshot(); hud.headshotMarker(); }
+        else sfx.arrowHit();
+        if (e.hit && e.by === game.localId) hud.hitMarker(e.kill);
+        break;
+      case 'meleeHit':
+        sfx.meleeHit();
+        if (e.by === game.localId) hud.hitMarker(e.kill);
+        break;
+      case 'say': entityView.say(e.id, e.text); break;
+      case 'npcShot': sfx.npcShot(nearness(e)); break;
+      case 'towerFire': worldView.aimTower(e.from, e.to); sfx.tower(); break;
       case 'pickup': if (e.target === game.localId) { hud.toast('Picked up arrow', '#3498db'); sfx.pickup(); } break;
       case 'dryFire': if (e.target === game.localId) { hud.toast('Out of ammo!', '#e74c3c'); sfx.error(); } break;
+      case 'reload':
+        if (e.target === game.localId) {
+          hud.setReloading(e.time);
+          viewModel.playReload(e.time);
+          sfx.reload();
+        }
+        break;
+      case 'harvest':
+        if (e.target === game.localId) { hud.toast(`Harvested ${e.qty} strawberries`, '#2ecc71'); sfx.scavenge(); }
+        break;
+      case 'eat': {
+        const heal = e.item === 'medkit' ? () => sfx.heal() : () => sfx.eat();
+        if (e.target === game.localId) {
+          hud.toast(e.by && e.by !== game.localId ? `${e.name || 'Someone'} healed you +${e.heal} HP` : `+${e.heal} HP`, '#2ecc71');
+          heal();
+        } else if (e.by === game.localId) {
+          hud.toast(`Healed ${e.name || 'ally'} +${e.heal} HP`, '#2ecc71');
+          heal();
+        }
+        break;
+      }
+      case 'eatFull': if (e.target === game.localId) { hud.toast('Already at full health', '#999'); sfx.error(); } break;
       case 'needBench': if (e.target === game.localId) { hud.toast('Need a crafting bench nearby', '#e74c3c'); sfx.error(); } break;
-      case 'placeBlocked': if (e.target === game.localId) { hud.toast('Can only build in a safe area', '#e74c3c'); sfx.error(); } break;
+      case 'placeBlocked': if (e.target === game.localId) { hud.toast(e.reason || 'Can only build in a safe area', '#e74c3c'); sfx.error(); } break;
       case 'cantAfford': if (e.target === game.localId) { hud.toast('Not enough materials', '#e74c3c'); sfx.error(); } break;
+      // horde mode wave events
+      case 'waveStart':
+        hud.announceWave(`WAVE ${e.wave}`, '#e74c3c');
+        hud.toast(`Wave ${e.wave}: ${e.count} zombies incoming!`, '#e74c3c');
+        sfx.zombieDie();
+        break;
+      case 'waveClear':
+        hud.announceWave(`WAVE ${e.wave} CLEARED`, '#2ecc71');
+        hud.toast('Wave cleared — supplies added to the global stash', '#2ecc71');
+        sfx.craft();
+        break;
+      case 'gameOver':
+        hud.announceWave(`GAME OVER — ${e.wave} ${e.wave === 1 ? 'WAVE' : 'WAVES'} SURVIVED`, '#e74c3c');
+        sfx.humanDie();
+        break;
       default: break;
     }
   }
@@ -202,18 +415,25 @@ function handleEvents(events) {
 // ---- input / mode toggles ----
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  // when typing in a text field (e.g. bug report), only handle Escape
-  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') {
-    if (e.code === 'Escape') { e.target.blur(); closeBugModal(); }
-    return;
-  }
+  // when typing in a text field (e.g. bug report), ignore the game bindings —
+  // ui/bugreport.js handles Escape for its own modal
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Enter' && !wheel.open) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
+  // downed: nothing but Escape (panels) does anything — the server has no body
+  // of ours left to act on, so these would be silent no-ops
+  if (game.dead && e.code !== 'Escape') return;
+  if (wheel.key(e.code)) return;
   switch (e.code) {
     case 'KeyI': toggleInventory(); break;
+    case 'KeyM': toggleMap(); break;
     case 'KeyB': toggleBuildMode(); break;
     case 'KeyV': fps.toggleView(); break;
-    case 'KeyE': doInteract(); break;
+    case 'KeyE': if (loot.open) loot.takeAll(); else doInteract(); break;
     case 'KeyF': toggleFlashlight(); break;
     case 'KeyG': doStation(); break;
+    case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
+    case 'KeyC': fps.toggleCrouch(); break; // crouch: fits the gaps zombies gnaw
+    case 'KeyR': if (!game.buildMode) net.reload(); break; // R rotates the ghost in build mode
     case 'Space': game.pendingJump = true; e.preventDefault(); break;
     case 'Escape': closePanels(); break;
     default:
@@ -224,10 +444,15 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+window.addEventListener('keyup', (e) => { if (e.code === 'KeyE') cancelSearch(); });
+window.addEventListener('blur', () => cancelSearch());
+
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   // ignore clicks that land on a UI panel/button (let the DOM handle them)
-  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar')) return;
+  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu')) return;
+  if (wheel.open) return;
+  if (game.dead) return; // no body: no shooting, no building, no torch
   if (game.buildMode) {
     if (buildMenu.selected) { placer.beginDrag(); return; } // armed -> place (drag to lay a line)
     // otherwise, clicking a tower/garden opens its assignment popup
@@ -238,6 +463,7 @@ window.addEventListener('mousedown', (e) => {
     return;
   }
   if (!fps.locked) return; // first click only locks pointer
+  if (map.open) { map.close(); return; } // hands full: the first click puts it away
   // equipped torch: left-click plants one in front of you (not an attack)
   if (inventory.equippedItemId() === 'torch') {
     if (gate.ready()) {
@@ -248,13 +474,29 @@ window.addEventListener('mousedown', (e) => {
     }
     return;
   }
+  // equipped consumable (strawberry, medkit): left-click uses one instead of
+  // attacking — a medkit goes to the hurt ally in front of you, the server picks
+  // the target the same way updatePrompt does
+  const consumable = getItem(inventory.equippedItemId());
+  if (consumable?.category === 'consumable') {
+    if (gate.ready()) {
+      net.consume();
+      gate.hold(consumable.useTime || CROP.EAT_TIME);
+      viewModel.kick();
+    }
+    return;
+  }
   if (gate.ready()) {
-    const { weapon } = inventory.equippedAmmo();
+    const { weapon, mag } = inventory.equippedAmmo();
+    // an empty / mid-reload gun doesn't go bang — the click still goes out (the
+    // server starts the reload from it), it just makes no shot
+    const fires = mag !== 0 && !hud.isReloading();
     const type = attack(net, fps, weapon);
     gate.trigger(weapon);
-    viewModel.kick();
     const me = entityView.getLocal();
     logClient('attack', { weapon, pos: me ? me.group.position.toArray().map((n) => +n.toFixed(1)) : null, yaw: +fps.yaw.toFixed(2), pitch: +fps.pitch.toFixed(2) });
+    if (!fires) return;
+    viewModel.kick();
     if (weapon === 'pistol' || weapon === 'rifle') sfx.gunshot();
     else if (weapon === 'grenade') sfx.throwPin();
     else if (type === 'ranged') sfx.crossbow();
@@ -267,15 +509,51 @@ window.addEventListener('mouseup', (e) => { if (e.button === 0) placer.endDrag()
 // Mousewheel cycles the toolbelt (build mode keeps the wheel for camera zoom;
 // open panels keep it for scrolling). Ctrl+wheel while playing would browser-zoom
 // the page — the "UI suddenly half size" trap — so it's swallowed during pointer lock.
+//
+// One notch = one slot. Browsers report wheel deltas in wildly different units — a
+// mouse notch is 100px in Chrome, ~53px in Safari and 3 "lines" in Firefox, while a
+// trackpad or free-spin wheel emits a burst of tiny pixel deltas — so events can't be
+// counted 1:1: doing that made a single flick skip halfway round the belt. Line/page
+// events are already discrete notches; pixel deltas are accumulated to a threshold,
+// and a step then locks the wheel out briefly so momentum scrolling can't run away.
+const WHEEL_STEP = 45;      // px of pixel-mode scroll that makes one slot
+const WHEEL_COOLDOWN = 120; // ms of wheel input swallowed after a step
+let wheelAcc = 0;
+let wheelAt = 0;
+let wheelStepAt = 0;
 window.addEventListener('wheel', (e) => {
   if (e.ctrlKey && document.pointerLockElement) { e.preventDefault(); return; }
-  if (game.buildMode || game.craftingOpen || inventory.open) return;
+  if (e.target.closest?.('#chat')) return; // scrolling back through what was said
+  if (map.open) { if (e.deltaY) map.scroll(e.deltaY); return; }
+  if (game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open) return;
   const len = inventory.belt.length;
   if (!len) return;
-  const dir = e.deltaY > 0 ? 1 : -1;
-  const next = inventory.equipped < 0
-    ? (dir > 0 ? 0 : len - 1) // nothing equipped yet: start at the near end
-    : ((inventory.equipped + dir) % len + len) % len;
+  // horizontal-only scroll (trackpads, tilt wheels) must not cycle the belt
+  if (!e.deltaY) return;
+  const now = performance.now();
+  if (now - wheelStepAt < WHEEL_COOLDOWN) { wheelAcc = 0; wheelAt = now; return; }
+  let dir;
+  if (e.deltaMode !== 0) {
+    dir = Math.sign(e.deltaY); // lines/pages: one event is one notch already
+  } else {
+    // a new gesture (paused, or reversed direction) starts the count over
+    if (now - wheelAt > 250 || Math.sign(e.deltaY) !== Math.sign(wheelAcc)) wheelAcc = 0;
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) < WHEEL_STEP) { wheelAt = now; return; }
+    dir = Math.sign(wheelAcc);
+  }
+  wheelAcc = 0; // one slot per step; drop the remainder rather than queue it up
+  wheelAt = now;
+  wheelStepAt = now;
+  // Skip empty slots: the belt is a fixed 8 slots and is mostly holes early on, so
+  // stepping over them looked like the wheel was randomly unequipping the weapon.
+  const from = inventory.equipped < 0 ? (dir > 0 ? -1 : 0) : inventory.equipped;
+  let next = -1;
+  for (let n = 1; n <= len; n++) {
+    const i = ((from + dir * n) % len + len) % len;
+    if (inventory.belt[i]) { next = i; break; }
+  }
+  if (next < 0 || next === inventory.equipped) return; // belt empty / single item
   net.equip(next);
   inventory.setEquipped(next);
 }, { passive: false });
@@ -283,13 +561,25 @@ window.addEventListener('wheel', (e) => {
 // (Item drops onto the 3D view are handled by the inventory's pointer-drag —
 // see client/ui/inventory.js.)
 
+// Walking on with the map open is fine; any other panel takes its place.
+function toggleMap() {
+  if (!map.open) closePanels();
+  map.toggle();
+}
+
 function toggleInventory() {
+  map.close();
+  loot.close();
   if (game.buildMode || game.craftingOpen) return;
+  if (inventory.open) closeBag();
   inventory.toggle();
   fps.setEnabled(!inventory.open);
 }
 
 function toggleBuildMode() {
+  map.close();
+  loot.close();
+  wheel.close();
   if (game.craftingOpen) closeCrafting();
   logClient('toggleBuildMode', { on: !game.buildMode });
   game.buildMode = !game.buildMode;
@@ -311,6 +601,7 @@ function toggleBuildMode() {
 
 // Open the crafting menu while standing at a workbench (stays in first person).
 function useWorkbench() {
+  map.close();
   buildMenu.openFor('craft');
   game.craftingOpen = true;
   fps.setEnabled(false); // release pointer lock so recipes can be clicked
@@ -323,52 +614,51 @@ function closeCrafting() {
 }
 
 function closePanels() {
+  map.close();
+  loot.close();
+  wheel.close();
+  closeBag();
   if (inventory.open) { inventory.toggle(); fps.setEnabled(true); }
   if (game.craftingOpen) closeCrafting();
-  if (game.bugOpen) closeBugModal();
+  if (bug.isOpen) bug.close();
   if (game.settingsOpen) closeSettings();
+  chat.closeMenu();
   if (towerPanel.open) towerPanel.close();
   if (game.buildMode) toggleBuildMode();
 }
 
+// Two-pass render: world first (camera on layer 0, viewmodel excluded), then
+// clear depth and draw only the viewmodel layer. The weapon is never clipped
+// by nearby walls yet keeps depth testing, so it self-occludes correctly and
+// world decals (block cracks, water) can't paint over it.
+function renderFrame() {
+  renderer.render(scene, camera);
+  renderer.autoClear = false;
+  renderer.clearDepth();
+  camera.layers.set(VIEWMODEL_LAYER);
+  renderer.render(scene, camera);
+  camera.layers.set(0);
+  renderer.autoClear = true;
+}
+
 // ---- bug report ----
-const bugModal = document.getElementById('bugmodal');
-const bugText = document.getElementById('bugtext');
-function openBugModal() {
-  game.bugOpen = true;
-  bugModal.classList.remove('hidden');
-  fps.setEnabled(false);
-  bugText.value = '';
-  bugText.focus();
-}
-function closeBugModal() {
-  game.bugOpen = false;
-  bugModal.classList.add('hidden');
-  if (!inventory.open && !game.craftingOpen && !game.buildMode) fps.setEnabled(true);
-}
-async function submitBug() {
-  const report = bugText.value.trim();
-  if (!report) { closeBugModal(); return; }
-  try {
-    const res = await fetch(`${import.meta.env.BASE_URL}report`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ report, playerId: game.localId, clientLog: getClientLog() }),
-    });
-    if (res.ok) hud.toast('Thanks — bug report submitted', '#2ecc71');
-    else hud.toast('Could not submit report', '#e74c3c');
-  } catch {
-    hud.toast('Could not submit report', '#e74c3c');
-  }
-  closeBugModal();
-}
-document.getElementById('starter-gear').addEventListener('click', () => {
+// Shared with the dev pages (see ui/bugreport.js). The drawing buffer is
+// cleared after each present (preserveDrawingBuffer is off), so the two-pass
+// frame must be re-rendered right before reading pixels.
+const bug = mountBugReport({
+  page: document.body.dataset.mode === 'horde' ? 'horde' : 'game',
+  playerId: () => game.localId,
+  toast: (msg, color) => hud.toast(msg, color),
+  onOpen: () => fps.setEnabled(false),
+  onClose: () => releaseMouse(),
+});
+bug.setScreenshotSource(() => { renderFrame(); return captureCanvas(canvas); });
+
+// absent on llmzombie.html — the horde arena has a fixed starter kit
+document.getElementById('starter-gear')?.addEventListener('click', () => {
   net.send(C2S.STARTER_GEAR, {});
   hud.toast('Starting gear added', '#2ecc71');
 });
-document.getElementById('bugbtn').addEventListener('click', openBugModal);
-document.getElementById('bugsubmit').addEventListener('click', submitBug);
-document.getElementById('bugcancel').addEventListener('click', closeBugModal);
 
 // ---- settings (draw distance) ----
 const DRAW_DIST_KEY = 'zs_drawdist';
@@ -395,7 +685,7 @@ const shadowSelect = document.getElementById('set-shadows');
 shadowSelect.value = shadowQuality;
 function applyShadowQuality() {
   sun.castShadow = shadowQuality !== 'off';
-  worldView.torchShadowMax = shadowQuality === 'full' ? 2 : 0;
+  worldView.setTorchShadows(shadowQuality === 'full' ? 2 : 0);
   shadowInterval = shadowQuality === 'full' ? 2 : 3;
   const size = shadowQuality === 'full' ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== size) {
@@ -459,10 +749,12 @@ function openSettings() {
 function closeSettings() {
   game.settingsOpen = false;
   settingsModal.classList.add('hidden');
-  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.bugOpen) fps.setEnabled(true);
+  releaseMouse();
 }
 document.getElementById('settingsbtn').addEventListener('click', openSettings);
 document.getElementById('settingsclose').addEventListener('click', closeSettings);
+// the credits page lives under the deployment prefix like every other page
+document.getElementById('credits-link').href = `${import.meta.env.BASE_URL}credits.html`;
 
 // ---- interactions (E / G) ----
 // Gather all interactables that are within range, near our height, and NOT
@@ -483,11 +775,13 @@ function bestInteraction() {
   };
   for (const cp of worldView.containerList) {
     const bv = worldView.buildings[cp.buildingId];
-    if (bv?.containers[cp.id]?.userData.looted) continue;
-    consider(cp.x, cp.y, cp.z, `<b>E</b> Search ${cp.type}`, () => net.scavenge(cp.buildingId, cp.id));
+    const state = bv?.containers[cp.id]?.userData;
+    if (state?.empty) continue;
+    consider(cp.x, cp.y, cp.z, state?.searched ? `<b>E</b> Open ${cp.type}` : `Hold <b>E</b> to search ${cp.type}`,
+      () => startSearch(cp, !state?.searched));
   }
   for (const [id, m] of entityView.projectiles) {
-    if (!m.userData.grounded) continue;
+    if (!m.userData.grounded || m.userData.kind !== 'arrow') continue; // not a live grenade
     consider(m.position.x, m.position.y, m.position.z, '<b>E</b> Pick up arrow', () => net.pickupArrow(id), 1.8);
   }
   if (entityView.dropped) {
@@ -497,18 +791,65 @@ function bestInteraction() {
     }
   }
   for (const mesh of Object.values(worldView.structures)) {
-    if (mesh.userData.type !== 'bench') continue;
-    consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use workbench', () => useWorkbench(), STRUCTURES.bench.craftRange);
+    if (mesh.userData.type === 'bench') {
+      consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use workbench', () => useWorkbench(), STRUCTURES.bench.craftRange);
+    } else if (mesh.userData.type === 'gate') {
+      const id = mesh.userData.id, open = worldView.structureData[id]?.open;
+      consider(mesh.position.x, mesh.position.y + 1, mesh.position.z, open ? '<b>E</b> Close gate' : '<b>E</b> Open gate', () => net.useDoor(id));
+    } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
+      const id = mesh.userData.id;
+      consider(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, '<b>E</b> Harvest strawberries', () => net.harvest(id), CROP.HARVEST_RANGE);
+    }
   }
   for (const [id, e] of entityView.humans) {
     if (id === game.localId) continue;
-    if (e.data.wandering && !e.data.faction) {
-      const p = e.group.position;
-      consider(p.x, p.y + 1, p.z, '<b>E</b> Recruit survivor', () => net.recruit(id), R * 2);
-    }
+    if (e.data.controlled || (!e.data.faction && !e.data.wandering)) continue;
+    // only whoever you look at: followers are always close by and would otherwise
+    // take E away from every door and cupboard
+    const p = e.group.position, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz) || 1;
+    if ((dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / d < 0.85) continue;
+    const n = out.length;
+    consider(p.x, p.y + 1, p.z, `<b>E</b> Talk to ${e.data.name || 'survivor'}`, () => openWheel(id), R * 1.8);
+    if (out.length > n) out[n].d *= 0.35; // looked at: goes before things that are merely near
+  }
+  for (const [id, d] of Object.entries(worldView.doorData)) {
+    if (d.broken) continue;
+    consider(d.x, d.y + 1.1, d.z, d.open ? '<b>E</b> Close door' : '<b>E</b> Open door', () => net.useDoor(id));
   }
   out.sort((a, b) => a.d - b.d);
   return out[0] || null;
+}
+
+// ---- searching containers ----
+// The server times the search; the client only says when E went down and up.
+// Two ways to loot (Settings): pick items from a window, or take everything.
+const SEARCH_KEY = 'zs_searchmode';
+let searchMode = localStorage.getItem(SEARCH_KEY) === 'quick' ? 'quick' : 'window';
+const searchSelect = document.getElementById('set-search'); // main world only
+if (searchSelect) {
+  searchSelect.value = searchMode;
+  searchSelect.addEventListener('change', () => {
+    searchMode = searchSelect.value;
+    localStorage.setItem(SEARCH_KEY, searchMode);
+  });
+}
+
+function startSearch(cp, hold) {
+  net.search(cp.buildingId, cp.id, searchMode === 'quick');
+  if (!hold) return; // already open: the server answers at once
+  game.searching = cp;
+  loot.startRing();
+}
+// The search ended by itself (finished, or we are in no state to continue).
+function stopSearch() {
+  game.searching = null;
+  loot.stopRing();
+}
+// E released or the window lost focus before it was done.
+function cancelSearch() {
+  if (!game.searching) return;
+  stopSearch();
+  net.searchStop();
 }
 
 function doInteract() {
@@ -548,12 +889,26 @@ function updatePromptThrottled(dt) {
 }
 
 function updatePrompt() {
+  if (game.searching) {
+    const me = entityView.getLocal()?.group.position, c = game.searching;
+    const gone = !me || Math.hypot(me.x - c.x, me.z - c.z) > PLAYER.INTERACT_RANGE * 1.22; // the server's reach
+    // quick search sends no window, and another player may finish first: the open door ends it
+    const done = worldView.buildings[c.buildingId]?.containers[c.id]?.userData.searched;
+    if (gone || (done && searchMode === 'quick')) stopSearch();
+    else { hud.setPrompt(`Searching ${c.type}…`); return; }
+  }
+  if (loot.open || wheel.open) { hud.setPrompt(null); return; }
   if (game.craftingOpen) { hud.setPrompt('<b>E</b> / <b>Esc</b> Close workbench'); return; }
   if (game.buildMode || inventory.open) { hud.setPrompt(null); return; }
   const me = entityView.getLocal();
   if (!me) { hud.setPrompt(null); return; }
   const best = bestInteraction();
   if (best) { hud.setPrompt(best.label); return; }
+  // holding a medkit: name the ally the left-click would patch up
+  if (getItem(inventory.equippedItemId())?.assist) {
+    const ally = nearestHealable(me.group.position, fps.yaw, entityView, game.localId);
+    if (ally) { hud.setPrompt(`<b>Left-click</b> Heal ${ally.data.name || 'ally'}`); return; }
+  }
   if (nearestStationable(me.group.position, entityView, game.localId) && buildingAtPoint(me.group.position)) {
     hud.setPrompt('<b>G</b> Station survivor here'); return;
   }
@@ -612,10 +967,18 @@ function updateStats(dt, workMs) {
 }
 
 // ---- day/night cycle ----
-// One full day lasts DAY_LENGTH seconds. The phase is derived from the wall
-// clock (Date.now) so every client agrees on the time of day without any
-// server/protocol traffic. phase: 0=midnight, .25=sunrise, .5=noon, .75=sunset.
-const DAY_LENGTH = 600; // seconds (~10 min)
+// One full day lasts DAYCYCLE.LENGTH seconds. The phase runs off the local
+// clock, but its ORIGIN is anchored to the phase the server reports on WELCOME
+// (`dayOrigin` below) — so a fresh world/arena run opens in the morning instead
+// of wherever the wall clock landed, and everyone in a room agrees even if
+// their machine clocks don't. phase: 0=midnight, .25=sunrise, .5=noon, .75=sunset.
+const DAY_LENGTH = DAYCYCLE.LENGTH; // seconds
+// epoch ms of this world's midnight; re-anchored by every WELCOME
+let dayOrigin = Date.now() - DAYCYCLE.START * DAY_LENGTH * 1000;
+function setDayPhase(phase) {
+  if (typeof phase !== 'number' || !Number.isFinite(phase)) return;
+  dayOrigin = Date.now() - phase * DAY_LENGTH * 1000;
+}
 const _sunDir = new THREE.Vector3();
 const _c0 = new THREE.Color();
 const _c1 = new THREE.Color();
@@ -633,7 +996,7 @@ function updateDayNight(playerPos) {
   // window.__tod pins the phase for deterministic screenshots/debugging
   const phase = typeof window.__tod === 'number'
     ? window.__tod
-    : (Date.now() / 1000 % DAY_LENGTH) / DAY_LENGTH;
+    : (((Date.now() - dayOrigin) / 1000 / DAY_LENGTH) % 1 + 1) % 1;
   const ang = (phase - 0.25) * Math.PI * 2;
   const elev = Math.sin(ang);   // -1 (midnight) .. 1 (noon)
   const horiz = Math.cos(ang);  // east(+)/west(-) travel
@@ -700,7 +1063,7 @@ function frame(now) {
   perfNow.world = performance.now() - t;
 
   viewModel.update(dt);
-  viewModel.setVisible(!game.buildMode && !fps.thirdPerson);
+  viewModel.setVisible(!game.buildMode && !fps.thirdPerson && !game.dead);
 
   if (game.buildMode) {
     buildCam.update(dt);
@@ -714,7 +1077,7 @@ function frame(now) {
     if (inputAccum >= 0.05) {
       inputAccum = 0;
       const mv = fps.getMoveIntent();
-      net.input({ move: { x: mv.x, z: mv.z }, sprint: mv.sprint, yaw: fps.yaw, pitch: fps.pitch, jump: game.pendingJump });
+      net.input({ move: { x: mv.x, z: mv.z }, sprint: mv.sprint, crouch: fps.crouch ? 1 : 0, yaw: fps.yaw, pitch: fps.pitch, jump: game.pendingJump });
       game.pendingJump = false;
     }
   }
@@ -733,11 +1096,12 @@ function frame(now) {
 
   t = performance.now();
   updatePromptThrottled(dt);
+  map.update(me && !game.dead ? { x: me.group.position.x, z: me.group.position.z, yaw: fps.yaw } : null);
   perfNow.ui = performance.now() - t;
   // shadow maps re-render only on these frames (autoUpdate is off — see scene.js)
   if (sun.castShadow && frameNo % shadowInterval === 0) renderer.shadowMap.needsUpdate = true;
   t = performance.now();
-  renderer.render(scene, camera);
+  renderFrame();
   perfNow.render = performance.now() - t;
   updateStats(dt, performance.now() - workStart);
   requestAnimationFrame(frame);
@@ -745,4 +1109,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/verification handle (headless checks drive the real client through this)
-window.__dbg = { worldView, entityView, net, camera, game, fps };
+window.__dbg = { map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene };

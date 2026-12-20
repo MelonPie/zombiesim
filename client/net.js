@@ -16,7 +16,13 @@ export class Net {
     // under the same path prefix the app is served from (BASE_URL, e.g. /zombiesim/).
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const base = import.meta.env.BASE_URL || '/'; // ends with '/'
-    const q = `?token=${encodeURIComponent(this.token || '')}&name=${encodeURIComponent(this.name || '')}`;
+    // the page declares its gamemode (llmzombie.html: data-mode="horde");
+    // the server routes the connection into the matching room/world
+    const mode = document.body.dataset.mode || 'main';
+    // pathdebug page: the scenario rides along so the server picks the right room
+    const scen = document.body.dataset.scenario;
+    const q = `?token=${encodeURIComponent(this.token || '')}&name=${encodeURIComponent(this.name || '')}&mode=${mode}`
+      + (scen ? `&scenario=${encodeURIComponent(scen)}` : '');
     const url = `${proto}://${location.host}${base}ws${q}`;
     this.ws = new WebSocket(url);
     this.ws.onopen = () => {
@@ -52,17 +58,30 @@ export class Net {
   // typed helpers
   input(p) { this.send(C2S.INPUT, p); }
   attack(p) { this.send(C2S.ATTACK, p); }
-  scavenge(buildingId, containerId) { this.send(C2S.SCAVENGE, { buildingId, containerId }); }
+  search(buildingId, containerId, quick) { this.send(C2S.SEARCH, { buildingId, containerId, quick }); }
+  crewTalk(survivorId, open) { this.send(C2S.CREW_TALK, { survivorId, open }); }
+  crewOrder(survivorId, order) { this.send(C2S.CREW_ORDER, { survivorId, order }); }
+  crewBag(survivorId) { this.send(C2S.CREW_BAG, { survivorId }); }
+  searchStop() { this.send(C2S.SEARCH_STOP, {}); }
+  take(containerId, itemId) { this.send(C2S.TAKE, { containerId, itemId }); }
+  takeAll(containerId) { this.send(C2S.TAKE, { containerId, all: true }); }
+  closeContainer() { this.send(C2S.CLOSE_CONTAINER, {}); }
   craft(recipeId) { this.send(C2S.CRAFT, { recipeId }); }
   place(recipeId, x, z, rot) { this.send(C2S.PLACE, { recipeId, x, z, rot }); }
   placeTorch() { this.send(C2S.PLACE_TORCH, {}); }
   beltMove(from, to, qty) { this.send(C2S.BELT_MOVE, { from, to, qty }); }
   equip(slot) { this.send(C2S.EQUIP, { slot }); }
+  chat(text) { this.send(C2S.CHAT, { text }); }
+  cheat(action) { this.send(C2S.CHEAT, { action }); }
+  reload() { this.send(C2S.RELOAD, {}); }
   pickupArrow(projectileId) { this.send(C2S.PICKUP_ARROW, { projectileId }); }
   dropItem(from) { this.send(C2S.DROP_ITEM, { from }); }
   pickupItem(id) { this.send(C2S.PICKUP_ITEM, { id }); }
   recruit(survivorId) { this.send(C2S.RECRUIT, { survivorId }); }
   station(survivorId, buildingId) { this.send(C2S.STATION, { survivorId, buildingId }); }
+  useDoor(doorId) { this.send(C2S.USE_DOOR, { doorId }); }
+  harvest(structureId) { this.send(C2S.HARVEST, { structureId }); }
+  consume() { this.send(C2S.CONSUME, {}); }
 }
 
 export { S2C, C2S };

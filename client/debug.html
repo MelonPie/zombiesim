@@ -7,11 +7,35 @@
     <link rel="stylesheet" href="./debug/debug.css" />
   </head>
   <body>
+    <!-- devbar (+ the 🐞 button) comes in through debug/main.js — a second
+         <script> tag for it would build the whole bar twice -->
     <div id="app">
-      <!-- LEFT: catalog -->
+      <!-- LEFT: element list -->
       <aside id="left">
-        <h1>Asset Viewer</h1>
+        <h1>Elements</h1>
         <div id="catalog"></div>
+      </aside>
+
+      <!-- OBJECTS: available 3D models for the selected element -->
+      <aside id="objects">
+        <h1>Model</h1>
+        <!-- the GLB this element currently renders with, named explicitly -->
+        <div id="objects-current" class="mapping"></div>
+        <div id="objects-credit" class="credit" hidden></div>
+        <div id="objects-hint" class="hint">Select an element to list the available models.</div>
+        <div id="objects-list"></div>
+        <div id="objects-empty" class="hint" hidden></div>
+        <label class="row" id="allmodels-row" title="Also offer models that belong to other elements">
+          <input type="checkbox" id="chk-allmodels" /> <span>Show all models</span>
+        </label>
+        <div id="save-status" class="hint"></div>
+      </aside>
+
+      <!-- ACTIONS: in-game actions -> animation clip mapping (characters only) -->
+      <aside id="actions">
+        <h1>Actions</h1>
+        <div id="actions-hint" class="hint">Assign an animation of the selected model to each in-game action. "Anim speed" tunes the clip's playback so feet match the floor; "Move speed" changes the character's real in-game speed (m/s, applied live by the server).</div>
+        <div id="actions-list"></div>
       </aside>
 
       <!-- CENTER: viewport -->
@@ -29,8 +53,16 @@
             <button class="gs-btn" data-state="idle">Idle</button>
             <button class="gs-btn" data-state="walk">Walk</button>
             <button class="gs-btn" data-state="run">Run</button>
+            <button class="gs-btn" data-state="crawl">Crawl</button>
             <button class="gs-btn" data-state="attack">Attack</button>
           </div>
+          <!-- weapon equivalent: mapped clip if the GLB has one, else the
+               game's own procedural recoil/swing. Filled per weapon (a bat has
+               no reload) — see showStateRow in debug/main.js -->
+          <div id="weaponstates" class="row" hidden></div>
+          <label class="row" id="fpview-row" title="Hold the weapon exactly where the player sees it in-game" hidden>
+            <input type="checkbox" id="chk-fpview" /> <span>First-person pose</span>
+          </label>
           <div id="clips"></div>
           <div id="clips-empty" class="hint">Select a character to list its animations.</div>
           <div class="row"><button id="btn-play" class="wide">⏸ Pause</button></div>
@@ -42,6 +74,9 @@
         <div class="section">
           <h2>Movement / Facing</h2>
           <label class="row">Yaw <input type="range" id="range-yaw" min="0" max="360" step="1" value="0" /><span id="val-yaw" class="val">0°</span></label>
+          <!-- treadmill: floor scrolls at the real in-game speed; game-state buttons auto-set it -->
+          <label class="row">Ground speed <input type="range" id="range-ground" min="0" max="8" step="0.1" value="0" /><span id="val-ground" class="val">0.0 m/s</span></label>
+          <label class="row"><input type="checkbox" id="chk-floor" checked /> Moving floor (texture)</label>
           <label class="row"><input type="checkbox" id="chk-move" /> Drive forward (+ trail)</label>
           <label class="row"><input type="checkbox" id="chk-arrow" checked /> Forward arrow</label>
         </div>

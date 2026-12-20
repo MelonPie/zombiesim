@@ -9,7 +9,7 @@ const panelEl = document.getElementById('panel');
 let reports = [];
 let selectedId = null;
 
-const STATE_LABEL = { open: 'submitted', solved: 'solved' };
+const STATE_LABEL = { open: 'submitted', solved: 'solved', reviewed: 'reviewed' };
 
 function title(r) {
   const first = String(r.report || '').split('\n')[0].trim();
@@ -30,7 +30,9 @@ function renderTable() {
     const state = STATE_LABEL[r.status] || r.status || '?';
 
     const tdTitle = document.createElement('td');
-    tdTitle.textContent = title(r);
+    const marks = [r.screenshot ? '📷' : null, r.comments?.length ? `💬${r.comments.length}` : null]
+      .filter(Boolean).join(' ');
+    tdTitle.textContent = marks ? `${marks} ${title(r)}` : title(r);
     const tdDate = document.createElement('td');
     tdDate.className = 'col-date';
     tdDate.textContent = fmtDate(r.date);
@@ -50,12 +52,20 @@ function renderTable() {
 function openPanel(r) {
   selectedId = r.id;
   document.getElementById('p-title').textContent = title(r);
+  // `page` is only on reports filed after the 🐞 button reached the dev pages
   document.getElementById('p-meta').textContent =
-    `${fmtDate(r.date)} · player ${r.playerId || 'unknown'} · ${STATE_LABEL[r.status] || r.status}`;
+    [fmtDate(r.date), `player ${r.playerId || 'unknown'}`, r.page && r.page !== 'unknown' ? `from /${r.page}` : null,
+      STATE_LABEL[r.status] || r.status].filter(Boolean).join(' · ');
   document.getElementById('p-report').textContent = r.report || '';
 
+  const shotSection = document.getElementById('p-shot-section');
+  shotSection.hidden = !r.screenshot;
+  if (r.screenshot) document.getElementById('p-shot').src = r.screenshot;
+
+  renderComments(r);
+
   const fixEl = document.getElementById('p-fix');
-  if (r.status === 'solved') {
+  if (r.status === 'solved' || r.status === 'reviewed') {
     if (r.fix) {
       fixEl.textContent = r.fix;
       fixEl.classList.remove('muted');
@@ -64,13 +74,19 @@ function openPanel(r) {
       fixEl.classList.add('muted');
     }
     if (r.solvedDate) fixEl.textContent += `\n\n(solved ${fmtDate(r.solvedDate)})`;
+    if (r.reviewedDate) fixEl.textContent += `\n(reviewed ${fmtDate(r.reviewedDate)})`;
   } else {
     fixEl.textContent = 'Not fixed yet.';
     fixEl.classList.add('muted');
   }
 
+  // once the fix is in, the reporter can confirm it and close the loop
+  reviewBtn.hidden = r.status !== 'solved';
+  reviewBtn.disabled = false;
+  reviewBtn.textContent = '✔ Mark as reviewed';
+
   const raw = {
-    id: r.id, playerId: r.playerId, playerState: r.playerState,
+    id: r.id, playerId: r.playerId, page: r.page, playerState: r.playerState,
     serverActions: r.serverActions, clientLog: r.clientLog,
   };
   document.getElementById('p-raw').textContent = JSON.stringify(raw, null, 2);
@@ -85,6 +101,93 @@ function closePanel() {
   renderTable();
 }
 document.getElementById('panel-close').addEventListener('click', closePanel);
+
+// browsers block navigating a tab to a data: URL, so open the full-size shot via a blob URL
+document.getElementById('p-shot').addEventListener('click', async (e) => {
+  try {
+    const blob = await (await fetch(e.target.src)).blob();
+    window.open(URL.createObjectURL(blob), '_blank');
+  } catch { /* ignore */ }
+});
+
+// Follow-up comments: anyone reading the tracker can add context for the fix.
+// They ride along in the report file, so `scripts/reports.mjs show` picks them up.
+const commentsEl = document.getElementById('p-comments');
+const commentText = document.getElementById('p-comment-text');
+const commentBtn = document.getElementById('p-comment-add');
+
+function renderComments(r) {
+  commentsEl.textContent = '';
+  const list = Array.isArray(r.comments) ? r.comments : [];
+  if (!list.length) {
+    const none = document.createElement('div');
+    none.className = 'no-comments';
+    none.textContent = 'No comments yet.';
+    commentsEl.appendChild(none);
+  }
+  for (const c of list) {
+    const box = document.createElement('div');
+    box.className = 'comment';
+    const when = document.createElement('div');
+    when.className = 'when';
+    when.textContent = fmtDate(c.date);
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = c.text || '';
+    box.append(when, text);
+    commentsEl.appendChild(box);
+  }
+  commentText.value = '';
+  commentBtn.disabled = false;
+  commentBtn.textContent = '＋ Add comment';
+}
+
+commentBtn.addEventListener('click', async () => {
+  const r = reports.find((x) => x.id === selectedId);
+  const text = commentText.value.trim();
+  if (!r || !text) return;
+  commentBtn.disabled = true;
+  commentBtn.textContent = 'Saving…';
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}reports/comment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: r.id, text }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { comment } = await res.json();
+    r.comments = [...(r.comments || []), comment || { date: new Date().toISOString(), text }];
+    renderComments(r);
+    renderTable(); // refresh the 💬 marker
+  } catch (e) {
+    console.error('failed to add comment:', e);
+    commentBtn.disabled = false;
+    commentBtn.textContent = 'Failed — retry?';
+  }
+});
+
+const reviewBtn = document.getElementById('p-review');
+reviewBtn.addEventListener('click', async () => {
+  const r = reports.find((x) => x.id === selectedId);
+  if (!r || r.status !== 'solved') return;
+  reviewBtn.disabled = true;
+  reviewBtn.textContent = 'Marking…';
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}reports/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: r.id }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    r.status = 'reviewed';
+    r.reviewedDate = new Date().toISOString();
+    openPanel(r); // refresh panel (hides the button) and the table badge
+  } catch (e) {
+    console.error('failed to mark reviewed:', e);
+    reviewBtn.disabled = false;
+    reviewBtn.textContent = 'Failed — retry?';
+  }
+});
 
 async function load() {
   try {

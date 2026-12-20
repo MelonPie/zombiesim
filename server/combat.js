@@ -18,20 +18,23 @@ export function dist(ax, az, bx, bz) {
 const BODY_R = 0.35;
 
 // Is there room for a whole body (center + 4 cardinal edge points) at (x,z)?
-export function bodyOpenAt(world, x, z) {
-  return !world.isSolid(x, z) &&
-    !world.isSolid(x + BODY_R, z) && !world.isSolid(x - BODY_R, z) &&
-    !world.isSolid(x, z + BODY_R) && !world.isSolid(x, z - BODY_R);
+// `crawl` uses the low body profile (fits through crawl-height wall holes).
+export function bodyOpenAt(world, x, z, crawl = false) {
+  return !world.isSolid(x, z, crawl) &&
+    !world.isSolid(x + BODY_R, z, crawl) && !world.isSolid(x - BODY_R, z, crawl) &&
+    !world.isSolid(x, z + BODY_R, crawl) && !world.isSolid(x, z - BODY_R, crawl);
 }
 
 // Move an entity toward (nx,nz) but slide along solid voxels: try the full move,
 // then X-only, then Z-only. The whole body must fit at the destination — except
 // when the CURRENT spot already violates that (e.g. entities persisted flush to
 // a wall), where a plain center test lets them slide/escape instead of freezing.
+// A crawling entity (ent.crawl) collides with its low profile.
 export function tryMove(world, ent, nx, nz) {
-  const open = bodyOpenAt(world, ent.x, ent.z)
-    ? (x, z) => bodyOpenAt(world, x, z)
-    : (x, z) => !world.isSolid(x, z);
+  const crawl = !!ent.crawl;
+  const open = bodyOpenAt(world, ent.x, ent.z, crawl)
+    ? (x, z) => bodyOpenAt(world, x, z, crawl)
+    : (x, z) => !world.isSolid(x, z, crawl);
   if (open(nx, nz)) { ent.x = nx; ent.z = nz; return; }
   if (open(nx, ent.z)) { ent.x = nx; return; }
   if (open(ent.x, nz)) { ent.z = nz; return; }
@@ -60,13 +63,25 @@ export function weaponFor(itemId) {
 // lethal. Does NOT set `dead` — the world tick's death scan owns that flag
 // (humans must pass through deadHumans for corpse events + respawn/removal,
 // and the scan skips anyone whose dead flag is already set).
-export function applyDamage(target, amount) {
+// `push` (see pushFrom) is how hard the hit shoves a body it kills.
+export function applyDamage(target, amount, push = null) {
+  if (target.god) return false; // cheat menu
+  if (target.hp > 0 && target.hp <= amount) target.push = push;
   target.hp -= amount;
   if (target.hp <= 0) {
     target.hp = 0;
     return true;
   }
   return false;
+}
+
+// The shove behind a hit, for the ragdoll its victim turns into: velocity in m/s along
+// (dx, dz), harder for heavier damage, `h` metres above the victim's feet.
+export function pushFrom(dx, dz, damage, h = 1.2) {
+  const d = Math.hypot(dx, dz) || 1;
+  const v = Math.min(5.5, 1.2 + damage * 0.085);
+  const r = (n) => Math.round(n * 100) / 100;
+  return { x: r((dx / d) * v), y: 0.4, z: r((dz / d) * v), h: r(h) };
 }
 
 // Find the closest entity in `list` within `range` of (x,z) passing `filter`.

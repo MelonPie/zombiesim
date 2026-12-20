@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { makeHumanoid, makeArrow, makeGrenade } from './assets.js';
 import { modelGroup } from './models.js';
 import { Character } from './character.js';
-import { V, surfaceVyTerrain } from '@shared/voxel.js';
+import { modelFor } from './assetConfig.js';
+import { makeBubble } from './bubble.js';
+import { V, surfaceVyTerrain, supportY } from '@shared/voxel.js';
 import { getItem } from '@shared/items.js';
 import { ZOMBIE, NET } from '@shared/constants.js';
 
@@ -15,6 +17,8 @@ const ITEM_MODELS = {
   wood: 'item_wood', metal: 'item_metal', nails: 'item_nails',
   cloth: 'item_cloth', electronics: 'item_electronics', plastic: 'item_plastic',
   pistol: 'pistol', rifle: 'rifle', grenade: 'grenade', pickaxe: 'pickaxe',
+  bat: 'bat', rpg: 'rpg', knife: 'knife', crossbow: 'crossbow', knuckles: 'knuckles',
+  torch: 'torch', medkit: 'medkit', strawberry: 'strawberry', flashlight: 'flashlight', food: 'item_food',
 };
 
 // Overhead health bar: two billboard sprites at the SAME local point above the
@@ -48,18 +52,30 @@ function updateHpBar(bar, hp, maxHp) {
   fill.material.color.setHSL(0.33 * frac, 0.75, 0.5); // green -> red
 }
 
+const CORPSE_LIFE = 60; // seconds a body lies there before it is gone (report xhy53)
+const CORPSE_MAX = 30; // more bodies than this and the oldest go early: each is a skinned draw
+const CORPSE_SETTLE = 8; // seconds after which the death clip has long finished
+const CORPSE_FADE = 1.5; // last seconds of that, spent fading out
+
+// Height of the floor under a body lying at height y.
+const supportBelow = (world, x, y, z) => supportY(world.vctx, x, z, y + 0.4);
+
 const ARROW_UP = new THREE.Vector3(0, 1, 0); // arrow shaft's local axis
 const _dir = new THREE.Vector3(); // scratch vector (avoid per-frame allocation)
 
 // Renders dynamic entities (humans, zombies, projectiles) and smoothly
 // interpolates their transforms between server state snapshots (~15 Hz).
 export class EntityView {
-  constructor(scene) {
+  constructor(scene, world = null) {
     this.scene = scene;
+    this.world = world; // WorldView: what dead bodies fall onto
     this.humans = new Map(); // id -> { group, target:{x,z,yaw}, data }
     this.zombies = new Map();
     this.projectiles = new Map();
     this.corpses = []; // transient death markers: { group, life }
+    // bodies that vanished from the last snapshot, held for one message so the
+    // death event right behind it can claim the rig (see _claimCorpse)
+    this.retired = new Map(); // id -> entry
     this.localId = null;
     this.seed = 1337;
     this.cullDist = 80; // matches the draw-distance setting (fog hides them anyway)
@@ -71,8 +87,11 @@ export class EntityView {
   // Fallback only — the server sends authoritative y for all entities.
   groundY(x, z) { return (surfaceVyTerrain(Math.floor(x / V), Math.floor(z / V), this.seed) + 1) * V; }
 
-  // Spawn a toppled, fading corpse where an entity died (visual death indicator).
-  spawnCorpse(x, z, y, kind = 'human') {
+  // Mark an entity's death. The entity's OWN rig becomes a ragdoll, shoved by `push`
+  // (`id` names the body that just left the snapshot); a rig physics can't handle plays
+  // its death clip; everything else gets the procedural toppling corpse below.
+  spawnCorpse(x, z, y, kind = 'human', id = null, push = null) {
+    if (id != null && this._claimCorpse(id, x, y, z, push)) return;
     const group = makeHumanoid(kind === 'zombie' ? 'zombie' : 'human');
     const tint = kind === 'zombie' ? 0x47611f : 0x556070;
     group.traverse((o) => {
@@ -88,7 +107,65 @@ export class EntityView {
     group.position.set(x, (y ?? this.groundY(x, z)) + 0.3, z);
     group.rotation.x = Math.PI / 2; // lying down
     this.scene.add(group);
-    this.corpses.push({ group, life: 2.5 });
+    this.corpses.push({ group, life: CORPSE_LIFE, fade: CORPSE_FADE });
+  }
+
+  // Turn the dead entity's own animated rig into the corpse: keep the GLB in
+  // the scene and let it fall (or play its death clip), instead of swapping the character for
+  // the procedural blocky humanoid (which read as "it turns into the old model
+  // when it dies", report hf0uu). Returns false when the body is already gone
+  // or its rig can do neither, so the caller can fall back.
+  _claimCorpse(id, x, y, z, push) {
+    const entry = this.retired.get(id);
+    if (!entry?.character) return false;
+    // smoothing leaves it a step behind the server; only a big gap is worth a jump
+    const at = entry.group.position;
+    const here = Math.hypot(at.x - x, at.z - z) < 1 && Math.abs(at.y - (y ?? at.y)) < 0.6;
+    if (!here) at.set(x, y ?? this.groundY(x, z), z);
+    const yaw = entry.target.yaw, speed = Math.min(4, entry.speed);
+    const fell = this.world?.vctx && entry.character.ragdoll({
+      ...this.world.obstacles(x, z), push,
+      velocity: { x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed },
+    });
+    if (!fell && !entry.character.playDeath()) return false;
+    this.retired.delete(id);
+    const { group, character } = entry;
+    if (entry.bar) group.remove(entry.bar); // no hp bar over a corpse
+    if (entry.bubble) this._bubble(entry, null);
+    if (!fell) group.position.set(x, y ?? this.groundY(x, z), z);
+    group.visible = true; // it may have died while distance-culled
+    this.corpses.push({ id, human: character.kind !== 'zombie', group, character, life: CORPSE_LIFE, fade: CORPSE_FADE });
+    return true;
+  }
+
+  // A fallen human comes back (report 4yr4u): the body lying there gets up as it lies.
+  // Without one (joined later, already faded) somebody looking the same just stands there.
+  _rise(z) {
+    const [element, key, id] = z.from;
+    const i = this.corpses.findIndex((c) => c.id === id && c.character && !c.mats);
+    if (i < 0) return new Character(this.scene, modelFor(element, key), 'zombie', 'zombie');
+    const { character } = this.corpses.splice(i, 1)[0];
+    character.turn('zombie');
+    character.rise((x, y, zz) => this.world?.vctx ? supportBelow(this.world, x, y, zz) : y);
+    return character;
+  }
+
+  // Make a loaded GLB's materials safe to fade. SkeletonUtils.clone shares the
+  // material instances with every other copy of that model, so fading in place
+  // would fade the whole horde; and a fading mesh must not write depth or it
+  // punches invisible holes into the water drawn after it.
+  _makeFadable(group) {
+    const mats = [];
+    group.traverse((o) => {
+      if (!o.material) return;
+      o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        m.transparent = true;
+        m.depthWrite = false;
+        mats.push(m);
+      }
+    });
+    return mats;
   }
 
   // Expanding fireball flash for an explosion (reuses the corpse fade ticker).
@@ -107,6 +184,7 @@ export class EntityView {
     group.userData.grow = radius; // expand to this over its life
     this.scene.add(group);
     this.corpses.push({ group, life: 0.5, explosion: true });
+    for (const c of this.corpses) c.character?._ragdoll?.blast(x, y, z, radius + 1); // bodies lying around fly too
   }
 
   setLocalId(id) {
@@ -114,9 +192,18 @@ export class EntityView {
   }
 
   applyState(state) {
-    this._sync(state.players, this.humans, (p) =>
-      new Character(this.scene, p.controlled ? 'player' : 'survivor', p.controlled ? 'player' : 'human'));
-    this._sync(state.zombies, this.zombies, () => new Character(this.scene, 'zombie', 'zombie'));
+    // bodies retired by the PREVIOUS message were not claimed by a death event
+    // (they despawned, or the room reset) — drop them now
+    for (const entry of this.retired.values()) this.scene.remove(entry.group);
+    this.retired.clear();
+    // the look comes from something every client agrees on: a player's name (so
+    // it survives respawning into another body), an NPC's or zombie's entity id
+    this._sync(state.players, this.humans, (p) => {
+      const el = p.controlled ? 'player' : 'survivor';
+      return new Character(this.scene, modelFor(el, p.controlled ? p.name : p.id), p.controlled ? 'player' : 'human', el);
+    });
+    this._sync(state.zombies, this.zombies, (z) => (z.from ? this._rise(z)
+      : new Character(this.scene, modelFor('zombie', z.id), 'zombie', 'zombie')));
     this._syncProjectiles(state.projectiles);
     this._syncDropped(state.droppedItems || []);
   }
@@ -132,8 +219,10 @@ export class EntityView {
         const color = def?.color ?? 0xdddddd;
         const fallback = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color }));
         fallback.castShadow = true;
+        // the catalog element id for a dropped item is its ITEM_MODELS glb name
+        const el = ITEM_MODELS[it.itemId];
         if (it.itemId === 'grenade') m = makeGrenade();
-        else m = ITEM_MODELS[it.itemId] ? modelGroup(ITEM_MODELS[it.itemId], fallback) : fallback;
+        else m = el ? modelGroup(modelFor(el) || el, fallback) : fallback;
         m.userData = { id: it.id, itemId: it.itemId, qty: it.qty };
         this.scene.add(m);
         this.dropped.set(it.id, m);
@@ -158,7 +247,7 @@ export class EntityView {
           group: character.group, character,
           target: { x: e.x, y, z: e.z, yaw: e.yaw }, data: e, speed: 0,
         };
-        character.group.position.set(e.x, y, e.z);
+        if (!character.rising) character.group.position.set(e.x, y, e.z);
         entry.bar = makeHpBar();
         character.group.add(entry.bar);
         map.set(e.id, entry);
@@ -174,13 +263,18 @@ export class EntityView {
       entry.target.y = e.y ?? this.groundY(e.x, e.z);
       entry.target.z = e.z;
       entry.target.yaw = e.yaw;
+      // whoever loses health flinches, whatever it was (report f2ru8)
+      if (e.hp < entry.data.hp) entry.character?.flinch((entry.data.hp - e.hp) / (e.maxHp ?? ZOMBIE.MAX_HEALTH));
       entry.data = e;
       // visibility (distance cull + first-person hide) is owned by interpolate()
       if (e.id !== this.localId) updateHpBar(entry.bar, e.hp, e.maxHp ?? ZOMBIE.MAX_HEALTH);
     }
     for (const [id, entry] of map) {
       if (!seen.has(id)) {
-        this.scene.remove(entry.group);
+        // hold the body instead of removing it: the death event explaining this
+        // removal rides in the SAME message, just after applyState, and claims
+        // the rig to play its death clip on (see _claimCorpse)
+        this.retired.set(id, entry);
         map.delete(id);
       }
     }
@@ -196,8 +290,19 @@ export class EntityView {
         );
         return m;
       }
-      case 'grenade':
-        return makeGrenade();
+      case 'grenade': {
+        // a live grenade lies around for its fuse now — give it a blinking
+        // light so players can see the thing is still cooking
+        const g = makeGrenade();
+        const led = new THREE.Mesh(
+          new THREE.SphereGeometry(0.03, 6, 5),
+          new THREE.MeshBasicMaterial({ color: 0xff3d00 })
+        );
+        led.position.y = 0.14;
+        led.name = 'fuseLed';
+        g.add(led);
+        return g;
+      }
       case 'rocket': {
         const m = new THREE.Mesh(
           new THREE.CylinderGeometry(0.05, 0.07, 0.5, 6),
@@ -225,7 +330,13 @@ export class EntityView {
       m.userData.grounded = p.grounded;
       m.userData.id = p.id;
       if (p.kind === 'grenade') {
-        m.rotation.x += 0.2; // tumble
+        if (!p.grounded) m.rotation.x += 0.2; // tumble through the air, lie still once it drops
+        const led = m.getObjectByName('fuseLed');
+        if (led) {
+          // blink, twice as fast over the last second before it goes off
+          const rate = (p.fuse ?? 2) < 1 ? 10 : 5;
+          led.visible = ((performance.now() / 1000) * rate) % 1 < 0.5;
+        }
       } else {
         // orient the shaft along the velocity; grounded arrows lie flat along travel
         _dir.set(p.vx || 0, p.grounded ? 0 : (p.vy || 0), p.vz || 0);
@@ -247,14 +358,44 @@ export class EntityView {
     this._hideLocal = v;
   }
 
+  // Someone says something: a bubble over their head for a few seconds. A standing
+  // call for help (data.call) keeps its own red one up for as long as it lasts.
+  say(id, text) {
+    const entry = this.humans.get(id);
+    if (entry && text !== 'Help!') this._bubble(entry, text, 3.2);
+  }
+
+  _bubble(entry, text, time, alarm = false) {
+    if (entry.bubble) { entry.group.remove(entry.bubble); entry.bubble.userData.dispose(); entry.bubble = null; }
+    if (!text) return;
+    entry.bubble = makeBubble(text, { alarm });
+    entry.bubbleTime = time;
+    entry.bubbleAlarm = alarm;
+    entry.group.add(entry.bubble);
+  }
+
+  _tickBubble(entry, dt) {
+    const calling = !!entry.data.call;
+    if (calling && !entry.bubble) this._bubble(entry, 'Help!', Infinity, true);
+    if (!entry.bubble) return;
+    entry.bubbleTime -= dt;
+    if (entry.bubbleAlarm ? !calling : entry.bubbleTime <= 0) this._bubble(entry, null);
+  }
+
   // Called every render frame for smoothing.
   interpolate(dt, camPos) {
-    const k = Math.min(1, dt * 12);
+    const kAll = Math.min(1, dt * 12);
     const cull2 = this.cullDist * this.cullDist;
+    for (const entry of this.humans.values()) {
+      this._tickBubble(entry, dt);
+      entry.character.hold(entry.data.weapon);
+    }
     for (const map of [this.humans, this.zombies]) {
       for (const entry of map.values()) {
         const { group, target } = entry;
         const px = group.position.x, pz = group.position.z;
+        // a body does not lie exactly where the server has it: over there while it gets up
+        const k = entry.character?.rising ? Math.min(1, dt * 1.6) : kAll;
         group.position.x += (target.x - px) * k;
         group.position.z += (target.z - pz) * k;
         group.position.y += (target.y - group.position.y) * k; // server-authoritative height
@@ -275,26 +416,36 @@ export class EntityView {
         if (entry.character) {
           entry.character.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
           if (group.visible && d2 < ANIM_DISTANCE * ANIM_DISTANCE) {
-            const attacking = entry.data.state === 'chase' && entry.speed < 0.4;
-            entry.character.update(dt, entry.speed, attacking);
-          }
+            const attacking = (entry.data.state === 'chase' && entry.speed < 0.4) || !!entry.data.hit;
+            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!entry.data.aim, !!entry.data.down);
+          } else entry.character.stand(); // animations rest out here, positions do not
         }
       }
     }
     // spin dropped items so they're noticeable
     if (this.dropped) for (const m of this.dropped.values()) m.rotation.y += dt * 1.5;
     // fade out corpses + explosion flashes
+    let bodies = 0;
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const c = this.corpses[i];
       c.life -= dt;
+      if (!c.explosion && !c.human && ++bodies > CORPSE_MAX) c.life = Math.min(c.life, c.fade); // newest are last
       if (c.explosion) {
         const t = Math.max(0, c.life / 0.5);
         const s = 1 + (1 - t) * 1.4; // expand
         c.group.scale.setScalar(s);
         c.group.traverse((m) => { if (m.material) m.material.opacity = t * 0.85; });
       } else {
-        const o = Math.max(0, c.life / 2.5);
-        c.group.traverse((m) => { if (m.material) m.material.opacity = o; });
+        // a rigged corpse keeps falling (a ragdoll goes to sleep by itself, a death clip
+        // clamps on its last frame) and lies there solid until the fade window opens
+        if (c.character && (c.character._ragdoll || c.life > CORPSE_LIFE - CORPSE_SETTLE)) c.character.update(dt, 0, false);
+        if (camPos) c.group.visible = c.group.position.distanceToSquared(camPos) < cull2;
+        if (c.life > c.fade) continue;
+        // a fading body must stop casting, or its shadow outlives it
+        if (c.character && !c.mats) { c.character.setShadow(false); c.mats = this._makeFadable(c.group); }
+        const o = Math.max(0, c.life / c.fade);
+        if (c.mats) for (const m of c.mats) m.opacity = o;
+        else c.group.traverse((m) => { if (m.material) m.material.opacity = o; });
       }
       if (c.life <= 0) {
         this.scene.remove(c.group);

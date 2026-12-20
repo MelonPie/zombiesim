@@ -1,0 +1,82 @@
+/* Dev page styling, matching bugs.css (the dev pages share a look that is
+   deliberately unlike the in-game monospace HUD). */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #cdd3da; background: #14171b;
+}
+#app { display: flex; height: 100vh; }
+
+#main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 20px 24px; }
+h1 { font-size: 18px; margin: 0 0 4px; color: #eaeef2; letter-spacing: .3px; }
+h2 { font-size: 13px; margin: 0 0 10px; color: #eaeef2; text-transform: uppercase; letter-spacing: .6px; }
+a { color: #6ec6e7; }
+code { background: #22272e; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+.hint { color: #6a7581; font-size: 12px; margin: 0 0 16px; max-width: 760px; }
+.hint.small { font-size: 11px; margin: 8px 0 0; }
+.hint.err { color: #ff6b6b; }
+.hint.ok { color: #6ee7a0; }
+
+.card {
+  background: #1b1f24; border: 1px solid #2a2f36; border-radius: 6px;
+  padding: 14px 16px; margin-bottom: 14px; max-width: 760px;
+}
+
+.row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.row > span { flex: 0 0 110px; color: #9aa4af; }
+.row > input[type="text"], .row > input[type="password"] { flex: 0 0 300px; }
+.row > input[type="number"] { flex: 0 0 90px; }
+.row > em { color: #6a7581; font-size: 11px; font-style: normal; }
+
+select {
+  background: #14171b; color: #e6edf3; border: 1px solid #2a2f36;
+  border-radius: 4px; padding: 6px 8px; font: inherit;
+}
+input[type="text"], input[type="password"], input[type="number"] {
+  background: #14171b; color: #e6edf3; border: 1px solid #2a2f36;
+  border-radius: 4px; padding: 6px 8px; font: inherit;
+}
+input:focus { outline: none; border-color: #1f6feb; }
+input[type="checkbox"] { width: 15px; height: 15px; accent-color: #1f6feb; }
+
+.btnrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.btnrow.save { max-width: 760px; }
+button {
+  background: #22272e; color: #e6edf3; border: 1px solid #384049;
+  border-radius: 4px; padding: 7px 14px; font: inherit; cursor: pointer;
+}
+button:hover { background: #2b323a; border-color: #4a555f; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: #1f6feb; border-color: #2b7ef5; color: #fff; }
+button.primary:hover { background: #2b7ef5; }
+.autolabel { display: flex; align-items: center; gap: 5px; color: #6a7581; font-size: 11px; }
+
+/* sidepanel: the prompt workbench */
+#panel {
+  width: 440px; flex: 0 0 440px; background: #1b1f24; border-left: 1px solid #2a2f36;
+  overflow-y: auto; padding: 16px;
+}
+#panel h2 { margin-top: 18px; }
+#panel h2:first-child { margin-top: 0; }
+
+.out {
+  margin-top: 10px; background: #14171b; border: 1px solid #2a2f36;
+  border-radius: 5px; padding: 10px; font-size: 12px; min-height: 32px;
+}
+.out:empty::before { content: 'nothing yet'; color: #4d5761; }
+.out .entry { border-bottom: 1px solid #23282e; padding: 6px 0; }
+.out .entry:last-child { border-bottom: 0; }
+.out .meta { color: #7f8a97; font-size: 11px; }
+.out .raw {
+  white-space: pre-wrap; word-break: break-word; color: #cdd3da;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; margin-top: 4px;
+}
+.out .parsed { color: #6ee7a0; margin-top: 4px; }
+.out .parsed.bad { color: #ff6b6b; }
+.badge {
+  display: inline-block; padding: 1px 8px; border-radius: 10px;
+  font-size: 10px; letter-spacing: .4px;
+}
+.badge-ok { background: #1e4a30; color: #6ee7a0; border: 1px solid #2e6f4e; }
+.badge-err { background: #4a1e1e; color: #ff9b9b; border: 1px solid #6f2e2e; }

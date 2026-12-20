@@ -1,0 +1,101 @@
+// Player chat, on the right. (The zombies' lobby chat of the horde arena is another
+// thing on the other side of the screen: ui/hordellm.js.) Enter starts a message,
+// Enter again sends it, Escape drops it. Also owns the cheat menu that the server
+// unlocks for whoever knows what to type.
+
+const KEEP = 50; // lines
+
+const CHEATS = [
+  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''],
+  ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'],
+];
+
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+
+export class Chat {
+  // onFocus / onBlur: typing needs the keyboard, so the game has to let go of it.
+  constructor(net, { onFocus, onBlur, toast }) {
+    this.net = net;
+    this.toast = toast;
+    this.onFocus = onFocus; this.onBlur = onBlur;
+    this.typing = false;
+    this.menuOpen = false;
+    const root = document.getElementById('uiroot');
+
+    this.lines = el('div', { className: 'chat-lines' });
+    this.input = el('input', { type: 'text', maxLength: 200, placeholder: 'Enter: write to the others', autocomplete: 'off' });
+    this.box = el('div', { id: 'chat' }, el('div', { className: 'chat-title', textContent: '💬 Players' }), this.lines, this.input);
+    this.input.addEventListener('focus', () => { this.typing = true; this.box.classList.add('typing'); onFocus(); });
+    this.input.addEventListener('blur', () => { this.typing = false; this.box.classList.remove('typing'); onBlur(); });
+    this.input.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // or W would walk and I open the inventory
+      if (e.key === 'Enter' && !e.isComposing) {
+        const text = this.input.value.trim();
+        if (text) net.chat(text);
+        this.input.value = '';
+        this.input.blur();
+      } else if (e.key === 'Escape') {
+        this.input.value = '';
+        this.input.blur();
+      }
+    });
+
+    this.btn = el('button', { id: 'cheatbtn', className: 'hidden', title: 'Cheats', textContent: '🧟 Romero' });
+    this.btn.addEventListener('click', () => { this.btn.blur(); if (this.menuOpen) this.closeMenu(); else this.openMenu(); });
+    this.menu = el('div', { id: 'cheatmenu', className: 'hidden' }, el('h3', { textContent: 'Romero' }));
+    this.cheatButtons = {};
+    for (const [action, label] of CHEATS) {
+      const b = el('button', { textContent: label });
+      b.addEventListener('click', () => { b.blur(); net.cheat(action); });
+      this.menu.append((this.cheatButtons[action] = b));
+    }
+    this.menu.append(
+      el('p', { className: 'set-hint', textContent: 'Day, night and killed zombies change the world for everyone in it.' }),
+      el('div', { className: 'set-buttons' }, el('button', { textContent: 'Close', onclick: () => this.closeMenu() })),
+    );
+    root.append(this.box, this.btn, this.menu);
+  }
+
+  focus() { this.input.focus(); }
+
+  openMenu() {
+    if (this.menuOpen) return;
+    this.menuOpen = true;
+    this.menu.classList.remove('hidden');
+    this.onFocus();
+  }
+
+  closeMenu() {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    this.menu.classList.add('hidden');
+    this.onBlur();
+  }
+
+  // { lines: [{ name, text }], full, notice, cheats: { god } | null, done }
+  apply(msg) {
+    if (msg.full) this.lines.replaceChildren();
+    for (const l of msg.lines || []) this._add(el('b', { textContent: l.name + ': ' }), l.text, l.name === this.net.name ? 'own' : '');
+    if (msg.notice) this._add(null, msg.notice, 'notice');
+    if (msg.done) this.toast(msg.done, '#2ecc71');
+    if (msg.cheats === undefined) return;
+    this.btn.classList.toggle('hidden', !msg.cheats);
+    if (!msg.cheats) this.closeMenu();
+    else {
+      this.cheatButtons.god.textContent = `Can't die: ${msg.cheats.god ? 'ON' : 'off'}`;
+      this.cheatButtons.god.classList.toggle('on', msg.cheats.god);
+    }
+  }
+
+  _add(name, text, cls) {
+    // keep reading where you are if you scrolled up
+    const atEnd = this.lines.scrollHeight - this.lines.scrollTop - this.lines.clientHeight < 30;
+    this.lines.append(el('div', { className: 'chat-line ' + cls }, ...(name ? [name] : []), text)); // text nodes: never HTML
+    while (this.lines.childElementCount > KEEP) this.lines.firstChild.remove();
+    if (atEnd) this.lines.scrollTop = this.lines.scrollHeight;
+  }
+}

@@ -7,7 +7,7 @@ import { BLOCK_MATERIALS, CRACK_STAGES } from '@shared/blocks.js';
 
 const TILE = 128; // px per tile (real photo textures need more than 64)
 const mats = Object.keys(BLOCK_MATERIALS); // ['wood','earth']
-const GRASS_VARIANTS = 3; // extra row: grass tops for surface earth voxels
+export const GRASS_VARIANTS = 3; // extra row: grass tops for surface earth voxels
 const COLS = Math.max(
   mats.reduce((m, k) => Math.max(m, BLOCK_MATERIALS[k].variants), 0),
   GRASS_VARIANTS,
@@ -76,6 +76,7 @@ function drawCrack(ctx, x0, y0, stage) {
 }
 
 let atlas = null;
+let photoPromises = [];
 function build() {
   const canvas = document.createElement('canvas');
   canvas.width = COLS * TILE;
@@ -117,7 +118,7 @@ function build() {
   // overlay real photo textures asynchronously; variants crop different regions
   const base = import.meta.env.BASE_URL || '/';
   const rows = { wood: 0, earth: 1, grass: grassRow };
-  for (const [mat, file] of Object.entries(PHOTos)) {
+  photoPromises = Object.entries(PHOTos).map(([mat, file]) => new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       const variants = mat === 'grass' ? GRASS_VARIANTS : BLOCK_MATERIALS[mat].variants;
@@ -129,10 +130,20 @@ function build() {
         ctx.drawImage(img, sx, sy, crop, crop, v * TILE, row * TILE, TILE, TILE);
       }
       tex.needsUpdate = true;
+      resolve();
     };
+    img.onerror = () => resolve(); // missing photo: keep the procedural tile
     img.src = `${base}textures/${file}`;
-  }
+  }));
   return atlas;
+}
+
+// Resolves once the real photo textures have overlaid the procedural atlas
+// (or failed to). Called during startup preload so the atlas is fully ready
+// before gameplay, instead of finishing its overlay mid-game.
+export function preloadTextures() {
+  getAtlas();
+  return Promise.all(photoPromises);
 }
 
 // Small tiling "water surface" normal map (layered sine waves), generated at

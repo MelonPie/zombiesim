@@ -46,7 +46,19 @@ export const sfx = {
   crossbow() { tone(600, 0.12, 'sawtooth', 0.18, 200); },
   gunshot() { noise(0.08, 0.35, 2500); tone(150, 0.07, 'square', 0.22, 60); },
   throwPin() { tone(900, 0.05, 'sine', 0.15); noise(0.08, 0.12, 900); },
+  // magazine out, magazine in, slide release
+  reload() {
+    noise(0.05, 0.14, 2200);
+    setTimeout(() => noise(0.05, 0.16, 1400), 220);
+    setTimeout(() => tone(240, 0.05, 'square', 0.16), 420);
+  },
   arrowHit() { tone(200, 0.08, 'square', 0.2); },
+  // headshot: bright two-note ping over the normal impact thud
+  headshot() {
+    tone(200, 0.08, 'square', 0.2);
+    tone(1100, 0.07, 'sine', 0.22);
+    setTimeout(() => tone(1600, 0.09, 'sine', 0.18), 70);
+  },
   zombieDie() { tone(300, 0.4, 'sawtooth', 0.2, 60); },
   humanDie() { tone(440, 0.5, 'triangle', 0.22, 110); noise(0.2, 0.12, 400); },
   zombieGroan() { tone(90, 0.5, 'sawtooth', 0.12, 70); },
@@ -56,7 +68,16 @@ export const sfx = {
   place() { tone(200, 0.15, 'triangle', 0.2); },
   hurt() { tone(160, 0.2, 'sawtooth', 0.25, 80); },
   error() { tone(140, 0.15, 'square', 0.2); },
+  npcShot(near) { if (near > 0.05) { noise(0.12, 0.22 * near, 900); tone(150, 0.08, 'square', 0.1 * near, 60); } },
   tower() { tone(800, 0.06, 'sawtooth', 0.12, 300); },
   explosion() { tone(90, 0.6, 'sawtooth', 0.3, 30); noise(0.5, 0.35, 700); },
   dig() { noise(0.12, 0.25, 1600); tone(180, 0.08, 'square', 0.12); },
+  // eating: a soft bite, then the little rising chime of being healed
+  eat() { noise(0.09, 0.18, 900); setTimeout(() => tone(520, 0.1, 'sine', 0.14), 90); },
+  // medkit: tape tearing, then a soft two-note "patched up"
+  heal() {
+    noise(0.18, 0.12, 2200);
+    setTimeout(() => tone(520, 0.12, 'sine', 0.16), 200);
+    setTimeout(() => tone(780, 0.16, 'sine', 0.14), 320);
+  },
 };

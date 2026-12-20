@@ -1,0 +1,89 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { handleChat, handleCheat, chatHello, cleanText, cheatState, CHAT } from '../server/chat.js';
+import { World } from '../server/World.js';
+import { makeHuman } from '../server/Survivor.js';
+import { spawnZombie } from '../server/Zombie.js';
+import { applyDamage } from '../server/combat.js';
+
+function room() {
+  const world = new World(999);
+  const r = { world, clients: new Map(), sent: [] };
+  for (const id of ['a', 'b']) {
+    const h = makeHuman(world, { x: 600, z: 600, faction: true });
+    h.controller = id;
+    r.clients.set(id, { id, humanId: h.id, username: id.toUpperCase() });
+  }
+  r.tell = (c, type, payload) => r.sent.push({ to: c.id, type, ...payload });
+  r.say = (id, text, now) => { r.sent.length = 0; handleChat(r, r.clients.get(id), text, r.tell, now); return r.sent; };
+  r.body = (id) => world.humans.get(r.clients.get(id).humanId);
+  r.cheat = (id, action) => { r.sent.length = 0; handleCheat(r, r.clients.get(id), r.body(id), action, r.tell); return r.sent; };
+  return r;
+}
+
+test('a line reaches everyone in the room, and whoever joins later', () => {
+  const r = room();
+  const out = r.say('a', '  hello   there ');
+  assert.deepEqual(out.map((m) => m.to), ['a', 'b']);
+  assert.deepEqual(out[1].lines, [{ name: 'A', text: 'hello there' }]);
+  assert.deepEqual(chatHello(r), { full: true, lines: [{ name: 'A', text: 'hello there' }], cheats: null });
+  for (let i = 0; i < 100; i++) r.say('b', `n${i}`, i * 1e5);
+  assert.equal(chatHello(r).lines.length, CHAT.HISTORY);
+});
+
+test('junk, control characters and floods do not get through', () => {
+  const r = room();
+  for (const bad of [undefined, null, 5, {}, '', '   ', '\u0000\n\u202e']) assert.equal(r.say('a', bad).length, 0);
+  assert.equal(cleanText('a\nb\u202ec'), 'a b c');
+  assert.equal([...cleanText('🧟'.repeat(500))].length, CHAT.MAX_LENGTH);
+  let through = 0;
+  for (let i = 0; i < 30; i++) if (r.say('a', 'spam', 1000 + i).some((m) => m.lines)) through++;
+  assert.equal(through, CHAT.BURST);
+  assert.ok(r.say('b', 'me too', 1000).some((m) => m.lines), 'only the flooder is stopped');
+  assert.ok(r.say('a', 'sorry', 60000).some((m) => m.lines), 'and not for long');
+});
+
+test('"romero" unlocks the menu for the one who typed it, and is told to nobody', () => {
+  const r = room();
+  assert.equal(r.cheat('a', 'god').length, 0, 'locked');
+  assert.ok(!r.body('a').god);
+  r.say('a', 'who is romero?');
+  assert.equal(cheatState(r, r.clients.get('a')), null, 'only the word alone counts');
+  const out = r.say('a', ' Romero ');
+  assert.deepEqual(out.map((m) => m.to), ['a']);
+  assert.deepEqual(out[0].cheats, { god: false });
+  assert.ok(!r.chat.some((l) => /^romero$/i.test(l.text)));
+  assert.equal(r.cheat('b', 'god').length, 0, 'still locked for the others');
+});
+
+test('what the menu does', () => {
+  const r = room(), w = r.world;
+  r.say('a', 'romero');
+  const h = r.body('a');
+  h.hp = 5;
+  r.cheat('a', 'heal');
+  assert.equal(h.hp, h.maxHp);
+
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true });
+  applyDamage(h, 1e6);
+  assert.equal(h.hp, h.maxHp);
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false });
+  applyDamage(h, 10);
+  assert.equal(h.hp, h.maxHp - 10);
+
+  const near = spawnZombie(w, null, 605, 600), far = spawnZombie(w, null, 900, 600);
+  r.cheat('a', 'clear');
+  assert.ok(near.hp <= 0 && far.hp > 0);
+  w.tick(1 / 15);
+  assert.ok(!w.zombies.has(near.id) && w.zombies.has(far.id));
+
+  for (const [action, lo, hi] of [['day', 0.3, 0.5], ['night', 0.9, 1]]) {
+    w.events.length = 0;
+    r.cheat('a', action);
+    assert.ok(w.dayPhase() > lo && w.dayPhase() < hi, action);
+    assert.ok(w.events.some((e) => e.kind === 'dayPhase'), 'everyone turns their clock');
+  }
+  r.cheat('a', 'gear');
+  assert.ok(h.belt.some((s) => s?.id === 'rifle'));
+  assert.equal(r.cheat('a', 'constructor').length, 0);
+});

@@ -6,22 +6,25 @@ import assert from 'node:assert/strict';
 
 import { World } from '../server/World.js';
 import { assignStructure, unassignStructure, grantDebugLoadout } from '../server/Player.js';
-import { makeHuman, addToBelt, equippedWeaponId } from '../server/Survivor.js';
+import { makeHuman, addToBelt, equippedWeaponId, ammoCount } from '../server/Survivor.js';
+import { tickHuman } from '../server/survivorAI.js';
 import { spawnZombie, tickZombie } from '../server/Zombie.js';
 import { applyDamage, meleeHit } from '../server/combat.js';
 import { generateWorld, localToWorld, doorWorldPos, makeRng } from '../shared/worldgen.js';
 import { terrainHeight } from '../shared/terrain.js';
 import {
   V, BEDROCK_VY, vkey, parseVkey, buildingMaterialAt, makeVoxContext,
-  buildingBlockedAt, surfaceVyTerrain,
+  buildingBlockedAt, surfaceVyTerrain, groundSupportY, ceilingY,
 } from '../shared/voxel.js';
+import { isPowered } from '../shared/power.js';
+import { POWER } from '../shared/constants.js';
 import { logAction, recentFor } from '../server/log.js';
-import { PLAYER } from '../shared/constants.js';
+import { PLAYER, SURVIVOR, CROP, MEDKIT } from '../shared/constants.js';
 import { spawnZombie as _spawnZombie } from '../server/Zombie.js';
 import { EXPLOSION } from '../shared/constants.js';
 import { canAfford, payCost, CRAFT_RECIPES } from '../shared/recipes.js';
 import { getItem } from '../shared/items.js';
-import { WEAPONS, SAFETY } from '../shared/constants.js';
+import { WEAPONS, SAFETY, HEADSHOT, GRENADE, DAYCYCLE } from '../shared/constants.js';
 import { materialOf, durabilityOf, crackStage, variantOf } from '../shared/blocks.js';
 
 test('worldgen is deterministic for a given seed', () => {
@@ -39,38 +42,6 @@ test('worldgen is deterministic for a given seed', () => {
 test('seeded RNG is reproducible', () => {
   const r1 = makeRng(7), r2 = makeRng(7);
   assert.equal(r1(), r2());
-});
-
-test('scavenging loots a container into the PLAYER inventory and marks it looted', () => {
-  const w = new World(999);
-  const b = Object.values(w.buildings)[0];
-  const c = b.containers[0];
-  const cw = localToWorld(b, c.lx, c.lz);
-  const h = makeHuman(w, { x: cw.x, z: cw.z, faction: true });
-
-  const globalBefore = Object.values(w.globalInventory).reduce((s, n) => s + n, 0);
-  const res = w.handleScavenge(h, { buildingId: b.id, containerId: c.id });
-  const globalAfter = Object.values(w.globalInventory).reduce((s, n) => s + n, 0);
-  const mine = Object.values(h.inventory).reduce((s, n) => s + n, 0);
-
-  assert.ok(res && res.loot.length > 0, 'returned loot');
-  assert.ok(mine > 0, 'loot landed in the private player inventory');
-  assert.equal(globalAfter, globalBefore, 'shared inventory untouched');
-  assert.equal(c.looted, true, 'container marked looted');
-
-  // second attempt yields nothing (already looted)
-  const res2 = w.handleScavenge(h, { buildingId: b.id, containerId: c.id });
-  assert.equal(res2, undefined);
-});
-
-test('scavenging is rejected when out of interaction range', () => {
-  const w = new World(999);
-  const b = Object.values(w.buildings)[0];
-  const c = b.containers[0];
-  const h = makeHuman(w, { x: b.pos.x + 100, z: b.pos.z + 100, faction: true });
-  const res = w.handleScavenge(h, { buildingId: b.id, containerId: c.id });
-  assert.equal(res, undefined);
-  assert.equal(c.looted, false);
 });
 
 test('crafting deducts materials and yields the item; requires a bench', () => {
@@ -158,6 +129,53 @@ test('structures can be placed anywhere on open ground, but not on a solid cell'
   assert.equal(w.structures.size, 1);
 });
 
+test('a ceiling lamp hangs from the roof indoors and is refused under open sky', () => {
+  const w = new World(999);
+  const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
+  const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
+  w.globalInventory = { metal: 50, electronics: 50, plastic: 50 };
+
+  // under the roof of a building: placed, and carrying the ceiling height
+  w.handlePlace(h, { recipeId: 'lamp', x: b.pos.x, z: b.pos.z });
+  const lamp = [...w.structures.values()].find((s) => s.type === 'lamp');
+  assert.ok(lamp, 'lamp placed indoors');
+  const floor = groundSupportY(w.vctx, lamp.x, lamp.z);
+  assert.ok(lamp.y > floor + 1, 'lamp sits above head height');
+  assert.equal(lamp.y, ceilingY(w.vctx, lamp.x, lamp.z), 'lamp is on the ceiling plane');
+  assert.ok(w.netWorld().structures.find((s) => s.id === lamp.id).y > 0, 'height is networked');
+
+  // far outside any building: nothing to fix it to, and nothing is paid for it
+  const metal = w.globalInventory.metal;
+  w.handlePlace(h, { recipeId: 'lamp', x: b.pos.x + 9999, z: b.pos.z });
+  assert.equal([...w.structures.values()].filter((s) => s.type === 'lamp').length, 1);
+  assert.equal(w.globalInventory.metal, metal, 'refused placement costs nothing');
+  assert.ok(w.events.some((e) => e.kind === 'placeBlocked' && e.reason));
+});
+
+test('lights are powered by a generator within reach and go dark without one', () => {
+  const w = new World(999);
+  const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
+  const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
+  w.globalInventory = { metal: 99, electronics: 99, plastic: 99 };
+
+  const fx = b.pos.x + 9999; // open ground, well clear of the city
+  w.handlePlace(h, { recipeId: 'floodlight', x: fx, z: b.pos.z });
+  const flood = [...w.structures.values()].find((s) => s.type === 'floodlight');
+  assert.ok(flood, 'floodlight placed');
+  assert.equal(isPowered(w.structures.values(), flood.x, flood.z), false, 'no generator yet');
+
+  w.handlePlace(h, { recipeId: 'generator', x: fx + POWER.RADIUS - 2, z: b.pos.z });
+  const gen = [...w.structures.values()].find((s) => s.type === 'generator');
+  assert.ok(gen, 'generator placed');
+  assert.equal(isPowered(w.structures.values(), flood.x, flood.z), true, 'in reach: lit');
+  // just past the cable run, the same generator does nothing
+  assert.equal(isPowered(w.structures.values(), flood.x - POWER.RADIUS * 2, flood.z), false);
+
+  // wreck the generator and every light it fed is dark again
+  w.structures.delete(gen.id);
+  assert.equal(isPowered(w.structures.values(), flood.x, flood.z), false);
+});
+
 test('belt move from global pulls a material stack into the private belt', () => {
   const w = new World(999);
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
@@ -189,6 +207,71 @@ test('belt moves between player inventory, global and belt', () => {
   assert.equal(h.inventory.metal, 6);
 });
 
+test('bullets in the private inventory feed the gun (belt spent first)', () => {
+  const w = new World(999);
+  const h = makeHuman(w, { x: 0, z: 0, faction: true });
+  addToBelt(h, 'pistol', 1, getItem('pistol'));
+  addToBelt(h, 'bullet', 2, getItem('bullet'));
+  h.inventory = { bullet: 3 };
+  h.equipped = h.belt.findIndex((s) => s && s.id === 'pistol');
+  assert.equal(ammoCount(h, 'bullet'), 5);
+
+  const origin = { x: 0, y: 1.5, z: 0 };
+  const dir = { x: 0, y: 0, z: 1 };
+  for (let i = 0; i < 5; i++) { h.attackCd = 0; w.handleAttack(h, { origin, dir }); }
+  assert.equal(w.projectiles.size, 5);
+  assert.equal(ammoCount(h, 'bullet'), 0);
+  assert.equal(h.inventory.bullet, undefined);
+
+  // out of ammo everywhere -> dry fire, no extra projectile
+  h.attackCd = 0;
+  w.handleAttack(h, { origin, dir });
+  assert.equal(w.projectiles.size, 5);
+  assert.ok(w.events.some((e) => e.kind === 'dryFire' && e.target === h.id));
+});
+
+test('guns fire from a magazine that R refills from carried ammo', () => {
+  const w = new World(999);
+  const h = makeHuman(w, { x: 0, z: 0, faction: true });
+  h.controller = 'conn-test'; // player-controlled: the tick advances its reload
+  addToBelt(h, 'pistol', 1, getItem('pistol'));
+  addToBelt(h, 'bullet', 20, getItem('bullet'));
+  h.equipped = h.belt.findIndex((s) => s && s.id === 'pistol');
+  const pistol = WEAPONS.pistol;
+  const origin = { x: 0, y: 1.5, z: 0 };
+  const dir = { x: 0, y: 0, z: 1 };
+
+  // first shot loads the magazine off the belt, leaving the rest as reserve
+  h.attackCd = 0;
+  w.handleAttack(h, { origin, dir });
+  assert.equal(h.mags.pistol, pistol.mag - 1);
+  assert.equal(ammoCount(h, 'bullet'), 20 - pistol.mag);
+
+  // R tops the magazine back up out of the reserve
+  w.handleReload(h);
+  assert.ok(h.reload, 'reload started');
+  assert.ok(w.events.some((e) => e.kind === 'reload' && e.target === h.id && e.time === pistol.reloadTime));
+  w.handleAttack(h, { origin, dir }); // mid-reload clicks do nothing
+  assert.equal(w.projectiles.size, 1);
+  w.tick(pistol.reloadTime + 0.01);
+  assert.equal(h.reload, null);
+  assert.equal(h.mags.pistol, pistol.mag);
+  assert.equal(ammoCount(h, 'bullet'), 20 - pistol.mag - 1);
+
+  // emptying the magazine auto-starts a reload; with no reserve left it clicks
+  h.mags.pistol = 1;
+  h.inventory = {};
+  for (const s of h.belt) if (s && s.id === 'bullet') h.belt[h.belt.indexOf(s)] = null;
+  h.attackCd = 0;
+  w.handleAttack(h, { origin, dir });
+  assert.equal(h.mags.pistol, 0);
+  assert.equal(h.reload, null, 'nothing to reload from');
+  h.attackCd = 0;
+  w.events.length = 0;
+  w.handleAttack(h, { origin, dir });
+  assert.ok(w.events.some((e) => e.kind === 'dryFire' && e.target === h.id));
+});
+
 test('crafting pays from the player inventory first, then global', () => {
   const w = new World(999);
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
@@ -208,11 +291,39 @@ test('crafting pays from the player inventory first, then global', () => {
   assert.equal(h.belt.filter((s) => s && s.id === 'bat').length, 1, 'second craft rejected');
 });
 
-test('snapshot round-trips inventory, structures and looted state', () => {
+test('hitting a planted torch drops it back as a pickable item', () => {
+  const w = new World(999);
+  const h = makeHuman(w, { x: 0, z: 0, faction: true });
+  addToBelt(h, 'torch', 2, getItem('torch'));
+  h.equipped = h.belt.findIndex((s) => s && s.id === 'torch');
+  h.yaw = 0; // faces +z
+  w.handlePlaceTorch(h);
+  const torch = [...w.structures.values()].find((s) => s.type === 'torch');
+  assert.ok(torch, 'torch planted');
+  assert.equal(h.belt[h.equipped].qty, 1, 'one torch spent');
+
+  // swing at it (fists) from the player's eye height, looking down at the flame
+  h.attackCd = 0;
+  h.equipped = -1;
+  const ground = groundSupportY(w.vctx, torch.x, torch.z);
+  const origin = { x: h.x, y: ground + 1.5, z: h.z };
+  const dir = { x: torch.x - origin.x, y: (ground + 0.6) - origin.y, z: torch.z - origin.z };
+  w.handleAttack(h, { origin, dir });
+  assert.equal(w.structures.has(torch.id), false, 'torch knocked loose');
+  const drop = [...w.droppedItems.values()].find((d) => d.itemId === 'torch');
+  assert.ok(drop, 'torch dropped as a world item');
+
+  // and it can be picked back up
+  w.handlePickupItem(h, { id: drop.id });
+  assert.equal(w.droppedItems.size, 0);
+  assert.equal(h.belt.find((s) => s && s.id === 'torch').qty, 2, 'torch back on the belt');
+});
+
+test('snapshot round-trips inventory, structures and searched state', () => {
   const w = new World(4242);
   w.addMaterial('wood', 17);
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
-  b.containers[0].looted = true;
+  b.containers[0].searched = true;
   w.structures.set('s0', { id: 's0', type: 'bench', x: b.pos.x, z: b.pos.z, rot: 0, hp: 150, buildingId: b.id });
 
   const snap = w.snapshot();
@@ -222,7 +333,96 @@ test('snapshot round-trips inventory, structures and looted state', () => {
   assert.equal(w2.seed, 4242);
   assert.equal(w2.globalInventory.wood, 17);
   assert.equal(w2.structures.size, 1);
-  assert.equal(w2.buildings[b.id].containers[0].looted, true);
+  assert.equal(w2.buildings[b.id].containers[0].searched, true);
+});
+
+test('a fresh world opens in the morning; a persisted one keeps its clock (report a2gay)', () => {
+  const w = new World(4242);
+  // 0.25 is sunrise, 0.5 noon — a fresh run must start between them
+  assert.ok(w.dayPhase() > 0.25 && w.dayPhase() < 0.5, `fresh phase ${w.dayPhase()}`);
+
+  // a night-time world stays at night across a save/load round trip
+  const night = new World(4242);
+  night.dayOrigin = Date.now() - 0.9 * DAYCYCLE.LENGTH * 1000;
+  const w2 = new World(4242);
+  w2.applySnapshot(night.snapshot());
+  assert.ok(Math.abs(w2.dayPhase() - 0.9) < 0.01, `restored phase ${w2.dayPhase()}`);
+});
+
+test('garden strawberries ripen, are harvested by hand and eaten to heal (report 02lqt)', () => {
+  const w = new World(999);
+  w.zombies.clear();
+  const b = Object.values(w.buildings)[0];
+  b.safety = 'safe'; // an unsafe plot does not grow
+  const garden = { id: 'g1', type: 'garden', x: b.pos.x, z: b.pos.z, hp: 100, buildingId: b.id };
+  w.structures.set('g1', garden);
+  const h = makeHuman(w, { x: garden.x, z: garden.z, faction: true, hp: PLAYER.MAX_HEALTH - 50 });
+
+  // not ripe yet -> harvesting is a no-op
+  w.tickStructures(CROP.GROW_TIME / 2);
+  assert.ok((garden.crop || 0) < CROP.STAGES - 1, 'half-grown plot is not ripe');
+  w.handleHarvest(h, { structureId: 'g1' });
+  assert.equal(ammoCount(h, 'strawberry'), 0);
+
+  // fully grown -> ripe, harvest yields berries and resets the plot
+  w.tickStructures(CROP.GROW_TIME);
+  assert.equal(garden.crop, CROP.STAGES - 1);
+  w.handleHarvest(h, { structureId: 'g1' });
+  const picked = ammoCount(h, 'strawberry');
+  assert.ok(picked >= CROP.YIELD_MIN && picked <= CROP.YIELD_MAX, `picked ${picked}`);
+  assert.equal(garden.crop, 0, 'harvested plot is back to bare soil');
+
+  // eating the equipped berry heals and spends one
+  h.equipped = h.belt.findIndex((s) => s && s.id === 'strawberry');
+  const hp0 = h.hp;
+  w.handleConsume(h);
+  assert.equal(h.hp, hp0 + CROP.HEAL);
+  assert.equal(ammoCount(h, 'strawberry'), picked - 1);
+
+  // out of range is rejected, so is eating on cooldown
+  h.attackCd = 0;
+  h.hp = h.maxHp;
+  w.handleConsume(h);
+  assert.equal(ammoCount(h, 'strawberry'), picked - 1, 'no bite wasted at full health');
+});
+
+test('medkit heals the ally you look at, yourself otherwise (report a51yc)', () => {
+  const w = new World(999);
+  w.zombies.clear();
+  const medic = makeHuman(w, { x: 0, z: 0, faction: true, hp: PLAYER.MAX_HEALTH - 40 });
+  // hurt ally 2 m to the north (+z), a stranger the same distance to the south
+  const ally = makeHuman(w, { x: 0, z: 2, faction: true, hp: 20 });
+  const stranger = makeHuman(w, { x: 0, z: -2, wandering: true, hp: 20 });
+  addToBelt(medic, 'medkit', 2, getItem('medkit'));
+  medic.equipped = medic.belt.findIndex((s) => s && s.id === 'medkit');
+
+  // facing the ally (+z) -> the kit goes to them, not to the medic
+  medic.yaw = 0;
+  const medicHp = medic.hp;
+  w.handleConsume(medic);
+  assert.equal(ally.hp, 20 + MEDKIT.HEAL);
+  assert.equal(medic.hp, medicHp, 'medic keeps their own wounds');
+  assert.equal(ammoCount(medic, 'medkit'), 1, 'one kit spent');
+  assert.equal(medic.attackCd, MEDKIT.USE_TIME);
+
+  // facing the wandering stranger -> not an ally, so the medic patches themselves
+  medic.attackCd = 0;
+  medic.yaw = Math.PI;
+  w.handleConsume(medic);
+  assert.equal(stranger.hp, 20, 'a stranger is not a medkit target');
+  assert.equal(medic.hp, Math.min(medic.maxHp, medicHp + MEDKIT.HEAL));
+  assert.equal(ammoCount(medic, 'medkit'), 0);
+
+  // out of reach: a hurt ally further than RANGE is nobody's patient
+  addToBelt(medic, 'medkit', 1, getItem('medkit'));
+  medic.attackCd = 0;
+  medic.hp = medic.maxHp;
+  ally.z = MEDKIT.RANGE + 5;
+  ally.hp = 10;
+  medic.yaw = 0;
+  w.handleConsume(medic);
+  assert.equal(ally.hp, 10, 'ally out of range is not healed');
+  assert.equal(ammoCount(medic, 'medkit'), 1, 'no kit wasted at full health');
 });
 
 test('tower garrison: assign mans the tower (cap 1), remove frees it', () => {
@@ -246,6 +446,42 @@ test('tower garrison: assign mans the tower (cap 1), remove frees it', () => {
   assert.equal(unassignStructure(w, 't1'), true);
   assert.equal(tower.garrison, null);
   assert.equal(manned.stationedStructure, null);
+});
+
+test('stationed survivors RUN to a distant post, then patrol around it on foot', () => {
+  const w = new World(999);
+  w.zombies.clear(); // no distractions
+  const b = Object.values(w.buildings)[0];
+  const DT = 1 / 15;
+
+  // far from the post: full-tilt run toward it
+  const s = makeHuman(w, { x: b.pos.x + 40, z: b.pos.z, faction: true, stationedBuilding: b.id });
+  const px = s.x;
+  tickHuman(w, s, DT, () => {});
+  const step = Math.abs(px - s.x);
+  assert.ok(step > SURVIVOR.RUN_SPEED * DT * 0.8, `runs to the post (${(step / DT).toFixed(2)} m/s)`);
+
+  // on post: patrols — moves around, but never strays past the patrol leash
+  s.x = b.pos.x; s.z = b.pos.z;
+  let moved = 0;
+  let maxD = 0;
+  let sx = s.x, sz = s.z;
+  for (let i = 0; i < 15 * 30; i++) {
+    tickHuman(w, s, DT, () => {});
+    moved += Math.hypot(s.x - sx, s.z - sz);
+    sx = s.x; sz = s.z;
+    maxD = Math.max(maxD, Math.hypot(s.x - b.pos.x, s.z - b.pos.z));
+  }
+  assert.ok(moved > 5, `patrolling survivor keeps moving (${moved.toFixed(1)} m in 30 s)`);
+  assert.ok(maxD <= SURVIVOR.PATROL_RADIUS * 1.6, `stays near the post (max ${maxD.toFixed(1)} m)`);
+
+  // unposted survivors wander at walking speed
+  const wanderer = makeHuman(w, { x: b.pos.x + 60, z: b.pos.z + 60, faction: true });
+  wanderer.wx = wanderer.x + 10; wanderer.wz = wanderer.z; wanderer.wanderTimer = 99;
+  const wx0 = wanderer.x;
+  tickHuman(w, wanderer, DT, () => {});
+  const wStep = Math.abs(wanderer.x - wx0) / DT;
+  assert.ok(Math.abs(wStep - SURVIVOR.MOVE_SPEED) < 0.4, `wanders at walk speed (${wStep.toFixed(2)} m/s)`);
 });
 
 test('terrain height is deterministic for a seed', () => {
@@ -296,6 +532,31 @@ test('explosion carves global voxels and damages a nearby zombie', () => {
   assert.ok(z.hp < beforeHp, 'zombie took blast damage');
 });
 
+test('a shot to the head does HEADSHOT.MULT times the damage of a body shot', () => {
+  const w = new World(999);
+  const z = _spawnZombie(w, 'x', 600, 605);
+  w.groundEntity(z);
+  const feet = z.y;
+  // fire a slow-ticked bullet along +z so gravity drop over the 2 m flight is nil
+  const shootAt = (y) => {
+    z.hp = 60;
+    w.events.length = 0;
+    w.projectiles.set('pr', {
+      id: 'pr', kind: 'bullet', x: 600, y, z: 603,
+      vx: 0, vy: 0, vz: 35, damage: 10, ownerId: 'shooter', life: 3, grounded: false,
+    });
+    for (let i = 0; i < 200 && w.projectiles.size; i++) w.tickProjectiles(1 / 240);
+    return { dealt: 60 - z.hp, hit: w.events.find((e) => e.kind === 'arrowHit') };
+  };
+  const body = shootAt(feet + 1.0);
+  const head = shootAt(feet + HEADSHOT.MIN_Y + 0.2);
+  assert.equal(body.dealt, 10, 'body shot deals base weapon damage');
+  assert.equal(body.hit.head, false);
+  assert.equal(head.dealt, 10 * HEADSHOT.MULT, 'head shot is multiplied');
+  assert.equal(head.hit.head, true);
+  assert.equal(head.hit.by, 'shooter', 'event names the shooter so only they get the marker');
+});
+
 test('solidPointAt is 3D: true inside a wall voxel, false above the roof / after carving', () => {
   const w = new World(999);
   const b = Object.values(w.buildings)[0];
@@ -321,6 +582,41 @@ test('a fast rocket detonates on the NEAR wall, not the back wall (no tunneling)
   // near (+x) wall is gx0+nx-1; back (-x) wall is gx0
   assert.ok(gxVals.some((gx) => gx >= v.gx0 + v.nx - 2), 'near wall carved');
   assert.ok(!gxVals.some((gx) => gx <= v.gx0), 'back wall NOT carved (rocket did not tunnel)');
+});
+
+test('a thrown grenade bounces off a wall and detonates on its fuse (report eklil)', () => {
+  const w = new World(999);
+  const b = Object.values(w.buildings).find((x) => x.rot === 0);
+  const faceX = b.pos.x + b.size.w / 2; // outer face of the +x wall
+  // throw it flat into that wall from just outside, point blank
+  w.spawnProjectile({ id: 'thrower' }, WEAPONS.grenade,
+    { x: faceX + 1.5, y: b.baseY + 1.5, z: b.pos.z }, { x: -1, y: 0, z: 0 });
+  const p = [...w.projectiles.values()][0];
+  assert.equal(p.kind, 'grenade');
+  assert.equal(p.fuse, GRENADE.FUSE);
+
+  // half the fuse in: it has hit the wall, bounced back out and is still live
+  const dt = 1 / 30;
+  for (let i = 0; i < GRENADE.FUSE / 2 / dt; i++) w.tickProjectiles(dt);
+  assert.equal(w.projectiles.size, 1, 'contact does not detonate it');
+  assert.ok(!w.events.some((e) => e.kind === 'explosion'), 'no explosion yet');
+  assert.ok(p.x > faceX - 0.5, 'bounced off the wall instead of passing through it');
+  assert.ok(p.vx > -1, 'it is no longer flying into the wall');
+
+  // the rest of the fuse burns out and it goes off where it came to rest
+  for (let i = 0; i < GRENADE.FUSE / 2 / dt + 2 && w.projectiles.size; i++) w.tickProjectiles(dt);
+  assert.equal(w.projectiles.size, 0, 'detonated when the fuse ran out');
+  const boom = w.events.find((e) => e.kind === 'explosion');
+  assert.ok(boom, 'explosion event raised');
+  assert.ok(Math.hypot(boom.x - p.x, boom.z - p.z) < 0.01, 'blast is where the grenade lay');
+  assert.ok(p.grounded, 'it settled on the ground rather than jittering forever');
+
+  // a grenade lying around is not arrow loot
+  const h = makeHuman(w, { x: p.x, z: p.z, faction: true });
+  w.projectiles.set('g2', { ...p, id: 'g2', grounded: true });
+  w.handlePickupArrow(h, { projectileId: 'g2' });
+  assert.ok(w.projectiles.has('g2'), 'the grenade stays where it is');
+  assert.ok(!h.belt.some((s) => s && s.id === 'arrow'), 'and does not turn into an arrow');
 });
 
 test('pickaxe destroys the AIMED cell on a rotated building (no mirroring)', () => {
@@ -404,6 +700,40 @@ test('a weapon-killed survivor is reaped: deadHumans + humanDie event fire', () 
   while (z.hp > 0) applyDamage(z, WEAPONS.bat.damage);
   w.tick(1 / 15);
   assert.equal(w.zombies.has(z.id), false, 'zombie reaped');
+});
+
+test('a death says which way the body was knocked, for the ragdoll', () => {
+  const w = new World(999);
+  const me = makeHuman(w, { x: 600, z: 600, faction: true });
+  me.controller = 'c0';
+  const die = (kill, x = 600, z = 601.2) => {
+    const zed = _spawnZombie(w, 'x', x, z);
+    w.groundEntity(zed);
+    zed.hp = 1;
+    w.events.length = 0;
+    kill(zed);
+    w.tick(1 / 15);
+    return w.events.find((e) => e.kind === 'zombieDie' && e.id === zed.id)?.push;
+  };
+  const blown = die((z) => w.explode(z.x - 1.5, z.y, z.z), 650, 650);
+  assert.ok(blown.x > 3 && blown.y > 1 && blown.h === undefined, `a blast throws all of it away from itself: ${JSON.stringify(blown)}`);
+  const shot = die((z) => w.projectiles.set('p', { id: 'p', kind: 'bullet', x: z.x, y: z.y + 1.1, z: z.z - 0.6, vx: 0, vy: 0, vz: 60, damage: 30, ownerId: me.id, life: 1, gravity: 0 }), 650, 650);
+  assert.ok(shot.z > 2 && Math.abs(shot.x) < 0.5 && shot.h > 0.8 && shot.h < 1.4, `a bullet pushes along its flight, where it hit: ${JSON.stringify(shot)}`);
+  const bitten = die((z) => applyDamage(z, 5));
+  assert.ok(!bitten, 'no push when nothing pushed');
+});
+
+test('death events name the body that died (report hf0uu: death animation)', () => {
+  // The client plays the death clip on the dying entity's OWN rig, which it can
+  // only find by id — without it the body is swapped for the procedural corpse.
+  const w = new World(999);
+  const victim = makeHuman(w, { x: 600, z: 600, faction: true });
+  const z = _spawnZombie(w, 'x', 600, 605);
+  while (victim.hp > 0) applyDamage(victim, WEAPONS.bat.damage);
+  while (z.hp > 0) applyDamage(z, WEAPONS.bat.damage);
+  w.tick(1 / 15);
+  assert.equal(w.events.find((e) => e.kind === 'humanDie')?.id, victim.id);
+  assert.equal(w.events.find((e) => e.kind === 'zombieDie')?.id, z.id);
 });
 
 test('zombies cannot bite through walls; players cannot melee through walls', () => {
@@ -537,14 +867,14 @@ test('a non-pickaxe weapon chips the aimed wall (no entity, building only)', () 
   assert.ok(w.netWorld().vox.health.length > 0, 'block is now damaged');
 });
 
-test('netWorld keeps building safety + container looted state alongside vox', () => {
+test('netWorld keeps building safety + container searched state alongside vox', () => {
   const w = new World(999);
   const b = Object.values(w.buildings)[0];
-  b.containers[0].looted = true;
+  b.containers[0].searched = true;
   const nw = w.netWorld();
   assert.ok(nw.buildings[b.id], 'buildings are in netWorld');
   assert.ok(['safe', 'unsafe'].includes(nw.buildings[b.id].safety), 'safety present');
-  assert.equal(nw.buildings[b.id].containers[0].looted, true, 'looted state present');
+  assert.equal(nw.buildings[b.id].containers[0].searched, true, 'searched state present');
   assert.ok(Array.isArray(nw.vox.destroyed) && Array.isArray(nw.vox.health), 'vox payload present');
 });
 
@@ -751,7 +1081,10 @@ test('addToBelt stacks materials and reports overflow', () => {
   assert.equal(h.belt.find((s) => s && s.id === 'wood').qty, 10);
 });
 
-test('blocked zombies keep body clearance and chew through the wall', () => {
+test('wall-blocked zombies path around through the door and reach the target', () => {
+  // With A* pathing (path.js), zombies behind a wall no longer press against
+  // it gnawing — walking around through the door is far cheaper than the
+  // ~27 s chew, so they route in and bite the target instead.
   const w = new World(999);
   w.zombies.clear();
   for (const id of [...w.humans.keys()]) w.humans.delete(id);
@@ -768,17 +1101,145 @@ test('blocked zombies keep body clearance and chew through the wall', () => {
     zs.push(spawnZombie(w, b.id, wallFaceX + 1.2 + i * 0.3, b.pos.z + (i - 1.5) * 0.8));
   }
   const dt = 1 / 15;
-  let minClear = Infinity;
+  const hpBefore = target.hp;
   for (let i = 0; i < 15 * 30; i++) {
     w.tick(dt);
     w.events.length = 0;
     for (const z of zs) {
       assert.ok(!w.isSolid(z.x, z.z), 'zombie center never inside a solid cell');
-      if (w.destroyed.size === 0 && z.x > wallFaceX - 0.6) {
-        minClear = Math.min(minClear, z.x - wallFaceX);
-      }
     }
+    if (target.hp <= 0) break; // reached and killed — done
   }
-  assert.ok(minClear >= 0.3, `bodies stay clear of the wall face (got ${minClear.toFixed(3)})`);
-  assert.ok(w.destroyed.size > 0, 'blocked zombies chew wall voxels');
+  assert.ok(target.hp < hpBefore, 'zombies reached the target through the door');
+});
+
+
+test('your own rocket hurts you, not your friends; height counts (report fx81z)', () => {
+  const w = new World(999), y = 2;
+  const mk = (x, c) => { const h = makeHuman(w, { x, z: 500, faction: true }); h.controller = c; h.y = y; return h; };
+  const me = mk(500, 'c1'), mate = mk(501, 'c2');
+  w.explode(500.5, y, 500, me.id);
+  assert.ok(me.hp < me.maxHp && me.hp > 0, `took ${me.maxHp - me.hp}`);
+  assert.equal(mate.hp, mate.maxHp);
+  const hp = me.hp;
+  w.explode(500, y - 8, 500, me.id);
+  assert.equal(me.hp, hp, 'far below');
+});
+
+test('a gate opens, lets people and zombies through, and will not shut on anyone (report ig0ju)', () => {
+  const w = new World(999), h = makeHuman(w, { x: 500, z: 502, faction: true });
+  const g = { id: 'g1', type: 'gate', x: 500, z: 500, rot: 0, hp: 250 };
+  w.structures.set('g1', g);
+  assert.equal(w.isSolid(500, 500), true);
+  w.handleUseDoor(h, { doorId: 'g1' });
+  assert.equal(w.isSolid(500, 500), false);
+  assert.equal(w.netWorld().structures.find((s) => s.id === 'g1').open, true);
+  h.z = 500;
+  w.handleUseDoor(h, { doorId: 'g1' });
+  assert.equal(g.open, true, 'somebody stands in it');
+  h.z = 502;
+  w.handleUseDoor(h, { doorId: 'g1' });
+  assert.equal(w.isSolid(500, 500), true);
+  h.z = 520;
+  w.handleUseDoor(h, { doorId: 'g1' });
+  assert.equal(g.open, false, 'out of reach');
+});
+
+test('a zombie on the floor below does not shove you (report wqkvc)', () => {
+  const w = new World(999);
+  const h = makeHuman(w, { x: 600, z: 600, faction: true });
+  const z = _spawnZombie(w, 'x', 600.2, 600);
+  h.y = 6.5; z.y = 3;
+  w.separateEntities();
+  assert.deepEqual([h.x, z.x], [600, 600.2], 'a storey apart: nobody moves');
+  z.y = 6;
+  w.separateEntities();
+  assert.ok(h.x < 600 && z.x > 600.2, 'on the same floor they still make room');
+});
+
+test('whoever hit a body is told, and whether it was the last hit (report i12bp)', () => {
+  const w = new World(999);
+  const me = makeHuman(w, { x: 640, z: 650, faction: true });
+  me.controller = 'c0';
+  const shoot = (hp) => {
+    const z = _spawnZombie(w, 'x', 650, 650);
+    w.groundEntity(z);
+    z.hp = hp;
+    w.events.length = 0;
+    w.projectiles.set('p', { id: 'p', kind: 'bullet', x: 650, y: z.y + 1, z: 649.4, vx: 0, vy: 0, vz: 60, damage: 30, ownerId: me.id, life: 1 });
+    w.tickProjectiles(1 / 15);
+    w.zombies.delete(z.id);
+    return w.events.find((e) => e.kind === 'arrowHit');
+  };
+  const { hit, kill, by } = shoot(100);
+  assert.deepEqual([hit, kill, by], [1, undefined, me.id]);
+  assert.equal(shoot(10).kill, 1);
+  w.events.length = 0;
+  w.explode(700, 5, 700, me.id);
+  assert.equal(w.events.find((e) => e.kind === 'explosion').hit, undefined, 'hit nobody: no marker');
+});
+
+test('a blast takes the door before the wall around it (report 8uu1d)', () => {
+  const w = new World(999);
+  const d = [...w.doors.values()][0];
+  for (const open of [false, true]) {
+    Object.assign(d, { hp: 150, broken: false, open });
+    w.explode(d.x + (d.axis === 'x' ? 2 : 0), d.y + 1, d.z + (d.axis === 'z' ? 2 : 0), null);
+    assert.equal(d.broken, true, `open: ${open}`);
+  }
+  assert.ok(w.events.some((e) => e.kind === 'doorBreak'));
+  Object.assign(d, { hp: 150, broken: false });
+  w.explode(d.x + 12, d.y, d.z, null);
+  assert.equal(d.hp, 150, 'far away: untouched');
+});
+
+test('raised beds are solid, can be jumped onto and nobody gets stuck in one (report 7siih)', () => {
+  const w = new World(999);
+  w.trees.length = 0; w.treeBuckets.clear();
+  const at = { x: 650, z: 650 };
+  for (const t of w.vctx.buildings) assert.ok(Math.hypot(t.pos.x - at.x, t.pos.z - at.z) > 30);
+  w.structures.set('g', { id: 'g', type: 'garden', ...at, rot: 0, hp: 100 });
+  assert.equal(w.isSolid(651, 650), true);
+  const h = makeHuman(w, { x: 646.5, z: 650, faction: true });
+  h.controller = 'c';
+  h.input = { x: 1, z: 0 };
+  for (let i = 0; i < 45; i++) w.applyControlledInput(h, 1 / 15);
+  assert.ok(h.x < 648.5, `walked to ${h.x.toFixed(2)}`);
+  h.jump = true;
+  for (let i = 0; i < 12; i++) w.applyControlledInput(h, 1 / 15);
+  assert.ok(h.x > 648.6, `jumped to ${h.x.toFixed(2)}`);
+  for (let i = 0; i < 60; i++) w.applyControlledInput(h, 1 / 15);
+  assert.ok(h.x > 651.6, `and off the other side: ${h.x.toFixed(2)}`);
+  const npc = makeHuman(w, { x: 650.2, z: 650, faction: true });
+  for (let i = 0; i < 30; i++) w.groundEntity(npc);
+  assert.equal(w.bedAt(npc.x, npc.z), null, 'pushed out of a bed placed on top of them');
+});
+
+test('a torch goes on the wall you look at, and falls when that wall goes (report k7lt6)', () => {
+  const w = new World(999);
+  const b = Object.values(w.buildings)[0];
+  const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
+  h.controller = 'c';
+  h.y = b.baseY + 0.5;
+  // stand in front of whichever wall is free of doors and windows
+  const half = (b.vox.nx * 0.5) / 2;
+  h.x = b.pos.x + half - 2; h.z = b.pos.z + 1.6; h.yaw = Math.PI / 2; h.pitch = 0;
+  for (const [slot, qty] of [[0, 3]]) h.belt[slot] = { id: 'torch', qty };
+  h.equipped = 0;
+  w.handlePlaceTorch(h);
+  const t = [...w.structures.values()].find((s) => s.type === 'torch');
+  assert.ok(t?.wall, JSON.stringify(t));
+  assert.ok(t.y > h.y + 0.8, 'up on the wall');
+  assert.ok(Math.abs(t.x - (b.pos.x + half - 0.5)) < 0.2, `at the wall's face: ${t.x}`);
+  assert.equal(h.belt[0].qty, 2);
+  h.attackCd = 0;
+  w.handlePlaceTorch(h);
+  assert.equal([...w.structures.values()].filter((s) => s.wall).length, 1, 'not two in one spot');
+  const on = t.on.split(',').map(Number);
+  w.damageVoxel(...on, Infinity);
+  assert.ok(!w.structures.has(t.id) && [...w.droppedItems.values()].some((i) => i.itemId === 'torch'), 'drops with its wall');
+  // looking down: planted in the ground as before
+  h.attackCd = 0; h.pitch = -1; h.x = b.pos.x; h.z = b.pos.z;
+  w.handlePlaceTorch(h);
+  assert.ok([...w.structures.values()].some((s) => s.type === 'torch' && !s.wall));
 });

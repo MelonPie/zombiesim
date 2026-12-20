@@ -1,13 +1,13 @@
 import { PLAYER } from '@shared/constants.js';
 
-// Finds the nearest un-looted container within interaction range of the player.
+// Finds the nearest container with something left in it within interaction range of the player.
 export function nearestContainer(pos, worldView, range = PLAYER.INTERACT_RANGE) {
   let best = null;
   let bestD = range * range;
   for (const [cid, cp] of Object.entries(worldView.containerPositions)) {
     const bv = worldView.buildings[cp.buildingId];
     const cm = bv?.containers[cid];
-    if (cm?.userData.looted) continue;
+    if (cm?.userData.empty) continue;
     const dx = pos.x - cp.x;
     const dz = pos.z - cp.z;
     const d = dx * dx + dz * dz;

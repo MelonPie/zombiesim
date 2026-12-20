@@ -1,0 +1,41 @@
+/* Model credits page — same visual language as the bug tracker (bugs/bugs.css). */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #cdd3da; background: #14171b;
+}
+#app { display: flex; height: 100vh; }
+#main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 20px 24px 60px; }
+
+h1 { font-size: 18px; margin: 0 0 4px; color: #eaeef2; letter-spacing: .3px; }
+.hint { color: #6a7581; font-size: 12px; margin: 0 0 10px; max-width: 70ch; }
+.hint.err { color: #ff6b6b; }
+a { color: #6ea8fe; }
+a:hover { color: #9ec5ff; }
+
+.group { margin: 22px 0 0; }
+.group h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .6px;
+  color: #7f8a97; margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid #2a2f36;
+}
+
+table { width: 100%; border-collapse: collapse; }
+th {
+  text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .6px;
+  color: #7f8a97; padding: 5px 10px; border-bottom: 1px solid #2a2f36; font-weight: 600;
+}
+td { padding: 6px 10px; border-bottom: 1px solid #23282e; vertical-align: middle; }
+tbody tr:hover { background: #1b1f24; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  color: #cdd3da;
+}
+.col-lic { width: 110px; white-space: nowrap; }
+
+.badge {
+  display: inline-block; padding: 2px 9px; border-radius: 10px;
+  font-size: 11px; letter-spacing: .4px; white-space: nowrap;
+}
+.badge.cc0 { background: #1e2a23; color: #6fcf97; border: 1px solid #2b4437; }
+.badge.ccby { background: #2a2618; color: #e2c07a; border: 1px solid #4a4128; }

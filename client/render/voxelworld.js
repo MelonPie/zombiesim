@@ -6,9 +6,9 @@ import {
   columnInfo,
   columnMaterialAt,
 } from '@shared/voxel.js';
-import { BLOCK_MATERIALS, variantOf, crackStage } from '@shared/blocks.js';
+import { BLOCK_MATERIALS, CRACK_STAGES, variantOf, crackStage } from '@shared/blocks.js';
 import { WATER } from '@shared/constants.js';
-import { getAtlas, getWaterNormal } from './textures.js';
+import { getAtlas, getWaterNormal, GRASS_VARIANTS } from './textures.js';
 
 const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // water never rises above the table
 
@@ -16,7 +16,11 @@ const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // water never rises above the
 // Chunks stream in around the player and remesh when their voxels change.
 const CHUNK = 16; // columns per chunk side (8 m)
 const RENDER_RADIUS = 10; // chunks (~80 m; keep scene fog ending inside this)
-const BUILD_BUDGET = 3; // (re)meshes per frame
+// Meshing is synchronous main-thread work, so it is budgeted in TIME, not in
+// chunks: a fixed count stutters on slow machines (where one chunk can cost more
+// than a whole frame) and starves fast ones. At least one chunk is always built
+// so streaming can never stall.
+const BUILD_BUDGET_MS = 5;
 
 // Cube face templates (outward winding); neighbor offset used for face culling.
 const H = V / 2;
@@ -51,6 +55,26 @@ export function materials() {
     };
   }
   return _mats;
+}
+
+// Atlas UV rects indexed by variant/stage instead of by `${mat}:${v}` string:
+// the mesher looks one up per voxel, so the keys alone were thousands of throwaway
+// strings per chunk. Rect objects are stable (the async photo overlay redraws the
+// canvas, it does not re-lay it out), so caching the references is safe.
+let _rects = null;
+function rects() {
+  if (!_rects) {
+    const { uv } = getAtlas();
+    const byVariant = (id, n) => Array.from({ length: n }, (_, v) => uv[`${id}:${v}`]);
+    _rects = {
+      earth: byVariant('earth', BLOCK_MATERIALS.earth.variants),
+      wood: byVariant('wood', BLOCK_MATERIALS.wood.variants),
+      grass: byVariant('grass', GRASS_VARIANTS),
+      // crack stage 0 (undamaged) has no tile — the undefined entry reads as "no overlay"
+      crack: Array.from({ length: CRACK_STAGES + 1 }, (_, s) => uv[`crack:${s}`]),
+    };
+  }
+  return _rects;
 }
 
 // Push one axis-aligned quad (4 explicit corners, triangulated a,b,c / a,c,d)
@@ -94,7 +118,10 @@ export class ChunkedVoxelWorld {
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
     this.health = new Map(); // vkey -> hp fraction (for crack overlay)
+    this.digFloor = new Map(); // 'cx,cz' -> lowest gy dug out in it (see _buildChunk)
     this._buildView = false;
+    this._roofless = false;
+    this._chunkMs = 0; // running estimate of one chunk's mesh cost (see update)
     this.renderRadius = RENDER_RADIUS; // chunks; adjustable via draw-distance setting
   }
 
@@ -135,9 +162,18 @@ export class ChunkedVoxelWorld {
       pending.push([dx * dx + dz * dz, k, ch, cx, cz]);
     }
     pending.sort((a, b) => a[0] - b[0]);
-    for (let i = 0; i < Math.min(BUILD_BUDGET, pending.length); i++) {
+    const t0 = performance.now();
+    for (let i = 0; i < pending.length; i++) {
       const [, , ch, cx, cz] = pending[i];
+      // Stop BEFORE a chunk that would blow the budget. The check used to run
+      // after the build, so a frame always overshot by one whole chunk — on a
+      // weak CPU that single build is long enough to be felt as a hitch. The
+      // estimate decays toward the cheap chunks but jumps straight to an
+      // expensive one, so it stays on the conservative side.
+      if (i > 0 && performance.now() - t0 + this._chunkMs > BUILD_BUDGET_MS) break;
+      const t1 = performance.now();
       this._buildChunk(ch, cx, cz);
+      this._chunkMs = Math.max(performance.now() - t1, this._chunkMs * 0.9);
       ch.dirty = false;
       ch.built = true;
       this.rebuilt = (this.rebuilt || 0) + 1; // perf counter (stats overlay)
@@ -154,9 +190,16 @@ export class ChunkedVoxelWorld {
   // Mark the chunks containing these vkeys (and border neighbors) for remesh.
   markDirtyByKeys(keys) {
     for (const k of keys) {
-      const [gx, , gz] = parseVkey(k);
+      const [gx, gy, gz] = parseVkey(k);
       const cx = Math.floor(gx / CHUNK), cz = Math.floor(gz / CHUNK);
       this._markDirty(cx, cz);
+      // Remember how deep digging has reached in this chunk: the mesher skips
+      // fully buried voxels, and a dug-out cell is what exposes them.
+      if (this.vctx.destroyed.has(k)) {
+        const ck = `${cx},${cz}`;
+        const cur = this.digFloor.get(ck);
+        if (cur === undefined || gy < cur) this.digFloor.set(ck, gy);
+      }
       const lx = gx - cx * CHUNK, lz = gz - cz * CHUNK;
       if (lx === 0) this._markDirty(cx - 1, cz);
       if (lx === CHUNK - 1) this._markDirty(cx + 1, cz);
@@ -172,6 +215,16 @@ export class ChunkedVoxelWorld {
     for (const k of map.keys()) if (this.health.get(k) !== map.get(k)) changed.add(k);
     this.health = map;
     if (changed.size) this.markDirtyByKeys(changed);
+  }
+
+  // Cutaway mode: omit the roof slab of every building entirely, so a top-down
+  // camera looks straight into the interior (the /pathdebug page). Unlike build
+  // view this leaves the walls fully opaque — on those courses the walls ARE the
+  // thing being watched. Remeshes every chunk.
+  setRoofless(on) {
+    if (this._roofless === !!on) return;
+    this._roofless = !!on;
+    for (const ch of this.chunks.values()) ch.dirty = true;
   }
 
   // Build mode: fade walls/roofs (wood) so you can see/place inside buildings.
@@ -190,6 +243,21 @@ export class ChunkedVoxelWorld {
     if (ch) ch.dirty = true;
   }
 
+  // Lowest dug-out cell in this chunk or any of its 8 neighbours (Infinity if
+  // nothing here has ever been dug) — a dig one column outside the chunk still
+  // uncovers faces just inside it.
+  _digFloorNear(cx, cz) {
+    if (!this.digFloor.size) return Infinity;
+    let lo = Infinity;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const d = this.digFloor.get(`${cx + dx},${cz + dz}`);
+        if (d !== undefined && d < lo) lo = d;
+      }
+    }
+    return lo;
+  }
+
   _disposeChunk(ch) {
     for (const m of [ch.earth, ch.wood, ch.crack, ch.water]) {
       if (!m) continue;
@@ -200,20 +268,36 @@ export class ChunkedVoxelWorld {
   }
 
   _buildChunk(ch, cx, cz) {
-    const { atlas, earthMat, woodMat, crackMat } = materials();
+    const { earthMat, woodMat, crackMat } = materials();
     const gx0 = cx * CHUNK, gz0 = cz * CHUNK;
     const N = CHUNK + 2; // +1 ring for neighbor face tests
     // resolve building + terrain info once per column (chunk + ring)
     const cols = new Array(N * N);
+    // air[i] = lowest cell that CAN be empty in that column: above the terrain
+    // surface, or above a building's floor slab (its interior is hollow). Nothing
+    // below is ever visible, and columns run all the way down to bedrock
+    // (BEDROCK_VY = -24), so this is what keeps the mesher off ~25 buried rows
+    // per column instead of testing 7 vkeys each.
+    const air = new Int32Array(N * N);
     for (let dz = 0; dz < N; dz++) {
       for (let dx = 0; dx < N; dx++) {
-        cols[dz * N + dx] = columnInfo(this.vctx, gx0 - 1 + dx, gz0 - 1 + dz);
+        const ci = columnInfo(this.vctx, gx0 - 1 + dx, gz0 - 1 + dz);
+        cols[dz * N + dx] = ci;
+        air[dz * N + dx] = (ci.b ? ci.b.vox.baseVy : ci.tVy) + 1;
       }
     }
+    // digs punch holes below the surface, so they lower the bound wholesale
+    const digFloor = this._digFloorNear(cx, cz);
+    // Cutaway: the roof slab (top row of a building's shell) is skipped both as
+    // geometry and as an occluder, so the wall tops below it still get their
+    // faces instead of a rim of holes.
+    const cutaway = (ci, gy) =>
+      this._roofless && ci.b && gy === ci.b.vox.baseVy + ci.b.vox.ny - 1;
     const solid = (gx, gy, gz) => {
       const ci = cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)];
       if (gy <= ci.botVy) return true; // bedrock (indestructible)
       if (columnMaterialAt(ci, gx, gy, gz) === null) return false;
+      if (cutaway(ci, gy)) return false;
       return !this.vctx.destroyed.has(vkey(gx, gy, gz));
     };
 
@@ -221,28 +305,40 @@ export class ChunkedVoxelWorld {
     const wood = { p: [], n: [], u: [] };
     const crack = { p: [], n: [], u: [] };
     const water = { p: [], n: [], u: [] };
+    const rt = rects();
+    const ctr = { x: 0, y: 0, z: 0 }; // reused per voxel (pushFace only reads it)
     for (let dz = 0; dz < CHUNK; dz++) {
       for (let dx = 0; dx < CHUNK; dx++) {
         const gx = gx0 + dx, gz = gz0 + dz;
-        const ci = cols[(dz + 1) * N + (dx + 1)];
+        const i = (dz + 1) * N + (dx + 1);
+        const ci = cols[i];
+        // A voxel is only visible if one of its 6 neighbours is empty, so start
+        // one row below the shallowest empty cell of this column and its four
+        // neighbours (or below the deepest dig around here).
+        const startVy = Math.max(ci.botVy, Math.min(
+          air[i], air[i - 1], air[i + 1], air[i - N], air[i + N], digFloor,
+        ) - 1);
         // water cells sit above the terrain, up to the water table
-        for (let gy = ci.botVy; gy <= Math.max(ci.topVy, WATER_TOP_VY); gy++) {
-          const wf = this.water.get(vkey(gx, gy, gz));
-          if (wf) this._pushWaterCell(water, gx, gy, gz, wf, solid);
+        if (this.water.size) {
+          for (let gy = startVy; gy <= Math.max(ci.topVy, WATER_TOP_VY); gy++) {
+            const wf = this.water.get(vkey(gx, gy, gz));
+            if (wf) this._pushWaterCell(water, gx, gy, gz, wf, solid);
+          }
         }
-        for (let gy = ci.botVy; gy <= ci.topVy; gy++) {
+        for (let gy = startVy; gy <= ci.topVy; gy++) {
           const m = columnMaterialAt(ci, gx, gy, gz);
           if (m === null) continue;
+          if (cutaway(ci, gy)) continue;
           const k = vkey(gx, gy, gz);
           if (this.vctx.destroyed.has(k)) continue;
-          const ctr = { x: (gx + 0.5) * V, y: (gy + 0.5) * V, z: (gz + 0.5) * V };
-          const rect = atlas.uv[`${m}:${variantOf(gx, gy, gz, BLOCK_MATERIALS[m].variants)}`];
+          ctr.x = (gx + 0.5) * V; ctr.y = (gy + 0.5) * V; ctr.z = (gz + 0.5) * V;
+          const rect = rt[m][variantOf(gx, gy, gz, BLOCK_MATERIALS[m].variants)];
           // natural surface tops get grass (not dug-out pit floors deep below)
           const grassRect = (m === 'earth' && !ci.b && gy >= ci.tVy - 1)
-            ? atlas.uv[`grass:${variantOf(gx, gy, gz, 3)}`] : null;
+            ? rt.grass[variantOf(gx, gy, gz, GRASS_VARIANTS)] : null;
           const bucket = m === 'wood' ? wood : earth;
-          const hp = this.health.get(k);
-          const crackRect = hp !== undefined ? atlas.uv[`crack:${crackStage(hp)}`] : null;
+          const hp = this.health.size ? this.health.get(k) : undefined;
+          const crackRect = hp !== undefined ? rt.crack[crackStage(hp)] : null;
           for (const f of FACES) {
             if (solid(gx + f.off[0], gy + f.off[1], gz + f.off[2])) continue;
             const r = grassRect && f.n[1] === 1 ? grassRect : rect;

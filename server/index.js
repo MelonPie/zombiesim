@@ -5,7 +5,7 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { cpus } from 'os';
-import { readFile, writeFile, mkdir, readdir } from 'fs/promises';
+import { readFile, writeFile, mkdir, readdir, rename, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { extname, join, normalize, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -13,9 +13,13 @@ import { NET, AUTOSAVE_INTERVAL, WORLD } from '../shared/constants.js';
 import { C2S, S2C, encode, decode } from '../shared/protocol.js';
 import { World } from './World.js';
 import { makeHuman } from './Survivor.js';
+import { generateHordeWorld, generatePathDebugWorld, PATHDEBUG_SCENARIOS } from '../shared/worldgen.js';
+import { WaveController } from './waves.js';
+import { PathDebugController } from './pathdebug.js';
 import {
   claimBody,
   spawnFreshBody,
+  spawnHordeBody,
   rebindOnDeath,
   recruit,
   station,
@@ -27,19 +31,49 @@ import { DEBUG } from '../shared/constants.js';
 import { loadSnapshot, saveSnapshot } from './persistence.js';
 import { logAction, recentFor } from './log.js';
 import { loadAccounts, claim, saveBelt, saveAccounts } from './accounts.js';
+import { readConfig, writeConfig, validateConfig, listModels, applyMoveSpeeds } from './assetConfig.js';
+import {
+  readConfig as readLlmConfig,
+  writeConfig as writeLlmConfig,
+  validateConfig as validateLlmConfig,
+  publicConfig as llmPublicConfig,
+  mergeConfig as mergeLlmConfig,
+} from './llmConfig.js';
+import { chat, callLog, listModels as listOllamaModels } from './llm.js';
+import { HordeBrain } from './HordeBrain.js';
+import { SurvivorSceneController } from './survivordebug.js';
+import { SCENES, SCENE_IDS } from './survivorScenes.js';
+import { BattleController } from './battle.js';
+import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.js';
+import { handleChat, handleCheat, chatHello } from './chat.js';
+import { inheritGear, strip } from './survivorGear.js';
+import {
+  buildRecon, leaderPrompt, LEADER_SYSTEM, LEADER_PERSONAS, parseLeader,
+  zombiePrompt, ZOMBIE_SYSTEM, parseVote, FALLBACK_PLANS, SAMPLE_RECON,
+} from './hordePlans.js';
+import { leaderName, zombieName } from '../shared/zombieNames.js';
+import { HORDE_LLM } from '../shared/constants.js';
 
 await loadAccounts();
+// /debug-configured movement speeds (m/s) go straight into the simulation
+// constants — apply before the worlds boot and again on every config save
+applyMoveSpeeds((await readConfig()).moveSpeeds);
 
 // Compact, privacy-light summary of a client intent for the action log.
 function actionDetail(msg) {
   switch (msg.t) {
-    case C2S.SCAVENGE: return { buildingId: msg.buildingId, containerId: msg.containerId };
+    case C2S.SEARCH: return { buildingId: msg.buildingId, containerId: msg.containerId, quick: !!msg.quick };
+    case C2S.TAKE: return { containerId: msg.containerId, itemId: msg.itemId, all: !!msg.all };
+    case C2S.CREW_ORDER: return { survivorId: msg.survivorId, order: msg.order };
+    case C2S.BELT_MOVE: return { from: msg.from, to: msg.to, qty: msg.qty };
     case C2S.CRAFT: return { recipeId: msg.recipeId };
     case C2S.PLACE: return { recipeId: msg.recipeId, x: msg.x, z: msg.z };
     case C2S.EQUIP: return { slot: msg.slot };
     case C2S.GARRISON: return { structureId: msg.structureId, action: msg.action };
     case C2S.STATION: return { survivorId: msg.survivorId, buildingId: msg.buildingId };
     case C2S.RECRUIT: return { survivorId: msg.survivorId };
+    case C2S.USE_DOOR: return { doorId: msg.doorId };
+    case C2S.HARVEST: return { structureId: msg.structureId };
     default: return null;
   }
 }
@@ -52,7 +86,8 @@ if (snap) {
     makeHuman(world, {
       x: s.x, z: s.z, faction: true, hp: s.hp,
       stationedBuilding: s.stationedBuilding, belt: s.belt, name: s.name,
-    });
+      inventory: s.inventory, order: s.order,
+    }).mags = s.mags || {};
   }
   console.log(`[server] loaded snapshot (seed ${world.seed})`);
 } else {
@@ -87,9 +122,29 @@ const httpServer = createServer(async (req, res) => {
     await handleBugReport(req, res);
     return;
   }
-  // Bug tracker page data: all reports (open + solved), newest first
+  // Bug tracker page data: all reports (open + solved + reviewed), newest first
   if (req.method === 'GET' && urlNoQuery === '/reports') {
     await handleListReports(res);
+    return;
+  }
+  // Mark a solved report as reviewed (the /bugs page's "Mark as reviewed" button)
+  if (req.method === 'POST' && urlNoQuery === '/reports/review') {
+    await handleReviewReport(req, res);
+    return;
+  }
+  // Append a follow-up comment to a report (extra context for the fix)
+  if (req.method === 'POST' && urlNoQuery === '/reports/comment') {
+    await handleCommentReport(req, res);
+    return;
+  }
+  // Asset overrides (edited from the /debug viewer, applied by the game on reload)
+  if (urlNoQuery === '/asset-config' || urlNoQuery === '/asset-config/models') {
+    await handleAssetConfig(req, res, urlNoQuery);
+    return;
+  }
+  // Ollama connection + models for the organized horde (edited from /llm)
+  if (urlNoQuery.startsWith('/llm-config')) {
+    await handleLlmConfig(req, res, urlNoQuery);
     return;
   }
   if (!SERVE_STATIC) {
@@ -104,19 +159,36 @@ const httpServer = createServer(async (req, res) => {
   // the /zombiesim prefix, so we see /debug here)
   if (urlPath === '/debug' || urlPath === '/debug/') urlPath = '/debug.html';
   if (urlPath === '/bugs' || urlPath === '/bugs/') urlPath = '/bugs.html';
+  if (urlPath === '/credits' || urlPath === '/credits/') urlPath = '/credits.html';
+  if (urlPath === '/llmzombie' || urlPath === '/llmzombie/') urlPath = '/llmzombie.html';
+  if (urlPath === '/battle' || urlPath === '/battle/') urlPath = '/battle.html';
+  if (urlPath === '/survivors' || urlPath === '/survivors/') urlPath = '/survivors.html';
+  if (urlPath === '/pathdebug' || urlPath === '/pathdebug/') urlPath = '/pathdebug.html';
+  if (urlPath === '/llm' || urlPath === '/llm/') urlPath = '/llm.html';
   let filePath = normalize(join(DIST, urlPath));
   if (!filePath.startsWith(DIST)) filePath = join(DIST, 'index.html');
   if (!existsSync(filePath)) filePath = join(DIST, 'index.html');
   try {
-    const data = await readFile(filePath);
     const ext = extname(filePath);
-    // hashed assets are immutable; HTML must always revalidate so new deploys take effect
-    const cache = ext === '.html'
-      ? 'no-cache'
-      : 'public, max-age=31536000, immutable';
+    // `immutable` is only safe for names that change when the bytes change:
+    // vite's build output in /assets/ is content-hashed, everything in public/
+    // is not. models/*.glb kept their names across an import, so a year-long
+    // immutable cache pinned every returning player to the old file — a
+    // re-imported character silently kept its old clips. Those revalidate
+    // instead, and an mtime+size ETag turns the usual case into a 304.
+    const hashed = urlPath.startsWith('/assets/');
+    const info = await stat(filePath);
+    const etag = `W/"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"`;
+    if (!hashed && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
+      res.end();
+      return;
+    }
+    const data = await readFile(filePath);
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': cache,
+      'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ETag: etag,
     });
     res.end(data);
   } catch {
@@ -126,9 +198,11 @@ const httpServer = createServer(async (req, res) => {
 });
 
 // Each bug report is a file in the persisted volume under reports/open/. Marking
-// solved moves the file to reports/solved/ (see scripts/reports.mjs).
+// solved moves the file to reports/solved/ (see scripts/reports.mjs); once the
+// reporter confirms the fix on /bugs, it moves on to reports/reviewed/.
 const REPORTS_OPEN = join(__dirname, '../data/reports/open');
 const REPORTS_SOLVED = join(__dirname, '../data/reports/solved');
+const REPORTS_REVIEWED = join(__dirname, '../data/reports/reviewed');
 
 async function readReportsDir(dir) {
   if (!existsSync(dir)) return [];
@@ -146,7 +220,11 @@ async function readReportsDir(dir) {
 
 async function handleListReports(res) {
   try {
-    const all = [...(await readReportsDir(REPORTS_OPEN)), ...(await readReportsDir(REPORTS_SOLVED))];
+    const all = [
+      ...(await readReportsDir(REPORTS_OPEN)),
+      ...(await readReportsDir(REPORTS_SOLVED)),
+      ...(await readReportsDir(REPORTS_REVIEWED)),
+    ];
     all.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(all));
@@ -156,12 +234,213 @@ async function handleListReports(res) {
     res.end('[]');
   }
 }
+
+// Collect a small JSON request body; resolves to null if it was too big or unparseable.
+function readJsonBody(req, limit = 8192) {
+  return new Promise((resolve) => {
+    let body = '';
+    let tooBig = false;
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > limit) { tooBig = true; req.destroy(); }
+    });
+    req.on('end', () => {
+      if (tooBig) { resolve(null); return; }
+      try { resolve(JSON.parse(body)); } catch { resolve(null); }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+// ids are timestamp+random slugs; the charset check doubles as path-traversal protection
+const validReportId = (id) => /^[\w-]{1,80}$/.test(id);
+
+// POST /reports/review { id } — only solved reports can be marked reviewed.
+async function handleReviewReport(req, res) {
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(obj));
+  };
+  const parsed = await readJsonBody(req);
+  if (!parsed) { json(400, { ok: false }); return; }
+  const id = String(parsed.id || '');
+  if (!validReportId(id)) { json(400, { ok: false, error: 'invalid id' }); return; }
+  const src = join(REPORTS_SOLVED, `${id}.json`);
+  if (!existsSync(src)) { json(404, { ok: false, error: 'not a solved report' }); return; }
+  try {
+    await mkdir(REPORTS_REVIEWED, { recursive: true });
+    const dest = join(REPORTS_REVIEWED, `${id}.json`);
+    await rename(src, dest);
+    const r = JSON.parse(await readFile(dest, 'utf8'));
+    r.status = 'reviewed';
+    r.reviewedDate = new Date().toISOString();
+    await writeFile(dest, JSON.stringify(r, null, 2), 'utf8');
+    console.log(`[server] bug report ${id} marked reviewed`);
+    json(200, { ok: true });
+  } catch (e) {
+    console.warn('[server] failed to review bug report:', e.message);
+    json(500, { ok: false });
+  }
+}
+
+// POST /reports/comment { id, text } — append a follow-up note to a report in any
+// state. Comments are extra instructions for whoever (Claude) picks the report up,
+// so they are kept in the report file and printed by `scripts/reports.mjs show`.
+async function handleCommentReport(req, res) {
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(obj));
+  };
+  const parsed = await readJsonBody(req);
+  if (!parsed) { json(400, { ok: false }); return; }
+  const id = String(parsed.id || '');
+  if (!validReportId(id)) { json(400, { ok: false, error: 'invalid id' }); return; }
+  const text = String(parsed.text || '').trim().slice(0, 4096);
+  if (!text) { json(400, { ok: false, error: 'empty comment' }); return; }
+  const path = [REPORTS_OPEN, REPORTS_SOLVED, REPORTS_REVIEWED]
+    .map((dir) => join(dir, `${id}.json`)).find((p) => existsSync(p));
+  if (!path) { json(404, { ok: false, error: 'no such report' }); return; }
+  try {
+    const r = JSON.parse(await readFile(path, 'utf8'));
+    const comment = { date: new Date().toISOString(), text };
+    r.comments = [...(Array.isArray(r.comments) ? r.comments : []), comment].slice(-50);
+    await writeFile(path, JSON.stringify(r, null, 2), 'utf8');
+    console.log(`[server] bug report ${id} commented: ${text.slice(0, 80)}`);
+    json(200, { ok: true, comment });
+  } catch (e) {
+    console.warn('[server] failed to comment on bug report:', e.message);
+    json(500, { ok: false });
+  }
+}
+
+// GET /asset-config → current overrides; POST /asset-config → replace them;
+// GET /asset-config/models → available GLB names for the debug object list.
+async function handleAssetConfig(req, res, path) {
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method === 'GET' && path === '/asset-config/models') {
+    json(200, await listModels());
+    return;
+  }
+  if (req.method === 'GET') {
+    json(200, await readConfig());
+    return;
+  }
+  if (req.method !== 'POST') { json(405, { ok: false }); return; }
+  let body = '';
+  let tooBig = false;
+  req.on('data', (chunk) => {
+    body += chunk;
+    if (body.length > 65536) { tooBig = true; req.destroy(); }
+  });
+  req.on('end', async () => {
+    if (tooBig) { json(413, { ok: false }); return; }
+    let cfg;
+    try { cfg = JSON.parse(body); } catch { json(400, { ok: false, error: 'invalid JSON' }); return; }
+    const err = validateConfig(cfg);
+    if (err) { json(400, { ok: false, error: err }); return; }
+    try {
+      await writeConfig(cfg);
+      applyMoveSpeeds(cfg.moveSpeeds); // live: no server restart needed
+      console.log('[server] asset config updated');
+      json(200, { ok: true });
+    } catch (e) {
+      console.warn('[server] failed to save asset config:', e.message);
+      json(500, { ok: false });
+    }
+  });
+}
+
+// /llm-config — the organized-horde LLM settings, edited from the /llm dev tab.
+//   GET  /llm-config         masked config (the token NEVER leaves the server)
+//   POST /llm-config         save; a blank apiKey keeps the stored one
+//   GET  /llm-config/models  models the configured endpoint can actually serve
+//   POST /llm-config/test    one real leader/zombie call — the prompt workbench
+//   GET  /llm-config/log     recent calls (latency + raw output)
+async function handleLlmConfig(req, res, path) {
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method === 'GET' && path === '/llm-config') {
+    json(200, llmPublicConfig(await readLlmConfig()));
+    return;
+  }
+  if (req.method === 'GET' && path === '/llm-config/log') {
+    json(200, { calls: callLog() });
+    return;
+  }
+  if (req.method === 'GET' && path === '/llm-config/models') {
+    json(200, await listOllamaModels(await readLlmConfig()));
+    return;
+  }
+  if (req.method === 'POST' && path === '/llm-config') {
+    const body = await readJsonBody(req);
+    if (!body) { json(400, { ok: false, error: 'invalid JSON' }); return; }
+    const err = validateLlmConfig(body);
+    if (err) { json(400, { ok: false, error: err }); return; }
+    try {
+      // merge against the file (not the env-filled copy) so an OLLAMA_API_KEY
+      // never gets written into the persisted config
+      const stored = await readLlmConfig(undefined, { env: false });
+      const next = mergeLlmConfig(stored, body);
+      await writeLlmConfig(next);
+      console.log('[server] llm config updated');
+      json(200, { ok: true, config: llmPublicConfig(next) });
+    } catch (e) {
+      console.warn('[server] failed to save llm config:', e.message);
+      json(500, { ok: false });
+    }
+    return;
+  }
+  if (req.method === 'POST' && path === '/llm-config/test') {
+    const body = await readJsonBody(req);
+    json(200, await runLlmTest(body?.role === 'zombie' ? 'zombie' : 'leader'));
+    return;
+  }
+  json(405, { ok: false });
+}
+
+// One real call against a sample fortress, so prompts can be tuned for
+// terseness without starting a wave. Returns the raw output AND what the
+// parser made of it — the two things prompt engineering needs to see.
+let llmTestSeq = 0;
+
+async function runLlmTest(role) {
+  const cfg = await readLlmConfig();
+  if (!cfg.enabled) return { ok: false, error: 'LLM is disabled — tick "enabled" and save first' };
+  // the live arena when one is running, else a representative fortress — an
+  // empty world reports "no door" on every side and tests nothing real
+  const room = rooms.get('horde');
+  const recon = room ? buildRecon(room.world, room.waves?.wave ?? 0) : SAMPLE_RECON;
+  const leaders = [0, 1, 2].map((i) => leaderName(`test:${i}`));
+
+  if (role === 'leader') {
+    // rotate the persona per click, so repeated tests show the spread of
+    // tactics the three leaders actually produce rather than one of them
+    const i = llmTestSeq++ % LEADER_PERSONAS.length;
+    const r = await chat(cfg, {
+      system: LEADER_SYSTEM, user: leaderPrompt(recon, leaders[i], LEADER_PERSONAS[i]), model: cfg.leaderModel,
+      numPredict: HORDE_LLM.LEADER_TOKENS, timeoutMs: HORDE_LLM.CALL_TIMEOUT, tag: 'test-leader',
+    });
+    return { ok: r.ok, error: r.err, ms: r.ms, model: cfg.leaderModel, raw: r.raw, parsed: parseLeader(r.raw) };
+  }
+  const plans = FALLBACK_PLANS.map((p, i) => ({ ...p, id: i, leader: leaders[i] }));
+  const r = await chat(cfg, {
+    system: ZOMBIE_SYSTEM, user: zombiePrompt(plans, zombieName('test')), model: cfg.zombieModel,
+    numPredict: HORDE_LLM.ZOMBIE_TOKENS, timeoutMs: HORDE_LLM.CALL_TIMEOUT, tag: 'test-zombie',
+  });
+  return { ok: r.ok, error: r.err, ms: r.ms, model: cfg.zombieModel, raw: r.raw, parsed: parseVote(r.raw, plans.length) };
+}
+
 async function handleBugReport(req, res) {
   let body = '';
   let tooBig = false;
   req.on('data', (chunk) => {
     body += chunk;
-    if (body.length > 65536) { tooBig = true; req.destroy(); } // hard cap (incl. client log)
+    if (body.length > 2_000_000) { tooBig = true; req.destroy(); } // hard cap (incl. screenshot + client log)
   });
   req.on('end', async () => {
     if (tooBig) { res.writeHead(413); res.end('{"ok":false}'); return; }
@@ -172,6 +451,13 @@ async function handleBugReport(req, res) {
     const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
       || req.socket.remoteAddress || 'unknown';
     const playerId = String(parsed.playerId || '').slice(0, 32) || 'unknown';
+    // which page the report was filed from (game / horde / debug / pathdebug / bugs)
+    const page = String(parsed.page || '').slice(0, 64) || 'unknown';
+    // client-captured view at the moment the 🐞 button was pressed (shown on /bugs)
+    const screenshot = typeof parsed.screenshot === 'string'
+      && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(parsed.screenshot)
+      && parsed.screenshot.length <= 1_500_000
+      ? parsed.screenshot : undefined;
     const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`;
     const entry = {
       id,
@@ -179,15 +465,17 @@ async function handleBugReport(req, res) {
       status: 'open',
       ip,
       playerId,
+      page,
       report,
+      screenshot,
       clientLog: Array.isArray(parsed.clientLog) ? parsed.clientLog.slice(-60) : [],
       serverActions: recentFor(playerId),
-      playerState: world.playerState(world.humans.get(playerId)),
+      playerState: playerStateAnyRoom(playerId),
     };
     try {
       await mkdir(REPORTS_OPEN, { recursive: true });
       await writeFile(join(REPORTS_OPEN, `${id}.json`), JSON.stringify(entry, null, 2), 'utf8');
-      console.log(`[server] bug report ${id} from ${ip} (player ${playerId}): ${report.slice(0, 80)}`);
+      console.log(`[server] bug report ${id} from ${ip} (player ${playerId}, ${page}): ${report.slice(0, 80)}`);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, id }));
     } catch (e) {
@@ -205,33 +493,183 @@ httpServer.listen(PORT, () => {
 });
 
 let connSeq = 0;
-const clients = new Map(); // connId -> { ws, humanId }
+
+// ---- rooms: one independent World + its connected clients each ----
+// 'main' is the persistent open world. 'horde' is the /llmzombie wave arena:
+// created lazily on the first horde connection, never persisted, torn down
+// when the last player leaves (the next group gets a fresh run) and rebuilt
+// after a team wipe. Entities/simulation are the SAME World class either way.
+function makeRoom(id, w, persist) {
+  return {
+    id,
+    world: w,
+    clients: new Map(), // connId -> { ws, humanId, ip, token, mode, username, pendingRespawn }
+    persist, // main only: snapshots + account belt saves
+    waves: null,
+    lastInv: JSON.stringify(w.globalInventory),
+  };
+}
+const rooms = new Map();
+const mainRoom = makeRoom('main', world, true);
+rooms.set('main', mainRoom);
+
+function makeHordeRoom() {
+  const seed = (Date.now() % 100000) + 7331;
+  const w = new World(seed, {
+    layout: generateHordeWorld(seed),
+    wanderers: false,
+    migration: false,
+    water: false,
+    populate: false, // the wave controller owns all zombie spawning
+  });
+  const room = makeRoom('horde', w, false);
+  // Organized horde: the leaders/factions brain. readCfg is a live read, so a
+  // change in /llm takes effect on the next wave without a restart.
+  room.brain = new HordeBrain(w, { readCfg: () => readLlmConfig() });
+  room.waves = new WaveController(w, room, {
+    respawn: (connId) => respawnHordeClient(room, connId),
+    reset: () => resetHordeRoom(),
+    brain: room.brain,
+  });
+  console.log(`[server] horde arena created (seed ${w.seed})`);
+  return room;
+}
+
+function hordeRoom() {
+  let room = rooms.get('horde');
+  if (!room) {
+    room = makeHordeRoom();
+    rooms.set('horde', room);
+  }
+  return room;
+}
+
+// Pathfinding debug rooms: one lazy, never-persisted room per scenario with a
+// fixed seed (the same maze every visit) and a scripted-run controller.
+function pathdebugRoom(scenario) {
+  const id = `pathdebug:${scenario}`;
+  let room = rooms.get(id);
+  if (!room) {
+    const seed = WORLD.SEED_DEFAULT;
+    const w = new World(seed, {
+      layout: generatePathDebugWorld(seed, scenario),
+      wanderers: false,
+      migration: false,
+      water: false,
+      populate: false,
+    });
+    room = makeRoom(id, w, false);
+    room.pathdebug = new PathDebugController(w);
+    rooms.set(id, room);
+    console.log(`[server] pathdebug room created (${scenario})`);
+  }
+  return room;
+}
+
+// Survivor test rooms (/survivors): one lazy, never-persisted room per scene.
+function survivorRoom(scene) {
+  const id = `survivors:${scene}`;
+  let room = rooms.get(id);
+  if (!room) {
+    const seed = WORLD.SEED_DEFAULT;
+    const w = new World(seed, {
+      layout: generateSurvivorWorld(seed, scene, !!SCENES[scene].house),
+      wanderers: false, migration: false, water: false, populate: false,
+    });
+    room = makeRoom(id, w, false);
+    room.scene = new SurvivorSceneController(w, scene);
+    rooms.set(id, room);
+    console.log(`[server] survivor scene room created (${scene})`);
+  }
+  return room;
+}
+
+// Battle test (/battle): one lazy, never-persisted room everybody on the page watches.
+function battleRoom() {
+  let room = rooms.get('battle');
+  if (!room) {
+    const seed = WORLD.SEED_DEFAULT;
+    const w = new World(seed, { layout: generateBattleWorld(seed), wanderers: false, migration: false, water: false, populate: false });
+    room = makeRoom('battle', w, false);
+    room.battle = new BattleController(w, { readCfg: () => readLlmConfig() });
+    rooms.set('battle', room);
+    console.log('[server] battle room created');
+  }
+  return room;
+}
+
+// Bring a downed horde client back with a fresh body (start of each wave).
+function respawnHordeClient(room, connId) {
+  const c = room.clients.get(connId);
+  if (!c) return;
+  const body = spawnHordeBody(room.world, connId);
+  body.username = c.username;
+  c.humanId = body.id;
+  send(c.ws, S2C.RESPAWN, { id: body.id });
+  sendWelcome(room, c.ws, body);
+}
+
+// Game over: fresh world + wave controller; connections carry over.
+function resetHordeRoom() {
+  const old = rooms.get('horde');
+  if (!old) return;
+  const fresh = makeHordeRoom();
+  rooms.set('horde', fresh);
+  for (const [connId, c] of old.clients) {
+    const body = spawnHordeBody(fresh.world, connId);
+    body.username = c.username;
+    fresh.clients.set(connId, { ...c, humanId: body.id, pendingRespawn: false });
+    send(c.ws, S2C.RESPAWN, { id: body.id });
+    sendWelcome(fresh, c.ws, body);
+  }
+  console.log('[server] horde arena reset after game over');
+}
 
 function send(ws, type, payload) {
   if (ws.readyState === 1) ws.send(encode(type, payload));
 }
-function broadcast(type, payload) {
+function broadcastRoom(room, type, payload) {
   const msg = encode(type, payload);
-  for (const { ws } of clients.values()) if (ws.readyState === 1) ws.send(msg);
+  for (const { ws } of room.clients.values()) if (ws.readyState === 1) ws.send(msg);
+}
+function broadcastAll(type, payload) {
+  for (const room of rooms.values()) broadcastRoom(room, type, payload);
 }
 
-function humanFor(connId) {
-  const c = clients.get(connId);
+function humanFor(room, connId) {
+  const c = room.clients.get(connId);
   if (!c) return null;
-  return world.humans.get(c.humanId) || null;
+  return room.world.humans.get(c.humanId) || null;
 }
 
-function sendWelcome(ws, connId, human) {
+// Bug reports may come from either room's player.
+function playerStateAnyRoom(playerId) {
+  for (const room of rooms.values()) {
+    const h = room.world.humans.get(playerId);
+    if (h) return room.world.playerState(h);
+  }
+  return null;
+}
+
+const tell = (c, type, payload) => send(c.ws, type, payload);
+
+function sendWelcome(room, ws, human) {
+  const w = room.world;
   send(ws, S2C.WELCOME, {
     id: human.id,
-    seed: world.seed,
-    layout: world.netLayout(),
-    world: world.netWorld(),
-    water: world.netWater(), // full water state once; afterwards deltas only
-    global: world.globalInventory,
+    seed: w.seed,
+    dayPhase: w.dayPhase(), // time of day (0..1) — a fresh world opens in the morning
+    layout: w.netLayout(),
+    world: w.netWorld(),
+    water: w.netWater(), // full water state once; afterwards deltas only
+    global: w.globalInventory,
     belt: human.belt,
     playerInv: human.inventory || {},
+    mags: human.mags || {},
   });
+  // Current leader plans + the lobby chat so far, so a joining (or reloading)
+  // player doesn't stare at empty panels until the next wave.
+  if (room.brain) send(ws, S2C.HORDE, room.brain.snapshot());
 }
 
 wss.on('connection', (ws, req) => {
@@ -241,52 +679,111 @@ wss.on('connection', (ws, req) => {
   // account handshake: token + requested username from the WS query string
   const params = new URL(req.url, 'http://x').searchParams;
   const token = (params.get('token') || '').slice(0, 64);
+  const rawMode = params.get('mode');
+  const mode = rawMode === 'horde' ? 'horde' : rawMode === 'pathdebug' ? 'pathdebug' : rawMode === 'survivors' ? 'survivors' : rawMode === 'battle' ? 'battle' : 'main';
+  const scene = SCENE_IDS.includes(params.get('scenario')) ? params.get('scenario') : SCENE_IDS[0];
+  const scenario = PATHDEBUG_SCENARIOS.includes(params.get('scenario'))
+    ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
   const { profile, error } = claim(token, params.get('name'));
   if (error) {
     send(ws, S2C.AUTH_ERROR, { reason: error });
     ws.close();
     return;
   }
-  // spawn a body in the world and bind it to the account's persistent belt
-  const body = DEBUG ? spawnFreshBody(world, connId) : claimBody(world, connId);
-  body.belt = profile.belt; // shared reference -> belt changes persist
-  body.inventory = profile.inventory; // private inventory, same persistence trick
+  // The horde room object is REPLACED on reset — always re-resolve by id.
+  const roomNow = () => (mode === 'horde' ? rooms.get('horde')
+    : mode === 'pathdebug' ? rooms.get(`pathdebug:${scenario}`)
+      : mode === 'survivors' ? rooms.get(`survivors:${scene}`) : mode === 'battle' ? rooms.get('battle') : mainRoom);
+  const room = mode === 'horde' ? hordeRoom()
+    : mode === 'pathdebug' ? pathdebugRoom(scenario)
+      : mode === 'survivors' ? survivorRoom(scene) : mode === 'battle' ? battleRoom() : mainRoom;
+  let body;
+  if (mode === 'horde') {
+    // self-contained arena: account = identity only, no belt/inventory binding
+    body = spawnHordeBody(room.world, connId);
+    room.waves?.onJoin();
+  } else if (mode === 'survivors' || mode === 'battle') {
+    // observer: invisible to zombies, ignored by the survivors, never sends input
+    body = makeHuman(room.world, { x: 40, z: 40, faction: true, hp: 1e9, name: 'Beobachter' });
+    body.maxHp = 1e9;
+    body.spectator = true;
+    body.controller = connId;
+  } else if (mode === 'pathdebug') {
+    // observer body beside the course: unkillable, invisible to the zombies
+    // (factionAndControlled skips spectators), never sends input
+    const c = room.world.layout.course;
+    body = makeHuman(room.world, { x: c.spawn.x + 6, z: c.spawn.z, faction: true, hp: 1e9, name: 'Beobachter' });
+    body.maxHp = 1e9;
+    body.spectator = true;
+    body.controller = connId;
+  } else {
+    // spawn a body in the world and bind it to the account's persistent belt
+    body = DEBUG ? spawnFreshBody(world, connId) : claimBody(world, connId);
+    // the account's own belt + inventory objects: changes persist. A crew member
+    // taken over on joining adds what they carried.
+    inheritGear({ belt: profile.belt, inventory: profile.inventory }, body);
+  }
   body.username = profile.username;
-  clients.set(connId, { ws, humanId: body.id, ip, token });
-  console.log(`[server] ${connId} joined as ${body.id} (${profile.username})`);
-  logAction({ playerId: body.id, ip, action: 'join', detail: { username: profile.username } });
-  sendWelcome(ws, connId, body);
+  room.clients.set(connId, { ws, humanId: body.id, ip, token, mode, username: profile.username });
+  console.log(`[server] ${connId} joined ${room.id} as ${body.id} (${profile.username})`);
+  logAction({ playerId: body.id, ip, action: 'join', detail: { username: profile.username, mode } });
+  sendWelcome(room, ws, body);
+  send(ws, S2C.CHAT, chatHello(room));
 
   ws.on('message', (raw) => {
     const msg = decode(raw.toString());
     if (!msg) return;
-    const h = humanFor(connId);
-    if (!h) return;
-    const c = clients.get(connId);
+    const room = roomNow();
+    if (!room) return;
+    const w = room.world;
+    const h = humanFor(room, connId);
+    const c = room.clients.get(connId);
     const ip = c ? c.ip : '';
+    if (msg.t === C2S.CHAT && c) { // the dead may talk too
+      handleChat(room, c, msg.text, tell);
+      logAction({ playerId: c.humanId, ip, action: 'chat', detail: { username: c.username, text: String(msg.text).slice(0, 200) } });
+      return;
+    }
+    if (!h) return; // no body (downed in horde mode): inputs are no-ops
     try {
       switch (msg.t) {
-        case C2S.INPUT: world.handleInput(h, msg); break;
-        case C2S.ATTACK: world.handleAttack(h, msg); break;
-        case C2S.SCAVENGE: world.handleScavenge(h, msg); break;
-        case C2S.CRAFT: world.handleCraft(h, msg); break;
-        case C2S.PLACE: world.handlePlace(h, msg); break;
-        case C2S.PLACE_TORCH: world.handlePlaceTorch(h); break;
-        case C2S.BELT_MOVE: world.handleBeltMove(h, msg); break;
-        case C2S.EQUIP: world.handleEquip(h, msg); break;
-        case C2S.PICKUP_ARROW: world.handlePickupArrow(h, msg); break;
-        case C2S.DROP_ITEM: world.handleDropItem(h, msg); break;
-        case C2S.PICKUP_ITEM: world.handlePickupItem(h, msg); break;
+        case C2S.INPUT: w.handleInput(h, msg); break;
+        case C2S.ATTACK: w.handleAttack(h, msg); break;
+        case C2S.SEARCH: w.handleSearch(h, msg); break;
+        case C2S.SEARCH_STOP: w.handleSearchStop(h); break;
+        case C2S.TAKE: w.handleTake(h, msg); break;
+        case C2S.CLOSE_CONTAINER: w.handleCloseContainer(h); break;
+        case C2S.CREW_TALK: w.handleCrewTalk(h, msg); break;
+        case C2S.CREW_ORDER: w.handleCrewOrder(h, msg); break;
+        case C2S.CREW_BAG: w.handleCrewBag(h, msg); break;
+        case C2S.CRAFT: w.handleCraft(h, msg); break;
+        case C2S.PLACE: w.handlePlace(h, msg); break;
+        case C2S.PLACE_TORCH: w.handlePlaceTorch(h); break;
+        case C2S.BELT_MOVE: w.handleBeltMove(h, msg); break;
+        case C2S.EQUIP: w.handleEquip(h, msg); break;
+        case C2S.RELOAD: w.handleReload(h); break;
+        case C2S.PICKUP_ARROW: w.handlePickupArrow(h, msg); break;
+        case C2S.DROP_ITEM: w.handleDropItem(h, msg); break;
+        case C2S.PICKUP_ITEM: w.handlePickupItem(h, msg); break;
         case C2S.STARTER_GEAR:
-          grantDebugLoadout(world, h);
-          world.pushBeltUpdate(h);
+          if (!room.persist) break; // arena kit is fixed — no debug loadout
+          grantDebugLoadout(w, h);
+          w.pushBeltUpdate(h);
           saveBelt(c?.token, h.belt, h.inventory);
           break;
-        case C2S.RECRUIT: recruit(world, h, msg.survivorId); break;
-        case C2S.STATION: station(world, h, msg.survivorId, msg.buildingId); break;
+        case C2S.CHEAT:
+          handleCheat(room, c, h, msg.action, tell);
+          if (msg.action === 'gear' && room.persist) saveBelt(c?.token, h.belt, h.inventory);
+          break;
+        case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
+        case C2S.HARVEST: w.handleHarvest(h, msg); break;
+        case C2S.CONSUME: w.handleConsume(h); break;
+        case C2S.PATHDEBUG: (room.pathdebug || room.scene || room.battle)?.handle(h, msg); break;
+        case C2S.RECRUIT: recruit(w, h, msg.survivorId); break;
+        case C2S.STATION: station(w, h, msg.survivorId, msg.buildingId); break;
         case C2S.GARRISON:
-          if (msg.action === 'remove') unassignStructure(world, msg.structureId);
-          else assignStructure(world, h, msg.structureId);
+          if (msg.action === 'remove') unassignStructure(w, msg.structureId);
+          else assignStructure(w, h, msg.structureId);
           break;
         default: break;
       }
@@ -298,101 +795,159 @@ wss.on('connection', (ws, req) => {
     if (msg.t !== C2S.INPUT) {
       logAction({
         playerId: h.id, ip, action: msg.t,
-        detail: { ...actionDetail(msg), aim: msg.t === C2S.ATTACK ? { origin: msg.origin, dir: msg.dir } : undefined, state: world.playerState(h) },
+        detail: { ...actionDetail(msg), aim: msg.t === C2S.ATTACK ? { origin: msg.origin, dir: msg.dir } : undefined, state: w.playerState(h) },
       });
     }
   });
 
   ws.on('close', () => {
-    const c = clients.get(connId);
-    if (c) {
-      const h = world.humans.get(c.humanId);
-      if (h) {
-        saveBelt(c.token, h.belt, h.inventory); // persist the account belt + private inventory
-        // body becomes an unclaimed faction survivor others can take over
-        h.controller = null;
-        h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
+    const room = roomNow();
+    if (room) {
+      const c = room.clients.get(connId);
+      if (c) {
+        const h = room.world.humans.get(c.humanId);
+        if (h) {
+          room.world.leaveContainers(h);
+          room.world.leaveCrew(h);
+          if (room.persist) {
+            saveBelt(c.token, h.belt, h.inventory); // persist the account belt + private inventory
+            strip(h); // the gear belongs to the account, not to the body left behind
+            // body becomes an unclaimed faction survivor others can take over
+            h.controller = null;
+            h.god = false; // the cheat was the player's, not the body's
+            h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
+          } else {
+            room.world.humans.delete(h.id); // arena bodies don't linger
+          }
+        }
+        room.clients.delete(connId);
+      }
+      if ((room.id === 'horde' || room.id.startsWith('pathdebug') || room.id.startsWith('survivors') || room.id === 'battle') && room.clients.size === 0) {
+        rooms.delete(room.id); // next joiner gets a fresh arena/course
+        console.log(`[server] ${room.id} room torn down (empty)`);
       }
     }
-    clients.delete(connId);
     console.log(`[server] ${connId} left`);
   });
 });
 
 // ---- fixed timestep simulation ----
 const dt = 1 / NET.TICK_HZ;
-let lastInv = JSON.stringify(world.globalInventory);
 let tickMsAvg = 0, stateBytes = 0; // perf: EMA sim cost + last STATE payload size
 
-setInterval(() => {
-  const tickStart = performance.now();
-  world.tick(dt);
-  tickMsAvg += (performance.now() - tickStart - tickMsAvg) * 0.1;
+// One tick of a room: simulate, resolve deaths, broadcast to its clients.
+function tickRoom(room, dt) {
+  const w = room.world;
+  if (room.scene) { dt *= room.scene.speed; room.scene.before(dt); }
+  if (room.battle) for (let i = 0; i < room.battle.speed; i++) room.battle.step(dt);
+  else w.tick(dt);
+  room.scene?.after(dt);
+  room.brain?.tick(dt); // refreshes faction orders (never awaits an LLM call)
+  room.waves?.tick(dt);
+  room.pathdebug?.tick(dt); // reads this tick's events before they are cleared
 
   // handle deaths -> rebind connections whose body died
-  if (world.deadHumans && world.deadHumans.length) {
-    for (const dead of world.deadHumans) {
+  if (w.deadHumans && w.deadHumans.length) {
+    for (const dead of w.deadHumans) {
       const connId = dead.controller;
-      if (connId && clients.has(connId)) {
-        const c0 = clients.get(connId);
-        const { ws, ip, token } = c0;
-        send(ws, S2C.DEATH, {});
-        const newBody = rebindOnDeath(world, connId, dead);
-        newBody.belt = dead.belt; // keep the account's persistent belt across death
-        newBody.inventory = dead.inventory; // private inventory survives death too
-        newBody.username = dead.username;
-        clients.set(connId, { ws, humanId: newBody.id, ip, token });
-        send(ws, S2C.RESPAWN, { id: newBody.id });
-        sendWelcome(ws, connId, newBody);
-        console.log(`[server] ${connId} died -> respawned as ${newBody.id}`);
+      if (connId && room.clients.has(connId)) {
+        const c0 = room.clients.get(connId);
+        send(c0.ws, S2C.DEATH, {});
+        if (room.persist) {
+          const { ws } = c0;
+          const newBody = rebindOnDeath(w, connId, dead);
+          w.leaveCrew(dead);
+          inheritGear(dead, newBody); // own gear comes along, the crew member's is added
+          newBody.username = dead.username;
+          room.clients.set(connId, { ...c0, humanId: newBody.id });
+          send(ws, S2C.RESPAWN, { id: newBody.id });
+          sendWelcome(room, ws, newBody);
+          console.log(`[server] ${connId} died -> respawned as ${newBody.id}`);
+        } else {
+          // horde: down until the wave is cleared (the wave controller respawns)
+          w.humans.delete(dead.id);
+          c0.humanId = null;
+          c0.pendingRespawn = true;
+          console.log(`[server] ${connId} downed until next wave`);
+        }
       } else {
         // AI survivor died: just remove it
-        world.humans.delete(dead.id);
+        w.humans.delete(dead.id);
       }
     }
-    world.dirty = true;
+    w.dirty = true;
   }
 
   // broadcast dynamic state every tick, then clear the per-broadcast event queue
-  const stateMsg = encode(S2C.STATE, world.netState());
+  const stateMsg = encode(S2C.STATE, w.netState());
   stateBytes = stateMsg.length;
-  for (const { ws } of clients.values()) if (ws.readyState === 1) ws.send(stateMsg);
-  world.events.length = 0;
+  for (const { ws } of room.clients.values()) if (ws.readyState === 1) ws.send(stateMsg);
+  w.events.length = 0;
+
+  // pathfinding debug overlay data (tiny room, tiny payload)
+  if (room.scene) broadcastRoom(room, S2C.SURVIVORS, room.scene.telemetry());
+  if (room.battle && (room.beat = ((room.beat || 0) + 1) % 4) === 0) broadcastRoom(room, S2C.BATTLE, room.battle.telemetry());
+  if (room.pathdebug) broadcastRoom(room, S2C.PATHDEBUG, room.pathdebug.telemetry());
+
+  // organized-horde plans + new lobby chat rows. Only on change, and only the
+  // rows added since the last broadcast — plan text is far too big for STATE.
+  if (room.brain?.dirty) broadcastRoom(room, S2C.HORDE, room.brain.drain());
 
   // water deltas (fill 0 = removed); the full state only rides on WELCOME
-  if (world.waterChanges.size) {
-    broadcast(S2C.WATER, { changes: [...world.waterChanges] });
-    world.waterChanges.clear();
+  if (w.waterChanges.size) {
+    broadcastRoom(room, S2C.WATER, { changes: [...w.waterChanges] });
+    w.waterChanges.clear();
   }
 
   // broadcast structural changes + global inventory when changed
-  const invStr = JSON.stringify(world.globalInventory);
-  if (invStr !== lastInv) {
-    lastInv = invStr;
-    broadcast(S2C.INVENTORY, { global: world.globalInventory });
+  const invStr = JSON.stringify(w.globalInventory);
+  if (invStr !== room.lastInv) {
+    room.lastInv = invStr;
+    broadcastRoom(room, S2C.INVENTORY, { global: w.globalInventory });
   }
-  if (world.dirty) {
-    broadcast(S2C.WORLD, world.netWorld());
-    world.dirty = false;
+  if (w.dirty) {
+    broadcastRoom(room, S2C.WORLD, w.netWorld());
+    w.dirty = false;
   }
+
+  // loot windows: contents go only to the players who have that container open
+  for (const [humanId, payload] of w.containerUpdates) {
+    const c = room.clients.get(w.humans.get(humanId)?.controller);
+    if (c) send(c.ws, S2C.CONTAINER, payload);
+  }
+  w.containerUpdates.clear();
+  for (const [humanId, payload] of w.crewUpdates) {
+    const c = room.clients.get(w.humans.get(humanId)?.controller);
+    if (c) send(c.ws, S2C.CREW_BAG, payload);
+  }
+  w.crewUpdates.clear();
 
   // targeted belt updates to the owning connection
-  if (world._beltDirty && world._beltDirty.size) {
-    for (const humanId of world._beltDirty) {
-      const h = world.humans.get(humanId);
+  if (w._beltDirty && w._beltDirty.size) {
+    for (const humanId of w._beltDirty) {
+      const h = w.humans.get(humanId);
       if (!h || !h.controller) continue;
-      const c = clients.get(h.controller);
-      if (c) send(c.ws, S2C.INVENTORY, { belt: h.belt, player: h.inventory || {} });
+      const c = room.clients.get(h.controller);
+      if (c) send(c.ws, S2C.INVENTORY, { belt: h.belt, player: h.inventory || {}, mags: h.mags || {} });
     }
-    world._beltDirty.clear();
+    w._beltDirty.clear();
   }
+}
+
+setInterval(() => {
+  const tickStart = performance.now();
+  for (const room of [...rooms.values()]) {
+    if (!room.persist && room.clients.size === 0) continue; // idle arena: frozen
+    tickRoom(room, dt);
+  }
+  tickMsAvg += (performance.now() - tickStart - tickMsAvg) * 0.1;
 }, dt * 1000);
 
-// ---- autosave ----
+// ---- autosave (main world only; the horde arena is never persisted) ----
 setInterval(() => {
   saveSnapshot(world);
   // persist each connected player's belt to their account
-  for (const c of clients.values()) {
+  for (const c of mainRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
     if (h && c.token) saveBelt(c.token, h.belt, h.inventory);
   }
@@ -413,7 +968,7 @@ setInterval(() => {
   lastHr = now;
   const cpu = elapsedMicros > 0 ? ((diff.user + diff.system) / elapsedMicros) * 100 : 0;
   const mem = process.memoryUsage().rss / 1048576;
-  broadcast(S2C.SERVERSTATS, {
+  broadcastAll(S2C.SERVERSTATS, {
     cpu: +cpu.toFixed(1), mem: Math.round(mem), cores,
     tickMs: +tickMsAvg.toFixed(2), stateBytes,
   });
@@ -421,7 +976,7 @@ setInterval(() => {
 
 process.on('SIGINT', async () => {
   console.log('\n[server] saving + shutting down...');
-  for (const c of clients.values()) {
+  for (const c of mainRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
     if (h && c.token) saveBelt(c.token, h.belt, h.inventory);
   }

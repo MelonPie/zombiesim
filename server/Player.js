@@ -6,14 +6,25 @@ import { makeHuman, newBelt, addToBelt } from './Survivor.js';
 import { getItem } from '../shared/items.js';
 import { dist2 } from './combat.js';
 
+// A player steps into a crew member's body: whatever it was told to do ends.
+function takeOver(world, h, connId) {
+  const post = h.stationedStructure && world.structures.get(h.stationedStructure);
+  if (post) post.garrison = null;
+  Object.assign(h, {
+    controller: connId, order: null, stationedStructure: null, stationedBuilding: null,
+    talkTo: null, greetUntil: 0, helping: null, foe: null, fleeing: false, nav: null,
+  });
+  world.searches.delete(h.id);
+  return h;
+}
+
 // Pick a body for a newly connected browser:
 //   1. take over an unclaimed faction survivor, else
 //   2. spawn a fresh survivor in a guaranteed-safe building.
 export function claimBody(world, connId) {
   for (const h of world.humans.values()) {
     if (h.faction && !h.controller && !h.dead) {
-      h.controller = connId;
-      return h;
+      return takeOver(world, h, connId);
     }
   }
   return spawnFreshBody(world, connId);
@@ -38,6 +49,29 @@ export function spawnFreshBody(world, connId) {
   return h;
 }
 
+// Horde-arena body: fresh belt with a fixed starter kit, spawned inside the
+// fortress. Never bound to account belts/inventories — the arena is
+// self-contained (deliberately NOT the debug loadout; waves assume this kit).
+export function spawnHordeBody(world, connId) {
+  const b = world.buildings[world.safeSpawnBuildings[0]];
+  const x = (b ? b.pos.x : 0) + (Math.random() - 0.5) * 4;
+  const z = (b ? b.pos.z : 0) + (Math.random() - 0.5) * 4;
+  const h = makeHuman(world, {
+    x, z,
+    faction: true,
+    hp: PLAYER.MAX_HEALTH,
+    homeBuilding: b ? b.id : null,
+    belt: newBelt(),
+  });
+  h.controller = connId;
+  addToBelt(h, 'pistol', 1, getItem('pistol'));
+  addToBelt(h, 'bullet', 48, getItem('bullet'));
+  addToBelt(h, 'bat', 1, getItem('bat'));
+  addToBelt(h, 'pickaxe', 1, getItem('pickaxe'));
+  addToBelt(h, 'torch', 2, getItem('torch'));
+  return h;
+}
+
 // On death of a player's body: rebind the connection to another unclaimed body,
 // or spawn a fresh one. Returns the new body.
 export function rebindOnDeath(world, connId, deadHuman) {
@@ -46,8 +80,7 @@ export function rebindOnDeath(world, connId, deadHuman) {
   // try an existing unclaimed faction survivor
   for (const h of world.humans.values()) {
     if (h.faction && !h.controller && !h.dead) {
-      h.controller = connId;
-      return h;
+      return takeOver(world, h, connId);
     }
   }
   return spawnFreshBody(world, connId);
@@ -73,6 +106,7 @@ export function grantDebugLoadout(world, h) {
   world.globalInventory.knuckles = Math.max(world.globalInventory.knuckles || 0, 1);
   world.globalInventory.bat = Math.max(world.globalInventory.bat || 0, 1);
   world.globalInventory.flashlight = Math.max(world.globalInventory.flashlight || 0, 1);
+  world.globalInventory.medkit = Math.max(world.globalInventory.medkit || 0, 3);
   world.dirty = true;
 }
 
@@ -95,6 +129,7 @@ export function station(world, h, survivorId, buildingId) {
   if (!s || !s.faction || s.controller) return false;
   const b = world.buildings[buildingId];
   if (!b) return false;
+  s.order = null; // a post replaces whatever they were told before
   s.stationedBuilding = buildingId;
   s.wx = b.pos.x;
   s.wz = b.pos.z;
@@ -115,6 +150,7 @@ export function assignStructure(world, h, structureId) {
   }
   if (!survivor) return false;
   st.garrison = survivor.id;
+  survivor.order = null;
   survivor.stationedStructure = structureId;
   survivor.stationedBuilding = null; // a structure post overrides a building post
   survivor.wx = st.x;

@@ -2,7 +2,22 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { DAYNIGHT } from '../render/scene.js';
 import { clipForState } from '../render/character.js';
-import { build } from './catalog.js';
+import { PLACEMENTS, clipForWeaponAction, viewmodelPose } from '../render/viewmodel.js';
+import { animSpeed } from '../render/assetConfig.js';
+import { build, weaponKey } from './catalog.js';
+
+// How long a procedural weapon-action preview takes, and which kick curve it
+// uses. Mirrors ViewModel.update: recoil runs at 6/s, a swing at 3.2/s. The
+// actions the game drives itself use the weapon's own placement anim
+// (anim: null); reload and equip get a slower, readable pass.
+const VM_PREVIEW = {
+  shoot: { rate: 6, anim: null },
+  melee: { rate: 3.2, anim: null },
+  throw: { rate: 3.2, anim: null },
+  place: { rate: 3.2, anim: null },
+  reload: { rate: 1.2, anim: 'swing' },
+  equip: { rate: 2.2, anim: 'swing' },
+};
 
 const BG = { dark: 0x1a1d21, light: 0xdfe4ea };
 
@@ -70,6 +85,24 @@ export class Viewer {
     this.ground.receiveShadow = true;
     scene.add(this.ground);
 
+    // textured treadmill floor: scrolls at groundSpeed (m/s) opposite the facing
+    // so foot slip vs real in-game movement speed is visible. Sits just below
+    // the shadow catcher, so shadows still land "on the grass".
+    this._floorMeters = 60 / 30; // plane meters per texture repeat
+    this.floorTex = new THREE.TextureLoader().load(
+      `${import.meta.env.BASE_URL || '/'}textures/grass.jpg`);
+    this.floorTex.wrapS = this.floorTex.wrapT = THREE.RepeatWrapping;
+    this.floorTex.repeat.set(30, 30);
+    this.floorTex.colorSpace = THREE.SRGBColorSpace;
+    this.floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshStandardMaterial({ map: this.floorTex, roughness: 1 })
+    );
+    this.floor.rotation.x = -Math.PI / 2;
+    this.floor.position.y = -0.01;
+    scene.add(this.floor);
+    this.groundSpeed = 0; // m/s the world would move under the character
+
     this.grid = new THREE.GridHelper(20, 20, 0x556070, 0x33383f);
     scene.add(this.grid);
     this.axes = new THREE.AxesHelper(1.5);
@@ -96,6 +129,7 @@ export class Viewer {
 
     // state
     this.current = null;      // catalog id
+    this._loadSeq = 0;        // bumped per select(); stale loads bail on it
     this.object = null;       // current Object3D (child of pivot)
     this.model = null;        // skinned model (characters)
     this.gltf = null;
@@ -103,13 +137,19 @@ export class Viewer {
     this.action = null;
     this.clipName = null;
     this.clips = [];
+    this.rootMotion = 0;   // metres of root motion baked out of the playing clip
     this.playing = true;
     this.speed = 1;
+    this.clipMult = 1; // per-action compensation multiplier (from asset config)
     this.loop = true;
     this.yaw = 0;
     this.tod = 0.5;
     this.move = false;
     this.turntable = false;
+    this.firstPerson = false; // weapons: hold the model exactly where the player sees it
+    this.vmAction = null;     // weapon action previewed procedurally (no clip)
+    this._vm = null;          // { anim, rate, t } while a procedural preview runs
+    this._vmRest = null;      // resting transform the preview nudges around
     this.error = null;
     this.dims = { w: 0, h: 0, d: 0 };
     this.skelHelper = null;
@@ -129,6 +169,13 @@ export class Viewer {
   // ---- selection / loading ----
   async select(id) {
     this._clearObject();
+    // Sequence, not just `current`: re-selecting the SAME id (picking a model
+    // writes the config, which reselects) used to pass the id check, and since
+    // the first load hadn't set this.object yet there was nothing for the second
+    // _clearObject to remove — so both models ended up in the pivot. The
+    // leftover stood in its bind pose over the animating one, which reads as a
+    // rig that won't animate.
+    const seq = ++this._loadSeq;
     this.current = id;
     this.error = null;
     this.clips = [];
@@ -136,7 +183,7 @@ export class Viewer {
     this.onClips([], null);
     try {
       const { object, gltf, model } = await build(id);
-      if (this.current !== id) return; // superseded
+      if (this._loadSeq !== seq) return; // superseded
       this.object = object;
       this.gltf = gltf;
       this.model = model;
@@ -145,13 +192,25 @@ export class Viewer {
         this._setupMixer(gltf, model);
         this.mixer.update(0); // deterministic t=0 pose for the one-time measure
       }
+      // a first-person pose only makes sense for weapons; re-apply it for the
+      // newly selected one, or drop out of it entirely
+      if (this.firstPerson) {
+        if (weaponKey(id)) {
+          this.firstPerson = false; // re-pose: force setFirstPerson past its no-op guard
+          this.setFirstPerson(true);
+          this._applyWireframe();
+          this._emitState();
+          return;
+        }
+        this.setFirstPerson(false); // not a weapon — back to the orbit view
+      }
       this._reframe();
       // Static model factories swap their GLB in async — re-measure shortly
       // after. Animated characters must NOT be re-measured: mid-clip poses move
       // the bounding box, so a later reframe visibly jumped the model.
       if (!this.mixer) {
         setTimeout(() => {
-          if (this.current !== id) return;
+          if (this._loadSeq !== seq) return;
           this._frameCache = null; // the swapped-in GLB needs a fresh measure
           this._reframe();
         }, 700);
@@ -165,11 +224,16 @@ export class Viewer {
   }
 
   _clearObject() {
-    if (this.object) this.pivot.remove(this.object);
+    // Everything but the forward arrow, not just this.object: a load that was
+    // superseded before it finished still added its model to the pivot.
+    for (const child of [...this.pivot.children]) {
+      if (child !== this.arrow) this.pivot.remove(child);
+    }
     this._removeSkeleton();
     this._removeBBox();
     this.object = null; this.model = null; this.gltf = null;
-    this.mixer = null; this.action = null;
+    this.mixer = null; this.action = null; this.rootMotion = 0;
+    this._vm = null; this._vmRest = null; this.vmAction = null;
     this._frameCache = null;
     this.pivot.position.set(0, 0, 0);
     this._trailN = 0; this._trailGeo.setDrawRange(0, 0);
@@ -182,32 +246,43 @@ export class Viewer {
     if (this.clips.length) this.playClip(this.clips[0]);
   }
 
-  // frame the object: recenter X/Z, rest on ground, fit the camera + shadow cam.
-  // The measurement is taken ONCE per load and cached (relative to the object's
+  // Measure the object once per load and cache it (relative to the object's
   // transform, so repeat calls are idempotent) — re-measuring an animated model
-  // mid-clip would shift it by the pose's bbox drift.
+  // mid-clip would shift it by the pose's bbox drift. Also refreshes `dims`,
+  // which the info overlay shows even when the object isn't being framed.
+  _measure() {
+    if (this._frameCache) return this._frameCache;
+    // precise so skinned characters are grounded/framed from their posed verts;
+    // boneMatrices must be refreshed first (stale on a fresh clone even after
+    // mixer.update(0)) or the CPU-skinned measure collapses
+    this.object.updateMatrixWorld(true);
+    this.object.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });
+    const box = new THREE.Box3().setFromObject(this.object, true);
+    if (!isFinite(box.min.x)) return null;
+    const size = new THREE.Vector3(); box.getSize(size);
+    const center = new THREE.Vector3(); box.getCenter(center);
+    this.dims = { w: +size.x.toFixed(2), h: +size.y.toFixed(2), d: +size.z.toFixed(2) };
+    this._frameCache = {
+      size,
+      offset: center.sub(this.object.position), // bbox center relative to the object transform
+      minY: box.min.y - this.object.position.y,
+    };
+    return this._frameCache;
+  }
+
+  // frame the object: recenter X/Z, rest on ground, fit the camera + shadow cam
   _reframe() {
     if (!this.object) return;
-    let m = this._frameCache;
-    if (!m) {
-      // precise so skinned characters are grounded/framed from their posed verts
-      this.object.updateWorldMatrix(true, true);
-      const box = new THREE.Box3().setFromObject(this.object, true);
-      if (!isFinite(box.min.x)) return;
-      const size = new THREE.Vector3(); box.getSize(size);
-      const center = new THREE.Vector3(); box.getCenter(center);
-      m = this._frameCache = {
-        size,
-        offset: center.sub(this.object.position), // bbox center relative to the object transform
-        minY: box.min.y - this.object.position.y,
-      };
-    }
+    const m = this._measure();
+    if (!m) return;
+    // in first-person the held pose owns the transform and the camera — measure
+    // (so dims stay honest) but don't reframe
+    if (this.firstPerson) return;
     const { size } = m;
     // place the object so it is centered on X/Z and its base sits at y=0
     this.object.position.x = -m.offset.x;
     this.object.position.z = -m.offset.z;
     this.object.position.y = -m.minY;
-    this.dims = { w: +size.x.toFixed(2), h: +size.y.toFixed(2), d: +size.z.toFixed(2) };
 
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
     const fov = this.camera.fov * Math.PI / 180;
@@ -226,34 +301,171 @@ export class Viewer {
   }
 
   // ---- animation ----
-  playClip(name) {
+  // `mult` is the per-action compensation multiplier (asset config); manual
+  // clip-list previews play at 1×, game-state previews pass the configured one.
+  playClip(name, mult = 1) {
     if (!this.mixer || !this.gltf) return;
     const clip = THREE.AnimationClip.findByName(this.gltf.animations || [], name);
     if (!clip) return;
+    this._stopVmPreview(); // a real clip supersedes the procedural preview
     if (this.action) this.action.fadeOut(0.2);
+    this.clipMult = mult;
     this.action = this.mixer.clipAction(clip);
     this.action.reset();
     this.action.setLoop(this.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
     this.action.clampWhenFinished = !this.loop;
-    this.action.setEffectiveTimeScale(this.speed);
+    this.action.setEffectiveTimeScale(this.speed * this.clipMult);
     this.action.fadeIn(0.2).play();
     this.action.paused = !this.playing;
     this.clipName = name;
+    // metres of forward travel the loader baked out of this clip (models.js) —
+    // worth showing, since it is the difference between the clip as authored and
+    // the in-place motion the game plays
+    this.rootMotion = clip.userData?.rootMotion || 0;
     this.onClips(this.clips, name);
     this._emitState();
   }
-  // Play the clip the GAME would use for a logical state (idle/walk/run/attack),
-  // resolved through the same CLIP_CANDIDATES mapping as character.js.
+  // Play what the GAME would show for a logical state, resolved through the
+  // same mapping the game uses: a configured override for this element wins,
+  // then the candidate list (CLIP_CANDIDATES for characters,
+  // WEAPON_CLIP_CANDIDATES for weapons). Plays at the configured compensation
+  // speed, exactly like the game will. Weapons whose GLB has no matching clip
+  // fall back to the procedural viewmodel kick, which is what the player sees.
+  // Returns { clip, procedural } — clip is null when nothing could be played.
   setGameState(state) {
-    if (!this.gltf) return null;
-    const clip = clipForState(this.gltf.animations || [], state);
-    if (clip) this.playClip(clip.name);
-    return clip ? clip.name : null;
+    const wk = weaponKey(this.current);
+    if (wk) {
+      const clip = this.gltf
+        ? clipForWeaponAction(this.gltf.animations || [], state, this.current) : null;
+      if (clip) {
+        this._stopVmPreview();
+        this.playClip(clip.name, animSpeed(this.current, state));
+        return { clip: clip.name, procedural: false };
+      }
+      return { clip: null, procedural: this._startVmPreview(wk, state) };
+    }
+    if (!this.gltf) return { clip: null, procedural: false };
+    const clip = clipForState(this.gltf.animations || [], state, this.current);
+    if (clip) this.playClip(clip.name, animSpeed(this.current, state));
+    return { clip: clip ? clip.name : null, procedural: false };
+  }
+
+  // Can this element actually show the given state? Weapon actions always can
+  // (procedural fallback); a character state needs a clip that resolves, so the
+  // button for a state its model lacks can be greyed out.
+  hasGameState(state) {
+    if (weaponKey(this.current)) return true;
+    if (!this.gltf) return false;
+    return !!clipForState(this.gltf.animations || [], state, this.current);
+  }
+
+  // ---- procedural weapon preview ----
+  // Loop the game's own recoil/swing curve (viewmodelPose) on the displayed
+  // weapon so shoot/melee/reload/equip show something with the clip-less GLBs
+  // that ship today. 'idle' just rests the weapon at its placement pose.
+  _startVmPreview(wk, action) {
+    const p = PLACEMENTS[wk];
+    if (!p) return false;
+    this._stopVmPreview(); // restore the rest pose before nudging it again
+    if (action === 'idle') { this.vmAction = 'idle'; this._emitState(); return true; }
+    const preset = VM_PREVIEW[action];
+    if (!preset) return false;
+    this._vm = { anim: preset.anim || p.anim, rate: preset.rate, t: 0 };
+    this.vmAction = action;
+    this._emitState();
+    return true;
+  }
+  _stopVmPreview() {
+    this._vm = null;
+    this.vmAction = null;
+    this._applyVmRest();
+  }
+  // reset the weapon to its resting offsets (the preview only nudges the object
+  // relative to wherever _reframe or the first-person pose put it)
+  _applyVmRest() {
+    if (!this.object || !this._vmRest) return;
+    this.object.position.copy(this._vmRest.pos);
+    this.object.rotation.x = this._vmRest.rotX;
+  }
+  _tickVmPreview(dt) {
+    if (!this._vm || !this.object || !this.playing) return;
+    if (!this._vmRest) {
+      this._vmRest = { pos: this.object.position.clone(), rotX: this.object.rotation.x };
+    }
+    this._vm.t += dt * this._vm.rate * this.speed;
+    if (this._vm.t >= 1) this._vm.t -= 1; // loop so the motion is watchable
+    const { dz, dy, rotX } = viewmodelPose(this._vm.anim, this._vm.t);
+    this.object.position.z = this._vmRest.pos.z + dz;
+    this.object.position.y = this._vmRest.pos.y + dy;
+    this.object.rotation.x = this._vmRest.rotX + rotX;
+  }
+
+  // ---- first-person pose ----
+  // Snap the camera to the player's eye (origin, looking −Z) and put the weapon
+  // exactly where viewmodel.js holds it, so what you tune here is what the
+  // player sees. Toggling off restores the orbit framing.
+  setFirstPerson(v) {
+    const on = !!v;
+    if (on === this.firstPerson) return;
+    this.firstPerson = on;
+    this._vmRest = null;
+    if (on) {
+      const wk = weaponKey(this.current);
+      const p = wk && PLACEMENTS[wk];
+      if (!p || !this.object) { this.firstPerson = false; return; }
+      this._measure(); // in its natural transform, before the held pose overwrites it
+      this.controls.enabled = false;
+      this.controls.autoRotate = false;
+      this.setMove(false); // a translating pivot would walk the weapon out of frame
+      this.camera.fov = 70; // matches the game camera
+      this.camera.position.set(0, 0, 0);
+      this.camera.lookAt(0, 0, -1);
+      this.camera.updateProjectionMatrix();
+      this.object.scale.setScalar(p.scale);
+      this.object.rotation.order = 'YXZ';
+      this.object.rotation.set(...p.rot);
+      this.object.position.set(...p.pos);
+      this.pivot.rotation.y = 0;
+    } else {
+      this.controls.enabled = true;
+      this.controls.autoRotate = this.turntable;
+      this.camera.fov = 45;
+      this.camera.updateProjectionMatrix();
+      if (this.object) { this.object.scale.setScalar(1); this.object.rotation.set(0, 0, 0); }
+      this.pivot.rotation.y = this.yaw * Math.PI / 180;
+      this._reframe();
+    }
+    // the world helpers are meaningless inside the eye — hide them, restoring
+    // whatever the user had toggled when leaving first-person
+    if (on) {
+      // only on the first entry — re-posing for another weapon must not capture
+      // the already-hidden helpers as the user's settings
+      this._preFp ??= {
+        arrow: this.arrow.visible, grid: this.grid.visible,
+        axes: this.axes.visible, floor: this.floor.visible, ground: this.ground.visible,
+      };
+      this.arrow.visible = this.grid.visible = this.axes.visible = false;
+      this.floor.visible = this.ground.visible = false;
+    } else if (this._preFp) {
+      this.arrow.visible = this._preFp.arrow;
+      this.grid.visible = this._preFp.grid;
+      this.axes.visible = this._preFp.axes;
+      this.floor.visible = this._preFp.floor;
+      this.ground.visible = this._preFp.ground;
+      this._preFp = null;
+    }
+    this._emitState();
+  }
+  // Live-update the compensation multiplier of the playing clip (slider drag).
+  setClipMult(m) {
+    this.clipMult = +m || 1;
+    if (this.action) this.action.setEffectiveTimeScale(this.speed * this.clipMult);
+    this._emitState();
   }
 
   setPlaying(v) { this.playing = !!v; if (this.action) this.action.paused = !v; this._emitState(); }
   togglePlaying() { this.setPlaying(!this.playing); }
-  setSpeed(v) { this.speed = +v; if (this.action) this.action.setEffectiveTimeScale(v); this._emitState(); }
+  setSpeed(v) { this.speed = +v; if (this.action) this.action.setEffectiveTimeScale(this.speed * this.clipMult); this._emitState(); }
   setLoop(v) {
     this.loop = !!v;
     if (this.action) { this.action.setLoop(v ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); this.action.clampWhenFinished = !v; }
@@ -273,6 +485,8 @@ export class Viewer {
 
   // ---- movement / orientation ----
   setYaw(deg) { this.yaw = deg; this.pivot.rotation.y = deg * Math.PI / 180; this._emitState(); }
+  setGroundSpeed(v) { this.groundSpeed = Math.max(0, +v || 0); this._emitState(); }
+  setFloor(v) { this.floor.visible = !!v; }
   setMove(v) {
     this.move = !!v;
     this.trail.visible = this.move;
@@ -373,10 +587,14 @@ export class Viewer {
     }
     return {
       model: this.current, clip: this.clipName, clips: this.clips,
-      playing: this.playing, speed: this.speed, yaw: this.yaw, tod: this.tod,
+      playing: this.playing, speed: this.speed, clipMult: this.clipMult,
+      groundSpeed: this.groundSpeed, yaw: this.yaw, tod: this.tod,
       move: this.move, dims: this.dims, time: +p.t.toFixed(2), duration: +p.dur.toFixed(2),
+      rootMotion: this.rootMotion,
       drawCalls: info.calls, tris: info.triangles, error: this.error,
       background: this._bg, pos, rootPos,
+      // weapon preview: which action is showing and whether it is clip-driven
+      vmAction: this.vmAction, firstPerson: this.firstPerson,
     };
   }
   _emitState() { this.onState(this.getInfo()); }
@@ -407,6 +625,16 @@ export class Viewer {
   _loop() {
     const dt = Math.min(0.05, this._clock.getDelta());
     if (this.mixer && this.playing) this.mixer.update(dt * this.speed);
+    this._tickVmPreview(dt);
+
+    // treadmill: scroll the floor texture opposite the facing at groundSpeed,
+    // scaled by the preview speed so slow-motion inspection stays in sync
+    if (this.groundSpeed > 0 && this.floor.visible && this.playing) {
+      const th = this.pivot.rotation.y;
+      const d = this.groundSpeed * this.speed * dt / this._floorMeters;
+      this.floorTex.offset.x += Math.sin(th) * d;
+      this.floorTex.offset.y -= Math.cos(th) * d;
+    }
 
     if (this.move) {
       const th = this.pivot.rotation.y;
@@ -424,7 +652,10 @@ export class Viewer {
       this._trailGeo.attributes.position.needsUpdate = true;
     }
 
-    this.controls.update();
+    // OrbitControls.update() has no `enabled` guard and ends with
+    // object.lookAt(target) — running it in first-person would re-aim the camera
+    // away from the held weapon every frame. Nothing else moves the camera there.
+    if (!this.firstPerson) this.controls.update();
     this.renderer.render(this.scene, this.camera);
 
     this._infoAccum += dt;

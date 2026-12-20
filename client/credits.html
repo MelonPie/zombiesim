@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Model Credits</title>
+    <link rel="stylesheet" href="./credits/credits.css" />
+  </head>
+  <body>
+    <script type="module" src="./ui/devbar.js"></script>
+    <div id="app">
+      <main id="main">
+        <h1>🎨 Model Credits</h1>
+        <p class="hint">
+          Third-party 3D models bundled with the game, grouped by the element they can be
+          assigned to in the <a id="viewer-link" href="./debug.html">asset viewer</a>.
+          CC-BY models require this attribution; CC0 models are listed for completeness.
+        </p>
+        <p id="summary" class="hint"></p>
+        <div id="groups"></div>
+        <div id="error" class="hint err" hidden>Could not load the model credits.</div>
+      </main>
+    </div>
+    <script type="module" src="./credits/main.js"></script>
+  </body>
+</html>

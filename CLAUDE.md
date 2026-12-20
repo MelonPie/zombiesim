@@ -2,8 +2,391 @@
 
 Multiplayer three.js zombie scavenging game. Authoritative node server (`server/index.js`,
 plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: game `index.html`,
-asset viewer `debug.html`, bug tracker `bugs.html` — every page must be listed in
-`vite.config.js` `rollupOptions.input`).
+asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`,
+pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, LLM settings `llm.html` — every page must be
+listed in `vite.config.js` `rollupOptions.input`).
+
+- `/debug` — asset/animation viewer. Characters map locomotion states to GLB clips;
+  weapons map first-person actions (idle/shoot/reload/melee/equip, derived per weapon —
+  a bat has no reload) and, when the GLB ships no clips, preview the game's own
+  procedural recoil/swing from `client/render/viewmodel.js`. "First-person pose" holds
+  the weapon exactly where the player sees it. Saves to `data/assetConfig.json`, which
+  the game reads on load.
+
+  **Model naming — how to add a new model for an element.** The Model panel offers each
+  element only its own GLBs, matched by filename: `<key>.glb` plus any variants
+  `<key>_*.glb` / `<key>-*.glb`, where `<key>` is the element's stock model name
+  (`modelKey()` in `client/debug/catalog.js`). So dropping `survivor_medic.glb` into
+  `client/public/models/` offers it on Survivor and nowhere else — no code change. Name a
+  new model accordingly or it will only appear under "Show all models".
+
+- **Character models** — `scripts/import-characters.mjs` converts Mixamo/Fab FBX exports
+  dropped in `source/characters/` into `client/public/models/<element>_<name>.glb`,
+  transplanting one clip per animation file and renaming it after the file (Mixamo names
+  every clip `mixamo.com`, so without the rename nothing resolves through
+  `CLIP_CANDIDATES`). Characters are **not** sourced from the Poly Pizza search — free
+  low-poly marketplace characters read as fantasy, which is wrong for this game. Full
+  recipe and export settings: `source/characters/README.md` (tracked; the rest of
+  `source/` is ignored).
+
+  **Dying** is the one state that is not driven by movement: the death event carries the
+  entity's `id`, so `EntityView` keeps the dead body's OWN rig in the scene and hands it to
+  `client/render/ragdoll.js`: 18 joints, Verlet, joint limits, collision with the voxels
+  and placed structures, asleep once still (it wakes when the ground goes or a blast hits).
+  It is purely visual and per client, so bodies lie differently for everyone; don't hang
+  gameplay on where one ends up. The server only says how the body was hit: every
+  `applyDamage` takes a `push` (`pushFrom` in `server/combat.js`), which rides in the death
+  event. New damage sources should pass one, or the body just slumps. Only Mixamo-named
+  rigs ragdoll; others play their `death` clip once, clamped, and a rig without one falls
+  back to the procedural toppling corpse. After `CORPSE_LIFE` the body fades (cloning the
+  materials first — `SkeletonUtils.clone` shares them with every other copy of that model,
+  so fading in place would fade the whole horde). `test/ragdoll.test.js` drops the real
+  skeletons headless; change limits there first.
+
+  **The fallen get up** 20-40 s later (`RISE`, `World._willRise`) as ordinary zombies that
+  keep their look: `z.from` is `[element, look key, dead body's id]`. `EntityView._rise`
+  hands the very corpse on screen over to the new zombie and `Character.rise` blends from
+  the ragdoll's pose into the death clip played backwards. Not in the scene test rooms.
+
+- **Meshy models** — the default look of every character, weapon, container, the bench
+  and the garden. `scripts/import-meshy.mjs` builds them from raw Meshy downloads in
+  `source/meshy/` (gitignored; 30-90 MB each) as `scripts/meshy.manifest.mjs` describes.
+  Three things in there are the way they are for a reason:
+  - *Never simplify a raw Meshy mesh with its UVs.* Its atlas is thousands of tiny
+    islands; collapsing across them smears the texture into stripes. `lib/bake.mjs`
+    reduces positions only, unwraps afresh and bakes the original colours back on (and
+    lifts mid-tones, because this game's ambient light turns Meshy's albedo into
+    silhouettes).
+  - *Meshy's "mixamo" skeleton only shares Mixamo's bone NAMES.* Its joints are rolled
+    differently and bound in an A-pose, so copying rotation channels twists the limbs.
+    `lib/retarget.mjs` carries the motion over in world space; that is how the Meshy
+    zombies use the clips stored in `zombie_romero.glb` (don't delete that file).
+  - *Containers open because they are cut apart on import.* Doors, lids and drawers are
+    nodes with `extras.open = { kind, axis, amount }`, origin on the hinge;
+    `client/render/container.js` moves them. `inside*` nodes are hidden while shut.
+
+  Which model an element uses by default lives in `shared/looks.js`; a `/debug` override
+  still wins for the whole element. Elements with several LOOKS (zombie, survivor,
+  player) pick one per individual from a hash of the entity id (players: their name), so
+  clients agree without it being networked.
+
+  The world props (torch, sentry tower, door, gate, generator, lamp, floodlight, pine,
+  strawberry plant) and most dropped items are a second batch made with Meshy's smart
+  topology (`lowpoly: true` in the manifest): those arrive at their final triangle count
+  and only get their texture resized. `foliage: true` repaints the studio background that
+  bleeds into thin leaves (it looked like snow on the pine). The sentry's gun is its own
+  `turret` node, turned by `WorldView.aimTower` from the `towerFire` event. Torch flames
+  (`client/render/flame.js`) share one shader material; never clone it, or the copy
+  stops burning. `concepts/_style_chest.png` in `source/meshy/` is the style reference
+  every new concept image was made from; use it again for new assets.
+
+- **Survivors** — every human without a player is driven by `server/survivorAI.js`: a
+  priority list per tick (flee, fight, help, talk, post/order, idle), with the winner in
+  `h.mind`. `E` on one you look at opens the order wheel (`client/ui/wheel.js`); orders
+  live in `h.order` and survive saves. `server/crew.js` handles the conversation and the
+  shared bag (`survivorGear.js`), `humanNav.js` walks them along the zombies' A* priced
+  for people (`findHumanPath`: nothing is chewed, closed doors get opened and shut again).
+  Things that are deliberate:
+  - *They only look around 4 times a second* (`look`), staggered: sight lines are what
+    costs. Everything else acts on what was last seen.
+  - *A call for help needs a line of sight both ways.* Tower crew never leave their post.
+  - *They never use explosives* and never shoot with a friend in the line of fire.
+  - *When a player dies they take over a crew member*: `inheritGear` adds that person's
+    things to the player's. When a player leaves, `strip` gives the abandoned body a belt
+    of its own; sharing the account's object would let crew spend the owner's ammo.
+  - *Hurt by a player, they fight back* (`provoke`, `h.angry`) until left alone for a few
+    seconds, at a slower pace than against zombies (`TEMPER`): a stray shot into your own
+    crew must not be a death sentence. Their bullets only hit the player they are angry at
+    (`p.foe`). Every new way a player can hurt them has to call `provoke`.
+  - *Blasts throw them over* (`knockDown`, `down` in the state): the client plays the death
+    clip fast, then backwards. Flinching needs no message, `EntityView` sees the health drop.
+  - A leader is remembered by account name, not entity id, so following survives the
+    leader's death and a server restart.
+
+  `/survivors?scene=approach|alone|help|horde|follow|loot` is the test tab: looping scenes
+  with a pass/fail verdict, each survivor's thoughts and slow motion. The scenes live in
+  `server/survivorScenes.js` and `test/survivor.test.js` runs the very same ones headless,
+  so change behaviour there first. Adding a scene needs an entry there plus a label in
+  `client/survivors/main.js`.
+
+- **Player chat (`Enter`)** — `server/chat.js` + `client/ui/chat.js`, right side, blue, one
+  per room, the last lines kept in memory for whoever joins. Not the zombies' lobby chat of
+  the horde arena (`#zchat`, left, `S2C.HORDE`). Names and text are untrusted: the client
+  only ever adds them as text nodes. While typing, the input stops key events, so no game
+  binding may listen in the capture phase. Writing just `romero` is not sent to anyone; it
+  unlocks `server/cheats.js` for that connection (`c.cheats`, checked on every use) and
+  with it the button above Settings. `h.god` sits on the body and is cleared when the player
+  leaves it.
+
+- **Map (`M`)** — `client/ui/map.js` draws a muddy sheet of paper, grey except within
+  `SIGHT` of the 8 m cells the player walked through (`client/ui/explored.js`). Client
+  only: the layout is known to every client anyway, and the visited cells live in
+  localStorage per player name, mode and world seed, like the login token. It leaves the
+  pointer lock and the movement keys alone (walk while reading; the first click puts it
+  away), so anything that opens a panel must call `map.close()`. North is -z.
+
+- **Searching containers** — hold `E` for `SEARCH.TIME`. `server/search.js` owns the
+  timer, the contents and every take, so two players can't both get the same item. Two
+  modes, per browser in Settings: a loot window (default; leftovers stay for others) or
+  quick search (takes everything). A container stands open while someone looks inside and
+  for good once it is empty; with things left in it, it shuts again (`open` in
+  `containerState`, report pnr2s). It never refills. Contents live in `world.containerItems`, NOT on the container record: the
+  layout goes to every client, the loot must only reach players with that container open.
+
+- **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
+  the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
+  clips, shrinks textures, bakes a scale + axis rotation so each is a dimensional drop-in
+  for the element's stock model) and records provenance in
+  `client/public/models/credits.json`. Search terms live in `scripts/models.manifest.mjs`,
+  along with `REJECT_IDS` for models rejected on visual review.
+
+  ```
+  POLY_PIZZA_TOKEN=… node scripts/fetch-models.mjs [element…] [--force] [--dry]
+  node scripts/credits.mjs        # regenerate CREDITS.md from credits.json
+  ```
+
+  The token is a free poly.pizza account key; keep it in `.env` (gitignored), never in the
+  repo. **CC-BY models require visible attribution** — that is what `/credits`
+  (`client/credits.html`) and `CREDITS.md` are for; don't drop entries while the model
+  ships. `client/render/preload.js` deliberately skips everything listed in credits.json
+  unless the asset config selects it, so the startup preload stays at the models in use
+  (~14MB of Meshy models plus a few stock ones) instead of the whole library. Stock models the Meshy set replaced
+  (`REPLACED_MODELS` in `shared/looks.js`) are skipped the same way. A manifest entry may also be `pinned` by download
+  URL (no API token needed); a pin marked `stock: true` lands as `<key>.glb` — the
+  element's default model, credited but never skipped by the preload — which is how an
+  element that shipped no model of its own (the RPG) gets one.
+
+- `/pathdebug?scenario=maze|breakwall|door|funnel|crawl` — top-down page where a
+  scripted zombie solves pathfinding challenges against the real server AI (path
+  overlays, trails, run stats, JSON recording). Use it to diagnose/tune zombie
+  pathfinding; the funnel scenario is the doorframe-jam regression course.
+
+  `maze` is one sealed 48x18 m compound of three chained sections (`COURSE` in
+  `shared/worldgen.js`, fixed seed): a recursive-backtracker maze (`carveMaze`),
+  a broad hall with staggered baffles, and a rotunda of concentric ring
+  corridors with opposed gaps, goal at its centre. Everything is on a 3 m pitch
+  (2.3 m of free floor between 0.7 m wall lines). If you grow it, watch the A*
+  expansions the page reports: the first search of a run floods most of the
+  compound (~1900 of the 3000-node budget today), and a budget trip sends the
+  greedy retry chewing walls instead of solving them.
+
+  Course walls are placed `wall` structures flagged `post`, which renders them at
+  the 0.7 m square they actually block instead of the stock 2 m panel — the panel
+  overhangs its own collider far enough to roof the corridors over from above.
+  The page frames its camera on the course bounds reported in the telemetry, and
+  deliberately does not fill the viewport: this is a perspective camera, so 2.2 m
+  walls lean over the floor beside them the closer it flies. The page also runs
+  the voxel mesher in cutaway mode (`WorldView.setRoofless`), which drops the roof
+  slab of every building so the camera sees into the funnel/crawl interiors;
+  walls stay opaque (unlike the game's build view, which fades all wood).
+
+- **Organized horde** (`/llmzombie`) — each wave, three LLM-backed zombie leaders get a
+  *limited* recon brief on the fortress (per-side door state, how many barricades the
+  players put on each side, a defender headcount — no positions, no health) and
+  independently write one plan each. Every zombie then asks a second, smaller model which
+  plan to follow, so the wave splits into up to three factions attacking different sides.
+  Survivors read the plans on the right and the zombies' lobby chat on the left (`L`
+  toggles both).
+
+  The chat keeps going through the fight: `_scanChatter` picks **one** zombie every
+  `CHATTER_EVERY` seconds and has it react to whatever the simulation says it is actually
+  doing — `breaching`, `door`, `inside`, `close`, `hurt`, `alone` (see `SITUATIONS`), each
+  said at most once per zombie and `CHATTER_PER_ZOMBIE` times in total. It scans on the
+  beat rather than queueing events, because a queued "I am chewing" arrives after the
+  zombie is already inside, and because a wave hitting the walls gives twenty zombies
+  something to say in the same second. Chatter is free-form (nothing to parse), so
+  `parseChatter` only rejects non-shouts and `stripName` removes the self-introduction
+  models insist on ("Huskjaw gnaw wall" under a chat line already labelled *Huskjaw*) —
+  which applies to the vote lines too.
+
+  The model only ever picks from enums — `side` (north/south/east/west) × `tactic` ×
+  `move` — and its free text is flavour. Tactics: `door` rush the doorway, `breach` chew a
+  standing hole, `tunnel` gnaw a crawl-height gap (two wall rows instead of three),
+  `dig` excavate a corridor UNDER the wall, `swarm` mass out of reach then charge.
+  Movement doctrine (`straight`/`zigzag`/`circle`/`spread`) is picked by the leader and may
+  be overridden by an individual zombie in its vote; it rewrites only the aim point handed
+  to `moveToward` (see `server/moveStyle.js`) — never the pathfinder's goal, or a swinging
+  target would repath every tick and starve the shared `pathBudget`.
+  Leaders are also shown `LAST WAVES`, a few waves of outcomes in words. A refusal, a `<think>` ramble, an
+  invented side or a dead endpoint all fall back to three canned plans, so the wave never
+  stalls on the model. `server/hordePlans.js` holds the prompts + parsers (pure, tested),
+  `server/HordeBrain.js` the per-room controller. **No LLM call is ever awaited in a
+  tick** — answers land in controller state whenever they arrive.
+
+  A plan reaches a zombie as `z.order = { x, z, hold, chew?, through? }`, consumed at the
+  top of `tickZombie`. `chaseMove` only reads `target.x/target.z`, so an order doubles as
+  a pseudo-target and inherits A*, wall-chewing and crawling. Three escape hatches keep it
+  safe: prey within `ORDER_BREAK` always wins, arrival releases the order (a `hold` order
+  stages instead, until its faction is released), and it expires after `ORDER_TIMEOUT`.
+  Tunables live in `HORDE_LLM` (`shared/constants.js`).
+
+  **What a way in costs.** A* prices every blocked cell in seconds of gnawing —
+  `chewSeconds(hp) = ceil(hp / ZOMBIE.BLOCK_DAMAGE) * ZOMBIE.ATTACK_COOLDOWN` (`path.js`) —
+  so walking round and eating through compete on one scale. Today a door is **13 s**
+  (150 hp) and a wall is **27 s** (3 body-span voxels of 100 hp wood), i.e. **breaching is
+  2x slower than the door**, and left to itself A* always picks the door. A breach order
+  overrides that comparison, so `breach` is a deliberate tax paid for arriving where the
+  barricades are not. `reconText` states the ratio (derived from the constants, never
+  hardcoded) because without it the leaders fall back on a trope prior — they picked
+  `breach` twelve times out of twelve, once while asserting the wall was faster. Even
+  told the truth they still favour it, so when all three leaders land on the same tactic
+  `dedupePlans` pushes one or two onto a DIFFERENT one — chosen at random (seeded per
+  wave), not the fastest, because the horde should be varied rather than optimal.
+  If breach should be a real option rather than a tax, the dial is wood `durability`
+  (`shared/blocks.js`) or `ZOMBIE.BLOCK_DAMAGE` — not the prompt. Measured single-attacker
+  times against the stock fortress: door ~23 s, swarm ~32 s, tunnel ~69 s, dig ~62 s,
+  breach ~98 s (a group is much faster — they widen a breach between them).
+
+  **A firing port is not a discount.** The fortress windows sit at a 1 m sill, which is
+  INSIDE the rows a body needs (`WIN_SILL_K` < `BODY_K`) — the sill has to be below eye
+  height or a defender sees nothing but sky through a 0.5 m thick wall (report 1rtal).
+  So a window column really is two chewable voxels rather than three, and left alone A*
+  routes the whole horde through the windows of any wall whose door is more than a few
+  metres off. `cellEval` therefore charges the rows the port leaves clear at full wall
+  price, so a window costs what the wall costs — the fiction lifts the moment nothing in
+  the body rows still stands, and the horde walks its own breach for free. Two couplings
+  to remember if that sill ever moves again: a standing zombie's bite ray leaves the mouth
+  at chest height, so `zombieChew` has to work DOWN the body span or the wall under a
+  window is unbiteable; and at a 0.5 m sill one 9 s voxel would beat the 13 s door outright,
+  which no pricing fiction should paper over.
+
+  **Three voxel-geometry traps, all of which cost real debugging time:**
+  - *An opening means a BODY fits, not a column.* One cleared 0.5 m column is narrower
+    than the 0.7 m body, so a lone breacher opened a slot and jammed in the mouth of it
+    forever. `wallOpenings` and the order's open-test both use `bodyOpenAt`; the brain
+    walks the stand-off spot along the wall so the gap widens until a body passes.
+    **A\* has to agree**, or none of that matters: an open-but-too-narrow slot priced as
+    a free cell undercuts the 13 s door, and the stock chase abandons the doorway to jam
+    in a hole nothing fits through and bite the air behind it (reports crari, s2dgp).
+    `cellEval` therefore gates every WALKABLE cell of a building's wall line
+    (`perimeterColumn`) on a body fit sampled across the cell — centre and both edges,
+    ALONG the wall, so the seam lane of a 1 m window band counts and a nudge to the far
+    side of the wall does not. Cells with something left to chew are exempt, or no
+    breach could ever start.
+  - *Never put an order on a voxel boundary.* A stand-off at z=5.0 leaves the zombie
+    settling at 4.98 — biting the neighbouring column while the brain watches the intended
+    one, so it never sees progress and gives up. `_orderFor` snaps to the column centre.
+  - *Reaching the hole is not getting through it.* An order carrying a `through` point is
+    not complete until the zombie is past it; releasing at the threshold strands a body
+    half a column off centre, and the stock chase has no notion of shuffling sideways.
+
+  **Do they obey?** `/battle` answers it: the real `HordeBrain` against an AI squad with a
+  commander of its own (`server/SurvivorBrain.js`, prompts in `commandPlans.js`), in the
+  fortress's ground plan with one storey and no roof on screen. `server/obedience.js`
+  judges every zombie from outside (in on the ordered side and in the ordered way, fell
+  while obeying, or why not; `endOrder` in `Zombie.js` names the reason). The same thing
+  headless, no model needed: `node scripts/battle.mjs 24 --squad 4 --zombies 18 --verbose`.
+  Run it before and after touching orders: it went from 49% to 100% over these, all easy
+  to bring back:
+  - *Prey only counts when it can be walked to* (`preyInReach`). Defenders stand two steps
+    behind the wall being gnawed; by distance alone that cancelled every other order. And
+    it only interrupts: once the prey is gone the order goes on.
+  - *The wall column is at `half - V/2`.* `half - 0.5` is a voxel boundary that rounds into
+    the room behind on the north and west side, where a breach then never got wider.
+  - *In a crowd nobody stands squarely on the stand-off spot*, so whoever is close bites
+    (`gnaw`), and waiting in line does not run the order's clock.
+  - *Door orders carry `through` as well*, or they end on arrival and the zombie walks to
+    whichever opening is cheapest by then.
+  - *A swarm's wait counts from its first arrival*, not from the start of the wave.
+  They are not meant to obey blindly: each draws `z.obey` between `OBEY_MIN` and 1, the
+  chance to stick to the plan when it sees a human near (`tempted`); giving in lasts
+  `TEMPT_FOR`. The score keeps that apart (`own will`) from mistakes (`lost`), and mistakes
+  are the number to watch. `--obey 1` switches the will off.
+
+  The room pauses after five rounds and is torn down when the last viewer leaves: every
+  round costs model calls.
+
+  **Digging is special-cased on purpose.** Horizontal collision (`buildingBlockedAt`) is a
+  2D test against a building's wall rows measured from the BUILDING's floor, not the
+  entity's height — it cannot tell a tunnel running under a wall from the wall itself. So
+  an underground digger steps its position directly instead of going through `moveToward`.
+  That is only safe because of the invariant it is paired with: **carve, then move** — the
+  only cells it enters are ones it just hollowed out, and `groundEntity` shoves anything
+  that strays into solid ground back to the surface. `buriedAt` tests the voxel at the
+  feet, which in a real cavity is the hole, so the unbury rule (report 7t495) never fires.
+  The tunnel is genuine persistent voxels: it renders for free, later waves reuse it, and
+  a crouched player can crawl through it.
+
+- **Powered lighting** — three buildables beyond the hand-planted torch: a `lamp`
+  (hangs from a ceiling), a `floodlight` (mast + aimed beam) and the `generator`
+  that feeds them. A lamp/floodlight is lit exactly when a generator stands
+  within `POWER.RADIUS` of it (2D distance, walls ignored — it is a cable, not a
+  sightline), so chewing the generator down puts every light it fed out. Two
+  deliberate choices behind that:
+  - **Power is never networked.** Both sides already know where every structure
+    is, so each derives the answer with the same pure `isPowered`
+    (`shared/power.js`) and they cannot disagree. Nothing about power lives in
+    the world snapshot.
+  - **A ceiling fixture is a geometry test, not a building test.** `ceiling: true`
+    on the build recipe makes `handlePlace` ride the structure up to
+    `ceilingY(vctx, x, z)` — the underside of the first solid voxel over the
+    floor — and refuse the placement where that is open sky. So a dug-out cave
+    roof or an upper-storey slab holds a lamp just as well as a house roof does,
+    and the placed record carries its own `y` (nothing else does; everything
+    else stands on `groundY`). The client ghost mirrors the same test.
+
+  Lights render through the same FIXED-SIZE POOLS as the torches, for the reason
+  in `client/render/world.js`: torches and lamps share the point pool, floodlights
+  get a spot pool of their own, and each pool is only created once something of
+  that kind actually exists. **Only the nearest `POINT_LIGHT_POOL` emitters are
+  really lit** — the rest still glow (emissive) but cast no light, which is the
+  price of never changing the scene's light count. Growing either pool costs
+  every material in the scene a shader recompile, so treat the numbers as a
+  budget, not a default.
+
+- **Torches on walls** — looking at a wall within reach hangs the torch there (`_torchSpot`):
+  the record has `wall`, its own `y`, `rot` facing out and `on`, the voxel that holds it; when
+  that breaks it drops as an item. Raised beds (`garden`) block a 3 m square but are lower
+  than a step, so they have their own test, `bedAt`, beside the body spans.
+
+- **Crouch (`C`)** — `PLAYER.CROUCH_*`, sent as a level on the existing INPUT message.
+  `_moveHoriz` lowers **both** ends of the collision span (the feet too, not just the
+  head) — that is what actually admits a crouched player to a 2-voxel gap. Step-up stays
+  available while crouched or you could never climb a tunnel ramp, and standing back up is
+  refused while something is overhead, mirroring `setCrawl` for zombies. Known gap:
+  `player.glb` ships no crawl clip, so a crouched player still renders as walking in third
+  person; first-person camera height is correct.
+
+  **A waypoint alone cannot express `breach`** — this was shipped broken once and caught
+  in play-testing ("every leader said eat the walls, then they all used the door"). The
+  order was a point *outside* the wall, so arriving fulfilled it, and the released zombie
+  fell back to the stock chase, which pathfinds to the cheapest opening: the door. A
+  breach order therefore also carries `chew` (the wall column to bite) and `through` (clear
+  air on the far side); on arrival the zombie holds and gnaws until LOS to `through` opens,
+  ~30-40 s for a wood wall at 12 dmg/bite. Two things that must stay true: arrival for a
+  chew order is measured against its STAND-OFF SPOT (`CHEW_STANCE`), because zombieChew
+  casts its ray from the zombie and a bite from off to one side misses entirely (at the
+  old 3 m `ORDER_RADIUS` every bite
+  hits air), and a successful bite refreshes `orderUntil` while three straight misses drop
+  the order, so nothing can pin a zombie to an indestructible target. The regression test
+  asserts the zombie ends up inside with **no door damaged at all**.
+
+- `/llm` — dev tab for the above: ollama base URL (ollama.com or a local daemon), API key,
+  the two model names, thinking level, temperature and plan lead time, saved to
+  `data/llmConfig.json` in the persisted volume. **The token is write-only from the
+  browser** — GET returns a masked config and a save with a blank key field keeps the
+  stored one; `OLLAMA_API_KEY` is used when nothing is stored. The page doubles as a
+  prompt workbench: "Load models" lists what the endpoint really serves, and the two test
+  buttons run the real prompt and show the raw output beside what the parser made of it.
+
+  **Two things the live models taught us, both easy to trip over again:**
+  - *Reasoning models ignore `think: false`* and draw their trace from the same
+    `num_predict` budget as the answer — `gpt-oss:20b` spent all 48 tokens thinking and
+    returned empty content, which looked like a successful call with a blank answer and
+    silently degraded every plan to the canned fallback. `llm.js` now reports that case
+    (`done_reason: 'length'` + empty content) as an explicit error and the leader retries
+    with a doubled budget. Set **thinking: low** for `gpt-oss`/`deepseek`/`glm`; leave it
+    **off** for `gemma4:31b`, the default: it answers in half a second with it off.
+  - *Cloud models get retired.* Then every call fails with HTTP 410 and all three leaders
+    say "offline" (report lefcg). `llm.js` follows the successor named in that error until
+    the next restart; `/llm-config/log` shows it. Choose a new default by running the real
+    prompts through a few of the models "Load models" lists.
+  - *Never put raw numbers in the recon brief.* An early version said `door shut (hp 150)`
+    and the model dutifully wrote "Flesh chews hp 150 door" onto the players' screen.
+    `reconText` reports condition in words (solid/cracked/splintered) instead.
+
+  Model tags move — the account's real list comes from "Load models", not from the
+  defaults in `EMPTY_CONFIG`.
 
 - Dev: `npm run dev` (vite on :5173, proxies /ws) + `node server/index.js` (:8080)
 - Test: `npm test`
@@ -16,7 +399,9 @@ asset viewer `debug.html`, bug tracker `bugs.html` — every page must be listed
 
 ## Bug reports — MANDATORY workflow when fixing a reported bug
 
-Players submit bug reports in-game (🐞 button). Each report is a JSON file in the
+Players submit bug reports with the 🐞 button, which `client/ui/bugreport.js` mounts on
+every page (game, horde, and the dev pages via `ui/devbar.js`); the report records which
+`page` it came from. Each report is a JSON file in the
 persisted `data/` volume: `data/reports/open/<id>.json`, moved to `data/reports/solved/`
 when fixed. They are shown publicly at `/zombiesim/bugs` (states: submitted/solved), where
 the sidepanel displays the report **and how Claude fixed it** (the `fix` field).
@@ -28,6 +413,11 @@ run it in the container (verify the container name with `docker ps` on first use
 ssh root@192.168.2.22 "docker exec zombiesim-zombiesim-1 node scripts/reports.mjs list"
 ssh root@192.168.2.22 "docker exec zombiesim-zombiesim-1 node scripts/reports.mjs show <id>"
 ```
+
+A report may carry **follow-up comments** (`comments[]`, added on /bugs or with
+`reports.mjs comment <id> '…'`, flagged as `💬n` in `list`). They are extra instructions
+from the operator about how to fix that bug — **always read them with `show` before
+fixing, and treat them as part of the report.**
 
 **Whenever you fix a bug that came from a report, you MUST mark it solved and record how
 you fixed it** — this description is shown to players on the /bugs page:

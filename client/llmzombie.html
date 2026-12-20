@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Horde</title>
+    <link rel="stylesheet" href="./ui/styles.css" />
+  </head>
+  <body data-mode="horde">
+    <canvas id="game"></canvas>
+
+    <!-- Startup loading overlay (preloads all models/textures before gameplay) -->
+    <div id="loading">
+      <div class="login-box">
+        <h2>ZombieSim — Horde</h2>
+        <p id="loading-text">Loading assets…</p>
+        <div class="loading-bar"><div id="loading-fill" class="loading-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Login overlay (pick a persistent username) -->
+    <div id="login">
+      <div class="login-box">
+        <h2>ZombieSim — Horde</h2>
+        <p>Survive endless waves of zombies. Defend the fortress on the hill!</p>
+        <input id="login-name" type="text" maxlength="20" placeholder="Username" autocomplete="off" />
+        <button id="login-go">Enter</button>
+        <div id="login-err"></div>
+      </div>
+    </div>
+
+    <!-- Blue overlay while the camera is underwater -->
+    <div id="watertint" class="hidden"></div>
+
+    <!-- All overlay UI lives in this wrapper so the "UI scale" setting can zoom
+         it as one unit (canvas, login and watertint stay fullscreen). -->
+    <div id="uiroot">
+
+    <!-- Crosshair -->
+    <div id="crosshair">+</div>
+
+    <!-- Debug perf stats -->
+    <div id="stats"></div>
+
+    <!-- Wave status (horde mode) -->
+    <div id="waveinfo" class="hidden"></div>
+    <div id="wavebanner" class="hidden"></div>
+
+    <!-- Organized horde: the three leaders' attack plans (right) and the
+         zombies' lobby chat (left). Read-only overlays — see ui/hordellm.js -->
+    <div id="planpanel" class="hidden"></div>
+    <div id="zchat" class="hidden"></div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div id="healthbar"><div id="healthfill"></div><span id="healthtext"></span></div>
+      <div id="ammo">—</div>
+    </div>
+
+    <!-- Death/downed banner: the local body is gone, all input is locked out -->
+    <div id="downed" class="hidden"></div>
+
+    <!-- Contextual interaction prompt -->
+    <div id="prompt" class="hidden"></div>
+
+    <!-- Build-mode banner -->
+    <div id="modebanner" class="hidden">BUILD MODE — aerial view</div>
+
+    <!-- Toast notifications -->
+    <div id="toasts"></div>
+
+    <!-- Inventory panel: private player items + shared global stash -->
+    <div id="inventory" class="hidden">
+      <div class="panel-col">
+        <h3>Your Inventory <small>(private)</small></h3>
+        <div id="player-grid" class="grid"></div>
+      </div>
+      <div class="panel-col">
+        <h3>Global Inventory <small>(shared)</small></h3>
+        <div id="global-grid" class="grid"></div>
+      </div>
+      <div class="panel-hint">Drag between grids, down onto your tool belt, or onto the world to drop • [I] to close</div>
+    </div>
+
+    <!-- Build / craft menu -->
+    <div id="buildmenu" class="hidden">
+      <h3>Build &amp; Craft</h3>
+      <div class="bm-tabs">
+        <button data-tab="build" class="active">Structures</button>
+        <button data-tab="craft">Crafting</button>
+      </div>
+      <input id="bm-search" type="text" placeholder="Search…" autocomplete="off" />
+      <div id="bm-list"></div>
+      <div class="panel-hint">[B] toggle • click an item to select, click ground to place</div>
+    </div>
+
+    <!-- Belt quickbar -->
+    <div id="quickbar"></div>
+
+    <!-- Tower garrison popup (build mode) -->
+    <div id="towerpopup" class="hidden">
+      <h3>Watchtower</h3>
+      <div id="tp-info"></div>
+      <div class="tp-buttons">
+        <button id="tp-assign">Assign survivor</button>
+        <button id="tp-remove">Remove</button>
+        <button id="tp-close">Close</button>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <button id="settingsbtn" title="Settings">⚙ Settings</button>
+    <div id="settingsmodal" class="hidden">
+      <h3>Settings</h3>
+      <label class="set-row">
+        <span>Draw distance</span>
+        <input type="range" id="set-drawdist" min="40" max="120" step="8" value="80" />
+        <span id="set-drawdist-val" class="set-val">80 m</span>
+      </label>
+      <p class="set-hint">Lower it if the game runs slowly; higher shows more of the world.</p>
+      <label class="set-row">
+        <span>Shadows</span>
+        <select id="set-shadows">
+          <option value="full">Full</option>
+          <option value="low">Low</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label class="set-row">
+        <span>Resolution</span>
+        <select id="set-pixelratio">
+          <option value="1">Performance (1x)</option>
+          <option value="1.5">Balanced (1.5x)</option>
+          <option value="0">Native</option>
+        </select>
+      </label>
+      <p class="set-hint">Shadows and resolution are the biggest performance levers.</p>
+      <label class="set-row">
+        <span>UI scale</span>
+        <input type="range" id="set-uiscale" min="70" max="150" step="10" value="100" />
+        <span id="set-uiscale-val" class="set-val">100%</span>
+      </label>
+      <!-- CC-BY models require visible attribution; this is the public route to it -->
+      <p class="set-hint"><a id="credits-link" href="./credits.html" target="_blank" rel="noopener">Model credits &amp; licences</a></p>
+      <div class="set-buttons"><button id="settingsclose">Close</button></div>
+    </div>
+
+    <!-- Bug report button + modal are injected by ui/bugreport.js -->
+
+    <!-- Help -->
+    <div id="help">
+      WASD move • Mouse look • <b>LMB</b> attack • <b>R</b> reload • <b>E</b> interact •
+      <b>I</b> inventory • <b>M</b> map • <b>B</b> build • <b>C</b> crouch • <b>F</b> flashlight • <b>V</b> view • <b>L</b> plans • <b>1-8</b> belt • <b>Enter</b> chat
+    </div>
+
+    </div><!-- /uiroot -->
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

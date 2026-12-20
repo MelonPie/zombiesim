@@ -39,15 +39,29 @@ const SEA = { x: -75, z: -39, r: 16, floor: -4.5, rim: 7.5 };
 // Undisturbed ground height at world (x,z). Two octaves of value noise →
 // rolling hills. The voxel layer quantizes this to cells (surfaceVyTerrain);
 // destruction lives in the global destroyed-voxel set, not here.
-export function terrainHeight(x, z, seed = 1337) {
+// `mod` (optional, from a layout's `terrain` field) adjusts the field per map:
+//   { hill: {x,z,r,h,flat?} } raises a smoothstep dome (arena center hill);
+//     `flat` keeps the top at full height within that radius, so a building
+//     footprint on the summit sits level with the ground at its walls,
+//   { sea: false }      removes the sea basin. Omitted mod = base terrain.
+export function terrainHeight(x, z, seed = 1337, mod) {
   const s = TERRAIN.SCALE;
   const n =
     0.65 * valueNoise(x / s, z / s, seed) +
     0.35 * valueNoise(x / (s * 0.45) + 11.7, z / (s * 0.45) - 4.3, seed ^ 0x5bd1e995);
   let h = (n - 0.5) * TERRAIN.AMP;
-  const dx = x - SEA.x, dz = z - SEA.z;
-  const d2 = dx * dx + dz * dz;
-  const r2 = SEA.r * SEA.r;
-  if (d2 < r2) h = Math.min(h, SEA.floor + SEA.rim * (d2 / r2));
+  if (mod?.sea !== false) {
+    const dx = x - SEA.x, dz = z - SEA.z;
+    const d2 = dx * dx + dz * dz;
+    const r2 = SEA.r * SEA.r;
+    if (d2 < r2) h = Math.min(h, SEA.floor + SEA.rim * (d2 / r2));
+  }
+  if (mod?.hill) {
+    const hill = mod.hill;
+    const d = Math.hypot(x - hill.x, z - hill.z);
+    const flat = hill.flat || 0;
+    const t = Math.max(0, Math.min(1, 1 - (d - flat) / (hill.r - flat)));
+    h = Math.max(h, hill.h * smooth(t));
+  }
   return h;
 }

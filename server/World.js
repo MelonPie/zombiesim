@@ -1,20 +1,35 @@
 // Authoritative world: holds all state and advances the simulation each tick.
 
 import {
+  structHalf, WALL_TORCH, RISE,
   PLAYER,
   ZOMBIE,
   PROJECTILE,
+  HEADSHOT,
   STRUCTURES,
   WEAPONS,
   WORLD,
+  DOOR,
+  LADDER,
+  CROP,
+  MEDKIT,
+  GRENADE,
+  DAYCYCLE,
 } from '../shared/constants.js';
-import { generateWorld, pointInBuilding } from '../shared/worldgen.js';
+import {
+  generateWorld,
+  pointInBuilding,
+  courseWallStructures,
+  buildingLadderStructures,
+} from '../shared/worldgen.js';
 import {
   V,
   BEDROCK_VY,
   vkey,
   parseVkey,
   cellOf,
+  BODY_K,
+  CRAWL_BODY_K,
   groundSupportY,
   makeVoxContext,
   buildingAtCell,
@@ -25,40 +40,64 @@ import {
   surfaceY,
   supportY,
   columnBlocked,
+  ceilingY,
   raycastVoxel,
   forEachVoxelInSphere,
 } from '../shared/voxel.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { durabilityOf } from '../shared/blocks.js';
-import { EXPLOSION, WATER } from '../shared/constants.js';
+import { EXPLOSION, WATER, POWER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
-import { ITEMS, getItem, LOOT_TABLES } from '../shared/items.js';
+import { ITEMS, getItem, LOOT_TABLES, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
-import { dist, dist2, applyDamage, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
-import { populateZombies, tickZombie } from './Zombie.js';
+import { dist, dist2, applyDamage, pushFrom, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
+import { spawnZombie, populateZombies, tickZombie } from './Zombie.js';
 import {
-  tickHuman,
   maybeSpawnWanderer,
   equippedWeaponId,
   ammoCount,
   consumeAmmo,
   addToBelt,
   makeHuman,
+  usesMag,
+  magRounds,
+  beginReload,
+  tickReload,
 } from './Survivor.js';
 import { updateSafety, tickMigration } from './safety.js';
+import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
+import * as crew from './crew.js';
+import { startSearch, takeFromContainer, tickSearches, closeContainer, leaveContainers, containerState } from './search.js';
 
 let projSeq = 0;
+const GET_UP = 1.2; // s the client needs to get a body back on its feet
 let structSeq = 0;
 let dropSeq = 0;
 
 // Approx world-height of placed structures (for projectile/standing collision).
-const STRUCT_HEIGHT = { wall: 2.2, gate: 2.4, tower: 3.0, bench: 1.0, garden: 0.3, torch: 1.2 };
-// Structure types you can walk through (not collidable).
-const WALKABLE_STRUCT = new Set(['garden', 'torch']);
+const STRUCT_HEIGHT = {
+  wall: 2.2, gate: 2.4, tower: 3.0, bench: 1.0, garden: 0.46, torch: 1.2, ladder: 3.5,
+  floodlight: POWER.FLOOD_HEIGHT, generator: 1.2,
+};
+// Structure types you can walk through (not collidable). A lamp is up on the
+// ceiling: its cell is free floor.
+const WALKABLE_STRUCT = new Set(['torch', 'ladder', 'lamp']);
+// Does a placed structure stand in the way? An open gate does not.
+const blocks = (s) => !WALKABLE_STRUCT.has(s.type) && !(s.type === 'gate' && s.open);
+// Placed structures a melee swing knocks loose again: type -> item dropped.
+const RECLAIMABLE_STRUCT = { torch: 'torch' };
 
 export class World {
-  constructor(seed = WORLD.SEED_DEFAULT) {
-    const layout = generateWorld(seed);
+  // opts (all default to the classic open world):
+  //   layout    — pregenerated layout (e.g. generateHordeWorld(seed))
+  //   wanderers — false: no wandering-survivor spawns
+  //   migration — false: zombies never migrate between buildings
+  //   water     — false: dry world (no fluid sim)
+  //   populate  — false: no boot-time building zombies (a wave controller spawns)
+  constructor(seed = WORLD.SEED_DEFAULT, opts = {}) {
+    this.opts = opts;
+    const layout = opts.layout || generateWorld(seed);
+    this.layout = layout;
     this.seed = layout.seed;
     this.cities = layout.cities;
     this.buildings = layout.buildings;
@@ -67,26 +106,41 @@ export class World {
     this.zombies = new Map();
     this.structures = new Map();
     this.projectiles = new Map();
+    // searching containers (search.js documents these)
+    this.searches = new Map();
+    this.openContainers = new Map();
+    this.containerItems = new Map();
+    this.containerUpdates = new Map();
+    // players talking to survivors (crew.js documents these)
+    this.crewViewers = new Map();
+    this.crewUpdates = new Map();
+    this.risers = []; // the fallen, until they get up as zombies
     this.droppedItems = new Map(); // id -> { id, itemId, qty, x, y, z }
     this.events = [];
     this.time = 0;
     this.dirty = true;
 
+    // Epoch ms of the cycle's midnight, picked so the world opens at
+    // DAYCYCLE.START (morning). Clients derive their lighting phase from it
+    // (WELCOME), so a fresh run never starts at 3am; a persisted world keeps
+    // its own clock (see snapshot/applySnapshot).
+    this.dayOrigin = Date.now() - DAYCYCLE.START * DAYCYCLE.LENGTH * 1000;
+
     // global voxel state: destroyed (broken) cells + sparse HP for damaged ones.
     // vctx holds `destroyed` BY REFERENCE — always mutate the Set in place.
     this.destroyed = new Set();
     this.voxHealth = new Map(); // vkey -> remaining hp
-    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed });
+    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, terrain: layout.terrain });
 
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).
-    this.water = initWater(this.vctx, seed); // vkey -> fill 1..WATER.MAX
+    this.water = opts.water === false ? new Map() : initWater(this.vctx, seed); // vkey -> fill 1..WATER.MAX
     this.waterActive = new Set(this.water.keys());
     this.waterChanges = new Map(); // delta buffer drained by the net layer
     this._waterTick = 0;
 
     // solid, destructible trees (deterministic) + a spatial bucket index
-    this.trees = generateTrees(seed, this.buildings);
+    this.trees = layout.trees === false ? [] : generateTrees(seed, this.buildings);
     this.destroyedTrees = new Set();
     this.treeBuckets = new Map();
     for (const t of this.trees) {
@@ -94,9 +148,26 @@ export class World {
       (this.treeBuckets.get(k) || this.treeBuckets.set(k, []).get(k)).push(t);
     }
 
+    // Real doors in every generated doorway gap (+ standalone course doors).
+    // Main world spawns them OPEN — idle/migrating AI moves without A* and
+    // would be trapped behind closed doors. Horde/pathdebug start sealed:
+    // breaking in is the point there.
+    this.doors = new Map(); // id -> { id, buildingId, axis, side, x, y, z, open, hp, broken }
+    this._spawnDoors(!layout.mode);
+
+    // pathdebug course walls + the ladders of multi-storey buildings
+    for (const s of courseWallStructures(layout.course)) this.structures.set(s.id, s);
+    for (const s of buildingLadderStructures(this.buildings)) this.structures.set(s.id, s);
+    // pre-authored course holes (crawl scenario): carved into `destroyed`
+    for (const k of layout.course?.holes || []) this.destroyed.add(k);
+
     // Spawn zombies everywhere; one building per city kept guaranteed-safe for spawn-in.
     const safeIds = new Set(this.cities.map((c) => c.buildings[0]?.id).filter(Boolean));
-    populateZombies(this, seed, safeIds);
+    if (opts.populate === false) {
+      for (const id of safeIds) this.buildings[id].safety = 'safe';
+    } else {
+      populateZombies(this, seed, safeIds);
+    }
     this.safeSpawnBuildings = [...safeIds];
   }
 
@@ -156,6 +227,8 @@ export class World {
       yaw: +(h.yaw || 0).toFixed(2), pitch: +(h.pitch || 0).toFixed(2),
       grounded: !!h.grounded, hp: Math.round(h.hp),
       equipped: equippedWeaponId(h) || 'fists',
+      mag: h.mags?.[equippedWeaponId(h)] ?? null,
+      reloading: !!h.reload,
       buildingId: b ? b.id : null,
       lastAction: h.lastAction || null,
     };
@@ -171,11 +244,11 @@ export class World {
   }
 
   // ---- helpers ----
-  factionAndControlled() {
+  // Everyone zombies hunt: players, crew and strangers alike.
+  prey() {
     const out = [];
     for (const h of this.humans.values()) {
-      if (h.dead) continue;
-      if (h.controller || h.faction) out.push(h);
+      if (!h.dead && !h.spectator) out.push(h); // debug-page observers are invisible to zombies
     }
     return out;
   }
@@ -242,7 +315,7 @@ export class World {
     // visual kind for the client: arrow | bullet | rocket | grenade
     const kind = weapon.explosive ? (weapon.ammo === 'grenade' ? 'grenade' : 'rocket')
       : (weapon.ammo === 'arrow' ? 'arrow' : 'bullet');
-    this.projectiles.set(id, {
+    const p = {
       id,
       kind,
       x: ox, y: oy, z: oz,
@@ -255,7 +328,15 @@ export class World {
       ownerId: owner.id,
       life: PROJECTILE.LIFETIME,
       grounded: false,
-    });
+    };
+    if (kind === 'grenade') {
+      // the fuse — not the impact — decides when this one goes off; keep `life`
+      // clear of it so the despawn timer can never beat the detonation
+      p.fuse = GRENADE.FUSE;
+      p.life = GRENADE.FUSE + 1;
+    }
+    this.projectiles.set(id, p);
+    return p;
   }
 
   // ---- main tick ----
@@ -265,19 +346,27 @@ export class World {
     // handlers (between ticks) and the simulation, and are cleared by the
     // network layer after each STATE broadcast (see index.js).
 
-    maybeSpawnWanderer(this);
+    if (this.opts.wanderers !== false) maybeSpawnWanderer(this);
 
-    const targets = this.factionAndControlled();
+    // fresh A* budget each tick (stuck zombies compete for a few searches;
+    // the rest retry next tick — natural staggering, see path.js)
+    this.pathBudget = 3;
+    this.humanPathBudget = 1; // survivors plan their own routes (humanNav.js)
+
+    const targets = this.prey();
 
     // zombies (AI moves in 2D, then snap to the surface beneath them)
     for (const z of this.zombies.values()) { tickZombie(this, z, dt, targets); this.groundEntity(z); }
 
+    this._tickRisers();
+
     // humans: player-controlled bodies run the 3D controller; AI snaps to ground.
-    const spawnProj = (owner, weapon) => this.spawnProjectile(owner, weapon);
     for (const h of this.humans.values()) {
       if (h.controller) this.applyControlledInput(h, dt);
-      else { tickHuman(this, h, dt, spawnProj); this.groundEntity(h); }
+      else { tickHuman(this, h, dt); this.groundEntity(h); }
       if (h.attackCd > 0 && h.controller) h.attackCd -= dt;
+      // a finished reload moved rounds belt -> magazine: resend the belt
+      if (tickReload(h, dt)) this.pushBeltUpdate(h);
     }
 
     // keep entities from overlapping (soft separation)
@@ -289,12 +378,16 @@ export class World {
     // projectiles
     this.tickProjectiles(dt);
 
+    // containers being searched / loot windows
+    this.tickSearches(dt);
+    crew.tickCrew(this);
+
     // structures (towers fire, gardens produce)
     this.tickStructures(dt);
 
     // safety + migration
     const safetyChanged = updateSafety(this, dt);
-    tickMigration(this, dt);
+    if (this.opts.migration !== false) tickMigration(this, dt);
     if (safetyChanged.length) this.dirty = true;
 
     // health regen for humans standing in a safe building
@@ -310,7 +403,10 @@ export class World {
     for (const [id, z] of this.zombies) {
       if (z.dead || z.hp <= 0) {
         this.zombies.delete(id);
-        this.events.push({ kind: 'zombieDie', x: +z.x.toFixed(2), y: +(z.y || 0).toFixed(2), z: +z.z.toFixed(2) });
+        // the id lets the client turn that zombie's own rig into the corpse, `push`
+        // which way it falls (client/render/entities.js)
+        this.events.push({ kind: 'zombieDie', id, x: +z.x.toFixed(2), y: +(z.y || 0).toFixed(2), z: +z.z.toFixed(2), push: z.push });
+        this._dropZombieLoot(z);
         // no dirty flag: zombies live in the per-tick STATE broadcast, not in
         // netWorld — flagging here re-sent the full structural world per kill
       }
@@ -327,9 +423,34 @@ export class World {
           if (t && t.garrison === h.id) t.garrison = null;
           h.stationedStructure = null;
         }
-        this.events.push({ kind: 'humanDie', x: +h.x.toFixed(2), y: +(h.y || 0).toFixed(2), z: +h.z.toFixed(2), faction: !!h.faction, controlled: !!h.controller });
+        this.events.push({ kind: 'humanDie', id: h.id, x: +h.x.toFixed(2), y: +(h.y || 0).toFixed(2), z: +h.z.toFixed(2), faction: !!h.faction, controlled: !!h.controller, push: h.push });
         this.deadHumans.push(h);
+        this._willRise(h);
       }
+    }
+  }
+
+  // Nobody stays dead. The test rooms are left out: their scenes count bodies.
+  _willRise(h) {
+    if (h.spectator || ['survivors', 'pathdebug'].includes(this.layout.mode)) return;
+    const look = h.controller ? ['player', h.username || h.name] : ['survivor', h.id]; // as drawn while alive
+    this.risers.push({
+      at: this.time + RISE.MIN + Math.random() * (RISE.MAX - RISE.MIN),
+      x: h.x, y: h.y, z: h.z, yaw: h.yaw || 0, name: h.username || h.name, from: [...look, h.id],
+    });
+  }
+
+  _tickRisers() {
+    if (!this.risers.length) return;
+    const due = this.risers.filter((r) => r.at <= this.time);
+    if (!due.length) return;
+    this.risers = this.risers.filter((r) => r.at > this.time);
+    for (const r of due) {
+      const z = spawnZombie(this, null, r.x, r.z);
+      Object.assign(z, { y: r.y, yaw: r.yaw, from: r.from, was: r.name, risingUntil: this.time + RISE.UP });
+      // in the arenas everything hunts; out in the world it is after whoever comes near
+      z.relentless = ['horde', 'battle'].includes(this.layout.mode);
+      this.groundEntity(z);
     }
   }
 
@@ -339,14 +460,19 @@ export class World {
     const sx = px - p.x, sy = py - p.y, sz = pz - p.z;
     const dist = Math.hypot(sx, sy, sz);
     const steps = Math.max(1, Math.ceil(dist / (0.5 * 0.5))); // sub-voxel marching
+    const targets = this.weaponTargets();
+    const foe = p.foe && this.humans.get(p.foe); // a player some survivor defends itself against
+    if (foe && !foe.dead && foe.hp > 0) targets.push(foe);
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       const x = p.x + sx * t, y = p.y + sy * t, z = p.z + sz * t;
       // hit a zombie or NPC survivor (never the firer / other players)
-      for (const e of this.weaponTargets()) {
+      for (const e of targets) {
         if (e.id === p.ownerId) continue;
-        if (dist2(x, z, e.x, e.z) < 0.5 * 0.5 && y < (e.y ?? surfaceY(this.vctx, e.x, e.z)) + 2.0) {
-          return { x, y, z, victim: e };
+        // crawling zombies have a low profile — shots passing overhead miss
+        const feet = e.y ?? surfaceY(this.vctx, e.x, e.z);
+        if (dist2(x, z, e.x, e.z) < 0.5 * 0.5 && y < feet + (e.crawl ? ZOMBIE.CRAWL_HEIGHT : 2.0)) {
+          return { x, y, z, victim: e, head: !e.crawl && y >= feet + HEADSHOT.MIN_Y };
         }
       }
       // wall / structure / tree / ground (terrain voxels are solid cells now)
@@ -355,8 +481,64 @@ export class World {
     return null;
   }
 
+  // A live grenade bounces instead of detonating. The contact normal is
+  // recovered by stepping back to the last free point on this tick's path and
+  // probing one grenade-width ahead on each axis of travel: the axes that come
+  // back solid are the ones that flip.
+  _bounceGrenade(p, impact) {
+    if (impact.victim) {
+      // a body is soft and it must not come to rest on one: hold the grenade
+      // where it was and shove it off the shoulder so it lands beside them
+      let dx = p.x - impact.victim.x, dz = p.z - impact.victim.z;
+      let d = Math.hypot(dx, dz);
+      // dead centre on the skull — back it the way it came, or any way at all
+      if (d < 0.05) { dx = -p.vx; dz = -p.vz; d = Math.hypot(dx, dz); }
+      if (d < 0.05) { dx = 1; dz = 0; d = 1; }
+      p.vx = (dx / d) * 2; p.vz = (dz / d) * 2;
+      p.vy = Math.abs(p.vy) * GRENADE.BOUNCE;
+      return;
+    }
+
+    const speed = Math.hypot(p.vx, p.vy, p.vz) || 1;
+    const ux = p.vx / speed, uy = p.vy / speed, uz = p.vz / speed;
+    let fx = impact.x, fy = impact.y, fz = impact.z;
+    for (let i = 0; i < 5 && this.solidPointAt(fx, fy, fz); i++) {
+      fx -= ux * 0.15; fy -= uy * 0.15; fz -= uz * 0.15;
+    }
+    p.x = fx; p.y = fy; p.z = fz;
+
+    const probe = 0.3;
+    const hx = ux !== 0 && this.solidPointAt(fx + Math.sign(ux) * probe, fy, fz);
+    const hy = uy !== 0 && this.solidPointAt(fx, fy + Math.sign(uy) * probe, fz);
+    const hz = uz !== 0 && this.solidPointAt(fx, fy, fz + Math.sign(uz) * probe);
+    if (!hx && !hy && !hz) {
+      // hit something the axis probes cannot see (a thin corner): just rebound
+      p.vx *= -GRENADE.BOUNCE; p.vy *= -GRENADE.BOUNCE; p.vz *= -GRENADE.BOUNCE;
+    } else {
+      if (hx) p.vx *= -GRENADE.BOUNCE;
+      if (hy) p.vy *= -GRENADE.BOUNCE;
+      if (hz) p.vz *= -GRENADE.BOUNCE;
+      // scrub the slide when it came down on a floor — it does not roll far
+      if (hy && p.vy > 0) { p.vx *= GRENADE.FRICTION; p.vz *= GRENADE.FRICTION; }
+    }
+    // slow and with ground under it: let it settle and lie there ticking
+    if (Math.hypot(p.vx, p.vy, p.vz) < GRENADE.REST_SPEED
+      && this.solidPointAt(p.x, p.y - 0.3, p.z)) {
+      p.vx = p.vy = p.vz = 0;
+      p.grounded = true;
+    }
+  }
+
   tickProjectiles(dt) {
     for (const [id, p] of this.projectiles) {
+      if (p.fuse != null) {
+        p.fuse -= dt;
+        if (p.fuse <= 0) {
+          this.explode(p.x, p.y, p.z, p.ownerId);
+          this.projectiles.delete(id);
+          continue;
+        }
+      }
       if (p.grounded) {
         p.life -= dt;
         if (p.life <= 0) this.projectiles.delete(id);
@@ -371,15 +553,33 @@ export class World {
 
       const impact = this._projectileImpact(p, nx, ny, nz);
 
+      if (p.fuse != null) {
+        // fused: bounce off the hit, otherwise keep arcing
+        p.vy = nvy;
+        if (impact) this._bounceGrenade(p, impact);
+        else { p.x = nx; p.y = ny; p.z = nz; }
+        continue;
+      }
+
       if (p.explosive) {
         if (impact) {
-          this.explode(impact.x, impact.y, impact.z);
+          this.explode(impact.x, impact.y, impact.z, p.ownerId);
           this.projectiles.delete(id);
           continue;
         }
       } else if (impact) {
-        if (impact.victim) { applyDamage(impact.victim, p.damage); impact.victim.lastDamage = this.time; }
-        this.events.push({ kind: 'arrowHit', x: impact.x, y: impact.y, z: impact.z });
+        if (impact.victim) {
+          const v = impact.victim;
+          applyDamage(v, p.damage * (impact.head ? HEADSHOT.MULT : 1),
+            pushFrom(p.vx, p.vz, p.damage, impact.y - (v.y ?? 0)));
+          provoke(this, v, p.ownerId);
+          impact.victim.lastDamage = this.time;
+        }
+        this.events.push({
+          kind: 'arrowHit', x: impact.x, y: impact.y, z: impact.z,
+          head: !!impact.head, by: p.ownerId,
+          ...(impact.victim ? { hit: 1, ...(impact.victim.hp <= 0 ? { kill: 1 } : {}) } : {}), // marker on the crosshair
+        });
         if (!impact.victim) {
           // chip the building block it hit (small block damage; terrain doesn't chip)
           if (p.blockDamage > 0) {
@@ -420,7 +620,7 @@ export class World {
           !z.dead && z.hp > 0 &&
           !this.losBlocked(s.x, groundSupportY(this.vctx, s.x, s.z) + 2.8, s.z, z.x, (z.y ?? 0) + 1.2, z.z));
         if (target && s.cooldown <= 0) {
-          applyDamage(target, def.damage);
+          applyDamage(target, def.damage, pushFrom(target.x - s.x, target.z - s.z, def.damage));
           // a manned tower (garrisoned survivor) fires twice as fast
           s.cooldown = s.garrison ? def.cooldown * 0.5 : def.cooldown;
           this.events.push({ kind: 'towerFire', from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } });
@@ -436,6 +636,14 @@ export class World {
           s.timer = 0;
           this.addMaterial('food', def.foodPerTick);
           this.events.push({ kind: 'gardenProduce', x: s.x, z: s.z });
+        }
+        // strawberries ripen on the same plot; the stage is what the client
+        // renders, so only a stage change is worth a structural broadcast
+        if (safe && (s.crop || 0) < CROP.STAGES - 1) {
+          s.growth = (s.growth || 0) + dt * (s.garrison ? 2 : 1);
+          const stage = Math.min(CROP.STAGES - 1,
+            Math.floor(s.growth / (CROP.GROW_TIME / (CROP.STAGES - 1))));
+          if (stage !== (s.crop || 0)) { s.crop = stage; this.dirty = true; }
         }
       }
     }
@@ -474,14 +682,166 @@ export class World {
     return null;
   }
 
+  // ---- doors ----
+  // One door entity per doorway gap: building doors from the voxel descriptor
+  // (b.vox.doors carries the wall + cell span), standalone doors from a
+  // pathdebug course. Positions are layout-deterministic — only open/hp/broken
+  // is mutable state (and all that snapshots persist).
+  _spawnDoors(open) {
+    for (const b of Object.values(this.buildings)) {
+      const v = b.vox;
+      (v.doors || []).forEach((d, i) => {
+        const wallCell = d.axis === 'z'
+          ? (d.side > 0 ? v.gz0 + v.nz - 1 : v.gz0)
+          : (d.side > 0 ? v.gx0 + v.nx - 1 : v.gx0);
+        const along = ((d.c0 + d.c1) / 2 + 0.5) * V; // doorway center
+        const across = (wallCell + 0.5) * V;
+        this.doors.set(`door:${b.id}:${i}`, {
+          id: `door:${b.id}:${i}`,
+          buildingId: b.id,
+          axis: d.axis,
+          side: d.side,
+          x: d.axis === 'z' ? along : across,
+          z: d.axis === 'z' ? across : along,
+          y: (v.baseVy + 1) * V, // gap starts above the floor slab
+          open,
+          hp: DOOR.HP,
+          broken: false,
+        });
+      });
+    }
+    (this.layout.course?.doors || []).forEach((d, i) => {
+      this.doors.set(`door:pd:${i}`, {
+        id: `door:pd:${i}`,
+        buildingId: null,
+        axis: d.axis,
+        side: 1,
+        x: d.x,
+        z: d.z,
+        y: groundSupportY(this.vctx, d.x, d.z),
+        open: false,
+        hp: DOOR.HP,
+        broken: false,
+      });
+    });
+    // doorway rects (any door state — the frame geometry persists) inflated by
+    // the body radius, for doorway-aware crowd separation
+    this._doorways = [...this.doors.values()].map((d) => ({
+      x: d.x, z: d.z, axis: d.axis,
+      hx: (d.axis === 'z' ? DOOR.HALF_ALONG : DOOR.HALF_ACROSS) + 0.35,
+      hz: (d.axis === 'z' ? DOOR.HALF_ACROSS : DOOR.HALF_ALONG) + 0.35,
+    }));
+  }
+
+  _doorwayAt(x, z) {
+    for (const dw of this._doorways) {
+      if (Math.abs(x - dw.x) <= dw.hx && Math.abs(z - dw.z) <= dw.hz) return dw;
+    }
+    return null;
+  }
+
+  doorAABB(d) {
+    return d.axis === 'z'
+      ? { hx: DOOR.HALF_ALONG, hz: DOOR.HALF_ACROSS }
+      : { hx: DOOR.HALF_ACROSS, hz: DOOR.HALF_ALONG };
+  }
+
+  // Closed, unbroken door overlapping (x,z), else null. Door counts are tiny
+  // (a handful per map) so a linear scan matches the structure loops.
+  doorBlockingAt(x, z) {
+    for (const d of this.doors.values()) {
+      if (d.open || d.broken) continue;
+      const { hx, hz } = this.doorAABB(d);
+      if (Math.abs(x - d.x) <= hx && Math.abs(z - d.z) <= hz) return d;
+    }
+    return null;
+  }
+
+  // Any live body standing in the door frame (blocks closing onto someone).
+  _entityInDoorway(d) {
+    const { hx, hz } = this.doorAABB(d);
+    const inFrame = (e) => !e.dead && e.hp > 0 &&
+      Math.abs(e.x - d.x) <= hx + PLAYER.RADIUS && Math.abs(e.z - d.z) <= hz + PLAYER.RADIUS;
+    for (const z of this.zombies.values()) if (inFrame(z)) return true;
+    for (const h of this.humans.values()) if (inFrame(h)) return true;
+    return false;
+  }
+
+  // Swing a placed gate open or shut. False while someone stands in it.
+  toggleGate(s) {
+    if (s.open) {
+      for (const m of [this.humans, this.zombies]) {
+        for (const e of m.values()) if (!e.dead && Math.abs(e.x - s.x) < 0.7 && Math.abs(e.z - s.z) < 0.7) return false;
+      }
+    }
+    s.open = !s.open;
+    this.events.push({ kind: 'doorToggle', x: s.x, z: s.z, open: s.open });
+    this.dirty = true;
+    return true;
+  }
+
+  handleUseDoor(h, msg) {
+    if (h.dead) return;
+    const gate = this.structures.get(msg.doorId);
+    if (gate?.type === 'gate') {
+      if (dist2(h.x, h.z, gate.x, gate.z) > (PLAYER.INTERACT_RANGE * 1.5) ** 2) return;
+      if (!this.toggleGate(gate)) this.events.push({ kind: 'doorBlockedBy', target: h.id });
+      else h.lastAction = { kind: 'useDoor', result: gate.open ? 'opened' : 'closed' };
+      return;
+    }
+    const d = this.doors.get(msg.doorId);
+    if (!d || d.broken) return;
+    if (dist2(h.x, h.z, d.x, d.z) > (PLAYER.INTERACT_RANGE * 1.5) ** 2) return;
+    if (d.open && this._entityInDoorway(d)) {
+      this.events.push({ kind: 'doorBlockedBy', target: h.id });
+      return;
+    }
+    d.open = !d.open;
+    this.events.push({ kind: 'doorToggle', x: d.x, z: d.z, open: d.open });
+    h.lastAction = { kind: 'useDoor', result: d.open ? 'opened' : 'closed' };
+    this.dirty = true;
+  }
+
+  // Closed door crossing the segment a→b within the door's vertical span?
+  _doorLosBlocked(ax, ay, az, bx, by, bz) {
+    for (const d of this.doors.values()) {
+      if (d.open || d.broken) continue;
+      const { hx, hz } = this.doorAABB(d);
+      // 2D slab test against the door AABB
+      const dx = bx - ax, dz = bz - az;
+      let t0 = 0, t1 = 1;
+      for (const [o, dir, lo, hi] of [
+        [ax, dx, d.x - hx, d.x + hx],
+        [az, dz, d.z - hz, d.z + hz],
+      ]) {
+        if (Math.abs(dir) < 1e-9) {
+          if (o < lo || o > hi) { t0 = 2; break; }
+        } else {
+          let ta = (lo - o) / dir, tb = (hi - o) / dir;
+          if (ta > tb) [ta, tb] = [tb, ta];
+          t0 = Math.max(t0, ta);
+          t1 = Math.min(t1, tb);
+          if (t0 > t1) { t0 = 2; break; }
+        }
+      }
+      if (t0 > 1) continue;
+      const yAt = ay + (by - ay) * t0;
+      if (yAt >= d.y - 0.1 && yAt <= d.y + DOOR.HEIGHT) return true;
+    }
+    return false;
+  }
+
   // Authoritative collision test: true if (x,z) is blocked by a wall voxel, a
   // solid placed structure, or a tree. Door gaps and carved holes read as open.
-  isSolid(x, z) {
-    if (buildingBlockedAt(this.vctx, x, z)) return true;
+  // `crawl` lowers the wall-voxel body profile so crawlers pass low holes —
+  // doors, trees and structures block either way.
+  isSolid(x, z, crawl = false, ignoreDoors = false) {
+    if (!ignoreDoors && this.doorBlockingAt(x, z)) return true;
+    if (buildingBlockedAt(this.vctx, x, z, crawl ? CRAWL_BODY_K : BODY_K)) return true;
     if (this.treeAt(x, z)) return true;
     for (const s of this.structures.values()) {
-      if (WALKABLE_STRUCT.has(s.type)) continue; // walkable
-      const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
+      if (!blocks(s) || (ignoreDoors && s.type === 'gate')) continue; // walkable
+      const half = structHalf(s.type);
       if (Math.abs(x - s.x) <= half && Math.abs(z - s.z) <= half) return true;
     }
     return false;
@@ -492,14 +852,16 @@ export class World {
   solidPointAt(x, y, z) {
     const { gx, gy, gz } = cellOf(x, y, z);
     if (solidVoxel(this.vctx, gx, gy, gz)) return true;
+    const dr = this.doorBlockingAt(x, z);
+    if (dr && y >= dr.y && y <= dr.y + DOOR.HEIGHT) return true;
     const t = this.treeAt(x, z);
     if (t) {
       const base = surfaceY(this.vctx, t.x, t.z);
       if (y >= base && y <= base + TREE.HEIGHT * t.scale) return true;
     }
     for (const s of this.structures.values()) {
-      if (WALKABLE_STRUCT.has(s.type)) continue;
-      const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
+      if (!blocks(s)) continue;
+      const half = structHalf(s.type);
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
       const base = groundSupportY(this.vctx, s.x, s.z);
       const h = STRUCT_HEIGHT[s.type] || 2;
@@ -514,6 +876,17 @@ export class World {
     return supportY(this.vctx, x, z, maxY);
   }
 
+  // The raised bed covering (x,z), with the height of its rim. Lower than a step, so the
+  // body tests above step height never notice it (report 7siih).
+  bedAt(x, z) {
+    for (const s of this.structures.values()) {
+      const half = structHalf(s.type);
+      if (s.type !== 'garden' || Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
+      return { s, top: groundSupportY(this.vctx, s.x, s.z) + STRUCT_HEIGHT.garden };
+    }
+    return null;
+  }
+
   // World-Y top of the highest solid voxel at (x,z) (dig-aware ground level).
   surfaceY(x, z) {
     return surfaceY(this.vctx, x, z);
@@ -525,20 +898,25 @@ export class World {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     const d = Math.hypot(dx, dy, dz);
     if (d < 0.05) return false;
-    return !!raycastVoxel(this.vctx, ax, ay, az, dx, dy, dz, d);
+    if (raycastVoxel(this.vctx, ax, ay, az, dx, dy, dz, d)) return true;
+    // closed doors block sight/bites too (they're only 0.4 m thick — without
+    // this, zombies bite players straight through the panel)
+    return this._doorLosBlocked(ax, ay, az, bx, by, bz);
   }
 
   // Does a solid voxel/structure occupy the vertical body span [yFeet,yHead] at (x,z)?
   solidSpan(x, z, yFeet, yHead) {
     if (columnBlocked(this.vctx, x, z, yFeet, yHead)) return true;
+    const dr = this.doorBlockingAt(x, z);
+    if (dr && dr.y < yHead && dr.y + DOOR.HEIGHT > yFeet) return true;
     const t = this.treeAt(x, z);
     if (t) {
       const base = surfaceY(this.vctx, t.x, t.z);
       if (base < yHead && base + TREE.HEIGHT * t.scale > yFeet) return true;
     }
     for (const s of this.structures.values()) {
-      if (WALKABLE_STRUCT.has(s.type)) continue;
-      const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
+      if (!blocks(s)) continue;
+      const half = structHalf(s.type);
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
       const base = groundSupportY(this.vctx, s.x, s.z);
       const top = base + (STRUCT_HEIGHT[s.type] || 2);
@@ -561,32 +939,77 @@ export class World {
         let dx = b.x - a.x, dz = b.z - a.z;
         let d2 = dx * dx + dz * dz;
         if (d2 >= min2) continue;
+        // a floor between them: whoever walks below does not push those upstairs (report wqkvc)
+        const [low, high] = (a.y ?? 0) < (b.y ?? 0) ? [a, b] : [b, a];
+        if ((high.y ?? 0) - (low.y ?? 0) >= (low.crawl ? ZOMBIE.CRAWL_HEIGHT : PLAYER.HEIGHT)) continue;
         let d = Math.sqrt(d2) || 0.0001;
         if (d2 === 0) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; d = Math.hypot(dx, dz) || 1; }
         const push = (minDist - d) / 2;
         const nx = dx / d, nz = dz / d;
         // don't shove anyone into a wall: the whole body must fit at the pushed
-        // spot, so separation can't creep a body half-into a wall face
-        if (bodyOpenAt(this, a.x - nx * push, a.z - nz * push)) { a.x -= nx * push; a.z -= nz * push; }
-        if (bodyOpenAt(this, b.x + nx * push, b.z + nz * push)) { b.x += nx * push; b.z += nz * push; }
+        // spot, so separation can't creep a body half-into a wall face.
+        // Inside a doorway the shove is projected onto the passage axis and
+        // damped — cross-shoves are what wedge queued bodies into the frame
+        // (report xmlu2: "zombies still get stuck in doorframes").
+        const applyPush = (e, sx, sz) => {
+          const dw = this._doorwayAt(e.x, e.z);
+          let mag = push;
+          if (dw) {
+            if (dw.axis === 'z') sx = 0; else sz = 0;
+            mag *= 0.5;
+          }
+          if (bodyOpenAt(this, e.x + sx * mag, e.z + sz * mag, e.crawl)) {
+            e.x += sx * mag;
+            e.z += sz * mag;
+          }
+        };
+        applyPush(a, -nx, -nz);
+        applyPush(b, nx, nz);
       }
     }
   }
 
+  // Are this body's FEET inside a solid voxel, i.e. is it embedded in the
+  // ground rather than standing on it?
+  buriedAt(x, y, z) {
+    const { gx, gy, gz } = cellOf(x, y + 0.05, z);
+    return solidVoxel(this.vctx, gx, gy, gz);
+  }
+
   // Snap an AI/grounded entity onto the surface beneath it (no jumping/falling anim).
   groundEntity(e) {
+    const bed = this.bedAt(e.x, e.z); // placed on top of them, or an old save: step off
+    if (bed) {
+      const dx = e.x - bed.s.x, dz = e.z - bed.s.z;
+      if (Math.abs(dx) > Math.abs(dz)) e.x += Math.sign(dx) * 0.15; else e.z += (Math.sign(dz) || 1) * 0.15;
+    }
     // init at GROUND level (floor slab inside a building) — surfaceY would put
     // entities spawned on a footprint column onto the roof
     if (e.y === undefined) e.y = groundSupportY(this.vctx, e.x, e.z);
+    // unbury: a body that dropped into a hole deeper than the auto-step (a
+    // shot-out or blasted floor) ends up INSIDE the earth and can never climb
+    // out again — the step-up below only reaches voxel tops within STEP, and
+    // horizontal collision tests the wall rows above a building's floor slab,
+    // never the entity's own height, so it just keeps walking through the
+    // ground under the floor with its head poking out (report 7t495). Lift it
+    // back to its column's ground level (floor slab inside a building).
+    if (this.buriedAt(e.x, e.y, e.z)) {
+      const g = groundSupportY(this.vctx, e.x, e.z);
+      if (g > e.y) { e.y = g; return; }
+    }
     const y = this.supportHeight(e.x, e.z, e.y + PLAYER.STEP);
     // only step UP if the body fits there — otherwise an entity overlapping a
     // wall column would ladder up the wall one voxel per tick to the roof
-    if (y > e.y + 0.01 && this.solidSpan(e.x, e.z, y + 0.05, y + PLAYER.HEIGHT)) return;
+    // (crawlers only need clearance for their low profile, e.g. inside a hole)
+    const head = e.crawl ? ZOMBIE.CRAWL_HEIGHT : PLAYER.HEIGHT;
+    if (y > e.y + 0.01 && this.solidSpan(e.x, e.z, y + 0.05, y + head)) return;
     e.y = y;
   }
 
   // RPG blast: carve voxels (buildings + ground alike), AoE-damage entities.
-  explode(ex, ey, ez) {
+  // `by`: whoever fired it. Players are safe from each other's blasts, not from
+  // their own (report fx81z).
+  explode(ex, ey, ez, by = null) {
     const { RADIUS, CARVE_RADIUS, DAMAGE, STRUCT_DAMAGE, BLOCK_DAMAGE } = EXPLOSION;
     const core = CARVE_RADIUS * 0.62; // inner radius that is punched clean through
     forEachVoxelInSphere(this.vctx, ex, ey, ez, CARVE_RADIUS, ({ gx, gy, gz, dist: d }) => {
@@ -599,20 +1022,46 @@ export class World {
         this.damageVoxel(gx, gy, gz, BLOCK_DAMAGE * (1 - d / CARVE_RADIUS));
       }
     });
+    // Doors go before the wall they hang in (report 8uu1d). Measured to the nearest point
+    // of the leaf, height included: a blast upstairs spares the front door.
+    for (const d of this.doors.values()) {
+      if (d.broken) continue;
+      const { hx, hz } = this.doorAABB(d), off = (v, c, half) => Math.max(0, Math.abs(v - c) - half);
+      const far = Math.hypot(off(ex, d.x, hx), off(ey, d.y + DOOR.HEIGHT / 2, DOOR.HEIGHT / 2), off(ez, d.z, hz));
+      if (far > RADIUS) continue;
+      d.hp -= far <= CARVE_RADIUS ? d.hp : STRUCT_DAMAGE * (1 - far / RADIUS);
+      if (d.hp <= 0) { d.broken = true; this.events.push({ kind: 'doorBreak', x: d.x, z: d.z }); }
+      this.dirty = true;
+    }
     // fell trees within the blast
     for (const t of this.trees) {
       if (this.destroyedTrees.has(t.id)) continue;
       if (dist2(ex, ez, t.x, t.z) <= RADIUS * RADIUS) { this.destroyedTrees.add(t.id); this.dirty = true; }
     }
+    let hits = 0, kills = 0; // zombies, for the marker of whoever fired
+    // the whole body flies, up and away from the blast (no height: it hits all of it)
+    const thrown = (e, d) => {
+      const v = 3 + 6 * (1 - d / RADIUS), k = v / Math.max(0.5, dist(ex, ez, e.x, e.z));
+      return { x: +((e.x - ex) * k).toFixed(2), y: +(v * 0.6).toFixed(2), z: +((e.z - ez) * k).toFixed(2) };
+    };
     for (const z of this.zombies.values()) {
       if (z.dead) continue;
       const d = dist(ex, ez, z.x, z.z);
-      if (d <= RADIUS) applyDamage(z, DAMAGE * (1 - d / RADIUS));
+      if (d <= RADIUS) {
+        hits++;
+        if (applyDamage(z, DAMAGE * (1 - d / RADIUS), thrown(z, d))) kills++;
+      }
     }
     for (const h of this.humans.values()) {
-      if (h.dead || h.controller) continue; // NPC survivors take blast; players don't
-      const d = dist(ex, ez, h.x, h.z);
-      if (d <= RADIUS) { applyDamage(h, DAMAGE * (1 - d / RADIUS)); h.lastDamage = this.time; }
+      if (h.dead || h.spectator || (h.controller && h.id !== by)) continue;
+      // a player can be a storey above their own rocket, so for them height counts
+      const d = h.controller ? Math.hypot(h.x - ex, (h.y ?? 0) + 0.9 - ey, h.z - ez) : dist(ex, ez, h.x, h.z);
+      if (d > RADIUS) continue;
+      const push = thrown(h, d);
+      applyDamage(h, DAMAGE * (1 - d / RADIUS), push);
+      h.lastDamage = this.time;
+      if (d < RADIUS * 0.75) knockDown(this, h, push);
+      provoke(this, h, by);
     }
     for (const [id, s] of this.structures) {
       const d = dist(ex, ez, s.x, s.z);
@@ -625,7 +1074,7 @@ export class World {
         }
       }
     }
-    this.events.push({ kind: 'explosion', x: ex, y: ey, z: ez, radius: RADIUS });
+    this.events.push({ kind: 'explosion', x: ex, y: ey, z: ez, radius: RADIUS, ...(hits ? { by, hit: 1, ...(kills ? { kill: 1 } : {}) } : {}) });
   }
 
   // ---- intent handlers (called from index.js with the controlling human) ----
@@ -634,7 +1083,16 @@ export class World {
   handleInput(h, msg) {
     if (h.dead) return;
     h.input = msg.move ? { x: msg.move.x, z: msg.move.z } : { x: 0, z: 0 };
-    h.sprint = !!msg.sprint;
+    // Stance is a level, not an edge (inputs are re-sent every 50 ms). Standing
+    // back UP is refused while something is overhead — the same gate setCrawl
+    // applies to zombies, or the player pops up inside a lintel.
+    const wantCrouch = !!msg.crouch;
+    if (!wantCrouch && h.crouch && this.solidSpan(h.x, h.z, h.y + PLAYER.CROUCH_HEIGHT, h.y + PLAYER.HEIGHT)) {
+      h.crouch = true; // stuck low until it clears
+    } else {
+      h.crouch = wantCrouch;
+    }
+    h.sprint = !!msg.sprint && !h.crouch;
     if (msg.jump) h.jump = true; // consumed next tick
     if (typeof msg.yaw === 'number') h.yaw = msg.yaw;
     if (typeof msg.pitch === 'number') h.pitch = msg.pitch;
@@ -648,21 +1106,108 @@ export class World {
     const mv = h.input || { x: 0, z: 0 };
     const mlen = Math.hypot(mv.x, mv.z);
     if (mlen >= 0.01) {
-      const speed = PLAYER.MOVE_SPEED * (h.sprint ? PLAYER.SPRINT_MULT : 1) * dt;
+      // normal movement is a WALK; sprinting (Shift) is what outruns zombies
+      const speed = (h.crouch ? PLAYER.CROUCH_SPEED
+        : h.sprint ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * dt;
       const tx = h.x + (mv.x / mlen) * speed;
       const tz = h.z + (mv.z / mlen) * speed;
       this._moveHoriz(h, tx, h.z); // per-axis -> slide along walls
       this._moveHoriz(h, h.x, tz);
     }
+    // ladder: hanging on it replaces gravity entirely (jumping lets go)
+    const lad = h.jump ? null : this.ladderAt(h.x, h.z, h.y);
+    if (lad) { this._climbLadder(h, lad, dt); return; }
+    h.ladderIdle = 0; // off the rungs: the next grab starts with a fresh grip
     // jump
     if (h.jump && h.grounded) { h.vy = PLAYER.JUMP_SPEED; h.grounded = false; }
     h.jump = false;
     // gravity + vertical resolve
     h.vy = (h.vy || 0) - PROJECTILE.GRAVITY * dt;
     h.y += h.vy * dt;
-    const support = this.supportHeight(h.x, h.z, h.y + PLAYER.STEP);
+    // Step-up stays available while crouched: fitting through a low gap is
+    // decided by the horizontal span test in _moveHoriz, and a crouched player
+    // still has to climb the ramp of a dug tunnel to get out of it.
+    let support = this.supportHeight(h.x, h.z, h.y + PLAYER.STEP);
+    const bed = this.bedAt(h.x, h.z); // jumped onto it
+    if (bed && h.y >= bed.top - 0.35) support = Math.max(support, bed.top);
     if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; } // land / step-up
     else h.grounded = false;
+  }
+
+  // The ladder a body at (x,z,y) is hanging on, or null. A ladder is grabbed
+  // from any side within LADDER.REACH of its column, from the ground at its
+  // foot up to the top grip (LADDER.TOP_MARGIN below its head, which is level
+  // with the storey floor it serves).
+  ladderAt(x, z, y) {
+    for (const s of this.structures.values()) {
+      if (s.type !== 'ladder') continue;
+      if (dist2(x, z, s.x, s.z) > LADDER.REACH * LADDER.REACH) continue;
+      const base = groundSupportY(this.vctx, s.x, s.z);
+      const top = base + (s.h || STRUCT_HEIGHT.ladder) - LADDER.TOP_MARGIN;
+      if (y < base - 0.6 || y > top + 0.4) continue;
+      return { s, base, top };
+    }
+    return null;
+  }
+
+  // Vertical resolve while on a ladder: push the move stick INTO the rungs to
+  // climb, away to descend, sideways to hold, nothing to hang and then slide
+  // down. The climb stops under a ceiling (only the hatch column is open) and at
+  // the top grip, where stepping off sideways puts the body on the storey floor.
+  _climbLadder(h, lad, dt) {
+    const mv = h.input || { x: 0, z: 0 };
+    const mlen = Math.hypot(mv.x, mv.z);
+    // Which way is up is judged against the ladder's FACE — its rungs look along
+    // local +z, turned by the structure's rot — and NOT against the direction to
+    // its column (report ysgbe). Standing beside the ladder rather than square in
+    // front of it, walking at the rungs points almost sideways PAST the column,
+    // which scored below the threshold: the body hung there doing nothing while
+    // the player walked into the wall, and the ladder read as unclimbable.
+    const nx = Math.sin(lad.s.rot || 0), nz = Math.cos(lad.s.rot || 0);
+    // No input holds the rungs for GRIP_TIME before the slide starts. Sliding
+    // the instant the keys go quiet dumps anyone who pauses at the top back
+    // onto the ground floor, which is most of what "the ladder does not get me
+    // upstairs" felt like; letting go for longer still walks you down.
+    h.ladderIdle = mlen >= 0.01 ? 0 : (h.ladderIdle || 0) + dt;
+    let vy = h.ladderIdle > LADDER.GRIP_TIME ? -LADDER.SLIDE_SPEED : 0;
+    if (mlen >= 0.01) {
+      const into = -(mv.x * nx + mv.z * nz) / mlen; // pushing at the rungs
+      vy = into > 0.25 ? LADDER.CLIMB_SPEED : into < -0.25 ? -LADDER.CLIMB_SPEED : 0;
+      // Near the top, walking away means "step off onto the storey floor", not
+      // "climb down": hold the height while there is floor within a step ahead
+      // of the body, so the horizontal move carries it out of the hatch instead
+      // of sinking under the slab (which then blocks the way out entirely). The
+      // band is a whole STEP rather than the top grip alone because letting go
+      // for an instant up there starts the slide, and a player who then walks
+      // off would otherwise ride the rungs all the way back down.
+      if (vy < 0 && h.y >= lad.top - PLAYER.STEP) {
+        const ax = h.x + (mv.x / mlen) * PLAYER.RADIUS * 2;
+        const az = h.z + (mv.z / mlen) * PLAYER.RADIUS * 2;
+        if (this.supportHeight(ax, az, h.y + PLAYER.STEP) >= h.y - 0.05) vy = 0;
+      }
+    }
+    // Climbing UP hugs the column: the way up is the hatch the ladder stands in,
+    // barely wider than the body, so a climber holding on from one side would
+    // ram its head into the storey floor a step up and stall there. Only while
+    // rising — hugging on the way down would drag anyone standing next to the
+    // hatch into it, and at the top it would fight the step-off.
+    if (vy > 0) {
+      const dx = lad.s.x - h.x, dz = lad.s.z - h.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.02) {
+        const f = Math.min(1, (LADDER.HUG_SPEED * dt) / d);
+        this._moveHoriz(h, h.x + dx * f, h.z);
+        this._moveHoriz(h, h.x, h.z + dz * f);
+      }
+    }
+    let y = Math.min(h.y + vy * dt, lad.top);
+    // a body climbing outside the hatch would push its head through the storey
+    // floor — stop it just under whatever is above
+    if (y > h.y && this.solidSpan(h.x, h.z, y + 0.05, y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT))) y = h.y;
+    const support = this.supportHeight(h.x, h.z, y + PLAYER.STEP);
+    h.y = Math.max(y, support);
+    h.vy = 0;
+    h.grounded = true; // rungs count as footing: no fall animation, jump lets go
   }
 
   // Horizontal move allowed only if nothing solid blocks the body ABOVE step
@@ -671,12 +1216,18 @@ export class World {
   // not the center — otherwise the eye can touch a wall face and the camera's
   // near plane clips through it.
   _moveHoriz(h, tx, tz) {
-    const feet = h.y + PLAYER.STEP;
-    const head = h.y + PLAYER.HEIGHT;
+    // Crouching lowers BOTH ends of the span: the head so a low gap clears it,
+    // and the feet because a crouched body gets no auto step-up. Leaving feet
+    // at STEP would start the span above a 2-row hole and the player would
+    // still be blocked by the very gap they are trying to use.
+    const feet = h.y + (h.crouch ? 0.05 : PLAYER.STEP);
+    const head = h.y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
     const R = 0.3; // body radius kept clear of walls (> camera near-plane reach)
     const lx = tx + Math.sign(tx - h.x) * R;
     const lz = tz + Math.sign(tz - h.z) * R;
     if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
+    const bed = this.bedAt(lx, lz);
+    if (bed && h.y < bed.top - 0.05 && !this.bedAt(h.x, h.z)) return; // never trap someone already on it
     h.x = tx; h.z = tz;
   }
 
@@ -684,7 +1235,24 @@ export class World {
     if (h.dead || h.attackCd > 0) return;
     const wId = equippedWeaponId(h);
     const w = weaponFor(wId);
-    if (w.type === 'ranged') {
+    if (w.type === 'ranged' && usesMag(w)) {
+      if (h.reload) return; // hands busy: the round isn't seated yet
+      if (magRounds(h, wId, w) <= 0) {
+        // empty magazine: reload automatically if there is ammo left, else click
+        if (!this.startReload(h)) {
+          this.events.push({ kind: 'dryFire', target: h.id });
+          h.lastAction = { kind: 'ranged', weapon: wId, result: 'dryFire' };
+        }
+        return;
+      }
+      h.mags[wId] -= 1;
+      this.spawnProjectile(h, w, msg.origin, msg.dir);
+      h.attackCd = w.cooldown;
+      h.lastAction = { kind: 'ranged', weapon: wId, result: `fired ${w.ammo}` };
+      if (h.mags[wId] <= 0) this.startReload(h); // last round out -> chamber the next
+      this.pushBeltUpdate(h);
+    } else if (w.type === 'ranged') {
+      // magazine-less ranged (thrown grenade): straight off the belt
       if (ammoCount(h, w.ammo) <= 0) {
         this.events.push({ kind: 'dryFire', target: h.id });
         h.lastAction = { kind: 'ranged', weapon: wId, result: 'dryFire' };
@@ -696,22 +1264,36 @@ export class World {
       h.lastAction = { kind: 'ranged', weapon: wId, result: `fired ${w.ammo}` };
       this.pushBeltUpdate(h);
     } else {
-      // pickaxe (or any block-damaging tool): damage the aimed block / dig the ground
-      if (w.dig && msg.origin && msg.dir) {
-        const res = this._damageAimedBlock(msg.origin, msg.dir, w.digReach || 4, w.blockDamage || 0);
-        h.lastAction = { kind: 'dig', weapon: wId, result: res || 'miss' };
-        if (res) { h.attackCd = w.cooldown; return; }
-      }
       let target = meleeHit(h.x, h.z, h.yaw, w, this.weaponTargets());
       // walls block player melee too (no punching zombies through walls)
       if (target && this.losBlocked(
         h.x, (h.y ?? 0) + 1.4, h.z,
         target.x, (target.y ?? 0) + 1.2, target.z
       )) target = null;
+      // nothing to fight: a placed torch under the crosshair pops back out as a
+      // dropped item — checked before digging so you reclaim it instead of
+      // mining the ground behind it
+      if (!target && msg.origin && msg.dir) {
+        const st = this._structureRayHit(msg.origin, msg.dir, Math.max(w.digReach || 0, (w.range || 1.5) + 0.6));
+        if (st) {
+          this._reclaimStructure(st);
+          h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: `reclaimed ${st.type}` };
+          this.events.push({ kind: 'swing', target: h.id });
+          h.attackCd = w.cooldown;
+          return;
+        }
+      }
+      // pickaxe (or any block-damaging tool): damage the aimed block / dig the ground
+      if (w.dig && msg.origin && msg.dir) {
+        const res = this._damageAimedBlock(msg.origin, msg.dir, w.digReach || 4, w.blockDamage || 0);
+        h.lastAction = { kind: 'dig', weapon: wId, result: res || 'miss' };
+        if (res) { h.attackCd = w.cooldown; return; }
+      }
       if (target) {
-        applyDamage(target, w.damage);
+        applyDamage(target, w.damage, pushFrom(target.x - h.x, target.z - h.z, w.damage));
         target.lastDamage = this.time;
-        this.events.push({ kind: 'meleeHit', x: target.x, z: target.z });
+        provoke(this, target, h.id);
+        this.events.push({ kind: 'meleeHit', x: target.x, z: target.z, by: h.id, ...(target.hp <= 0 ? { kill: 1 } : {}) });
         h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: `hit ${target.id}` };
       } else if (w.blockDamage > 0 && msg.origin && msg.dir) {
         // no enemy in the swing: chip the building block you're aiming at (no
@@ -724,6 +1306,25 @@ export class World {
       this.events.push({ kind: 'swing', target: h.id });
       h.attackCd = w.cooldown;
     }
+  }
+
+  // Player pressed R.
+  handleReload(h) {
+    if (h.dead) return;
+    this.startReload(h);
+  }
+
+  // Kick off a reload of the equipped gun; the event carries the duration so
+  // the client can run its own reload animation/HUD for exactly that long.
+  // Returns false when there is nothing to reload.
+  startReload(h) {
+    const wId = equippedWeaponId(h);
+    const w = wId ? WEAPONS[wId] : null;
+    if (!w) return false;
+    const t = beginReload(h, wId, w);
+    if (!t) return false;
+    this.events.push({ kind: 'reload', target: h.id, weapon: wId, time: t });
+    return true;
   }
 
   // Apply damage to the voxel at a global cell. Returns 'damaged', 'broken', or
@@ -741,6 +1342,7 @@ export class World {
     if (cur <= 0) {
       this.destroyed.add(k);
       this.voxHealth.delete(k);
+      for (const s of this.structures.values()) if (s.on === k) this._reclaimStructure(s); // its torch falls
       activateAround(this, gx, gy, gz); // nearby water equalizes into the hole
       return 'broken';
     }
@@ -762,9 +1364,20 @@ export class World {
     // placed structures first — march the bite ray through their collision boxes
     for (let t = 0.2; t <= ZOMBIE.CHEW_RANGE; t += 0.15) {
       const x = z.x + dx * t, y = ay + dy * t, zz = z.z + dz * t;
+      const dr = this.doorBlockingAt(x, zz);
+      if (dr && y >= dr.y && y <= dr.y + DOOR.HEIGHT) {
+        dr.hp -= ZOMBIE.BLOCK_DAMAGE;
+        this.events.push({ kind: 'dig', x: dr.x, y: dr.y + 1, z: dr.z });
+        if (dr.hp <= 0) {
+          dr.broken = true;
+          this.events.push({ kind: 'doorBreak', x: dr.x, z: dr.z });
+        }
+        this.dirty = true;
+        return true;
+      }
       for (const [id, s] of this.structures) {
-        if (WALKABLE_STRUCT.has(s.type)) continue;
-        const half = (s.type === 'wall' || s.type === 'gate') ? 0.35 : 0.7;
+        if (!blocks(s)) continue;
+        const half = structHalf(s.type);
         if (Math.abs(x - s.x) > half || Math.abs(zz - s.z) > half) continue;
         const base = groundSupportY(this.vctx, s.x, s.z);
         if (y < base || y > base + (STRUCT_HEIGHT[s.type] || 2)) continue;
@@ -778,13 +1391,29 @@ export class World {
         return true;
       }
     }
-    const hit = raycastVoxel(this.vctx, z.x, ay, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
+    // The bite ray leaves the mouth at chest height, which is exactly where a
+    // firing port is: aimed at the wall UNDER a window it sails through the
+    // opening and finds nothing, so that column could never be chewed at all
+    // and a breach order sent to it dropped itself after three "misses". Where
+    // chest height is clear air, work DOWN the body span — a zombie that can
+    // reach through a hole still has the wall below it to eat.
+    let hit = raycastVoxel(this.vctx, z.x, ay, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
+    for (let k = z.crawl ? CRAWL_BODY_K : BODY_K; !hit && k >= 1; k--) {
+      hit = raycastVoxel(this.vctx, z.x, (z.y ?? 0) + (k - 0.5) * V, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
+    }
     if (!hit) return false;
-    // lowest intact voxel of the blocking column within the body span
+    // lowest intact voxel of the blocking column within the body span — a
+    // CRAWLING zombie only needs a low hole, so it stops after 2 rows instead
+    // of eating a full stand-height breach (and never gnaws the lintel above
+    // an already-open crawl hole)
     const feetGy = Math.floor(((z.y ?? 0) + 0.05) / V);
-    let gy = hit.gy;
-    for (let k = feetGy; k <= feetGy + 3; k++) {
+    let gy = null;
+    for (let k = feetGy; k <= feetGy + (z.crawl ? 1 : 3); k++) {
       if (solidVoxel(this.vctx, hit.gx, k, hit.gz)) { gy = k; break; }
+    }
+    if (gy === null) {
+      if (z.crawl) return false; // crawl-sized hole already open
+      gy = hit.gy;
     }
     const res = this.damageVoxel(hit.gx, gy, hit.gz, ZOMBIE.BLOCK_DAMAGE);
     if (!res) return false; // bedrock
@@ -804,6 +1433,42 @@ export class World {
       }
     }
     return null;
+  }
+
+  // First reclaimable placed structure (torch) along the aim ray, or null.
+  _structureRayHit(origin, dir, reach) {
+    const near = [];
+    for (const s of this.structures.values()) {
+      if (!RECLAIMABLE_STRUCT[s.type]) continue;
+      if (dist2(origin.x, origin.z, s.x, s.z) <= (reach + 1) ** 2) near.push(s);
+    }
+    if (!near.length) return null;
+    const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+    const ux = dir.x / len, uy = dir.y / len, uz = dir.z / len;
+    for (let t = 0; t <= reach; t += 0.15) {
+      const x = origin.x + ux * t, y = origin.y + uy * t, z = origin.z + uz * t;
+      for (const s of near) {
+        if (Math.abs(x - s.x) > 0.4 || Math.abs(z - s.z) > 0.4) continue;
+        const base = s.y ?? groundSupportY(this.vctx, s.x, s.z);
+        if (y < base || y > base + (STRUCT_HEIGHT[s.type] || 1)) continue;
+        return s;
+      }
+    }
+    return null;
+  }
+
+  // Knock a placed torch loose: the structure goes away and its item drops
+  // where it stood, ready to be picked up and planted again.
+  _reclaimStructure(s) {
+    this.structures.delete(s.id);
+    const itemId = RECLAIMABLE_STRUCT[s.type];
+    const y = (s.y !== undefined ? this.supportHeight(s.x, s.z, s.y) : groundSupportY(this.vctx, s.x, s.z)) + 0.3;
+    const id = `d${dropSeq++}`;
+    this.droppedItems.set(id, {
+      id, itemId, qty: 1, x: +s.x.toFixed(2), y: +y.toFixed(2), z: +s.z.toFixed(2),
+    });
+    this.events.push({ kind: 'drop', item: itemId, x: s.x, z: s.z });
+    this.dirty = true;
   }
 
   // Damage the first thing along the aim ray: a voxel (building block or earth)
@@ -837,23 +1502,20 @@ export class World {
     return `${hit.vkey}:${res}`;
   }
 
-  handleScavenge(h, msg) {
-    if (h.dead) return;
-    const b = this.buildings[msg.buildingId];
-    if (!b) return;
-    const c = b.containers.find((c) => c.id === msg.containerId);
-    if (!c || c.looted) return;
-    // range check against container world position
-    const cw = this._containerWorld(b, c);
-    if (dist2(h.x, h.z, cw.x, cw.z) > PLAYER.INTERACT_RANGE * PLAYER.INTERACT_RANGE * 1.5) return;
-    c.looted = true;
-    const loot = this._rollLoot(c.type);
-    // what you loot is YOURS — donate to the shared stash by dragging it over
-    for (const [id, qty] of loot) this.addPlayerMaterial(h, id, qty);
-    this.events.push({ kind: 'scavenge', containerId: c.id, loot, by: h.id });
-    this.dirty = true; // container looted state lives in netWorld
-    return { loot };
-  }
+  // ---- searching containers (see search.js) ----
+  handleSearch(h, msg) { startSearch(this, h, msg); }
+  handleSearchStop(h) { this.searches.delete(h.id); }
+  handleTake(h, msg) { takeFromContainer(this, h, msg); }
+  handleCloseContainer(h) { closeContainer(this, h.id); }
+  tickSearches(dt) { tickSearches(this, dt); }
+  leaveContainers(h) { leaveContainers(this, h); }
+  containerState(c) { return containerState(this, c); }
+
+  // ---- giving survivors orders and gear (see crew.js) ----
+  handleCrewTalk(h, msg) { crew.talk(this, h, msg); }
+  handleCrewOrder(h, msg) { crew.order(this, h, msg); }
+  handleCrewBag(h, msg) { crew.openBag(this, h, msg); }
+  leaveCrew(h) { crew.leaveCrew(this, h); }
 
   handleCraft(h, msg) {
     if (h.dead) return;
@@ -889,6 +1551,17 @@ export class World {
       this.events.push({ kind: 'placeBlocked', target: h.id });
       return;
     }
+    // A ceiling fixture rides up to the underside of whatever roofs the cell —
+    // open sky means there is nothing to screw it to.
+    let y;
+    if (recipe.ceiling) {
+      const cy = ceilingY(this.vctx, x, z);
+      if (cy === null) {
+        this.events.push({ kind: 'placeBlocked', target: h.id, reason: 'Needs a ceiling above it' });
+        return;
+      }
+      y = cy;
+    }
     const b = this.buildingAt(x, z); // may be null (outdoors)
     if (!this.canAffordCombined(h, recipe.cost)) {
       this.events.push({ kind: 'cantAfford', recipe: msg.recipeId, target: h.id });
@@ -905,9 +1578,29 @@ export class World {
       rot: msg.rot || 0,
       hp: def?.health || 100,
       buildingId: b ? b.id : null,
+      ...(y !== undefined ? { y } : {}),
     });
     this.events.push({ kind: 'place', structure: recipe.structure, x, z });
     this.dirty = true;
+  }
+
+  // Where a torch would hang if the player is looking at a wall within reach, or null.
+  // `on` is the voxel that holds it: when that goes, the torch drops (damageVoxel).
+  _torchSpot(h) {
+    const eye = (h.y ?? 0) + (h.crouch ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT), pitch = h.pitch || 0;
+    const d = { x: Math.sin(h.yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(h.yaw) * Math.cos(pitch) };
+    const hit = raycastVoxel(this.vctx, h.x, eye, h.z, d.x, d.y, d.z, WALL_TORCH.REACH);
+    if (!hit || hit.y < (h.y ?? 0) + WALL_TORCH.MIN_UP) return null; // the ground, or a ledge in it
+    const before = cellOf(hit.x - d.x * 0.01, hit.y - d.y * 0.01, hit.z - d.z * 0.01);
+    const nx = before.gx - hit.gx, nz = before.gz - hit.gz;
+    if (before.gy !== hit.gy || Math.abs(nx) + Math.abs(nz) !== 1) return null; // not the side of it
+    // nothing in between: a closed door, a placed wall
+    for (let t = 0.2; t < hit.dist; t += 0.15) if (this.isSolid(h.x + d.x * t, h.z + d.z * t) && this.solidPointAt(h.x + d.x * t, eye + d.y * t, h.z + d.z * t)) return null;
+    const x = nx ? (hit.gx + (nx > 0 ? 1 : 0)) * V + nx * WALL_TORCH.OUT : hit.x;
+    const z = nz ? (hit.gz + (nz > 0 ? 1 : 0)) * V + nz * WALL_TORCH.OUT : hit.z;
+    const y = hit.y - WALL_TORCH.GRIP;
+    for (const s of this.structures.values()) if (s.wall && Math.hypot(s.x - x, s.y - y, s.z - z) < 0.4) return null;
+    return { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), rot: Math.atan2(nx, nz), wall: true, on: hit.vkey };
   }
 
   // Plant the equipped torch on the ground just in front of the player (first-
@@ -916,6 +1609,18 @@ export class World {
     if (h.dead || h.attackCd > 0) return;
     const slot = h.belt[h.equipped];
     if (!slot || slot.id !== 'torch' || slot.qty <= 0) return;
+    const onWall = this._torchSpot(h);
+    if (onWall) {
+      consumeAmmo(h, 'torch', 1);
+      const id = `s${structSeq++}`;
+      const b = this.buildingAt(onWall.x, onWall.z);
+      this.structures.set(id, { id, type: 'torch', ...onWall, hp: STRUCTURES.torch.health, buildingId: b ? b.id : null });
+      this.events.push({ kind: 'place', structure: 'torch', x: onWall.x, z: onWall.z });
+      h.attackCd = 0.3;
+      this.dirty = true;
+      this.pushBeltUpdate(h);
+      return;
+    }
     // a point ~1.2 m ahead along the facing, snapped to a voxel-cell center
     const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
     const x = (Math.floor((h.x + fx * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
@@ -937,9 +1642,78 @@ export class World {
     this.pushBeltUpdate(h);
   }
 
+  // Pick the ripe strawberries off a garden plot (E). The plot goes back to
+  // bare soil and starts growing again.
+  handleHarvest(h, msg) {
+    if (h.dead) return;
+    const s = this.structures.get(msg.structureId);
+    if (!s || s.type !== 'garden') return;
+    if ((s.crop || 0) < CROP.STAGES - 1) return; // not ripe yet
+    if (dist2(h.x, h.z, s.x, s.z) > CROP.HARVEST_RANGE * CROP.HARVEST_RANGE) return;
+    const qty = CROP.YIELD_MIN + Math.floor(Math.random() * (CROP.YIELD_MAX - CROP.YIELD_MIN + 1));
+    const leftover = addToBelt(h, 'strawberry', qty, getItem('strawberry'));
+    if (leftover > 0) this.addPlayerMaterial(h, 'strawberry', leftover); // belt full -> your inventory
+    s.crop = 0;
+    s.growth = 0;
+    this.dirty = true;
+    this.pushBeltUpdate(h);
+    this.events.push({ kind: 'harvest', item: 'strawberry', qty, target: h.id, x: s.x, z: s.z });
+  }
+
+  // Use the equipped consumable (left-click, like planting the torch). A plain
+  // consumable (a berry) only ever heals its user; one flagged `assist` (the
+  // medkit) is applied to the hurt ally you are looking at, and falls back to
+  // your own wounds when nobody is in front of you.
+  handleConsume(h) {
+    if (h.dead || h.attackCd > 0) return;
+    const slot = h.belt[h.equipped];
+    if (!slot || slot.qty <= 0) return;
+    const def = getItem(slot.id);
+    if (!def || def.category !== 'consumable') return;
+    const target = (def.assist && this.healTarget(h)) || h;
+    if (target.hp >= target.maxHp) { this.events.push({ kind: 'eatFull', target: h.id }); return; }
+    consumeAmmo(h, slot.id, 1);
+    const healed = Math.min(def.heal || 0, target.maxHp - target.hp);
+    target.hp += healed;
+    h.attackCd = def.useTime || CROP.EAT_TIME;
+    this.pushBeltUpdate(h);
+    // `by` is the medic: the healed player sees "+X HP", the medic sees whom
+    // they patched up (the two are the same human for a berry).
+    this.events.push({
+      kind: 'eat', item: def.id, heal: Math.round(healed),
+      target: target.id, by: h.id, name: target.name,
+    });
+  }
+
+  // The ally an `assist` consumable would be applied to: the closest hurt
+  // faction survivor / player inside a forward cone (MEDKIT.RANGE / .CONE),
+  // never yourself and never a wandering stranger. Null when there is none.
+  healTarget(h) {
+    const fx = Math.sin(h.yaw);
+    const fz = Math.cos(h.yaw);
+    const cosHalf = Math.cos(MEDKIT.CONE);
+    let best = null;
+    let bestD = MEDKIT.RANGE * MEDKIT.RANGE;
+    for (const other of this.humans.values()) {
+      if (other === h || other.dead || other.spectator) continue;
+      if (!other.faction && !other.controller) continue;
+      if (other.hp <= 0 || other.hp >= other.maxHp) continue;
+      const dx = other.x - h.x;
+      const dz = other.z - h.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > bestD) continue;
+      const len = Math.sqrt(d2) || 1;
+      if ((dx / len) * fx + (dz / len) * fz < cosHalf) continue; // behind / off to the side
+      bestD = d2;
+      best = other;
+    }
+    return best;
+  }
+
   handleBeltMove(h, msg) {
     if (h.dead) return;
     const { from, to } = msg;
+    if (from?.zone === 'crew' || to?.zone === 'crew') { crew.moveGear(this, h, msg); return; }
     // zones: 'belt' (equip slots), 'player' (private map), 'global' (shared map).
     // Global changes need no dirty flag — index.js diff-broadcasts the global
     // inventory every tick; belt + player ride the targeted update below.
@@ -982,6 +1756,7 @@ export class World {
 
   handleEquip(h, msg) {
     if (h.dead) return;
+    h.reload = null; // switching weapons interrupts the reload
     if (msg.slot >= 0 && msg.slot < h.belt.length) {
       h.equipped = msg.slot;
     } else {
@@ -991,7 +1766,7 @@ export class World {
 
   handlePickupArrow(h, msg) {
     const p = this.projectiles.get(msg.projectileId);
-    if (!p || !p.grounded) return;
+    if (!p || !p.grounded || p.kind !== 'arrow') return; // a resting grenade is not loot
     if (dist2(h.x, h.z, p.x, p.z) > PROJECTILE.PICKUP_RANGE * PROJECTILE.PICKUP_RANGE) return;
     this.projectiles.delete(msg.projectileId);
     addToBelt(h, 'arrow', 1, getItem('arrow'));
@@ -1073,10 +1848,28 @@ export class World {
     return false;
   }
 
+  // Sometimes drop materials where a zombie died (pickup via E, same world-item
+  // flow as player drops). Capped so mass deaths can't flood the state broadcast.
+  _dropZombieLoot(z) {
+    if (Math.random() >= ZOMBIE.DROP_CHANCE) return;
+    if (this.droppedItems.size > 150) return;
+    const y = supportY(this.vctx, z.x, z.z, (z.y ?? 0) + PLAYER.STEP) + 0.3;
+    for (const [itemId, qty] of this._rollLootTable(ZOMBIE_DROPS, 1)) {
+      const id = `d${dropSeq++}`;
+      this.droppedItems.set(id, {
+        id, itemId, qty,
+        x: +z.x.toFixed(2), y: +y.toFixed(2), z: +z.z.toFixed(2),
+      });
+    }
+  }
+
   _rollLoot(type) {
-    const table = LOOT_TABLES[type] || LOOT_TABLES.crate;
+    return this._rollLootTable(LOOT_TABLES[type] || LOOT_TABLES.crate);
+  }
+
+  _rollLootTable(table, fixedRolls) {
     const total = table.reduce((s, e) => s + e[3], 0);
-    const rolls = 1 + Math.floor(Math.random() * 2);
+    const rolls = fixedRolls ?? 1 + Math.floor(Math.random() * 2);
     const out = [];
     for (let i = 0; i < rolls; i++) {
       let r = Math.random() * total;
@@ -1112,23 +1905,41 @@ export class World {
         tower: h.stationedStructure || null,
         weapon: equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
+        ...(h.crouch ? { crouch: 1 } : {}), // drives the client's crawl pose
+        // AI humans: what they are doing (wheel), calling for help, mid-swing
+        ...(h.controller ? {} : {
+          mind: h.mind || 'idle',
+          ...(h.order ? { order: h.order.type } : {}),
+          ...(h.callUntil > this.time ? { call: 1 } : {}),
+          ...(h.downUntil - GET_UP > this.time ? { down: 1 } : {}), // knocked over
+          ...(this.time - (h.struckAt ?? -9) < 0.45 && !h.shooting ? { hit: 1 } : {}),
+          ...(this.time - (h.struckAt ?? -9) < 1.6 && h.shooting ? { aim: 1 } : {}),
+        }),
       });
     }
     const zombies = [];
     for (const z of this.zombies.values()) {
-      zombies.push({ id: z.id, x: +z.x.toFixed(2), y: +(z.y || 0).toFixed(2), z: +z.z.toFixed(2), yaw: +(z.yaw || 0).toFixed(2), hp: Math.round(z.hp), state: z.state });
+      const zn = { id: z.id, x: +z.x.toFixed(2), y: +(z.y || 0).toFixed(2), z: +z.z.toFixed(2), yaw: +(z.yaw || 0).toFixed(2), hp: Math.round(z.hp), state: z.state };
+      if (z.crawl) zn.crawl = 1; // drives the client's crawl animation
+      if (z.from) zn.from = z.from; // [element, look key, whose body]: a fallen human
+      if (z.faction != null) zn.f = z.faction; // organized horde: which leader's plan it follows
+      zombies.push(zn);
     }
     const projectiles = [];
     for (const p of this.projectiles.values()) {
-      projectiles.push({
+      const pn = {
         id: p.id,
         kind: p.kind || 'arrow',
         x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2),
         vx: +p.vx.toFixed(2), vy: +p.vy.toFixed(2), vz: +p.vz.toFixed(2),
         grounded: p.grounded,
-      });
+      };
+      if (p.fuse != null) pn.fuse = +p.fuse.toFixed(2); // drives the blinking fuse light
+      projectiles.push(pn);
     }
-    return { players, zombies, projectiles, droppedItems: [...this.droppedItems.values()], events: this.events };
+    const state = { players, zombies, projectiles, droppedItems: [...this.droppedItems.values()], events: this.events };
+    if (this.waveInfo) state.wave = this.waveInfo; // horde mode only
+    return state;
   }
 
   // Structural snapshot (buildings safety/looted + structures + global voxels).
@@ -1148,24 +1959,50 @@ export class World {
     for (const b of Object.values(this.buildings)) {
       buildings[b.id] = {
         safety: b.safety,
-        containers: b.containers.map((c) => ({ id: c.id, looted: c.looted })),
+        containers: b.containers.map((c) => this.containerState(c)),
       };
     }
     const structures = [];
     for (const s of this.structures.values()) {
-      structures.push({ id: s.id, type: s.type, x: s.x, z: s.z, rot: s.rot, hp: s.hp, garrison: s.garrison || null });
+      // `post`/`h` are look-only flags the client mesh builder needs (pathdebug
+      // wall posts, ladder height) — they never change after placement.
+      structures.push({
+        id: s.id, type: s.type, x: s.x, z: s.z, rot: s.rot, hp: s.hp,
+        garrison: s.garrison || null,
+        ...(s.crop ? { crop: s.crop } : {}), // garden: strawberry growth stage
+        ...(s.open ? { open: true } : {}), // gate
+        ...(s.post ? { post: true } : {}),
+        ...(s.wall ? { wall: 1 } : {}), // torch
+        ...(s.h ? { h: s.h } : {}),
+        ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height
+      });
+    }
+    const doors = [];
+    for (const d of this.doors.values()) {
+      doors.push({
+        id: d.id, x: d.x, y: d.y, z: d.z, axis: d.axis, side: d.side,
+        open: d.open, broken: d.broken, hp: d.hp,
+      });
     }
     return {
       buildings,
       structures,
+      doors,
       destroyedTrees: [...this.destroyedTrees],
       vox: { destroyed: [...this.destroyed], health: this._voxHealthFracs() },
     };
   }
 
-  // Full layout (static) for the WELCOME message.
+  // Full layout (static) for the WELCOME message. The optional horde-arena
+  // fields (terrain mod, trees off) are undefined for the classic world.
   netLayout() {
-    return { seed: this.seed, cities: this.cities };
+    return {
+      seed: this.seed,
+      cities: this.cities,
+      terrain: this.layout.terrain,
+      trees: this.layout.trees,
+      mode: this.layout.mode,
+    };
   }
 
   // Full water state ([[vkey, fill]]) — WELCOME only; runtime sync is deltas.
@@ -1174,12 +2011,23 @@ export class World {
   }
 
   // ---- persistence ----
+  // Current time of day as a 0..1 phase (0 midnight, .25 sunrise, .5 noon).
+  // Sent on WELCOME rather than the raw origin so a client whose wall clock is
+  // off by minutes still lights the world the way everyone else sees it.
+  dayPhase() {
+    const p = ((Date.now() - this.dayOrigin) / 1000 / DAYCYCLE.LENGTH) % 1;
+    return p < 0 ? p + 1 : p;
+  }
+
   snapshot() {
     const buildings = {};
     for (const b of Object.values(this.buildings)) {
       buildings[b.id] = {
         safety: b.safety,
-        containers: b.containers.map((c) => ({ id: c.id, looted: c.looted })),
+        containers: b.containers.map((c) => ({
+          id: c.id, searched: !!c.searched,
+          ...(this.containerItems.get(c.id)?.length ? { items: this.containerItems.get(c.id) } : {}),
+        })),
       };
     }
     const survivors = [];
@@ -1189,11 +2037,13 @@ export class World {
         survivors.push({
           id: h.id, name: h.name, x: h.x, z: h.z, hp: h.hp, maxHp: h.maxHp,
           stationedBuilding: h.stationedBuilding, belt: h.belt, faction: true,
+          inventory: h.inventory, mags: h.mags, order: savedOrder(h),
         });
       }
     }
     return {
       seed: this.seed,
+      dayOrigin: this.dayOrigin,
       globalInventory: this.globalInventory,
       buildings,
       structures: [...this.structures.values()],
@@ -1202,11 +2052,13 @@ export class World {
       voxDestroyed: [...this.destroyed],
       voxHealth: [...this.voxHealth],
       water: [...this.water],
+      doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
     };
   }
 
   applySnapshot(snap) {
     if (!snap) return;
+    if (snap.dayOrigin) this.dayOrigin = snap.dayOrigin;
     this.globalInventory = snap.globalInventory || {};
     for (const [id, bs] of Object.entries(snap.buildings || {})) {
       const b = this.buildings[id];
@@ -1214,7 +2066,9 @@ export class World {
       b.safety = bs.safety;
       for (const cs of bs.containers || []) {
         const c = b.containers.find((c) => c.id === cs.id);
-        if (c) c.looted = cs.looted;
+        if (!c) continue;
+        c.searched = !!(cs.searched ?? cs.looted); // `looted`: saves from before loot windows
+        if (Array.isArray(cs.items)) this.containerItems.set(c.id, cs.items);
       }
     }
     // vctx references this.destroyed — refill in place, never replace the Set
@@ -1233,6 +2087,11 @@ export class World {
       if (!isNaN(n) && n >= structSeq) structSeq = n + 1;
     }
     this.destroyedTrees = new Set(snap.destroyedTrees || []);
+    // door positions are layout-deterministic — only patch the mutable state
+    for (const ds of snap.doors || []) {
+      const d = this.doors.get(ds.id);
+      if (d) { d.open = ds.open; d.hp = ds.hp; d.broken = ds.broken; }
+    }
     // survivors restored in index.js (needs makeHuman wiring)
     this._restoreSurvivors = snap.survivors || [];
   }

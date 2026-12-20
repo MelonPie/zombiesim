@@ -12,6 +12,7 @@ export class Inventory {
     this.global = {}; // id -> qty (shared stash, visible to everyone)
     this.player = {}; // id -> qty (private, only this player sees it)
     this.belt = []; // slots: null | {id, qty}
+    this.mags = {}; // weapon id -> rounds loaded in its magazine
     this.equipped = -1;
     this.panel = document.getElementById('inventory');
     this.globalGrid = document.getElementById('global-grid');
@@ -19,6 +20,14 @@ export class Inventory {
     this.beltGrid = document.getElementById('belt-grid');
     this.quickbar = document.getElementById('quickbar');
     this.open = false;
+
+    // the bag of the survivor you are talking to: a third column, there only while open
+    this.crew = null; // { id, name, items: {id: qty} }
+    this.crewCol = document.createElement('div');
+    this.crewCol.className = 'panel-col crew-col hidden';
+    this.crewCol.innerHTML = '<h3></h3><div class="grid"></div>';
+    this.panel.prepend(this.crewCol);
+    this.crewGrid = this.crewCol.querySelector('.grid');
 
     // pointer-drag state
     this.pending = null; // { source, x0, y0, started }
@@ -36,6 +45,15 @@ export class Inventory {
 
   get dragging() {
     return !!(this.pending && this.pending.started);
+  }
+
+  // Show someone's bag beside your own things (items null: close it).
+  setCrew(id, name, items) {
+    this.crew = items ? { id, name, items: Object.fromEntries(items) } : null;
+    this.crewCol.classList.toggle('hidden', !this.crew);
+    if (this.crew) this.crewCol.querySelector('h3').textContent = `${name}'s things`;
+    if (this.dragging) { this._deferred = true; return; }
+    this.renderIfOpen();
   }
 
   toggle() {
@@ -63,6 +81,11 @@ export class Inventory {
     return out;
   }
 
+  // weapon id -> rounds loaded in that gun (mirrors the server's h.mags)
+  setMags(m) {
+    this.mags = m || {};
+  }
+
   setBelt(b) {
     if (b) this.belt = b;
     if (this.dragging) { this._deferred = true; return; }
@@ -86,6 +109,7 @@ export class Inventory {
     // the tool belt is the always-visible quickbar (drag items down onto it).
     this._renderMapGrid(this.playerGrid, this.player, 'player');
     this._renderMapGrid(this.globalGrid, this.global, 'global');
+    if (this.crew) this._renderMapGrid(this.crewGrid, this.crew.items, 'crew');
   }
 
   // Render a map-backed (id -> qty) inventory into a grid of drag/drop cells.
@@ -200,6 +224,8 @@ export class Inventory {
     if (this.ghost) { this.ghost.remove(); this.ghost = null; }
     if (!p.started) {
       // plain click on a filled belt slot -> equip it
+      // with someone's bag open a click hands the stack over, either way
+      if (this.open && this.crew) { this.net.beltMove(p.source, { zone: p.source.zone === 'crew' ? 'player' : 'crew', index: 0 }, p.source.qty); return; }
       if (p.source.zone === 'belt') { this.net.equip(p.source.index); this.setEquipped(p.source.index); }
       return;
     }
@@ -207,7 +233,7 @@ export class Inventory {
     const zoneEl = el?.closest?.('[data-drop-zone]');
     if (zoneEl) {
       this.net.beltMove(p.source, { zone: zoneEl.dataset.dropZone, index: +zoneEl.dataset.dropIndex }, p.source.qty);
-    } else if (el && el.tagName === 'CANVAS') {
+    } else if (el && el.tagName === 'CANVAS' && p.source.zone !== 'crew') {
       // dropped onto the 3D view -> drop the item into the world
       this.net.dropItem(p.source);
     }
@@ -218,17 +244,22 @@ export class Inventory {
     }
   }
 
-  // Ammo count for the currently equipped ranged weapon.
+  // Ammo for the currently equipped ranged weapon: `ammo` is the reserve the
+  // server would reload from (belt + private inventory, mirroring ammoCount()),
+  // `mag` the rounds loaded in the gun (null for magazine-less weapons).
   equippedAmmo() {
     const slot = this.belt[this.equipped];
-    if (!slot) return { weapon: 'fists', ammo: 0 };
+    if (!slot) return { weapon: 'fists', ammo: 0, mag: null };
     const w = WEAPONS[slot.id];
     if (w && w.type === 'ranged') {
-      let n = 0;
+      let n = this.player[w.ammo] || 0;
       for (const s of this.belt) if (s && s.id === w.ammo) n += s.qty;
-      return { weapon: slot.id, ammo: n };
+      // an untouched magazine loads itself server-side on first use — show what
+      // it will hold rather than a misleading 0
+      const mag = w.mag ? (this.mags[slot.id] ?? Math.min(w.mag, n)) : null;
+      return { weapon: slot.id, ammo: n, mag };
     }
-    return { weapon: WEAPONS[slot.id] ? slot.id : 'fists', ammo: 0 };
+    return { weapon: WEAPONS[slot.id] ? slot.id : 'fists', ammo: 0, mag: null };
   }
 
   // Raw id of the item in the equipped belt slot (null if empty).

@@ -18,5 +18,7 @@ export class AttackGate {
     const def = WEAPONS[weaponId];
     this.cd = def ? def.cooldown : 0.5;
   }
+  // Non-weapon uses (a consumable's own use time) set the gate directly.
+  hold(seconds) { this.cd = seconds; }
   tick(dt) { if (this.cd > 0) this.cd -= dt; }
 }

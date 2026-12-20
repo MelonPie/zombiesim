@@ -13,8 +13,12 @@ export function getClientLog() {
   return buffer.slice();
 }
 
-// Capture runtime errors so they ride along with the next bug report.
+// Capture runtime errors so they ride along with the next bug report. Safe to
+// call more than once per page (the game and the bug-report module both do).
+let captureInstalled = false;
 export function installErrorCapture() {
+  if (captureInstalled) return;
+  captureInstalled = true;
   window.addEventListener('error', (e) => {
     logClient('error', { message: e.message, source: e.filename, line: e.lineno, col: e.colno });
   });

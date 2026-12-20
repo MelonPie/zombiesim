@@ -19,13 +19,41 @@ export const BEDROCK_Y = -12; // world-Y of the bedrock top surface
 export const BEDROCK_VY = Math.floor(BEDROCK_Y / VOXEL); // last indestructible cell
 
 // Body height in cells for the 2D wall-collision test (entities block on wall
-// voxels in local rows 1..BODY_K above a building's floor).
+// voxels in local rows 1..BODY_K above a building's floor). CRAWL_BODY_K is the
+// low profile of a crawling zombie — a 2-row (~1 m) wall hole admits a crawler
+// while rows above still block anyone standing.
 export const BODY_K = 3;
+export const CRAWL_BODY_K = 2;
 
 // Door opening: 3 cells (~1.5 m) wide x DOOR_HEIGHT_K cells (~2.5 m) tall,
 // starting ABOVE the floor slab (the floor voxel under the door stays).
 const DOOR_HALF_CELLS = 1;
 const DOOR_HEIGHT_K = 5;
+
+// Window openings (opt-in per building via b.windows). A band of WIN_WIDTH open
+// cells every WIN_PITCH along each wall, skipping WIN_MARGIN cells at both ends
+// so corners stay solid. The band sits at rows WIN_SILL_K..WIN_HEAD_K above its
+// storey's floor slab — a 1 m sill and a 2.5 m head over the standing surface.
+//
+// The sill height is a SIGHTLINE, not a decoration: the wall is a whole voxel
+// thick, so a defender's eye (1.7 m) can only look down through the port at
+// atan(eye - sill / 0.5). At the 1.5 m sill this shipped with, that is 22° —
+// the nearest ground you can see is 4.2 m out, so a zombie chewing the wall
+// below you is invisible and the port shows nothing but sky (report 1rtal).
+// A 1 m sill opens it to 54°, i.e. ground from 1.2 m out.
+//
+// Dropping it a row is not free, and one row is as far as it goes. A window
+// column is a wall a body could pass if the rows below the sill were chewed
+// out, and those rows are what it costs: at sill 3 that is voxels 1..2 (18 s)
+// against a door's 13 s, so the doorway stays the cheapest way in — which is
+// the whole tuning doors exist for. A 0.5 m sill would leave ONE voxel (9 s)
+// and every window would beat the door. `windowWallColumn` keeps A* honest
+// about the difference between an opening and a way through.
+const WIN_SILL_K = 3;
+const WIN_HEAD_K = 5;
+const WIN_WIDTH = 2; // open cells per window (1 m)
+const WIN_PITCH = 6; // window-to-window spacing in cells (3 m)
+const WIN_MARGIN = 3; // solid cells kept at each end of a wall
 
 export function vkey(gx, gy, gz) {
   return `${gx},${gy},${gz}`;
@@ -41,15 +69,16 @@ export function cellOf(x, y, z) {
 }
 
 // Undisturbed terrain surface cell at a column: earth exists for all gy ≤ this.
-export function surfaceVyTerrain(gx, gz, seed) {
-  return Math.floor(terrainHeight((gx + 0.5) * V, (gz + 0.5) * V, seed) / V);
+// `mod` = optional per-map terrain modifier (see terrainHeight).
+export function surfaceVyTerrain(gx, gz, seed, mod) {
+  return Math.floor(terrainHeight((gx + 0.5) * V, (gz + 0.5) * V, seed, mod) / V);
 }
 
 // Resolve a building's shell to global grid cells ONCE at generation time.
 // rot ∈ {0, π/2} only swaps the footprint extents and moves the door wall —
 // after this there is no rotated frame anywhere (server and client index the
 // same world cells, so destruction can never mirror to the opposite wall).
-export function computeBuildingVox(b, seed) {
+export function computeBuildingVox(b, seed, terrainMod) {
   const ex = b.rot === 0 ? b.size.w / 2 : b.size.d / 2;
   const ez = b.rot === 0 ? b.size.d / 2 : b.size.w / 2;
   const gx0 = Math.round((b.pos.x - ex) / V);
@@ -58,20 +87,49 @@ export function computeBuildingVox(b, seed) {
   const nz = Math.max(1, Math.round((2 * ez) / V));
   // Floor row replaces the terrain surface voxel at the footprint centre, so
   // the floor top lines up with the surrounding ground.
-  const baseVy = surfaceVyTerrain(Math.floor(b.pos.x / V), Math.floor(b.pos.z / V), seed);
+  const baseVy = surfaceVyTerrain(Math.floor(b.pos.x / V), Math.floor(b.pos.z / V), seed, terrainMod);
   const ny = Math.max(2, Math.round(b.height / V));
-  // Local door (0, +d/2): rot 0 → world +z wall; rot π/2 → world −x wall.
-  const axis = b.rot === 0 ? 'z' : 'x';
-  const side = b.rot === 0 ? 1 : -1;
-  const dc = axis === 'z' ? Math.floor(b.pos.x / V) : Math.floor(b.pos.z / V);
+  // Door walls: default is the single legacy door — local (0, +d/2): rot 0 →
+  // world +z wall; rot π/2 → world −x wall. A building may instead declare
+  // b.doors = [{axis:'x'|'z', side:±1}, ...] (world-aligned; rot must be 0).
+  const doorSpecs = b.doors || [b.rot === 0 ? { axis: 'z', side: 1 } : { axis: 'x', side: -1 }];
+  const doors = doorSpecs.map(({ axis, side }) => {
+    const dc = axis === 'z' ? Math.floor(b.pos.x / V) : Math.floor(b.pos.z / V);
+    return { axis, side, c0: dc - DOOR_HALF_CELLS, c1: dc + DOOR_HALF_CELLS };
+  });
+  // Optional second storey: an interior slab at row `k` with one hatch left
+  // open per ladder. b.upper = { hatch | hatches: [{x0,x1,z0,z1}] in
+  // building-LOCAL metres, levelK? }. The default row splits the shell in half,
+  // which for the 7.5 m fortress leaves 3 m of headroom on both storeys.
+  let upper = null;
+  if (b.upper) {
+    const k = b.upper.levelK ?? Math.floor(ny / 2);
+    const hatches = (b.upper.hatches || [b.upper.hatch]).map((h) => ({
+      hx0: Math.round((b.pos.x + h.x0) / V),
+      hx1: Math.round((b.pos.x + h.x1) / V) - 1,
+      hz0: Math.round((b.pos.z + h.z0) / V),
+      hz1: Math.round((b.pos.z + h.z1) / V) - 1,
+    }));
+    upper = { k, hatches, ...hatches[0] }; // hx0..hz1 alias the first hatch
+  }
+  // Window rows: one band per storey, clamped below the roof slab.
+  const windows = b.windows
+    ? [[WIN_SILL_K, WIN_HEAD_K], ...(upper ? [[upper.k + WIN_SILL_K, upper.k + WIN_HEAD_K]] : [])]
+      .filter(([lo]) => lo < ny - 1)
+      .map(([lo, hi]) => [lo, Math.min(hi, ny - 2)])
+    : null;
   return {
     gx0, gz0, nx, nz, baseVy, ny,
-    door: { axis, side, c0: dc - DOOR_HALF_CELLS, c1: dc + DOOR_HALF_CELLS },
+    doors,
+    door: doors[0], // legacy single-door alias
+    upper,
+    windows,
   };
 }
 
 // Material of the building shell at a global cell: 'earth' (floor slab),
-// 'wood' (walls/roof), or null (outside / hollow interior / door gap).
+// 'wood' (walls/roof/upper-storey floor), or null (outside / hollow interior /
+// door gap / window opening / ladder hatch).
 export function buildingMaterialAt(b, gx, gy, gz) {
   const v = b.vox;
   if (gx < v.gx0 || gz < v.gz0 || gx >= v.gx0 + v.nx || gz >= v.gz0 + v.nz) return null;
@@ -80,14 +138,30 @@ export function buildingMaterialAt(b, gx, gy, gz) {
   if (k === 0) return 'earth'; // floor slab
   if (k === v.ny - 1) return 'wood'; // roof slab
   const perimeter = gx === v.gx0 || gx === v.gx0 + v.nx - 1 || gz === v.gz0 || gz === v.gz0 + v.nz - 1;
-  if (!perimeter) return null; // hollow interior
-  // door gap on the door wall, above the floor slab
+  if (!perimeter) {
+    // upper-storey floor, minus the ladder hatches
+    const u = v.upper;
+    if (u && k === u.k
+      && !u.hatches.some((h) => gx >= h.hx0 && gx <= h.hx1 && gz >= h.hz0 && gz <= h.hz1)) return 'wood';
+    return null; // hollow interior
+  }
+  // window bands: a run of open cells every WIN_PITCH, corners kept solid.
+  // Corner columns belong to both walls; WIN_MARGIN keeps them out of any band.
+  for (const [lo, hi] of v.windows || []) {
+    if (k < lo || k > hi) continue;
+    const alongZ = gx === v.gx0 || gx === v.gx0 + v.nx - 1; // wall running along z
+    const c = alongZ ? gz - v.gz0 : gx - v.gx0;
+    const n = alongZ ? v.nz : v.nx;
+    if (c < WIN_MARGIN || c >= n - WIN_MARGIN) continue;
+    if ((c - WIN_MARGIN) % WIN_PITCH < WIN_WIDTH) return null;
+  }
+  // door gaps on their walls, above the floor slab
   if (k <= DOOR_HEIGHT_K) {
-    const d = v.door;
-    const onWall = d.axis === 'z'
-      ? gz === (d.side > 0 ? v.gz0 + v.nz - 1 : v.gz0)
-      : gx === (d.side > 0 ? v.gx0 + v.nx - 1 : v.gx0);
-    if (onWall) {
+    for (const d of v.doors || [v.door]) {
+      const onWall = d.axis === 'z'
+        ? gz === (d.side > 0 ? v.gz0 + v.nz - 1 : v.gz0)
+        : gx === (d.side > 0 ? v.gx0 + v.nx - 1 : v.gx0);
+      if (!onWall) continue;
       const c = d.axis === 'z' ? gx : gz;
       if (c >= d.c0 && c <= d.c1) return null;
     }
@@ -95,13 +169,44 @@ export function buildingMaterialAt(b, gx, gy, gz) {
   return 'wood';
 }
 
+// Is (gx,gz) one of the shell's WALL columns — the ring the building's walls
+// (and their door/window gaps) live in? Costed routes care: inside the ring a
+// body can slide along a wall, but a wall column is the wall LINE itself, and
+// there is nothing to slide along when squeezing through a gap in it.
+export function perimeterColumn(b, gx, gz) {
+  const v = b?.vox;
+  if (!v) return false;
+  if (gx < v.gx0 || gz < v.gz0 || gx >= v.gx0 + v.nx || gz >= v.gz0 + v.nz) return false;
+  return gx === v.gx0 || gx === v.gx0 + v.nx - 1 || gz === v.gz0 || gz === v.gz0 + v.nz - 1;
+}
+
+// Is (gx,gz) a perimeter column of a windowed building whose opening sits ABOVE
+// body height — a firing port rather than a way through? A doorway gap (clear
+// at body height) and a plain wall (no opening at all) both answer false.
+// The pathfinder asks this to price such a column as the full wall it really
+// is: its cost model reads the span from step height up, which a window would
+// otherwise make look like a half-price breach.
+export function windowWallColumn(b, gx, gz) {
+  const v = b?.vox;
+  if (!v?.windows) return false;
+  if (!perimeterColumn(b, gx, gz)) return false;
+  let open = false;
+  for (const [lo, hi] of v.windows) {
+    for (let k = lo; k <= hi && !open; k++) open = !buildingMaterialAt(b, gx, v.baseVy + k, gz);
+  }
+  if (!open) return false;
+  for (let k = 1; k <= BODY_K; k++) if (buildingMaterialAt(b, gx, v.baseVy + k, gz)) return true;
+  return false;
+}
+
 // ---- voxel context: pure adapter so shared code stays side-free ----
-// vctx = { buildings:[], seed, destroyed:Set } + a footprint bucket index.
-// `destroyed` is held by reference — callers mutate it in place.
+// vctx = { buildings:[], seed, destroyed:Set, terrain? } + a footprint bucket
+// index. `destroyed` is held by reference — callers mutate it in place.
+// `terrain` is the optional per-map terrain modifier (see terrainHeight).
 
 const BUCKET = 32; // cells per bucket side (16 m)
 
-export function makeVoxContext({ buildings, seed, destroyed }) {
+export function makeVoxContext({ buildings, seed, destroyed, terrain }) {
   const list = Array.isArray(buildings) ? buildings : Object.values(buildings);
   const buckets = new Map();
   for (const b of list) {
@@ -117,7 +222,7 @@ export function makeVoxContext({ buildings, seed, destroyed }) {
       }
     }
   }
-  return { buildings: list, seed, destroyed, buckets };
+  return { buildings: list, seed, destroyed, terrain, buckets };
 }
 
 // The building whose footprint claims column (gx,gz), or null.
@@ -135,7 +240,7 @@ export function buildingAtCell(vctx, gx, gz) {
 // expensive parts — hot loops should reuse this across gy).
 export function columnInfo(vctx, gx, gz) {
   const b = buildingAtCell(vctx, gx, gz);
-  const tVy = surfaceVyTerrain(gx, gz, vctx.seed);
+  const tVy = surfaceVyTerrain(gx, gz, vctx.seed, vctx.terrain);
   const topVy = b ? Math.max(tVy, b.vox.baseVy + b.vox.ny - 1) : tVy;
   return { b, tVy, topVy, botVy: BEDROCK_VY };
 }
@@ -169,12 +274,12 @@ function columnSolid(vctx, ci, gx, gy, gz) {
 // 2D wall-collision test (mirror of the old per-building semantics): only a
 // building's wall voxels at body height block horizontal movement — terrain
 // steps are handled by support-height glue, trees/structures by the caller.
-export function buildingBlockedAt(vctx, x, z) {
+export function buildingBlockedAt(vctx, x, z, bodyK = BODY_K) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   const b = buildingAtCell(vctx, gx, gz);
   if (!b) return false;
   const v = b.vox;
-  const topK = Math.min(BODY_K, v.ny - 1);
+  const topK = Math.min(bodyK, v.ny - 1);
   for (let k = 1; k <= topK; k++) {
     const gy = v.baseVy + k;
     if (buildingMaterialAt(b, gx, gy, gz) && !vctx.destroyed.has(vkey(gx, gy, gz))) return true;
@@ -199,7 +304,23 @@ export function surfaceY(vctx, x, z) {
 // placing structures; digs below still lower it.
 export function groundSupportY(vctx, x, z) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
-  return supportY(vctx, x, z, (surfaceVyTerrain(gx, gz, vctx.seed) + 1) * V + 0.6);
+  return supportY(vctx, x, z, (surfaceVyTerrain(gx, gz, vctx.seed, vctx.terrain) + 1) * V + 0.6);
+}
+
+// World-Y of the UNDERSIDE of the first solid voxel above the floor at (x,z) —
+// the ceiling a lamp is screwed to. Returns null when the column is open to the
+// sky within `maxUp` metres of the floor, which is what makes "you can only
+// hang this indoors" a geometry test instead of a building-footprint test (a
+// dug-out cave roof or an upper-storey slab both count).
+export function ceilingY(vctx, x, z, maxUp = 8) {
+  const gx = Math.floor(x / V), gz = Math.floor(z / V);
+  const ci = columnInfo(vctx, gx, gz);
+  const floor = groundSupportY(vctx, x, z);
+  const gyTop = Math.min(ci.topVy, Math.floor((floor + maxUp) / V));
+  for (let gy = Math.floor((floor + 0.05) / V); gy <= gyTop; gy++) {
+    if (columnSolid(vctx, ci, gx, gy, gz)) return gy * V;
+  }
+  return null;
 }
 
 // Like surfaceY but the first solid top ≤ maxY (landing/step-up support).

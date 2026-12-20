@@ -5,3 +5,4 @@ data/
 .claude/
 *.log
 .DS_Store
+source/

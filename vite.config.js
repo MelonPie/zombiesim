@@ -7,6 +7,13 @@ export default defineConfig({
   // injected at build time via VITE_BASE_PATH. Defaults to '/' for local dev.
   base: process.env.VITE_BASE_PATH || '/',
   publicDir: 'public', // client/public: GLB models + other static assets
+  // Cache buster for public/ assets. Vite content-hashes its own bundle output,
+  // but files in public/ keep their names — re-importing a character rewrites
+  // zombie_romero.glb in place, and a browser holding the old copy has no way to
+  // notice. Stamping the build into their URLs makes a deploy fetch them afresh.
+  define: {
+    __BUILD__: JSON.stringify(String(Date.now())),
+  },
   server: {
     port: 5173,
     proxy: {
@@ -14,6 +21,23 @@ export default defineConfig({
       '/ws': {
         target: 'ws://localhost:8080',
         ws: true,
+      },
+      // Asset override config (debug viewer + game startup). The prefix also
+      // covers /asset-config/models — deliberately NOT /models or /assets,
+      // which would shadow static GLBs / vite's hashed bundles.
+      '/asset-config': {
+        target: 'http://localhost:8080',
+      },
+      // Bug reports: POST /report from the 🐞 button (every page), and
+      // /reports + /reports/review + /reports/comment for the tracker — one
+      // prefix covers all.
+      '/report': {
+        target: 'http://localhost:8080',
+      },
+      // Ollama connection + models for the organized horde (the /llm dev tab).
+      // Deliberately NOT /llm, which would shadow the llm.html page itself.
+      '/llm-config': {
+        target: 'http://localhost:8080',
       },
     },
   },
@@ -27,12 +51,18 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       // Multi-page: the game (index.html) + the standalone asset/debug viewer
-      // + the bug tracker. All must be listed or the unlisted one is dropped
-      // from the build.
+      // + the bug tracker + the horde wave-survival mode. All must be listed
+      // or the unlisted one is dropped from the build.
       input: {
         main: new URL('./client/index.html', import.meta.url).pathname,
         debug: new URL('./client/debug.html', import.meta.url).pathname,
         bugs: new URL('./client/bugs.html', import.meta.url).pathname,
+        credits: new URL('./client/credits.html', import.meta.url).pathname,
+        llmzombie: new URL('./client/llmzombie.html', import.meta.url).pathname,
+        pathdebug: new URL('./client/pathdebug.html', import.meta.url).pathname,
+        survivors: new URL('./client/survivors.html', import.meta.url).pathname,
+        battle: new URL('./client/battle.html', import.meta.url).pathname,
+        llm: new URL('./client/llm.html', import.meta.url).pathname,
       },
     },
   },

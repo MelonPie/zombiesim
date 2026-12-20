@@ -7,10 +7,11 @@
     <link rel="stylesheet" href="./bugs/bugs.css" />
   </head>
   <body>
+    <script type="module" src="./ui/devbar.js"></script>
     <div id="app">
       <main id="main">
         <h1>🐞 Bug Tracker</h1>
-        <p class="hint">Reports submitted in-game via the “Report Bug” button. Click a row for details.</p>
+        <p class="hint">Reports submitted via the “Report Bug” button (in-game and on the dev pages). Click a row for details.</p>
         <table id="bugtable">
           <thead>
             <tr><th>Title</th><th class="col-date">Date</th><th class="col-state">State</th></tr>
@@ -30,9 +31,20 @@
           <h3>Report</h3>
           <div id="p-report" class="report-text"></div>
         </div>
+        <div class="section" id="p-shot-section" hidden>
+          <h3>Screenshot</h3>
+          <img id="p-shot" alt="Player's view when the report was made" title="Click to open full size" />
+        </div>
+        <div class="section">
+          <h3>Comments for the fix</h3>
+          <div id="p-comments"></div>
+          <textarea id="p-comment-text" rows="3" placeholder="Extra context or instructions for Claude when fixing this…"></textarea>
+          <button id="p-comment-add">＋ Add comment</button>
+        </div>
         <div class="section">
           <h3>How Claude fixed it</h3>
           <div id="p-fix" class="fix-text"></div>
+          <button id="p-review" hidden>✔ Mark as reviewed</button>
         </div>
         <details class="section">
           <summary>Raw details (logs & state)</summary>

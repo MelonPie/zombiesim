@@ -1,9 +1,9 @@
 // Deterministic world generation from an integer seed. Pure data output so the
 // server (authoritative) and client (rendering) produce identical layouts.
 
-import { WORLD, VOXEL } from './constants.js';
+import { WORLD, VOXEL, STRUCTURES, LADDER } from './constants.js';
 import { CONTAINER_TYPES } from './items.js';
-import { computeBuildingVox } from './voxel.js';
+import { computeBuildingVox, vkey } from './voxel.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
@@ -50,7 +50,7 @@ function genContainers(rng, building, count) {
       // local position within the building footprint (building is axis-aligned)
       lx: range(rng, -halfW, halfW),
       lz: range(rng, -halfD, halfD),
-      looted: false,
+      searched: false,
     });
   }
   return containers;
@@ -126,6 +126,461 @@ export function generateWorld(seed = WORLD.SEED_DEFAULT) {
   }
 
   return { seed, cities, buildings };
+}
+
+// ---- Horde arena (the /llmzombie wave-survival map) ----
+// One big fortress on a central hill, open land around it, zombies spawn on a
+// ring far out. Deterministic from the seed like generateWorld; the extra
+// `terrain`/`trees` fields ride along in netLayout so the client's voxel
+// context reproduces the same ground.
+
+// Headroom of each fortress storey (m). computeBuildingVox splits the shell in
+// half, so both storeys get this; it must stay a multiple of VOXEL and leave
+// the halves even (see the height expression below).
+const STOREY_HEADROOM = 3;
+
+function genFortress(rng, seed, terrain) {
+  const size = 22; // footprint edge (m) — much bigger than genBuilding's max 14
+  // The upper storey: a slab across the whole footprint with two 1 x 1.5 m
+  // hatches, each with a ladder standing in it (report znlke). Local metres,
+  // and everything lands on the 0.5 m grid so a hatch is exactly 2x3 cells.
+  // The hatches sit in diagonally opposite corners — north-west and south-east
+  // — so the top floor has two access points and losing one corner to the
+  // horde does not cut the defenders off from it (report d7t9f).
+  const hatches = [
+    { x0: -size / 2 + 0.5, x1: -size / 2 + 1.5, z0: -6.5, z1: -5 },
+    { x0: size / 2 - 1.5, x1: size / 2 - 0.5, z0: 5, z1: 6.5 },
+  ];
+  const building = {
+    id: 'arena-b0',
+    cityId: 'arena',
+    name: 'Festung',
+    street: 'Hügelplatz',
+    pos: { x: 0, z: 0 },
+    size: { w: size, d: size },
+    floors: 2,
+    // Shell height = 2 storeys x (headroom + its 0.5 m slab) + the roof slab.
+    // 3 m of headroom per storey, one voxel more than the 2.5 m it shipped with
+    // (report zgbd9: the ceiling felt one block too low from inside).
+    height: snap(2 * (STOREY_HEADROOM + VOXEL) + VOXEL),
+    rot: 0,
+    // one door centered on each wall so zombies always have a way in
+    doors: [
+      { axis: 'z', side: 1 }, { axis: 'z', side: -1 },
+      { axis: 'x', side: 1 }, { axis: 'x', side: -1 },
+    ],
+    door: { lx: 0, lz: size / 2 }, // legacy field (doorWorldPos)
+    windows: true, // firing ports on both storeys (see WIN_* in voxel.js)
+    upper: { hatches },
+    // one ladder per hatch, flat against its wall; rot turns the rungs' face
+    // (sin rot, cos rot) inwards, so +x off the west wall and -x off the east
+    ladders: [
+      { lx: -size / 2 + 0.75, lz: -5.75, rot: Math.PI / 2 },
+      { lx: size / 2 - 0.75, lz: 5.75, rot: -Math.PI / 2 },
+    ],
+    safety: 'safe',
+    containers: [],
+  };
+  building.vox = computeBuildingVox(building, seed, terrain);
+  building.baseY = building.vox.baseVy * VOXEL;
+  building.containers = genContainers(rng, building, 8);
+  return building;
+}
+
+// Ladder structures for every building that declares one (`b.ladders`, or the
+// legacy single `b.ladder`): a walk-through, climbable structure standing in an
+// upper-storey hatch. Its height reaches TOP_MARGIN above the storey floor so a
+// climber can step off onto it.
+export function buildingLadderStructures(buildings) {
+  const list = Array.isArray(buildings) ? buildings : Object.values(buildings || {});
+  const out = [];
+  for (const b of list) {
+    const ladders = b.ladders || (b.ladder ? [b.ladder] : []);
+    if (!ladders.length || !b.vox?.upper) continue;
+    // floor slab top is row 0; the storey floor's top is row upper.k
+    const rise = b.vox.upper.k * VOXEL;
+    ladders.forEach((l, i) => {
+      const p = localToWorld(b, l.lx, l.lz);
+      out.push({
+        id: i === 0 ? `${b.id}:ladder` : `${b.id}:ladder${i}`,
+        type: 'ladder', x: p.x, z: p.z, rot: l.rot || 0,
+        h: rise + LADDER.TOP_MARGIN, hp: STRUCTURES.ladder.health, buildingId: b.id,
+      });
+    });
+  }
+  return out;
+}
+
+// Full horde-arena layout: same shape as generateWorld's output plus
+// { mode, terrain, trees:false, spawnRing }.
+export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
+  const rng = makeRng(seed ^ 0x51ab7e);
+  // flat 16 m summit: the 22 m fortress footprint (corner radius ~15.6 m) sits
+  // entirely on level ground, so its doors open flush onto the plateau; the
+  // slope (16..34 m, 6 m drop) stays well under the auto-step height per cell
+  const terrain = { hill: { x: 0, z: 0, r: 34, h: 6, flat: 16 }, sea: false };
+  const fortress = genFortress(rng, seed, terrain);
+  const cities = [
+    { id: 'arena', name: 'Die Festung', center: { x: 0, z: 0 }, buildings: [fortress] },
+  ];
+  return {
+    seed,
+    mode: 'horde',
+    terrain,
+    trees: false,
+    cities,
+    buildings: { [fortress.id]: fortress },
+    // Where waves come from. Well clear of the hill (r 34) so they walk up the
+    // slope in view rather than appearing on the doorstep (report zmf1r).
+    //
+    // The ceiling is the pathfinder, not the terrain: findPath gives up beyond
+    // MAX_DIST (70 m, server/path.js), measured from the zombie to its goal —
+    // and a wave's goal is its faction's spot at the fortress wall, ~12 m out
+    // from the centre. Ringing much wider than this would spawn zombies that
+    // cannot path at all and just shuffle straight at the walls until they
+    // come into range.
+    spawnRing: { r: 72, count: 12 },
+  };
+}
+
+// ---- Pathfinding debug level (the /pathdebug page) ----
+// Deterministic courses on a flat plateau where a scripted zombie solves one
+// challenge per scenario. Walls are placed `wall` structures (chewable, synced
+// and rendered through the normal pipeline); doors are standalone door
+// entities; the funnel uses a real voxel building so the doorway geometry
+// matches the horde fortress exactly.
+
+export const PATHDEBUG_SCENARIOS = ['maze', 'breakwall', 'door', 'funnel', 'crawl'];
+
+const cellCenter = (v) => Math.floor(v / VOXEL) * VOXEL + VOXEL / 2;
+
+// Push wall-structure coordinates along an axis-aligned line. `step` matters:
+// at 0.5 m the 0.35-half-extent walls overlap so much that chewing one down
+// still leaves an impassable 0.3 m slit; at 1.0 m one destroyed wall opens a
+// body-sized 1.3 m gap (and frees exactly one path-grid cell) while the intact
+// line still blocks bodies (0.3 m slits between neighbours).
+function wallLine(walls, x0, z0, x1, z1, step = 1.0) {
+  const steps = Math.round(Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)) / step);
+  for (let i = 0; i <= steps; i++) {
+    const t = steps === 0 ? 0 : i / steps;
+    walls.push({ x: cellCenter(x0 + (x1 - x0) * t), z: cellCenter(z0 + (z1 - z0) * t) });
+  }
+}
+
+// Push wall-structure coordinates along an arc; the caller's angular range
+// leaves the gaps. The step is finer than wallLine's 0.5 m because posts snap
+// to cell centres: on a curve that rounds several samples onto the same cell,
+// and a coarser step would round a corner into a diagonal leak.
+function wallArc(walls, cx, cz, r, a0, a1, step = 0.4) {
+  const steps = Math.max(1, Math.round((Math.abs(a1 - a0) * r) / step));
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    walls.push({ x: cellCenter(cx + Math.cos(a) * r), z: cellCenter(cz + Math.sin(a) * r) });
+  }
+}
+
+// A full ring with one `gap` m-wide opening centred on angle `gapAt`.
+function wallRing(walls, cx, cz, r, gapAt, gap) {
+  const half = gap / 2 / r; // half the gap, as an angle
+  wallArc(walls, cx, cz, r, gapAt + half, gapAt + 2 * Math.PI - half);
+}
+
+// The maze course — three chained sections inside ONE sealed compound, west to
+// east, so a single run exercises three different pathfinding regimes:
+//   1. MAZE     a recursive-backtracker maze: tight corridors, dead ends,
+//               backtracking. Its east wall is the divider to
+//   2. HALL     a broad hall with staggered baffles: open floor where A*
+//               should cut diagonals, forced into a wide S-curve. Its east
+//               wall is the divider to
+//   3. ROTUNDA  a semicircular apse holding two concentric ring corridors with
+//               opposed gaps: two half-circle walks around curved corridors,
+//               goal at the centre.
+// Everything is on a 3 m pitch: 0.7 m-thick wall lines leave 2.3 m of free
+// floor — wide enough that the top-down /pathdebug camera sees the zombie
+// inside the corridors instead of the wall tops (report nnstc).
+const COURSE = {
+  z0: -9, z1: 9, // compound depth; also the apse radius (9 m) about ringCx
+  mazeX0: -27, n: 6, pitch: 3, // maze: 6x6 cells of 3 m = an 18 m square
+  hallX1: 3, // the hall runs from the maze's east wall to here
+  baffles: [-5, -1], // hall baffle wall lines (alternating open ends)
+  ringCx: 12, // rotunda centre on z = 0; rings at 6 m and 3 m
+  gap: 3, // width of every doorway and ring opening (m)
+  seed: 0x5eed, loops: 5,
+};
+
+// Recursive-backtracker maze on an n x n cell grid, then a braid pass that drops
+// `loops` interior walls so a few junctions offer two genuine routes instead of
+// one corridor. Returns the wall flags: `v[i][j]` is the wall west of cell (i,j)
+// (i = 0..n), `h[i][j]` the wall south of it (j = 0..n). The outer ring is never
+// carved, so the maze is sealed — the zombie cannot walk around it.
+function carveMaze(n, rng, loops) {
+  const v = Array.from({ length: n + 1 }, () => new Array(n).fill(true));
+  const h = Array.from({ length: n }, () => new Array(n + 1).fill(true));
+  const seen = Array.from({ length: n }, () => new Array(n).fill(false));
+  const stack = [[0, 0]];
+  seen[0][0] = true;
+  while (stack.length) {
+    const [i, j] = stack[stack.length - 1];
+    const open = [];
+    if (i > 0 && !seen[i - 1][j]) open.push([-1, 0]);
+    if (i < n - 1 && !seen[i + 1][j]) open.push([1, 0]);
+    if (j > 0 && !seen[i][j - 1]) open.push([0, -1]);
+    if (j < n - 1 && !seen[i][j + 1]) open.push([0, 1]);
+    if (!open.length) { stack.pop(); continue; }
+    const [di, dj] = open[Math.floor(rng() * open.length)];
+    if (di === -1) v[i][j] = false;
+    else if (di === 1) v[i + 1][j] = false;
+    else if (dj === -1) h[i][j] = false;
+    else h[i][j + 1] = false;
+    seen[i + di][j + dj] = true;
+    stack.push([i + di, j + dj]);
+  }
+  for (let k = 0; k < loops; k++) {
+    const cross = 1 + Math.floor(rng() * (n - 1)); // interior line index
+    const along = Math.floor(rng() * n);
+    if (rng() < 0.5) v[cross][along] = false;
+    else h[along][cross] = false;
+  }
+  return { v, h };
+}
+
+// Corridor-step distance from (si,sj) to every maze cell. The exit is punched
+// through the east wall of the FARTHEST east-column cell, so the maze leg is
+// the longest one the carve offers instead of a near-monotone corner walk.
+function mazeDistances(n, v, h, si, sj) {
+  const dist = Array.from({ length: n }, () => new Array(n).fill(-1));
+  dist[si][sj] = 0;
+  for (let q = [[si, sj]]; q.length;) {
+    const next = [];
+    for (const [i, j] of q) {
+      const steps = [];
+      if (!v[i][j]) steps.push([i - 1, j]);
+      if (!v[i + 1][j]) steps.push([i + 1, j]);
+      if (!h[i][j]) steps.push([i, j - 1]);
+      if (!h[i][j + 1]) steps.push([i, j + 1]);
+      for (const [ni, nj] of steps) {
+        if (ni < 0 || nj < 0 || ni >= n || nj >= n || dist[ni][nj] >= 0) continue;
+        dist[ni][nj] = dist[i][j] + 1;
+        next.push([ni, nj]);
+      }
+    }
+    q = next;
+  }
+  return dist;
+}
+
+function buildCourse(scenario) {
+  const walls = [];
+  const doors = [];
+  switch (scenario) {
+    case 'maze': {
+      // A three-section obstacle course rather than a bare maze: earlier this
+      // was a 14 m grid of 1.3 m corridors, which the top-down camera could
+      // barely see into and which only ever tested one kind of navigation.
+      // The compound is sealed — every leg has to be walked, not walked around
+      // — and all wall lines use the 0.5 m post step (chewing one post still
+      // leaves a 0.3 m slit), so a correct run chews nothing.
+      const { n, pitch, mazeX0, z0, z1, hallX1, baffles, ringCx, gap } = COURSE;
+      const segs = [];
+      const apseR = (z1 - z0) / 2;
+      const cx = (k) => mazeX0 + (k + 0.5) * pitch; // maze cell index -> centre
+      const cz = (k) => z0 + (k + 0.5) * pitch;
+
+      // 1. the maze, filling the compound's west square
+      const { v, h } = carveMaze(n, makeRng(COURSE.seed), COURSE.loops);
+      const dist = mazeDistances(n, v, h, 0, 0);
+      let exitJ = 0; // east-column cell the exit doorway is punched through
+      for (let j = 1; j < n; j++) if (dist[n - 1][j] > dist[n - 1][exitJ]) exitJ = j;
+      v[n][exitJ] = false; // the doorway into the hall
+      for (let i = 0; i <= n; i++) {
+        for (let j = 0; j < n; j++) {
+          if (v[i][j]) wallLine(segs, cx(i) - pitch / 2, cz(j) - pitch / 2, cx(i) - pitch / 2, cz(j) + pitch / 2, 0.5);
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j <= n; j++) {
+          if (h[i][j]) wallLine(segs, cx(i) - pitch / 2, cz(j) - pitch / 2, cx(i) + pitch / 2, cz(j) - pitch / 2, 0.5);
+        }
+      }
+
+      // 2. the broad hall: baffle walls closed at alternating ends, so the
+      //    open floor has to be crossed in a wide S instead of a straight line
+      baffles.forEach((bx, k) => {
+        const closedEnd = k % 2 === 0 ? z0 : z1; // gap at the other end
+        wallLine(segs, bx, closedEnd, bx, k % 2 === 0 ? z1 - gap : z0 + gap, 0.5);
+      });
+
+      // 3. the compound shell: west/north/south walls run to the apse, whose
+      //    semicircle closes the east end (its ends meet the straight walls at
+      //    (ringCx, z0/z1), so the outline is one closed stadium shape)
+      wallLine(segs, mazeX0, z0, mazeX0, z1, 0.5);
+      wallLine(segs, mazeX0, z1, ringCx, z1, 0.5);
+      wallLine(segs, mazeX0, z0, ringCx, z0, 0.5);
+      wallArc(segs, ringCx, 0, apseR, -Math.PI / 2, Math.PI / 2);
+
+      // 4. the hall/rotunda divider, then the two ring corridors. The gaps sit
+      //    on opposite sides, so each ring costs a half-circle walk; the goal
+      //    is the disc at the centre.
+      wallLine(segs, hallX1, z0, hallX1, -gap / 2, 0.5);
+      wallLine(segs, hallX1, gap / 2, hallX1, z1, 0.5);
+      wallRing(segs, ringCx, 0, apseR - pitch, 0, gap); // opening on the east
+      wallRing(segs, ringCx, 0, apseR - 2 * pitch, Math.PI, gap); // on the west
+
+      const seen = new Set(); // neighbouring segments share their end cells
+      for (const w of segs) {
+        const key = `${w.x},${w.z}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        walls.push(w);
+      }
+      return {
+        spawn: { x: cellCenter(cx(0)), z: cellCenter(cz(0)) },
+        goal: { x: cellCenter(ringCx), z: cellCenter(0) },
+        zombies: 1, walls, doors,
+      };
+    }
+    case 'breakwall': {
+      // one long wall; walking around (~116 m ≈ 39 s) costs more than the
+      // ~25 s chew through a wall structure — the zombie must break through
+      wallLine(walls, -50, 0.25, 50, 0.25);
+      return { spawn: { x: 0.25, z: -7.75 }, goal: { x: 0.25, z: 7.75 }, zombies: 1, walls, doors };
+    }
+    case 'door': {
+      // the same long wall, but with a closed DOOR in it: door (~13 s) beats
+      // wall (~25 s) beats detour (~39 s) — the zombie must pick the door
+      wallLine(walls, -50, 0.25, -1.25, 0.25);
+      wallLine(walls, 1.75, 0.25, 50, 0.25);
+      doors.push({ axis: 'z', x: 0.25, z: 0.25 });
+      return { spawn: { x: 0.25, z: -7.75 }, goal: { x: 0.25, z: 7.75 }, zombies: 1, walls, doors };
+    }
+    case 'funnel': {
+      // six zombies must squeeze through ONE fortress-style doorway (real
+      // voxel building + door entity) — the doorframe-jam reproduction
+      return { spawn: { x: 0.25, z: 13.75 }, goal: { x: 0.25, z: 0.25 }, zombies: 6, walls, doors };
+    }
+    case 'crawl': {
+      // a SEALED building whose only opening is a crawl-height (2-voxel) wall
+      // hole: standing bodies don't fit, chewing takes ~18-27 s — the zombie
+      // must drop down and crawl through (holes carved in generatePathDebugWorld)
+      return { spawn: { x: 0.25, z: 13.75 }, goal: { x: 0.25, z: 0.25 }, zombies: 1, walls, doors };
+    }
+    default:
+      throw new Error(`unknown pathdebug scenario: ${scenario}`);
+  }
+}
+
+// Course walls as placed structures, with fixed ids so the pathdebug controller
+// can restore them between runs. `post: true` renders them as the 0.7 m block
+// their collider actually is — the stock 2 m wall panel overhangs its own
+// collider by 0.65 m on each side, which from the top-down camera roofed the
+// corridors over and hid the zombie (report nnstc).
+export function courseWallStructures(course) {
+  return (course?.walls || []).map((wl, i) => ({
+    id: `pdw${i}`, type: 'wall', x: wl.x, z: wl.z, rot: 0, post: true,
+    hp: STRUCTURES.wall.health, buildingId: null,
+  }));
+}
+
+export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PATHDEBUG_SCENARIOS[0]) {
+  // flat plateau: the hill mod's full-height disc (h > noise max ±2.5) levels
+  // every cell the courses touch
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const buildings = [];
+  const course = buildCourse(scenario);
+  if (scenario === 'funnel' || scenario === 'crawl') {
+    const b = {
+      id: 'pd-b0',
+      cityId: 'pd',
+      name: 'Engpass',
+      street: 'Testgelände',
+      pos: { x: 0, z: 0 },
+      size: { w: 16, d: 16 },
+      floors: 1,
+      height: snap(3.5),
+      rot: 0,
+      // funnel: single +z doorway; crawl: fully sealed — the wall hole below
+      // is the only way in
+      doors: scenario === 'crawl' ? [] : [{ axis: 'z', side: 1 }],
+      door: { lx: 0, lz: 8 },
+      safety: 'safe',
+      containers: [],
+    };
+    b.vox = computeBuildingVox(b, seed, terrain);
+    b.baseY = b.vox.baseVy * VOXEL;
+    buildings.push(b);
+    if (scenario === 'crawl') {
+      // carve a crawl-height hole in the +z wall: 3 cells wide, the bottom
+      // TWO wall rows (k=1..2 ≈ 1 m). Standing bodies are still blocked by
+      // row 3; a crawler slips through.
+      const v = b.vox;
+      const wallGz = v.gz0 + v.nz - 1;
+      const dc = Math.floor(b.pos.x / VOXEL);
+      course.holes = [];
+      for (let gx = dc - 1; gx <= dc + 1; gx++) {
+        course.holes.push(vkey(gx, v.baseVy + 1, wallGz));
+        course.holes.push(vkey(gx, v.baseVy + 2, wallGz));
+      }
+    }
+  }
+  const cities = [
+    { id: 'pd', name: 'Testgelände', center: { x: 0, z: 0 }, buildings },
+  ];
+  return {
+    seed,
+    mode: 'pathdebug',
+    scenario,
+    terrain,
+    trees: false,
+    cities,
+    buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
+    course,
+  };
+}
+
+// The survivor test tab (/survivors): the same flat plateau, with a furnished house
+// for the scenes that need one.
+export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', house = false) {
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const buildings = [];
+  if (house) {
+    const b = {
+      id: 'sv-b0', cityId: 'sv', name: 'Haus', street: 'Testgelände',
+      pos: { x: 0, z: 0 }, size: { w: 14, d: 12 }, floors: 1, height: snap(3.5), rot: 0,
+      doors: [{ axis: 'z', side: 1 }], door: { lx: 0, lz: 6 }, safety: 'safe',
+      containers: [['fridge', -5, -4], ['cupboard', 5, -4], ['drawer', -5, 3], ['crate', 5, 3]]
+        .map(([type, lx, lz], i) => ({ id: `sv-b0:c${i}`, type, lx, lz, searched: false })),
+    };
+    b.vox = computeBuildingVox(b, seed, terrain);
+    b.baseY = b.vox.baseVy * VOXEL;
+    buildings.push(b);
+  }
+  return {
+    seed, mode: 'survivors', scenario: scene, terrain, trees: false,
+    cities: [{ id: 'sv', name: 'Testgelände', center: { x: 0, z: 0 }, buildings }],
+    buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
+  };
+}
+
+// ---- Battle test (/battle): zombie leaders against a survivor commander ----
+// The horde fortress's ground plan and spawn ring, so orders behave exactly as they do
+// there, but one storey high: the page leaves the roof off and looks in from above.
+export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const size = 22;
+  const b = {
+    id: 'bt-b0', cityId: 'bt', name: 'Haus', street: 'Testgelände',
+    pos: { x: 0, z: 0 }, size: { w: size, d: size }, floors: 1, height: snap(3.5), rot: 0,
+    doors: [{ axis: 'z', side: 1 }, { axis: 'z', side: -1 }, { axis: 'x', side: 1 }, { axis: 'x', side: -1 }],
+    door: { lx: 0, lz: size / 2 }, windows: true, safety: 'safe', containers: [],
+  };
+  b.vox = computeBuildingVox(b, seed, terrain);
+  b.baseY = b.vox.baseVy * VOXEL;
+  return {
+    seed, mode: 'battle', terrain, trees: false,
+    cities: [{ id: 'bt', name: 'Testgelände', center: { x: 0, z: 0 }, buildings: [b] }],
+    buildings: { [b.id]: b },
+    spawnRing: { r: 72, count: 12 },
+  };
 }
 
 // Helper: world-space door position for a building.

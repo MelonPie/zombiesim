@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VIEWMODEL_LAYER } from './viewmodel.js';
 
 // Builds the renderer, scene, lights and sky. Returns the core handles.
 // The ground is voxel chunks streamed around the player (see voxelworld.js);
@@ -45,12 +46,15 @@ export function createScene(canvas) {
   // of a big sphere with a vertex-driven gradient shader.
   scene.add(makeSkyDome());
 
-  // Lighting
+  // Lighting — lights must also cover the viewmodel layer, or the weapon
+  // renders black in the depth-cleared second pass (renderFrame in main.js).
   const hemi = new THREE.HemisphereLight(0xbcd0e0, 0x4a4438, 0.85);
   hemi.name = 'hemi';
+  hemi.layers.enable(VIEWMODEL_LAYER);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff2dc, 1.4);
   sun.name = 'sun';
+  sun.layers.enable(VIEWMODEL_LAYER);
   sun.position.set(80, 120, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);

@@ -1,8 +1,10 @@
 // Item + material definitions. Pure data, shared by client and server.
 
-import { MATERIALS, WEAPONS } from './constants.js';
+import { MATERIALS, WEAPONS, CROP, MEDKIT } from './constants.js';
 
-// Item categories: 'material' (stackable resource), 'weapon', 'tool', 'ammo'.
+// Item categories: 'material' (stackable resource), 'weapon', 'tool', 'ammo',
+// 'placeable', 'consumable' (equip it and left-click to use it on yourself —
+// or, when the def is flagged `assist`, on the hurt ally you are looking at).
 export const ITEMS = {
   // Materials
   wood: { id: 'wood', name: 'Wood', category: 'material', stack: 99, color: 0x8b5a2b },
@@ -15,6 +17,7 @@ export const ITEMS = {
 
   // Weapons / tools (non-stackable)
   knuckles: { id: 'knuckles', name: 'Knuckles', category: 'weapon', stack: 1, weapon: 'knuckles' },
+  knife: { id: 'knife', name: 'Combat Knife', category: 'weapon', stack: 1, weapon: 'knife', color: 0x8d949a },
   bat: { id: 'bat', name: 'Baseball Bat', category: 'weapon', stack: 1, weapon: 'bat' },
   crossbow: { id: 'crossbow', name: 'Crossbow', category: 'weapon', stack: 1, weapon: 'crossbow' },
   rpg: { id: 'rpg', name: 'RPG Launcher', category: 'weapon', stack: 1, weapon: 'rpg' },
@@ -28,6 +31,16 @@ export const ITEMS = {
 
   // Placeables (equipped like a tool; left-click plants one in the world)
   torch: { id: 'torch', name: 'Torch', category: 'placeable', stack: 5, color: 0xff8a3d },
+
+  // Consumables (equipped like a tool; left-click eats one). Harvested off a
+  // garden plot — see CROP.
+  strawberry: { id: 'strawberry', name: 'Strawberry', category: 'consumable', stack: 20, color: 0xe53935, heal: CROP.HEAL },
+  // The medkit is the one consumable that reaches past its owner: `assist`
+  // sends the heal to an injured ally in front of you (see World.handleConsume).
+  medkit: {
+    id: 'medkit', name: 'Medkit', category: 'consumable', stack: 3, color: 0xf5f5f5,
+    heal: MEDKIT.HEAL, useTime: MEDKIT.USE_TIME, assist: true,
+  },
 
   // Ammo
   arrow: { id: 'arrow', name: 'Arrow', category: 'ammo', stack: 50 },
@@ -53,6 +66,7 @@ export const LOOT_TABLES = {
     ['food', 1, 3, 4],
     ['cloth', 1, 2, 3],
     ['plastic', 1, 2, 2],
+    ['medkit', 1, 1, 0.6],
   ],
   fridge: [
     ['food', 2, 5, 6],
@@ -62,6 +76,8 @@ export const LOOT_TABLES = {
     ['nails', 2, 6, 4],
     ['cloth', 1, 2, 2],
     ['electronics', 1, 1, 1],
+    ['medkit', 1, 1, 0.5],
+    ['knife', 1, 1, 0.3],
   ],
   locker: [
     ['metal', 1, 3, 4],
@@ -69,7 +85,9 @@ export const LOOT_TABLES = {
     ['nails', 1, 4, 2],
     ['bullet', 3, 8, 1.5],
     ['grenade', 1, 1, 0.4],
+    ['medkit', 1, 1, 0.5],
     ['pistol', 1, 1, 0.25],
+    ['knife', 1, 1, 0.3],
   ],
   crate: [
     ['wood', 2, 5, 5],
@@ -85,3 +103,14 @@ export const LOOT_TABLES = {
 };
 
 export const CONTAINER_TYPES = Object.keys(LOOT_TABLES);
+
+// What a dying zombie may drop (same [id, min, max, weight] format as the
+// container tables — deliberately NOT inside LOOT_TABLES, whose keys define
+// the spawnable CONTAINER_TYPES above). Roll chance: ZOMBIE.DROP_CHANCE.
+export const ZOMBIE_DROPS = [
+  ['cloth', 1, 2, 4],
+  ['wood', 1, 2, 3],
+  ['metal', 1, 1, 2],
+  ['nails', 1, 3, 2],
+  ['food', 1, 1, 2],
+];

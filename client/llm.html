@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — LLM</title>
+    <link rel="stylesheet" href="./llm/llm.css" />
+  </head>
+  <body>
+    <div id="app">
+      <main id="main">
+        <h1>🤖 Horde LLM</h1>
+        <p class="hint">
+          Ollama connection for the organized horde on <a href="./llmzombie.html">/llmzombie</a>:
+          three leader zombies write an attack plan each wave, and every zombie picks one.
+          Turn this off and the horde falls back to three canned plans — the mode keeps working either way.
+        </p>
+
+        <section class="card">
+          <h2>Connection</h2>
+          <label class="row">
+            <span>Enabled</span>
+            <input type="checkbox" id="f-enabled" />
+            <em>ask the models at all</em>
+          </label>
+          <label class="row">
+            <span>Base URL</span>
+            <input type="text" id="f-baseurl" placeholder="https://ollama.com" />
+            <em>ollama.com for cloud, http://localhost:11434 for a local daemon</em>
+          </label>
+          <label class="row">
+            <span>API key</span>
+            <input type="password" id="f-apikey" autocomplete="off" />
+            <em id="key-state">not set</em>
+          </label>
+          <p class="hint small">
+            The key is stored server-side in <code>data/llmConfig.json</code> and never sent back to a browser.
+            Leave the field blank to keep the stored one. <code>OLLAMA_API_KEY</code> in the environment is used when none is stored.
+          </p>
+        </section>
+
+        <section class="card">
+          <h2>Models</h2>
+          <p class="hint small">Smaller is better here — a plan is one line and a vote is a single digit.</p>
+          <label class="row">
+            <span>Leader model</span>
+            <input type="text" id="f-leader" list="modellist" />
+            <em>writes the 3 attack plans (3 calls per wave)</em>
+          </label>
+          <label class="row">
+            <span>Zombie model</span>
+            <input type="text" id="f-zombie" list="modellist" />
+            <em>picks a plan (1 call per spawned zombie)</em>
+          </label>
+          <datalist id="modellist"></datalist>
+          <label class="row">
+            <span>Thinking</span>
+            <select id="f-think">
+              <option value="off">off</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </select>
+            <em>off for a plain model; low for a reasoning one (gpt-oss, deepseek, glm)</em>
+          </label>
+          <p class="hint small">
+            A reasoning model ignores “off” and thinks anyway — and its thinking is drawn from the
+            same token budget as the answer, so with “off” it can burn the lot and reply with nothing.
+            The test buttons say so explicitly when that happens.
+          </p>
+          <div class="btnrow">
+            <button id="btn-models">↻ Load available models</button>
+            <span id="models-state" class="hint small"></span>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Tuning</h2>
+          <label class="row">
+            <span>Temperature</span>
+            <input type="number" id="f-temp" min="0" max="2" step="0.1" />
+            <em>higher = the three leaders disagree more</em>
+          </label>
+          <label class="row">
+            <span>Plan lead</span>
+            <input type="number" id="f-planlead" min="5" max="55" step="1" />
+            <em>seconds before a wave that the leaders start planning</em>
+          </label>
+        </section>
+
+        <div class="btnrow save">
+          <button id="btn-save" class="primary">Save</button>
+          <span id="save-state" class="hint small"></span>
+        </div>
+      </main>
+
+      <!-- RIGHT: prompt workbench — run the real prompts without starting a wave -->
+      <aside id="panel">
+        <h2>Test the prompts</h2>
+        <p class="hint small">
+          Runs the real prompt against the live arena's recon (or a sample one) and shows both the raw
+          model output and what the parser made of it. Anything that fails to parse falls back to a canned plan in game.
+        </p>
+        <div class="btnrow">
+          <button id="btn-test-leader">Leader plan</button>
+          <button id="btn-test-zombie">Zombie vote</button>
+        </div>
+        <div id="test-out" class="out"></div>
+
+        <h2>Recent calls</h2>
+        <div class="btnrow">
+          <button id="btn-log">↻ Refresh</button>
+          <label class="autolabel"><input type="checkbox" id="f-auto" /> auto</label>
+        </div>
+        <div id="log-out" class="out"></div>
+      </aside>
+    </div>
+    <script type="module" src="./llm/main.js"></script>
+  </body>
+</html>

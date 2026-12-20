@@ -4,7 +4,7 @@
 import { makeRng, pointInBuilding } from './worldgen.js';
 
 export const TREE = {
-  RADIUS: 0.55, // trunk collision radius (m) at scale 1 — matches the chunky low-poly trunk
+  RADIUS: 0.35, // trunk collision radius (m) at scale 1 — a little more than the pine's visible trunk
   HEIGHT: 5.0, // trunk+foliage collision height (m) at scale 1
   COUNT: 600,
   HALF: 300, // half-extent of the scatter area

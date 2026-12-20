@@ -61,12 +61,15 @@ export class BuildPlacer {
     // snap to the CENTER of a voxel cell (Minecraft-wall style), sit on the ground
     const gx = (Math.floor(pt.x / VOXEL) + 0.5) * VOXEL;
     const gz = (Math.floor(pt.z / VOXEL) + 0.5) * VOXEL;
-    const gy = this.world.groundY(gx, gz);
+    // a ceiling fixture hangs from the roof over the cell, not on its floor —
+    // and cannot be placed at all where the sky is (mirrors World.handlePlace)
+    const ceil = recipe.ceiling ? this.world.ceilingY(gx, gz) : null;
+    const gy = recipe.ceiling ? (ceil ?? this.world.groundY(gx, gz) + 3) : this.world.groundY(gx, gz);
     this.ghost.position.set(gx, gy, gz);
     this.ghost.rotation.y = this.rot;
 
     // validity: build anywhere except on a solid cell (wall voxel / structure)
-    this.valid = !this.world.cellSolid(gx, gz);
+    this.valid = !this.world.cellSolid(gx, gz) && !(recipe.ceiling && ceil === null);
     this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
 
     // drag-to-place: lay a line of the selected structure as the cursor moves

@@ -12,6 +12,21 @@ body {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   color: rgba(255,255,255,0.7); font-size: 22px; pointer-events: none; z-index: 5;
 }
+#crosshair.headshot { animation: headshot-pop .4s ease-out; }
+@keyframes headshot-pop {
+  0%   { color: #e74c3c; transform: translate(-50%, -50%) scale(2.1); }
+  100% { color: rgba(255,255,255,0.7); transform: translate(-50%, -50%) scale(1); }
+}
+
+#hitmarker {
+  position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; z-index: 6;
+  pointer-events: none; opacity: 0; color: #fff; transform: rotate(45deg); filter: drop-shadow(0 0 1px #000);
+}
+#hitmarker::before, #hitmarker::after { content: ''; position: absolute; inset: 0; background: linear-gradient(currentColor, currentColor) 50% 0 / 2px 8px no-repeat, linear-gradient(currentColor, currentColor) 50% 100% / 2px 8px no-repeat; }
+#hitmarker::after { transform: rotate(90deg); }
+#hitmarker.hit { animation: hit-pop .22s ease-out; }
+#hitmarker.kill { color: #e74c3c; animation: hit-pop .45s ease-out; width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+@keyframes hit-pop { 0% { opacity: 1; scale: 1.3; } 60% { opacity: 1; } 100% { opacity: 0; scale: 1; } }
 
 /* HUD */
 #hud {
@@ -33,6 +48,17 @@ body {
 #ammo { font-size: 18px; font-weight: bold; color: #f1c40f; }
 #weapon { font-size: 13px; color: #aaa; }
 
+/* Survivor tally: crew size above the health bar, plus how many are idle and
+   how many wanderers are still out there to recruit. */
+#survivors {
+  font-size: 13px; color: #cfd8dc; text-shadow: 1px 1px 2px #000;
+  background: rgba(0,0,0,0.45); border-left: 3px solid #2ecc71;
+  padding: 3px 8px; border-radius: 3px; white-space: nowrap;
+}
+#survivors b { color: #2ecc71; }
+#survivors .sv-free { color: #999; }
+#survivors .sv-free b { color: #f1c40f; }
+
 /* Prompt */
 #prompt {
   position: fixed; left: 50%; top: 58%; transform: translateX(-50%);
@@ -45,6 +71,38 @@ body {
   position: fixed; left: 50%; top: 16px; transform: translateX(-50%);
   background: rgba(40,80,40,0.85); padding: 6px 18px; border-radius: 4px;
   font-size: 14px; letter-spacing: 1px; z-index: 8;
+}
+
+/* Downed: the local body is gone, so the whole screen reads as "not playing" —
+   a red vignette plus the reason. Covers the viewport (pointer-events: none so
+   the bug-report button and settings stay clickable underneath). */
+#downed {
+  position: fixed; inset: 0; z-index: 9; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(60,0,0,0.15) 30%, rgba(50,0,0,0.75) 100%);
+  color: #e74c3c; font-size: 34px; font-weight: bold; letter-spacing: 3px;
+  text-align: center; text-shadow: 2px 2px 6px #000; white-space: pre-line;
+}
+
+/* Horde mode: persistent wave status + big wave announcement */
+#waveinfo {
+  position: fixed; left: 50%; top: 16px; transform: translateX(-50%);
+  background: rgba(60,20,20,0.85); border: 1px solid #a33;
+  padding: 6px 18px; border-radius: 4px;
+  font-size: 15px; font-weight: bold; letter-spacing: 1px; z-index: 8;
+  text-shadow: 1px 1px 2px #000;
+}
+#wavebanner {
+  position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%);
+  font-size: 44px; font-weight: bold; letter-spacing: 4px; z-index: 9;
+  text-shadow: 2px 2px 6px #000; pointer-events: none; white-space: nowrap;
+}
+.waveband-fade { animation: wavefade 2.6s ease forwards; }
+@keyframes wavefade {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 /* Toasts */
@@ -66,6 +124,9 @@ body {
   padding: 20px; z-index: 30; display: flex; gap: 24px; min-width: 520px;
   /* room for the absolutely-positioned hint + starter-gear button below the grids */
   padding-bottom: 44px;
+  /* three columns with a survivor's bag open: wrap rather than leave the screen */
+  flex-wrap: wrap; justify-content: center; width: max-content;
+  max-width: 96vw; max-height: 92vh; overflow-y: auto; box-sizing: border-box;
 }
 .panel-col h3 { font-size: 14px; margin-bottom: 10px; color: #f1c40f; }
 .panel-col h3 small { color: #888; font-weight: normal; }
@@ -178,16 +239,15 @@ body {
 .tp-buttons button:hover:not(:disabled) { border-color: #f1c40f; }
 .tp-buttons button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* Bug report + Settings (stacked bottom-right) */
-#bugbtn, #settingsbtn {
-  position: fixed; right: 14px; z-index: 15;
+/* Settings button — sits above the 🐞 button, which styles itself from
+   ui/bugreport.js (that module is shared with the dev pages) */
+#settingsbtn {
+  position: fixed; right: 14px; bottom: 52px; z-index: 15;
   background: rgba(40,40,48,0.85); color: #eee; border: 1px solid #666;
   padding: 7px 12px; border-radius: 5px; cursor: pointer;
   font-family: inherit; font-size: 12px;
 }
-#bugbtn { bottom: 14px; }
-#settingsbtn { bottom: 52px; }
-#bugbtn:hover, #settingsbtn:hover { border-color: #f1c40f; color: #f1c40f; }
+#settingsbtn:hover { border-color: #f1c40f; color: #f1c40f; }
 
 /* Settings panel */
 #settingsmodal {
@@ -207,24 +267,6 @@ body {
   padding: 7px 16px; cursor: pointer; font-family: inherit; font-size: 12px;
 }
 .set-buttons button:hover { border-color: #f1c40f; }
-#bugmodal {
-  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  background: rgba(20,20,24,0.98); border: 2px solid #555; border-radius: 8px;
-  padding: 18px; z-index: 40; width: 380px;
-}
-#bugmodal h3 { font-size: 15px; color: #f1c40f; margin-bottom: 10px; }
-#bugtext {
-  width: 100%; height: 120px; resize: vertical; background: #15151a;
-  color: #eee; border: 1px solid #555; border-radius: 4px; padding: 8px;
-  font-family: inherit; font-size: 13px;
-}
-.bug-buttons { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
-.bug-buttons button {
-  background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 4px;
-  padding: 7px 16px; cursor: pointer; font-family: inherit; font-size: 12px;
-}
-#bugsubmit { background: #2e7d46; border-color: #2ecc71; }
-.bug-buttons button:hover { border-color: #f1c40f; }
 
 /* Login overlay */
 #login {
@@ -250,6 +292,22 @@ body {
 #login-go:hover { background: #379a55; }
 #login-err { color: #e74c3c; font-size: 13px; margin-top: 10px; min-height: 16px; }
 
+/* Loading overlay */
+#loading {
+  position: fixed; inset: 0; z-index: 101;
+  background: radial-gradient(circle at 50% 40%, #2a2f26, #14140f);
+  display: flex; align-items: center; justify-content: center;
+}
+#loading.hidden { display: none; }
+.loading-bar {
+  position: relative; width: 100%; height: 18px; margin-top: 16px;
+  background: #15151a; border: 2px solid #000; border-radius: 3px; overflow: hidden;
+}
+.loading-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+  background: linear-gradient(90deg, #2e7d46, #2ecc71); transition: width .15s;
+}
+
 #starter-gear {
   position: absolute; bottom: 6px; right: 12px;
   background: #2e5d7d; color: #fff; border: 1px solid #3498db; border-radius: 4px;
@@ -271,3 +329,145 @@ body {
   padding: 4px 12px; border-radius: 3px; z-index: 6;
 }
 #help b { color: #f1c40f; }
+
+/* ---- Organized horde (llmzombie.html only) ----
+   Three LLM leaders publish a plan per wave (right) and every zombie shouts
+   which one it joined (left), so the survivors can read the attack coming.
+   Both are read-only: pointer-events: none keeps them out of the pointer-lock
+   dance and stops a click on them from firing the weapon. */
+#planpanel {
+  position: fixed; right: 18px; top: 84px; z-index: 12; width: 310px;
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  max-height: calc(100vh - 84px - 140px - 17vh); overflow: hidden; /* the player chat sits below */
+}
+.plan {
+  background: rgba(20,20,24,0.92); border: 2px solid #444;
+  border-left-width: 5px; border-radius: 6px; padding: 8px 10px; font-size: 12px;
+}
+.plan .plan-leader { font-weight: bold; font-size: 12px; margin-bottom: 2px; }
+.plan .plan-tag {
+  color: #ccc; font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+}
+.plan .plan-text { color: #ddd; margin-top: 4px; line-height: 1.35; }
+.plan .plan-foot { color: #888; font-size: 11px; margin-top: 5px; }
+.plan.pending .plan-text { color: #777; font-style: italic; }
+.plan.offline .plan-foot::after { content: ' · offline'; color: #c0392b; }
+
+#zchat {
+  position: fixed; left: 12px; bottom: 92px; z-index: 12; width: 290px;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+  max-height: 44vh; overflow: hidden; pointer-events: none;
+  background: rgba(0,0,0,0.42); border-radius: 5px; padding: 6px 8px;
+}
+#zchat .zrow {
+  font-size: 12px; line-height: 1.35; color: #ddd;
+  text-shadow: 1px 1px 2px #000; animation: slidein .2s ease;
+  overflow-wrap: break-word;
+}
+#zchat .zrow.leader { font-weight: bold; }
+#zchat .zname { font-weight: bold; }
+
+/* Searching containers: hold-E ring around the crosshair + loot window */
+@property --searchturn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes searchfill { from { --searchturn: 0deg; } to { --searchturn: 360deg; } }
+#searchring {
+  position: fixed; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  border-radius: 50%; pointer-events: none; z-index: 9;
+  background: conic-gradient(#f1c40f var(--searchturn), rgba(255,255,255,0.18) 0);
+  -webkit-mask: radial-gradient(circle, transparent 20px, #000 21px);
+  mask: radial-gradient(circle, transparent 20px, #000 21px);
+}
+#searchring.hidden { display: none; }
+#lootwindow {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: rgba(20,20,24,0.96); border: 2px solid #444; border-radius: 8px;
+  padding: 18px; z-index: 30; min-width: 270px;
+}
+#lootwindow.hidden { display: none; }
+#lootwindow h3 { font-size: 14px; margin-bottom: 10px; color: #f1c40f; text-transform: capitalize; }
+#lootwindow .cell { color: inherit; font-family: inherit; cursor: pointer; flex-direction: column; }
+#lootwindow .cell:hover { border-color: #f1c40f; background: #3a3a20; }
+.loot-buttons { display: flex; gap: 8px; margin-top: 14px; }
+.loot-buttons button {
+  flex: 1; background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 4px;
+  padding: 7px 10px; cursor: pointer; font-family: inherit; font-size: 12px;
+}
+.loot-buttons button:hover { border-color: #f1c40f; }
+.loot-buttons b { color: #f1c40f; }
+
+/* Order wheel on a survivor */
+#orderwheel {
+  position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle, rgba(0,0,0,0.45), rgba(0,0,0,0.12) 45%, transparent 60%);
+}
+#orderwheel.hidden { display: none; }
+#orderwheel svg { width: 440px; max-width: 92vmin; }
+#orderwheel .slice { cursor: pointer; }
+#orderwheel .slice path, #orderwheel .slice > circle { fill: rgba(20,20,24,0.92); stroke: #555; stroke-width: 1.5; }
+#orderwheel .slice:hover path, #orderwheel .slice:hover > circle { fill: #3a3a20; stroke: #f1c40f; }
+#orderwheel .slice.active path { stroke: #2ecc71; fill: #1b2e22; }
+#orderwheel text { fill: #eee; font-size: 11.5px; text-anchor: middle; pointer-events: none; font-family: inherit; }
+#orderwheel text.icon { font-size: 24px; }
+#orderwheel text.key { fill: #f1c40f; font-size: 11px; }
+#orderwheel .hub { fill: rgba(12,12,15,0.95); stroke: #f1c40f; }
+#orderwheel .hub-text {
+  position: absolute; width: 130px; text-align: center; pointer-events: none;
+  display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #9aa4af;
+}
+#orderwheel .hub-text b { color: #f1c40f; font-size: 15px; }
+#inventory .crew-col h3 { color: #2ecc71; }
+
+/* The map (M): a sheet of paper held up in front of you; clicks go through it */
+#map {
+  position: fixed; inset: 0; z-index: 25; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+}
+#map.hidden { display: none; }
+#map canvas { transform: rotate(-0.7deg); filter: drop-shadow(0 10px 26px rgba(0,0,0,0.65)); }
+#map .map-hint {
+  position: absolute; bottom: 1vh; padding: 3px 10px; border-radius: 4px;
+  background: rgba(0,0,0,0.6); color: #ddd; font-size: 12px;
+}
+#map .map-hint b { color: #f1c40f; }
+
+/* Player chat: right side, above the buttons, blue. The zombies' chat of the horde
+   arena (#zchat) is on the left and has neither a title nor an input. */
+#chat {
+  position: fixed; right: 14px; bottom: 130px; z-index: 13; width: 270px;
+  display: flex; flex-direction: column; max-height: 24vh;
+  background: rgba(12,20,32,0.5); border: 1px solid rgba(90,150,220,0.35); border-right: 3px solid #4a90d9;
+  border-radius: 5px;
+}
+[data-mode=horde] #chat { width: 314px; max-height: 17vh; } /* leaves the three plans their room */
+#chat.typing { background: rgba(12,20,32,0.92); border-color: #4a90d9; z-index: 35; }
+#chat .chat-title { padding: 4px 9px; font-size: 11px; letter-spacing: 1px; color: #8ec1f5; background: rgba(74,144,217,0.16); }
+#chat .chat-lines { overflow-y: auto; padding: 0 9px; min-height: 0; scrollbar-width: thin; scrollbar-color: #4a6a8c transparent; }
+#chat .chat-line { font-size: 12px; line-height: 1.4; color: #e4ecf5; text-shadow: 1px 1px 2px #000; overflow-wrap: anywhere; padding: 2px 0; }
+#chat .chat-line b { color: #8ec1f5; }
+#chat .chat-line.own b { color: #f1c40f; }
+#chat .chat-line.notice { color: #b9c6d4; font-style: italic; }
+#chat input {
+  margin: 5px 7px 7px; padding: 5px 8px; font-family: inherit; font-size: 12px; color: #fff;
+  background: rgba(0,0,0,0.4); border: 1px solid rgba(90,150,220,0.35); border-radius: 3px; outline: none;
+}
+#chat input:focus { border-color: #8ec1f5; }
+
+/* Cheat menu, only there once unlocked: right above the settings button */
+#cheatbtn {
+  position: fixed; right: 14px; bottom: 90px; z-index: 15;
+  background: rgba(60,20,20,0.88); color: #f5c6c0; border: 1px solid #a3403a;
+  padding: 7px 12px; border-radius: 5px; cursor: pointer; font-family: inherit; font-size: 12px;
+}
+#cheatbtn:hover { border-color: #f1c40f; color: #f1c40f; }
+#cheatbtn.hidden, #cheatmenu.hidden { display: none; }
+#cheatmenu {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; width: 280px;
+  background: rgba(20,20,24,0.98); border: 2px solid #a3403a; border-radius: 8px; padding: 18px;
+}
+#cheatmenu h3 { font-size: 15px; color: #f1c40f; margin-bottom: 12px; }
+#cheatmenu > button {
+  display: block; width: 100%; margin: 6px 0; padding: 8px 10px; text-align: left; cursor: pointer;
+  background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 4px; font-family: inherit; font-size: 12px;
+}
+#cheatmenu > button:hover { border-color: #f1c40f; }
+#cheatmenu > button.on { border-color: #2ecc71; color: #2ecc71; }

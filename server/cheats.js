@@ -1,0 +1,48 @@
+// The menu behind the button above Settings. Unlocked per connection by writing the
+// word in the player chat (chat.js); the server checks that on every use.
+
+import { grantDebugLoadout } from './Player.js';
+import { dist } from './combat.js';
+import { DAYCYCLE } from '../shared/constants.js';
+
+const WORD = 'romero';
+export const CLEAR_RADIUS = 60; // metres
+const PHASE = { day: 0.4, night: 0.95 }; // 0 = midnight, 0.5 = noon
+
+export const isCheatWord = (text) => text.trim().toLowerCase() === WORD;
+
+// Run one action for the player in body `h`. Returns what to tell them, or null.
+export function runCheat(room, h, action) {
+  const w = room.world;
+  switch (action) {
+    case 'gear':
+      grantDebugLoadout(w, h);
+      w.pushBeltUpdate(h);
+      return 'Starting gear added.';
+    case 'heal':
+      h.hp = h.maxHp;
+      return 'Health is full.';
+    case 'god':
+      h.god = !h.god;
+      return h.god ? 'You cannot die.' : 'You can die again.';
+    case 'clear': {
+      let n = 0;
+      for (const z of w.zombies.values()) {
+        const d = dist(h.x, h.z, z.x, z.z);
+        if (z.dead || z.hp <= 0 || d > CLEAR_RADIUS) continue;
+        z.hp = 0; // the next tick reaps it like any other kill
+        z.push = { x: ((z.x - h.x) / (d || 1)) * 4, y: 1.5, z: ((z.z - h.z) / (d || 1)) * 4, h: 1.2 };
+        n++;
+      }
+      return n ? `${n} ${n === 1 ? 'zombie' : 'zombies'} dropped dead.` : 'No zombies nearby.';
+    }
+    case 'day':
+    case 'night':
+      w.dayOrigin = Date.now() - PHASE[action] * DAYCYCLE.LENGTH * 1000;
+      w.dirty = true;
+      w.events.push({ kind: 'dayPhase', phase: PHASE[action] });
+      return action === 'day' ? 'It is morning.' : 'It is night.';
+    default:
+      return null;
+  }
+}

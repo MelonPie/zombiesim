@@ -1,5 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { modelGroup } from './models.js';
+import { modelOverride, modelFor } from './assetConfig.js';
+import { initContainer } from './container.js';
+import { makeFlame } from './flame.js';
+import { DEFAULT_MODELS } from '@shared/looks.js';
+import { POWER, WALL_TORCH } from '@shared/constants.js';
 
 // Asset factory: GLB models (from the Fab packs in /source) where available,
 // procedural geometry as the immediate fallback while they load / for the rest.
@@ -64,11 +70,13 @@ export function makeBuilding(b) {
   return group;
 }
 
-// Searchable container inside a building. Most loot types have a GLB from the
-// survival-tools pack; a colored box stands in while it loads. `fridge` and
-// `drawer` are built procedurally — the survival pack had no appliance/furniture
-// mesh, so those GLBs were unrelated crates/boxes.
+// Searchable container inside a building; container.js swings it open.
 export function makeContainer(type) {
+  return initContainer(modelGroup(modelFor(type) || type, containerFallback(type)));
+}
+
+// Stand-in while the GLB loads.
+function containerFallback(type) {
   if (type === 'fridge') return makeFridge();
   if (type === 'drawer') return makeDresser();
   const colors = {
@@ -78,7 +86,7 @@ export function makeContainer(type) {
   const fallback = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.5), mat(colors[type] || 0x888888));
   fallback.position.y = 0.45;
   fallback.castShadow = true;
-  return modelGroup(type, fallback);
+  return fallback;
 }
 
 // A tall two-door refrigerator (base at y=0).
@@ -134,8 +142,9 @@ export function makeGrenade() {
   const g = new THREE.Group();
   const fallback = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), mat(0x33691e));
   fallback.position.y = 0.06; fallback.castShadow = true;
-  g.add(modelGroup('grenade', fallback));
-  g.add(makeGrenadePin());
+  const name = modelFor('grenade');
+  g.add(modelGroup(name, fallback));
+  if (name === 'grenade') g.add(makeGrenadePin()); // only the old body shipped without one
   return g;
 }
 
@@ -184,7 +193,19 @@ export function makeHumanoid(kind, controlled = false) {
 }
 
 // --- Structures ---
-export function makeStructure(type) {
+// `s` is the structure record when there is one, so per-instance variants can
+// change the build (currently only the pathdebug course's `post` walls).
+export function makeStructure(type, s = null) {
+  if (type === 'wall' && s?.post) return wallPost();
+  // /debug-configured GLB replaces the default look; the default build stays as
+  // the loading fallback. A torch carries no light of its own — world.js points
+  // its pooled point lights at the nearest ones — so the swap is just visuals.
+  const override = modelOverride(type);
+  if (!override || override === DEFAULT_MODELS[type]) return buildStructure(type, s);
+  return modelGroup(override, buildStructure(type, s));
+}
+
+function buildStructure(type, s = null) {
   switch (type) {
     case 'bench': {
       const g = new THREE.Group();
@@ -196,11 +217,11 @@ export function makeStructure(type) {
       }
       const vise = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.4), mat(0x607d8b));
       vise.position.set(0.6, 1.1, 0); g.add(vise);
-      return modelGroup('workbench', g);
+      return modelGroup(DEFAULT_MODELS.bench, g);
     }
     case 'wall': {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(2, 2.2, 0.4), mat(0x7f8c8d));
-      m.position.y = 1.1; m.castShadow = true; return wrap(m);
+      const m = new THREE.Mesh(plankWallGeo(), plankMat());
+      m.castShadow = true; m.receiveShadow = true; return wrap(m);
     }
     case 'gate': {
       const g = new THREE.Group();
@@ -210,7 +231,7 @@ export function makeStructure(type) {
       }
       const bar = new THREE.Mesh(new THREE.BoxGeometry(2, 0.3, 0.3), mat(0x8d6e63));
       bar.position.y = 2.2; g.add(bar);
-      return g;
+      return initContainer(modelGroup(DEFAULT_MODELS.gate, g)); // its leaves swing like a cupboard's doors
     }
     case 'tower': {
       const g = new THREE.Group();
@@ -220,44 +241,223 @@ export function makeStructure(type) {
       turret.position.y = 3.3; g.add(turret);
       const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 1), mat(0x263238));
       barrel.position.set(0, 3.3, 0.6); g.add(barrel);
-      return g;
+      const tower = modelGroup(DEFAULT_MODELS.tower, g);
+      // the gun swivels on its own node; world.js turns it towards what it shot at
+      tower.userData.onModel = () => { tower.userData.turret = tower.getObjectByName('turret'); };
+      return tower;
     }
     case 'garden': {
       const g = new THREE.Group();
-      const soil = new THREE.Mesh(new THREE.BoxGeometry(3, 0.3, 3), mat(0x4e342e));
-      soil.position.y = 0.15; soil.receiveShadow = true; g.add(soil);
-      for (let i = 0; i < 9; i++) {
-        const plant = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.5, 5), mat(0x558b2f));
-        plant.position.set((i % 3 - 1) * 0.8, 0.5, (Math.floor(i / 3) - 1) * 0.8);
-        g.add(plant);
+      // two planters side by side fill the 3x3 m plot
+      for (const z of [-0.75, 0.75]) {
+        const soil = new THREE.Mesh(new THREE.BoxGeometry(3, 0.4, 1.5), mat(0x4e342e));
+        soil.position.y = 0.2; soil.receiveShadow = true;
+        const planter = modelGroup(DEFAULT_MODELS.garden, soil);
+        planter.position.z = z;
+        g.add(planter);
+      }
+      // Strawberry crop. The plants are rebuilt whenever the server reports a
+      // new growth stage (world.js calls setCrop from applyWorld).
+      const plants = new THREE.Group();
+      plants.position.y = 0.41; // the planters' soil level
+      g.add(plants);
+      g.userData.setCrop = (stage) => {
+        if (g.userData.crop === stage) return;
+        g.userData.crop = stage;
+        plants.clear();
+        for (let i = 0; i < 12; i++) { // two rows of three per planter
+          const p = makeStrawberryPlant(stage);
+          p.position.set((i % 3 - 1) * 0.85, 0, [-1.02, -0.48, 0.48, 1.02][Math.floor(i / 3)]);
+          p.rotation.y = i * 1.7; // no two plants face the same way
+          plants.add(p);
+        }
+      };
+      g.userData.setCrop(s?.crop || 0);
+      return g;
+    }
+    case 'ladder': {
+      // Rails along local ±X, rungs every 0.4 m; the group's rotation.y turns
+      // the climbing face toward the room. Height comes from the structure
+      // record (it spans the storey it serves) with a stock fallback.
+      const g = new THREE.Group();
+      const h = s?.h || 3.5;
+      for (const x of [-0.25, 0.25]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, h, 0.08), plankMat());
+        rail.position.set(x, h / 2, 0); rail.castShadow = true; g.add(rail);
+      }
+      for (let y = 0.3; y < h - 0.1; y += 0.4) {
+        const rung = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.06), plankMat());
+        rung.position.set(0, y, 0); rung.castShadow = true; g.add(rung);
       }
       return g;
     }
     case 'torch': {
       const g = new THREE.Group();
-      // wooden post
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.1, 6), mat(0x5b3a21));
-      post.position.y = 0.55; post.castShadow = true; g.add(post);
-      // glowing flame (emissive so it reads as bright even in darkness)
-      const flameMat = new THREE.MeshStandardMaterial({
-        color: 0xff7a18, emissive: 0xff8a2a, emissiveIntensity: 2.2, roughness: 0.6,
-      });
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.4, 8), flameMat);
-      flame.position.y = 1.25; g.add(flame);
-      // point light — shadow settings toggled per-frame by the shadow budget
-      const light = new THREE.PointLight(0xffa64d, 14, 11, 2);
-      light.position.y = 1.25;
-      light.shadow.mapSize.set(256, 256); // cube shadow = 6 passes; keep them tiny
-      light.shadow.bias = -0.005;
-      light.shadow.camera.near = 0.15;
-      g.add(light);
-      g.userData.torchLight = light;
-      g.userData.torchFlame = flame;
+      post.position.y = 0.55; post.castShadow = true;
+      const stake = modelGroup(DEFAULT_MODELS.torch, post);
+      stake.position.y = -0.1; // rammed into the ground
+      g.add(stake);
+      // No point light here: the lights live in a fixed-size pool owned by
+      // WorldView, which parks them on the nearest torches (see POINT_LIGHT_POOL).
+      const flame = makeFlame(0.55);
+      flame.position.y = 0.95;
+      g.add(flame);
+      if (s?.wall) { // its foot against the wall, leaning out into the room (local +Z)
+        const holder = new THREE.Group();
+        holder.add(stake, flame);
+        stake.position.y = 0;
+        flame.position.y = 1.05;
+        holder.scale.setScalar(WALL_TORCH.SCALE);
+        holder.rotation.x = WALL_TORCH.TILT;
+        g.add(holder);
+        const l = 1.35 * WALL_TORCH.SCALE;
+        g.userData.flameAt = new THREE.Vector3(0, Math.cos(WALL_TORCH.TILT) * l, Math.sin(WALL_TORCH.TILT) * l + 0.1);
+      }
+      return g;
+    }
+    // --- powered lighting (see POWER / shared/power.js) ---
+    // All three park their glowing part in userData so world.js can switch it
+    // on and off with the generator; the emissive material is built per
+    // instance because mat() hands out a SHARED cached material and one lamp
+    // losing power must not dim every other one.
+    case 'lamp': {
+      // Hangs DOWN from the group origin, which sits on the ceiling plane.
+      const g = new THREE.Group();
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, POWER.LAMP_DROP, 5), mat(0x455a64));
+      rod.position.y = -POWER.LAMP_DROP / 2;
+      g.add(modelGroup(DEFAULT_MODELS.lamp, rod));
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), emissiveMat(0xfff3d0));
+      bulb.position.y = -POWER.LAMP_DROP - 0.12; g.add(bulb); // over the model's own bulb
+      g.userData.lampGlow = bulb;
+      return g;
+    }
+    case 'floodlight': {
+      // Mast + a head facing local +Z, so the structure's placement rotation aims
+      // the beam (world.js tilts it down by POWER.FLOOD_TILT).
+      const g = new THREE.Group();
+      const mast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.11, POWER.FLOOD_HEIGHT, 6), mat(0x546e7a)
+      );
+      mast.position.y = POWER.FLOOD_HEIGHT / 2; mast.castShadow = true;
+      g.add(modelGroup(DEFAULT_MODELS.floodlight, mast));
+      // the glowing glass, just in front of the model's lens and tilted like it
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.44), emissiveMat(0xfff8e1));
+      lens.position.set(0, 2.93, 0.44);
+      lens.rotation.x = 0.48;
+      g.add(lens);
+      g.userData.lampGlow = lens;
+      return g;
+    }
+    case 'generator': {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 0.8), mat(0x8a7424));
+      body.position.y = 0.4; body.castShadow = true;
+      g.add(modelGroup(DEFAULT_MODELS.generator, body));
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), emissiveMat(0x76ff03));
+      lamp.position.set(-0.36, 0.66, 0.3); g.add(lamp); // running light on the panel
+      g.userData.lampGlow = lamp;
       return g;
     }
     default:
       return wrap(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat(0x888888)));
   }
+}
+
+// A fresh (never cached) emissive material for the parts that have to glow or
+// go dark per instance.
+function emissiveMat(color) {
+  return new THREE.MeshStandardMaterial({
+    color, emissive: color, emissiveIntensity: 1.6, roughness: 0.5,
+  });
+}
+
+// A hinged door: the group sits at the HINGE (doorway edge); the panel hangs
+// off to one side so rotating the group's Y swings it open like a real door.
+// world.js positions/orients the group and lerps `rotation.y` open<->closed.
+export function makeDoor() {
+  const g = new THREE.Group();
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.4, 0.12), mat(0x6b5136));
+  panel.position.y = 1.2;
+  panel.castShadow = true;
+  const leaf = modelGroup(modelFor('door'), panel);
+  leaf.position.x = 0.75; // hinge at x=0, the leaf swings around it
+  g.add(leaf);
+  return g;
+}
+
+// One strawberry plant at a growth stage (0 sprouts .. CROP.STAGES-1 ripe): the
+// same plant grows with the stage, flowers open halfway, and the ripe stage hangs
+// berries under the leaves.
+const FLOWER_GEO = new THREE.SphereGeometry(0.028, 6, 4).scale(1, 0.45, 1);
+function makeStrawberryPlant(stage) {
+  const g = new THREE.Group();
+  const grow = 0.42 + stage * 0.24; // sprout -> full bush
+  const bush = modelGroup(DEFAULT_MODELS.strawberryplant);
+  bush.scale.setScalar(grow);
+  g.add(bush);
+  if (stage === 2) {
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.7 + 0.6;
+      const flower = new THREE.Mesh(FLOWER_GEO, mat(0xe9e4d4));
+      flower.position.set(Math.cos(a) * 0.13, 0.225 * grow, Math.sin(a) * 0.13);
+      g.add(flower);
+    }
+  }
+  if (stage >= 3) {
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.6 + 1.1;
+      const berry = modelGroup(DEFAULT_MODELS.strawberry);
+      berry.position.set(Math.cos(a) * 0.23, 0.015, Math.sin(a) * 0.23);
+      berry.rotation.set(0.35, a, 0);
+      g.add(berry);
+    }
+  }
+  return g;
+}
+
+// Weathered planks for the things built from boxes (the ladder): the same photo
+// the wooden walls use.
+let _plankMat = null;
+function plankMat() {
+  if (!_plankMat) {
+    const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL || '/'}textures/planks.jpg`);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    _plankMat = new THREE.MeshStandardMaterial({ map, color: 0xb3ab9e, roughness: 0.95 });
+  }
+  return _plankMat;
+}
+
+// A barricade wall, 2 x 2.2 x 0.4 m: uneven upright boards held by beams on both
+// sides. One merged geometry shared by every wall, so a wall is a single draw.
+let _wallGeo = null;
+function plankWallGeo() {
+  if (_wallGeo) return _wallGeo;
+  const parts = [];
+  const board = (w, h, d, x, y, z, tilt, n) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    // each board shows its own strip of the photo, with the grain along its length
+    const uv = g.attributes.uv, upright = h > w;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i);
+      const across = (n * 0.37) % 1 + (upright ? u : v) * 0.14, along = (upright ? v : u) + n * 0.21;
+      uv.setXY(i, along, across);
+    }
+    g.rotateZ(tilt); g.translate(x, y, z);
+    parts.push(g);
+  };
+  for (let i = 0; i < 8; i++) {
+    const h = 2.02 + ((i * 7) % 5) * 0.045;
+    board(0.235, h, 0.09, -0.875 + i * 0.25, h / 2, ((i * 3) % 4 - 1.5) * 0.018, ((i * 5) % 3 - 1) * 0.012, i);
+  }
+  for (const [z, s] of [[0.13, 1], [-0.13, -1]]) {
+    board(2, 0.17, 0.1, 0, 0.45, z, s * 0.015, 9 + s);
+    board(2, 0.17, 0.1, 0, 1.65, z, -s * 0.02, 12 + s);
+  }
+  board(2.1, 0.15, 0.06, 0, 1.05, 0.2, 0.53, 15); // diagonal brace
+  _wallGeo = mergeGeometries(parts);
+  return _wallGeo;
 }
 
 export function makeArrow() {
@@ -270,6 +470,17 @@ function wrap(mesh) {
   const g = new THREE.Group();
   g.add(mesh);
   return g;
+}
+
+// A wall drawn at the size it actually blocks: the 0.7 m square of the placed
+// structure's collider. The pathdebug courses tile these into wall lines, so
+// the top-down view shows the real corridor widths (and no GLB override — a
+// course must look the same whatever /debug has selected for walls).
+function wallPost() {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.2, 0.7), mat(0x7f8c8d));
+  m.position.y = 1.1;
+  m.castShadow = true;
+  return wrap(m);
 }
 
 function hashStr(s) {

@@ -2,35 +2,55 @@
 // Messages are JSON: { t: <type>, ...payload }.
 
 export const C2S = {
-  INPUT: 'input', // movement + aim each tick: { seq, move:{x,z}, yaw, pitch, sprint }
+  INPUT: 'input', // movement + aim each tick: { move:{x,z}, yaw, pitch, sprint, crouch, jump }
   ATTACK: 'attack', // { origin:{x,y,z}, dir:{x,y,z} } primary attack with equipped weapon
-  SCAVENGE: 'scavenge', // { buildingId, containerId }
+  SEARCH: 'search', // { buildingId, containerId, quick } start (hold) searching a container
+  SEARCH_STOP: 'searchStop', // { } let go of E before it was done
+  TAKE: 'take', // { containerId, itemId } or { containerId, all: true } out of the open loot window
+  CLOSE_CONTAINER: 'closeContainer', // { } loot window closed
   RECRUIT: 'recruit', // { survivorId }
+  CREW_TALK: 'crewTalk', // { survivorId, open } hold a survivor's attention (wheel open) / let go
+  CREW_ORDER: 'crewOrder', // { survivorId, order: follow|stay|patrol|loot|guard }
+  CREW_BAG: 'crewBag', // { survivorId } look into their bag (closed by crewTalk open:false)
   STATION: 'station', // { survivorId, buildingId }
   GARRISON: 'garrison', // { structureId, action:'assign'|'remove' } assign a survivor to a tower
   CRAFT: 'craft', // { recipeId }
   PLACE: 'place', // { recipeId, x, z, rot }
   PLACE_TORCH: 'placeTorch', // { } plant the equipped torch in front of the player
+  // zone 'crew' = the bag of the survivor you have open
   BELT_MOVE: 'beltMove', // { from:{zone,index|id}, to:{zone,index} } zone: 'global'|'player'|'belt'
   EQUIP: 'equip', // { slot } belt slot index to equip
+  RELOAD: 'reload', // { } refill the equipped gun's magazine from carried ammo
   PICKUP_ARROW: 'pickupArrow', // { projectileId }
   DROP_ITEM: 'dropItem', // { from:{zone,index|id,qty} } drop an item into the world
   PICKUP_ITEM: 'pickupItem', // { id } pick up a dropped world item
   STARTER_GEAR: 'starterGear', // request the debug starting loadout
-  CHAT: 'chat', // { text }
+  CHAT: 'chat', // { text } say something to the other players
+  CHEAT: 'cheat', // { action } gear|heal|god|clear|day|night, once unlocked (server/cheats.js)
+  USE_DOOR: 'useDoor', // { doorId } toggle a door (or a placed gate, by its structure id)
+  HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
+  CONSUME: 'consume', // { } eat the equipped consumable (heals)
+  PATHDEBUG: 'pathdebug', // { action } pathfinding debug level control (reset)
 };
 
 export const S2C = {
   WELCOME: 'welcome', // { id, seed, world } full snapshot on join
   STATE: 'state', // { players, zombies, survivors, projectiles } per-tick dynamic state
-  WORLD: 'world', // { buildings, structures } structural changes (placed/safety/looted)
+  WORLD: 'world', // { buildings, structures } structural changes (placed/safety/searched)
   WATER: 'water', // { changes: [[vkey, fill]] } water deltas (fill 0 = cell removed)
   INVENTORY: 'inventory', // { global, belt, player } (belt + private player inv only to owner)
+  CREW_BAG: 'crewBag', // { survivorId, items: [[id, qty]] | null } the open bag (null = out of reach)
+  BATTLE: 'battle', // /battle telemetry: plans, posts, chats, who obeys (server/battle.js)
+  SURVIVORS: 'survivors', // survivor test tab telemetry
+  CONTAINER: 'container', // { containerId, items: [[id, qty]] | null } your loot window (null = closed)
   EVENT: 'event', // { kind, ...} transient: sounds, hit markers, notifications
   DEATH: 'death', // { } you died
   RESPAWN: 'respawn', // { id } you took over a new body
   SERVERSTATS: 'serverstats', // { cpu, mem, cores } container/server perf (~1 Hz)
   AUTH_ERROR: 'authError', // { reason } e.g. username already taken
+  PATHDEBUG: 'pathdebug', // { run, zombies, stats } pathfinding debug telemetry
+  CHAT: 'chat', // player chat: { lines: [{ name, text }], full?, notice?, cheats?: { god } | null, done? }
+  HORDE: 'horde', // { wave, plans, chat } organized-horde leader plans + lobby chat
 };
 
 export function encode(type, payload = {}) {

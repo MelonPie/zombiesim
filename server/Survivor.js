@@ -1,9 +1,8 @@
 // Human entities: wandering survivors, recruited faction survivors, and
-// player-controlled bodies. AI handles auto-combat when stationed.
+// player-controlled bodies. What the ones without a player do is in survivorAI.js.
 
 import { SURVIVOR, PLAYER, WEAPONS } from '../shared/constants.js';
 import { makeRng } from '../shared/worldgen.js';
-import { dist, closestTarget, applyDamage, moveToward } from './combat.js';
 
 let humanSeq = 0;
 const FIRST_NAMES = ['Klaus', 'Greta', 'Hans', 'Ingrid', 'Lukas', 'Anna', 'Otto', 'Petra', 'Max', 'Heidi'];
@@ -27,6 +26,8 @@ export function makeHuman(world, opts = {}) {
     stationedBuilding: opts.stationedBuilding || null,
     belt: opts.belt || newBelt(),
     inventory: opts.inventory || {}, // private id->qty store (only synced to the owner)
+    mags: {}, // weapon id -> rounds loaded in that gun's magazine
+    reload: null, // { weapon, t } while a reload is running
     equipped: -1,
     attackCd: 0,
     lastDamage: -999,
@@ -35,6 +36,7 @@ export function makeHuman(world, opts = {}) {
     wx: opts.x || 0,
     wz: opts.z || 0,
     homeBuilding: opts.homeBuilding || null,
+    order: opts.order || null, // { type, x, z, leader? } from the wheel (survivorAI.js)
   };
   world.humans.set(id, h);
   return h;
@@ -52,13 +54,15 @@ export function equippedWeaponId(h) {
   return null;
 }
 
-// Count ammo of a type in the belt.
+// Count ammo of a type the human is carrying: the belt is not a magazine, so
+// rounds sitting in the private inventory feed the gun as well.
 export function ammoCount(h, ammoId) {
   let n = 0;
   for (const s of h.belt) if (s && s.id === ammoId) n += s.qty;
-  return n;
+  return n + (h.inventory?.[ammoId] || 0);
 }
 
+// Spend from the belt first, then fall back to the private inventory.
 export function consumeAmmo(h, ammoId, qty = 1) {
   for (const s of h.belt) {
     if (s && s.id === ammoId) {
@@ -72,7 +76,63 @@ export function consumeAmmo(h, ammoId, qty = 1) {
       if (qty <= 0) return true;
     }
   }
+  const stored = h.inventory?.[ammoId] || 0;
+  if (qty > 0 && stored > 0) {
+    const take = Math.min(stored, qty);
+    h.inventory[ammoId] = stored - take;
+    if (h.inventory[ammoId] <= 0) delete h.inventory[ammoId];
+    qty -= take;
+  }
   return qty <= 0;
+}
+
+// ---- magazines ----
+// A gun with a `mag` fires from rounds loaded into it, not straight from the
+// belt: h.mags[weaponId] holds them, and reloading moves ammo from belt/
+// inventory into that magazine. The magazine belongs to the person, so a gun
+// dropped and picked up again is still as loaded as they left it.
+export function usesMag(w) {
+  return !!(w && w.type === 'ranged' && w.mag > 0);
+}
+
+// Rounds in a weapon's magazine. A magazine that has never been touched loads
+// itself from the carried ammo on first use, so a gun you pick up with rounds
+// on your belt is ready to fire instead of demanding a reload first.
+export function magRounds(h, wId, w) {
+  if (!h.mags) h.mags = {};
+  if (h.mags[wId] === undefined) {
+    const load = Math.min(w.mag, ammoCount(h, w.ammo));
+    if (load > 0) consumeAmmo(h, w.ammo, load);
+    h.mags[wId] = load;
+  }
+  return h.mags[wId];
+}
+
+// Start refilling a magazine. Returns the reload duration, or 0 if there is
+// nothing to do (already reloading, magazine full, or no ammo carried).
+export function beginReload(h, wId, w) {
+  if (!usesMag(w) || h.reload) return 0;
+  if (magRounds(h, wId, w) >= w.mag) return 0;
+  if (ammoCount(h, w.ammo) <= 0) return 0;
+  h.reload = { weapon: wId, t: w.reloadTime };
+  return w.reloadTime;
+}
+
+// Advance a running reload. Returns true on the tick it completes (rounds moved).
+export function tickReload(h, dt) {
+  if (!h.reload) return false;
+  h.reload.t -= dt;
+  if (h.reload.t > 0) return false;
+  const wId = h.reload.weapon;
+  h.reload = null;
+  const w = WEAPONS[wId];
+  if (!w || !usesMag(w)) return false;
+  const take = Math.min(w.mag - magRounds(h, wId, w), ammoCount(h, w.ammo));
+  if (take > 0) {
+    consumeAmmo(h, w.ammo, take);
+    h.mags[wId] += take;
+  }
+  return true;
 }
 
 // Add an item to the belt (stacking where possible). Returns leftover qty that didn't fit.
@@ -99,75 +159,6 @@ export function addToBelt(h, itemId, qty, itemDef) {
   return qty;
 }
 
-
-// AI for non-player-controlled humans.
-export function tickHuman(world, h, dt, spawnProjectile) {
-  if (h.dead || h.hp <= 0 || h.controller) return; // player-controlled bodies are driven by input
-  if (h.attackCd > 0) h.attackCd -= dt;
-
-  // Faction survivors posted at a tower or building auto-engage nearby zombies.
-  if (h.faction && (h.stationedStructure || h.stationedBuilding)) {
-    // resolve the post anchor (tower position takes precedence over building)
-    let anchor = null;
-    if (h.stationedStructure) {
-      const t = world.structures.get(h.stationedStructure);
-      if (t) anchor = { x: t.x, z: t.z };
-      else h.stationedStructure = null;
-    }
-    if (!anchor && h.stationedBuilding) {
-      const b = world.buildings[h.stationedBuilding];
-      if (b) anchor = { x: b.pos.x, z: b.pos.z };
-    }
-    const zombies = [...world.zombies.values()];
-    const target = closestTarget(h.x, h.z, zombies, SURVIVOR.ENGAGE_RANGE, (z) => !z.dead && z.hp > 0);
-    if (target) {
-      h.target = target.id;
-      const wId = equippedWeaponId(h);
-      const w = wId ? WEAPONS[wId] : WEAPONS.fists;
-      const d = dist(h.x, h.z, target.x, target.z);
-      h.yaw = Math.atan2(target.x - h.x, target.z - h.z);
-      if (w.type === 'ranged' && ammoCount(h, w.ammo) > 0) {
-        if (h.attackCd <= 0 && d <= w.range) {
-          consumeAmmo(h, w.ammo, 1);
-          spawnProjectile(h, w);
-          h.attackCd = w.cooldown;
-        }
-      } else {
-        // melee: close in then swing (walls block the swing)
-        if (d <= w.range) {
-          const blocked = world.losBlocked(
-            h.x, (h.y ?? 0) + 1.2, h.z,
-            target.x, (target.y ?? 0) + 1.2, target.z
-          );
-          if (!blocked && h.attackCd <= 0) {
-            applyDamage(target, w.damage);
-            world.events.push({ kind: 'meleeHit', x: target.x, z: target.z });
-            h.attackCd = w.cooldown;
-          }
-        } else {
-          moveToward(world, h, target.x, target.z, SURVIVOR.MOVE_SPEED, dt);
-        }
-      }
-      return;
-    }
-    // no target: return toward the post
-    if (anchor) {
-      const dx = anchor.x - h.x;
-      const dz = anchor.z - h.z;
-      if (dx * dx + dz * dz > 4) moveToward(world, h, anchor.x, anchor.z, SURVIVOR.MOVE_SPEED, dt);
-      return;
-    }
-  }
-
-  // Wandering survivors roam slowly.
-  h.wanderTimer -= dt;
-  if (h.wanderTimer <= 0) {
-    h.wx = h.x + (Math.random() - 0.5) * 20;
-    h.wz = h.z + (Math.random() - 0.5) * 20;
-    h.wanderTimer = 3 + Math.random() * 4;
-  }
-  moveToward(world, h, h.wx, h.wz, SURVIVOR.MOVE_SPEED * 0.5, dt);
-}
 
 // Spawn a wandering survivor near a random city if below the cap.
 export function maybeSpawnWanderer(world) {
