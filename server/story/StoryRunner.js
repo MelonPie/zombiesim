@@ -91,6 +91,7 @@ export class StoryRunner {
     for (let x = -8.25; x <= 8.25; x += 1) { put(`st-n${x}`, 'wall', x, -14.75); if (Math.abs(x - 0.25) > 0.6) put(`st-s${x}`, 'wall', x < 0.25 ? x - 0.2 : x + 0.2, -0.75); }
     for (let z = -13.75; z <= -1.75; z += 1) { put(`st-w${z}`, 'wall', -8.45, z, { rot: Math.PI / 2 }); put(`st-e${z}`, 'wall', 8.45, z, { rot: Math.PI / 2 }); }
     put('st-gate', 'gate', 0.25, -0.75);
+    put('st-barrel', 'rainbarrel', -5.25, -13.75, { water: 50 });
     for (const [k, [x, z]] of [[-7.25, -13.75], [7.25, -13.75], [-7.25, -1.75], [7.25, -1.75]].entries()) put(`st-yard${k}`, 'torch', x, z);
     // they run off the generator below, so there is light up here once that is mended
     for (const [k, [x, z, rot]] of [[-7.25, -12.75, 0.9], [7.25, -12.75, -0.9], [7.25, -2.75, -2.1]].entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });

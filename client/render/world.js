@@ -275,7 +275,7 @@ export class WorldView {
       const spots = [];
       for (const mesh of Object.values(this.structures)) {
         const t = mesh.userData.type;
-        if (t === 'idea' && mesh.userData.glows) { // a fire or lantern the settlers came up with
+        if (mesh.userData.glows) { // a fire or lantern the settlers came up with
           const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
           points.push({ mesh, torch: true, d: dx * dx + dz * dz });
           continue;
@@ -429,6 +429,7 @@ export class WorldView {
         }
         // gardens re-grow their crop in place (the mesh itself is not rebuilt)
         this.structures[s.id].userData.setCrop?.(s.crop || 0);
+        this.structures[s.id].userData.setFill?.(s.fill || 0); // rain barrel
       }
       for (const id of Object.keys(this.structures)) {
         if (!seen.has(id)) {

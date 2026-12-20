@@ -1,0 +1,128 @@
+// The server side of shared/yard.js: what the things around a camp do by themselves, and
+// what happens when somebody uses one. The settlement of /longsim runs its own traps,
+// healing and alarm; only the rain barrels are the same everywhere.
+
+import { STRUCTURES, PLAYER, WEAPONS } from '../shared/constants.js';
+import { BARREL, HELP_RANGE, help } from '../shared/yard.js';
+import { getItem } from '../shared/items.js';
+import { dist, dist2 } from './combat.js';
+import { addToBelt, ammoCount } from './Survivor.js';
+import { giveGear, equipBest } from './survivorGear.js';
+
+const WEAR = 5; // what a zombie on a trap costs it a second
+const RING_EVERY = 25; // s between two alarms
+const SEES = 16; // m a bell reaches by itself; `alarm` comes on top
+const ARMS = ['rifle', 'pistol', 'crossbow', 'bat', 'knife', 'knuckles'];
+const alive = (e) => !e.dead && e.hp > 0;
+
+export function tick(world, dt) {
+  for (const s of world.structures.values()) {
+    if (s.type === 'rainbarrel') {
+      const before = Math.floor((s.water ??= 0) / BARREL.CUP);
+      s.water = Math.min(BARREL.MAX, s.water + BARREL.FILL * dt);
+      if (Math.floor(s.water / BARREL.CUP) !== before) world.dirty = true;
+    } else if (!world.sim && STRUCTURES[s.type]?.hurts) trap(world, s, dt);
+  }
+  if (world.sim || (world._yardT = (world._yardT || 0) + dt) < 1) return;
+  const t = world._yardT; world._yardT = 0;
+  heal(world, t);
+  alarm(world);
+  crew(world);
+}
+
+function trap(world, s, dt) {
+  const half = STRUCTURES[s.type].half + 0.25, y = world.baseOf(s);
+  for (const z of world.zombies.values()) {
+    if (!alive(z) || Math.abs(z.x - s.x) > half || Math.abs(z.z - s.z) > half || Math.abs((z.y ?? y) - y) > 1.2) continue;
+    z.hp -= STRUCTURES[s.type].hurts * dt;
+    z.lastDamage = world.time;
+    s.hp -= WEAR * dt;
+  }
+  if (s.hp <= 0) { world.structures.delete(s.id); world.dirty = true; }
+}
+
+// Medicine cabinet and laundry line: slow, but it works outside of a safe house as well.
+function heal(world, t) {
+  for (const h of world.humans.values()) {
+    if (!alive(h) || h.spectator || h.hp >= h.maxHp || world.time - h.lastDamage < PLAYER.REGEN_DELAY) continue;
+    const rate = help(world.structures.values(), h.x, h.z, 'heal');
+    if (rate) h.hp = Math.min(h.maxHp, h.hp + rate * t);
+  }
+}
+
+// The bell rings for zombies that are after something, not for the ones standing about,
+// and once for each.
+function alarm(world) {
+  for (const s of world.structures.values()) {
+    if (!STRUCTURES[s.type]?.alarm || world.time < (world._rang ?? -99) + RING_EVERY) continue;
+    const reach = SEES + help(world.structures.values(), s.x, s.z, 'alarm');
+    const coming = [...world.zombies.values()].filter((z) => alive(z) && !z.rung && z.state !== 'idle' && dist2(z.x, z.z, s.x, s.z) < reach * reach);
+    if (!coming.length) continue;
+    for (const z of coming) z.rung = true;
+    world._rang = world.time;
+    const z = coming[0], dx = z.x - s.x, dz = z.z - s.z;
+    world.events.push({ kind: 'alarm', x: s.x, z: s.z, n: coming.length, from: Math.abs(dz) >= Math.abs(dx) ? (dz < 0 ? 'north' : 'south') : dx > 0 ? 'east' : 'west' });
+  }
+}
+
+function fromStash(world, id, n) {
+  const got = Math.min(n, world.globalInventory[id] || 0);
+  if (got > 0 && (world.globalInventory[id] -= got) <= 0) delete world.globalInventory[id];
+  return got;
+}
+
+// Survivors near a crate or a rack look after themselves, out of the shared stash.
+function crew(world) {
+  for (const s of world.structures.values()) {
+    if (s.type !== 'ammocrate' && s.type !== 'weaponrack') continue;
+    for (const h of world.humans.values()) {
+      if (h.controller || !h.faction || !h.belt || !alive(h) || h.spectator || dist(h.x, h.z, s.x, s.z) > HELP_RANGE) continue;
+      const armed = h.belt.find((b) => b && WEAPONS[b.id])?.id;
+      if (s.type === 'weaponrack') {
+        if (armed) continue;
+        const id = ARMS.find((w) => world.globalInventory[w] > 0 && (WEAPONS[w].type === 'melee' || world.globalInventory[WEAPONS[w].ammo] > 0));
+        if (id && fromStash(world, id, 1)) { giveGear(h, id, 1); equipBest(h); }
+        continue;
+      }
+      const ammo = h.belt.map((b) => b && WEAPONS[b.id]?.ammo).find((a) => a && a !== 'grenade' && a !== 'rocket');
+      if (!ammo || ammoCount(h, ammo) >= 12) continue;
+      const n = fromStash(world, ammo, 30);
+      if (n) { giveGear(h, ammo, n); h.lookIn = 0; }
+    }
+  }
+}
+
+// E on a barrel, a crate or a rack.
+export function use(world, h, msg) {
+  const s = world.structures.get(msg.structureId);
+  if (!s || h.dead || h.attackCd > 0 || dist2(h.x, h.z, s.x, s.z) > (PLAYER.INTERACT_RANGE * 1.2) ** 2 || !world.atHand(h, world.baseOf(s))) return;
+  const tell = (kind, more = {}) => world.events.push({ kind, target: h.id, ...more });
+  if (s.type === 'rainbarrel') {
+    if ((s.water || 0) < BARREL.CUP) { tell('barrelEmpty'); return; }
+    if (h.hp >= h.maxHp) { tell('eatFull'); return; }
+    s.water -= BARREL.CUP;
+    const got = Math.min(BARREL.HEAL, h.maxHp - h.hp);
+    h.hp += got; h.attackCd = BARREL.TIME;
+    world.dirty = true;
+    tell('drink', { heal: Math.round(got) });
+  } else if (s.type === 'ammocrate') {
+    const all = [...(h.belt || []).filter(Boolean).map((b) => b.id), ...Object.keys(h.inventory || {})], got = [];
+    for (const a of new Set(all.map((id) => WEAPONS[id]?.ammo).filter((x) => x && x !== 'grenade'))) {
+      const stack = getItem(a)?.stack || 60, n = fromStash(world, a, Math.max(0, stack - ammoCount(h, a)));
+      if (n) { hand(world, h, a, n); got.push([a, n]); }
+    }
+    h.attackCd = 0.3;
+    tell('refill', { got });
+  } else if (s.type === 'weaponrack') {
+    const has = (id) => h.inventory?.[id] > 0 || h.belt.some((b) => b?.id === id);
+    const id = ARMS.find((w) => world.globalInventory[w] > 0 && !has(w));
+    if (id) { fromStash(world, id, 1); hand(world, h, id, 1); }
+    h.attackCd = 0.3;
+    tell('refill', { got: id ? [[id, 1]] : [] });
+  }
+}
+function hand(world, h, id, n) {
+  const left = addToBelt(h, id, n, getItem(id));
+  if (left > 0) world.addPlayerMaterial(h, id, left);
+  world.pushBeltUpdate(h);
+}

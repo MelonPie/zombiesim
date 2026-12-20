@@ -95,6 +95,13 @@ export const CRAFT_RECIPES = {
     output: { item: 'torch', qty: 3 },
     requiresBench: true,
   },
+  handcart: {
+    label: 'Hand Cart',
+    cost: { wood: 6, nails: 4, plastic: 3 },
+    output: { item: 'handcart', qty: 1 },
+    requiresBench: true,
+    about: 'you bring home 25% more material while you own one',
+  },
 };
 
 // Buildables are placed in build mode on a safe area. They become world structures.
@@ -152,6 +159,23 @@ export const BUILD_RECIPES = {
     structure: 'floodlight',
     footprint: { w: 1, d: 1 },
   },
+  // Thought up by the survivors of the long time simulation (shared/yard.js has the effects).
+  rainbarrel: { label: 'Rain Barrel', cost: { wood: 6, metal: 4 }, structure: 'rainbarrel', footprint: { w: 1, d: 1 }, about: 'fills slowly; drink from it to heal, gardens nearby grow faster' },
+  compostbin: { label: 'Compost Bin', cost: { wood: 6, nails: 2, food: 3 }, structure: 'compostbin', footprint: { w: 1, d: 1 }, about: 'gardens nearby grow 25% faster' },
+  scarecrow: { label: 'Scarecrow', cost: { wood: 4, cloth: 5 }, structure: 'scarecrow', footprint: { w: 1, d: 1 }, about: 'gardens nearby grow 25% faster' },
+  medcabinet: { label: 'Medicine Cabinet', cost: { wood: 6, nails: 4, cloth: 2 }, structure: 'medcabinet', footprint: { w: 1, d: 1 }, about: 'wounds nearby heal by themselves' },
+  laundry: { label: 'Laundry Line', cost: { wood: 6, cloth: 3, nails: 4 }, structure: 'laundry', footprint: { w: 1, d: 1 }, about: 'wounds nearby heal by themselves' },
+  toolrack: { label: 'Tool Rack', cost: { wood: 5, nails: 6 }, structure: 'toolrack', footprint: { w: 1, d: 1 }, about: 'crafting nearby takes 12% less material' },
+  toolshed: { label: 'Tool Shed', cost: { wood: 8, nails: 6 }, structure: 'toolshed', footprint: { w: 1, d: 1 }, about: 'a workbench, and 15% less material' },
+  smokehouse: { label: 'Smokehouse', cost: { wood: 8, nails: 4, cloth: 2, food: 2 }, structure: 'smokehouse', footprint: { w: 1, d: 1 }, about: 'food eaten nearby heals 25% more' },
+  ammocrate: { label: 'Ammo Crate', cost: { wood: 6, nails: 4, plastic: 2 }, structure: 'ammocrate', footprint: { w: 1, d: 1 }, about: 'refill from the shared stash; survivors help themselves' },
+  weaponrack: { label: 'Weapon Rack', cost: { wood: 6, nails: 4 }, structure: 'weaponrack', footprint: { w: 1, d: 1 }, about: 'a weapon from the shared stash; survivors help themselves' },
+  lanterns: { label: 'Night Lanterns', cost: { wood: 6, cloth: 4, plastic: 3 }, structure: 'lanterns', footprint: { w: 1, d: 1 }, about: 'light without a generator' },
+  bell: { label: 'Alarm Bell', cost: { metal: 6, nails: 3, wood: 4 }, structure: 'bell', footprint: { w: 1, d: 1 }, about: 'rings when zombies come near' },
+  mirror: { label: 'Observation Mirror', cost: { metal: 6, wood: 4, plastic: 2 }, structure: 'mirror', footprint: { w: 1, d: 1 }, about: 'sees them coming sooner' },
+  stakedtrench: { label: 'Staked Trench', cost: { wood: 6, nails: 4 }, structure: 'stakedtrench', footprint: { w: 1, d: 1 }, about: 'hurts zombies that walk over it' },
+  tanglewire: { label: 'Tanglewire Trap', cost: { wood: 6, nails: 4, cloth: 5 }, structure: 'tanglewire', footprint: { w: 1, d: 1 }, about: 'hurts zombies that walk over it' },
+  spikewall: { label: 'Spike Wall', cost: { wood: 8, nails: 6 }, structure: 'spikewall', footprint: { w: 1, d: 1 }, about: 'low: they chew, you shoot over it' },
 };
 
 export function getCraftRecipe(id) {

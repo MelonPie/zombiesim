@@ -3,6 +3,7 @@
 
 import { ITEMS } from './items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from './recipes.js';
+import { BARREL } from './yard.js';
 
 export const SIM = {
   DAY: 900, // s of one day and night
@@ -25,6 +26,7 @@ export const SIM = {
   NEWCOMER: 10, NEWCOMER_SHORT: 5, // waves between newcomers; the second when people died
   // --- people ---
   HUNGER: 100 / 1350, // points a second: a day and a half from full to empty
+  THIRST: 100 / 1000, // a good day without water
   TIRED: 100 / 1900, // two days without sleep is all anybody can do
   SLEEP: 100 / 250, SLEEP_FLOOR: 100 / 430,
   HEAL: 0.3, STARVE: 0.35, BLEED: 0.6, // hp a second
@@ -40,6 +42,9 @@ export const SIM = {
   DROP: 0.75, // chance that a dead zombie drops something
 };
 
+export const DRINK = 45; // thirst points in one cup of a rain barrel (shared/yard.js)
+// How many people one barrel keeps going: cups it catches a day over cups a person needs.
+export const PER_BARREL = (BARREL.FILL * SIM.DAY) / BARREL.CUP / ((SIM.THIRST * SIM.DAY) / DRINK);
 export const FOOD = { food: 35, strawberry: 14 }; // hunger points
 
 // Units of room one of each takes up in a chest or on a back.
@@ -84,6 +89,7 @@ export const BUILD = {
   garden: { name: 'Strawberry bed', cost: { wood: 5 }, time: 9, max: 8 },
   bench: built('bench', 9, { max: 2 }),
   torch: { name: 'Torch', cost: { wood: 1, cloth: 1 }, time: 3, max: 12 },
+  rainbarrel: built('rainbarrel', 9, { max: 6 }),
   tower: built('tower', 22, { max: 6 }),
 };
 

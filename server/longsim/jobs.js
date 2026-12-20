@@ -2,7 +2,8 @@
 // for a while, do it) and plain data, so it survives a save. makeJob checks whether
 // something can be done at all and says why not; the reason goes back to whoever asked.
 
-import { SIM, FOOD, SIDES, sizeOf, CHEST_ROOM } from '../../shared/longsimDefs.js';
+import { SIM, FOOD, DRINK, SIDES, sizeOf, CHEST_ROOM } from '../../shared/longsimDefs.js';
+import { BARREL } from '../../shared/yard.js';
 import { STRUCTURES, WEAPONS, SEARCH } from '../../shared/constants.js';
 import { V, parseVkey } from '../../shared/voxel.js';
 import { dist, bodyOpenAt } from '../combat.js';
@@ -13,6 +14,7 @@ import { giveGear, takeGear } from '../survivorGear.js';
 import { sizeOfAll } from './stock.js';
 import { sideAt, sideVec } from './plans.js';
 
+const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
 const no = (why) => ({ no: why });
 const times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([id, q]) => [id, q * n]));
@@ -250,6 +252,26 @@ const MAKE = {
     return { needs: { [id]: n }, label: 'eating', steps: [{ fetch: { [id]: n } }, { work: 3 }, { do: 'eat', id, n }] };
   },
 
+  // At a rain barrel with water in it, one cup after the other.
+  drink(sim, h) {
+    const spoken = (b) => sim.crew().reduce((n, o) => n + (o !== h && o.job?.barrel === b.id ? 2 : 0), 0);
+    const b = sim.barrels().filter((x) => x.water >= (1 + spoken(x)) * BARREL.CUP).sort((p, q) => dist(p.x, p.z, h.x, h.z) - dist(q.x, q.z, h.x, h.z))[0];
+    if (!b && h.thirst < 45 && sim.stock.count('strawberry') + (h.cargo.strawberry || 0) >= 4) { // juicy, better than nothing
+      const n = Math.min(8, sim.stock.count('strawberry') + (h.cargo.strawberry || 0));
+      return { needs: { strawberry: n }, label: 'eating strawberries against the thirst', steps: [{ fetch: { strawberry: n } }, { work: 3 }, { do: 'eat', id: 'strawberry', n }] };
+    }
+    if (!b) return no(sim.barrels().length ? 'the rain barrels are empty' : 'there is no rain barrel');
+    return { barrel: b.id, label: 'drinking', steps: [{ go: standBy(sim, b) || [b.x, b.z], stop: 0.9 }, { work: 2 }, { do: 'drink', id: b.id }] };
+  },
+
+  // Sits down with a stool, a chair, whatever they thought of against tired legs.
+  refresh(sim, h) {
+    const id = sim.ideaItems('rest').find((i) => sim.stock.count(i) > 0);
+    if (!id) return no('there is nothing to rest on');
+    if (h.rest > 70) return no(`${h.name} is not tired`);
+    return { label: `resting on a ${sim.nameOf(id).toLowerCase()}`, steps: [{ fetch: { [id]: 1 } }, { work: 14 }, { do: 'refresh', id }, { store: 1 }] };
+  },
+
   sleep(sim, h) {
     const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
     const p = bed || sim.plans.shelter(sim.crew().indexOf(h));
@@ -391,9 +413,21 @@ const DO = {
     if (!m) return 'the food is gone';
     pay(h, { [id]: m });
     h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id));
+    if (id === 'strawberry') h.thirst = Math.min(100, h.thirst + m * BERRY_JUICE);
     sim.tally('eaten', m);
     return true;
   },
+  drink(sim, h, { id }) {
+    const b = sim.world.structures.get(id);
+    let cups = 0;
+    // with fewer cups than people it is one each, so that the last one gets something too
+    const most = (b?.water || 0) / BARREL.CUP >= sim.crew().length ? 3 : 1;
+    while (b?.water >= BARREL.CUP && h.thirst < 100 - DRINK / 3 && cups < most) { b.water -= BARREL.CUP; h.thirst = Math.min(100, h.thirst + DRINK); cups++; }
+    if (!cups) return 'the barrel is empty';
+    sim.world.dirty = true; sim.tally('drunk', cups);
+    return true;
+  },
+  refresh(sim, h, { id }) { h.rest = Math.min(100, h.rest + (sim.idea(id)?.num || 10)); h.restedAt = sim.t; return true; }, // it goes back into the chest
   bandage(sim, h, { who }) {
     const p = sim.world.humans.get(who);
     if (!p?.bleeding) return true;

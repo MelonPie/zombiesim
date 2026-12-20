@@ -225,6 +225,25 @@ export const STRUCTURES = {
   floodlight: { health: 80 }, // mast-mounted spot, aimed by its placement rotation
   generator: { health: 120 }, // powers every lamp/floodlight within POWER.RADIUS
 
+  // Invented by the survivors of the long time simulation and taken over into the game.
+  // What the effects mean is in shared/yard.js; they reach HELP_RANGE.
+  rainbarrel: { health: 90, half: 0.4, height: 1.0, grow: 25 }, // fills by itself, one can drink from it
+  compostbin: { health: 90, half: 0.45, height: 0.8, grow: 25 }, // % faster gardens
+  scarecrow: { health: 50, half: 0.3, height: 1.8, grow: 25 },
+  medcabinet: { health: 80, half: 0.4, height: 1.5, heal: 0.2 }, // health a second
+  laundry: { health: 60, half: 0.45, height: 1.6, heal: 0.15 },
+  toolrack: { health: 80, half: 0.45, height: 1.4, cheaper: 12 }, // % less material for crafting
+  toolshed: { health: 160, half: 0.6, height: 2.1, cheaper: 15, craftRange: 4.0 }, // and a workbench
+  smokehouse: { health: 120, half: 0.45, height: 1.5, cook: 25 }, // % more out of food
+  ammocrate: { health: 90, half: 0.45, height: 0.7 }, // ammunition from the shared stash, crew help themselves
+  weaponrack: { health: 80, half: 0.45, height: 1.4 }, // the same with weapons
+  lanterns: { health: 40, half: 0.2, height: 1.7 }, // light without a generator
+  bell: { health: 70, half: 0.45, height: 1.9, alarm: 14 }, // rings when zombies come near
+  mirror: { health: 50, half: 0.25, height: 2.0, alarm: 12 },
+  stakedtrench: { health: 100, half: 0.49, walk: true, hurts: 4 },
+  tanglewire: { health: 100, half: 0.49, walk: true, hurts: 3 },
+  spikewall: { health: 140, half: 0.49, height: 0.95 },
+
   // Only built by the settlers of /longsim (shared/longsimDefs.js). They stand on whole
   // metres, so neighbours close up without a slit. `opaque` blocks sight, except through
   // `slit` (metres above the ground); `walk` can be walked over.

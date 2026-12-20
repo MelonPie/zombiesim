@@ -355,8 +355,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   time; it is saved every 20 s and on shutdown and resumes after a restart, so deploying is
   safe. Files in `data/longsim/` (`run.json`, `ideas.json`, `past.json`, `runs/ID.jsonl`).
   Everything is in `server/longsim/`, numbers and recipes in `shared/longsimDefs.js`; its
-  items, recipes and loot must never enter `CRAFT_RECIPES`/`BUILD_RECIPES`/`LOOT_TABLES`,
-  the normal game does not know them. `World`, `Zombie`, `survivorAI` and `path.js` only
+  items, recipes and loot stay out of `CRAFT_RECIPES`/`BUILD_RECIPES`/`LOOT_TABLES` unless
+  Alex asks for them in the normal game (see the inventions below). `World`, `Zombie`, `survivorAI` and `path.js` only
   have small hooks behind `world.sim`.
 
   *Models decide, code carries out.* `minds.js`: the leader (`simModel` on /llm) sets goal,
@@ -394,6 +394,17 @@ listed in `vite.config.js` `rollupOptions.input`).
   touching that curve, copy the real `run.json` from prod and continue it a few times
   headless: fresh villages never get far enough to show what it does. The first version
   looked fine there and wiped out the day-30 settlement in three of six tries.
+
+- **Things the survivors invented** — 17 inventions of the first long time simulation were
+  kept and work in every mode: effects and reach in `shared/yard.js`, the doing in
+  `server/yard.js`, numbers in `STRUCTURES`, prices in `BUILD_RECIPES` (entries with
+  `about`) and the hand cart in `CRAFT_RECIPES`, looks in `client/render/settlement.js`
+  (`KEPT`). Where an effect made no sense for a player it got a sibling that does: crafting
+  is instant, so tool rack and shed save material; the stash is shared, so ammo crate and
+  weapon rack hand out of it and crew help themselves; the cart brings home more loot.
+  Two of the same never add up. The rain barrel fills by itself (there is no rain) and is
+  the only one shared as a structure with the settlement of `/longsim`, where people get
+  thirsty; there the other sixteen are still ideas that can be taken back.
 
 - **Powered lighting** — three buildables beyond the hand-planted torch: a `lamp`
   (hangs from a ceiling), a `floodlight` (mast + aimed beam) and the `generator`

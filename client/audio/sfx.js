@@ -72,6 +72,8 @@ export const sfx = {
   tower() { tone(800, 0.06, 'sawtooth', 0.12, 300); },
   explosion() { tone(90, 0.6, 'sawtooth', 0.3, 30); noise(0.5, 0.35, 700); },
   dig() { noise(0.12, 0.25, 1600); tone(180, 0.08, 'square', 0.12); },
+  bell() { for (const t of [0, 420, 840]) setTimeout(() => { tone(880, 0.5, 'triangle', 0.2); tone(1318, 0.35, 'sine', 0.1); }, t); },
+  drink() { for (const t of [0, 170, 340]) setTimeout(() => tone(230 + t * 0.3, 0.09, 'sine', 0.16, 330), t); },
   // eating: a soft bite, then the little rising chime of being healed
   eat() { noise(0.09, 0.18, 900); setTimeout(() => tone(520, 0.1, 'sine', 0.14), 90); },
   // medkit: tape tearing, then a soft two-note "patched up"

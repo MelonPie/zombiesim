@@ -1,3 +1,4 @@
+import { help } from '@shared/yard.js';
 import * as THREE from 'three';
 import { createScene, DAYNIGHT } from './render/scene.js';
 import { WorldView } from './render/world.js';
@@ -59,6 +60,7 @@ const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, c
   setDay: (phase) => setDayPhase(phase), me: () => entityView.getLocal()?.group.position, person: (id) => entityView.humans.get(id)?.group.position,
 }) : null;
 const buildMenu = new BuildMenu(net, inventory);
+buildMenu.saving = () => { const p = entityView.getLocal()?.group.position; return p ? help(Object.values(worldView.structureData), p.x, p.z, 'cheaper') : 0; };
 const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
 placer.body = () => entityView.getLocal()?.group.position;
 const gate = new AttackGate();
@@ -391,6 +393,17 @@ function handleEvents(events) {
           hud.toast(`Healed ${e.name || 'ally'} +${e.heal} HP`, '#2ecc71');
           heal();
         }
+        break;
+      }
+      case 'drink': if (e.target === game.localId) { hud.toast(`+${e.heal} HP`, '#2ecc71'); sfx.drink(); } break;
+      case 'barrelEmpty': if (e.target === game.localId) { hud.toast('The barrel is empty', '#999'); sfx.error(); } break;
+      case 'refill':
+        if (e.target !== game.localId) break;
+        if (e.got.length) { hud.toast(`Took ${e.got.map(([id, n]) => (n > 1 ? `${n} ${id}s` : id)).join(', ')}`, '#2ecc71'); sfx.pickup(); } else { hud.toast('Nothing you need in the shared stash', '#999'); sfx.error(); }
+        break;
+      case 'alarm': {
+        const p = entityView.getLocal()?.group.position;
+        if (p && Math.hypot(p.x - e.x, p.z - e.z) < 70) { hud.toast(`The bell rings: ${e.n > 1 ? `${e.n} zombies` : 'a zombie'} from the ${e.from}!`, '#f39c12'); sfx.bell(); }
         break;
       }
       case 'eatFull': if (e.target === game.localId) { hud.toast('Already at full health', '#999'); sfx.error(); } break;
@@ -769,6 +782,11 @@ document.getElementById('credits-link').href = `${import.meta.env.BASE_URL}credi
 // ---- interactions (E / G) ----
 // Gather all interactables that are within range, near our height, and NOT
 // occluded by a wall/floor (line-of-sight). Returns the closest one.
+const USABLE = {
+  rainbarrel: (cups) => (cups ? `<b>E</b> Drink (${cups} of 10 cups)` : 'Rain barrel: empty, it fills slowly'),
+  ammocrate: () => '<b>E</b> Take ammunition',
+  weaponrack: () => '<b>E</b> Take a weapon',
+};
 function bestInteraction() {
   const me = entityView.getLocal();
   if (!me) return null;
@@ -807,6 +825,11 @@ function bestInteraction() {
     } else if (mesh.userData.type === 'gate') {
       const id = mesh.userData.id, open = worldView.structureData[id]?.open;
       consider(mesh.position.x, mesh.position.y + 1, mesh.position.z, open ? '<b>E</b> Close gate' : '<b>E</b> Open gate', () => net.useDoor(id));
+    } else if (mesh.userData.type === 'toolshed') {
+      consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use tool shed', () => useWorkbench(), STRUCTURES.toolshed.craftRange);
+    } else if (USABLE[mesh.userData.type]) {
+      const id = mesh.userData.id, fill = worldView.structureData[id]?.fill || 0;
+      consider(mesh.position.x, mesh.position.y + 0.8, mesh.position.z, USABLE[mesh.userData.type](fill), () => net.use(id));
     } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
       const id = mesh.userData.id;
       consider(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, '<b>E</b> Harvest strawberries', () => net.harvest(id), CROP.HARVEST_RANGE);

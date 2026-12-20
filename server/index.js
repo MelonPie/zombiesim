@@ -78,6 +78,7 @@ function actionDetail(msg) {
     case C2S.STATION: return { survivorId: msg.survivorId, buildingId: msg.buildingId };
     case C2S.RECRUIT: return { survivorId: msg.survivorId };
     case C2S.USE_DOOR: return { doorId: msg.doorId };
+    case C2S.USE: return { structureId: msg.structureId };
     case C2S.HARVEST: return { structureId: msg.structureId };
     default: return null;
   }
@@ -886,6 +887,7 @@ wss.on('connection', async (ws, req) => {
           break;
         case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
         case C2S.HARVEST: w.handleHarvest(h, msg); break;
+        case C2S.USE: w.handleUse(h, msg); break;
         case C2S.CONSUME: w.handleConsume(h); break;
         case C2S.LONGSIM: {
           const no = msg.action === 'start' ? longsim.start() : msg.action === 'stop' ? longsim.stop() : msg.action === 'speed' ? longsim.setSpeed(msg.value)

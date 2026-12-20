@@ -24,6 +24,8 @@ export const ITEMS = {
   pickaxe: { id: 'pickaxe', name: 'Pickaxe', category: 'tool', stack: 1, weapon: 'pickaxe' },
   // owning one anywhere (belt or global inventory) lets F toggle the light
   flashlight: { id: 'flashlight', name: 'Flashlight', category: 'tool', stack: 1, color: 0xfff59d },
+  // owning one (belt or own inventory): more material out of every container
+  handcart: { id: 'handcart', name: 'Hand Cart', category: 'tool', stack: 1, color: 0x8d6e4a },
   pistol: { id: 'pistol', name: 'Pistol', category: 'weapon', stack: 1, weapon: 'pistol', color: 0x37474f },
   rifle: { id: 'rifle', name: 'Rifle', category: 'weapon', stack: 1, weapon: 'rifle', color: 0x4e342e },
   // a grenade is both the weapon and its own ammo (throwing consumes one)

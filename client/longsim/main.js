@@ -106,7 +106,7 @@ const color = (p) => (p < 25 ? '#ff5a4d' : p < 50 ? '#d29922' : '#3fb950');
 const bar = (name, p) => { const i = node('i'); i.style.width = `${Math.max(0, Math.min(100, p))}%`; i.style.background = color(p); return [node('span', '', name), node('div', 'bar', null, i)]; };
 let peopleKey = '';
 function showPeople() {
-  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.rest, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo]), followed, slow.dead?.length]);
+  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo]), followed, slow.dead?.length]);
   if (key === peopleKey) return;
   peopleKey = key;
   el('people').replaceChildren(...list.map((p) => {
@@ -115,7 +115,7 @@ function showPeople() {
     d.append(
       node('div', 'row', null, node('b', '', `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}`), node('span', 'dim', `${p.role} · ${p.gun ? `${p.gun} ${p.rounds}` : 'no gun'}`)),
       node('div', p.asleep ? 'dim' : '', p.asleep ? 'asleep 💤' : p.doing), ...(p.todo.length ? [node('div', 'dim', `next: ${p.todo.join(', ')}`)] : []),
-      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('sleep', p.rest)),
+      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest)),
       ...(p.thought ? [node('div', 'say', `“${p.thought}”`)] : []));
     d.onclick = () => follow(followed === p.id ? null : p.id);
     return d;
@@ -164,9 +164,9 @@ function showLog(fresh = null) {
 function chart(key, name, c) {
   const h = slow.history || [], s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('class', 'chart'); s.setAttribute('viewBox', '0 0 300 60'); s.setAttribute('preserveAspectRatio', 'none');
-  const top = Math.max(1, ...h.map((x) => x[key])), t0 = h[0]?.t || 0, t1 = Math.max(t0 + 1, h.at(-1)?.t || 1);
+  const top = Math.max(1, ...h.map((x) => x[key] || 0)), t0 = h[0]?.t || 0, t1 = Math.max(t0 + 1, h.at(-1)?.t || 1);
   const line = document.createElementNS(s.namespaceURI, 'polyline');
-  line.setAttribute('points', h.map((x) => `${(((x.t - t0) / (t1 - t0)) * 300).toFixed(1)},${(57 - (x[key] / top) * 52).toFixed(1)}`).join(' '));
+  line.setAttribute('points', h.map((x) => `${(((x.t - t0) / (t1 - t0)) * 300).toFixed(1)},${(57 - ((x[key] || 0) / top) * 52).toFixed(1)}`).join(' '));
   line.setAttribute('fill', 'none'); line.setAttribute('stroke', c); line.setAttribute('stroke-width', '1.6'); line.setAttribute('vector-effect', 'non-scaling-stroke');
   s.append(line);
   return [node('div', 'row legend', null, node('span', '', name), node('span', '', `now ${h.at(-1)?.[key] ?? 0} · most ${h.length ? top : 0}`)), s];
@@ -175,26 +175,27 @@ const nameOf = (id) => slow.names?.[id] || id;
 const items = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([id, n]) => node('span', 'item', null, node('span', '', nameOf(id)), node('b', '', String(n))));
 function showStores() {
   const all = now.stock || {}, left = new Set(Object.keys(all)), out = [node('h2', '', 'Everything they own', node('small', '', `${(slow.chests || []).length} chests`))];
+  if (now.water?.length) out.push(node('h3', '', 'water'), node('div', '', null, ...now.water.map((n, i) => node('span', 'item', null, node('span', '', `barrel ${i + 1}`), node('b', '', `${n}/10`)))));
   for (const [g, ids] of Object.entries(GROUPS)) {
     const mine = Object.fromEntries(ids.filter((i) => all[i]).map((i) => [i, all[i]]));
     for (const i of ids) left.delete(i);
     if (Object.keys(mine).length) out.push(node('h3', '', g), node('div', '', null, ...items(mine)));
   }
   if (left.size) out.push(node('h3', '', 'own inventions'), node('div', '', null, ...items(Object.fromEntries([...left].map((i) => [i, all[i]])))));
-  out.push(node('h3', '', 'Over time'), ...chart('food', 'Food (meals)', '#7ee787'), ...chart('ammo', 'Ammunition, carried and stored', '#f1d77a'), ...chart('wood', 'Wood', '#c69c6d'), ...chart('metal', 'Metal', '#9aa7b0'), ...chart('wall', 'Outer wall (percent)', '#a5d6ff'), ...chart('crew', 'People', '#ff9c8f'));
+  out.push(node('h3', '', 'Over time'), ...chart('food', 'Food (meals)', '#7ee787'), ...chart('water', 'Water (cups in the rain barrels)', '#58a6ff'), ...chart('ammo', 'Ammunition, carried and stored', '#f1d77a'), ...chart('wood', 'Wood', '#c69c6d'), ...chart('metal', 'Metal', '#9aa7b0'), ...chart('wall', 'Outer wall (percent)', '#a5d6ff'), ...chart('crew', 'People', '#ff9c8f'));
   out.push(node('h3', '', 'Chest by chest'));
   for (const c of slow.chests || []) out.push(node('div', 'idea', null, node('div', 'row', null, node('b', '', `${c.name}${c.label ? `: ${c.label}` : ''}`), node('span', c.fill > 100 ? 'bad' : 'dim', `${c.fill}% full`)), node('div', '', null, ...(Object.keys(c.items).length ? items(c.items) : [node('span', 'dim', 'empty')]))));
   el('panel').replaceChildren(...out);
 }
 
-const WHAT = { 'built-in': 'in the game', approved: 'comes with the next run', rejected: 'not built', reverted: 'taken back' };
+const WHAT = { 'built-in': 'in the simulation', approved: 'comes with the next run', rejected: 'not built', reverted: 'taken back' };
 function showIdeas() {
   const card = (e) => {
     const d = e.def, act = ['built-in', 'approved'].includes(e.status) ? ['revert', e.status === 'approved' ? 'Cancel' : 'Take it back'] : ['approve', 'Allow in the next run'];
     const b = node('button', '', act[1]);
     b.onclick = () => { b.disabled = true; net.send(C2S.LONGSIM, { action: act[0], id: e.id }); };
     return node('div', 'idea', null,
-      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.status}`, WHAT[e.status])),
+      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.everywhere ? 'built-in' : e.status}`, e.everywhere ? (e.status === 'built-in' ? 'in every mode' : 'in the normal game only') : WHAT[e.status])),
       node('div', '', d?.about || e.wish?.purpose || ''),
       ...(d ? [node('div', 'dim', `${e.does} (${d.num}). Costs ${Object.entries(d.cost).map(([k, n]) => `${n} ${k}`).join(', ')}.${e.made ? ` Made ${e.made}×.` : ''}`)] : []),
       node('div', e.verdict === 'fits' ? 'dim' : 'mid', `${e.verdict}: ${e.reason}`),
@@ -202,7 +203,7 @@ function showIdeas() {
   };
   const l = slow.ideas || [], part = (t, f, none) => { const x = l.filter(f); return [node('h3', '', `${t} (${x.length})`), ...(x.length ? x.map(card) : [node('p', 'dim', none)])]; };
   el('panel').replaceChildren(node('h2', '', 'What they wished for'),
-    ...part('Built into the game', (e) => e.status === 'built-in', 'Nothing yet.'), ...part('Coming with the next run', (e) => e.status === 'approved', 'Allow something below and it will be there when you start again.'),
+    ...part('Built in', (e) => e.status === 'built-in', 'Nothing yet.'), ...part('Coming with the next run', (e) => e.status === 'approved', 'Allow something below and it will be there when you start again.'),
     ...part('Not built', (e) => e.status === 'rejected', 'Nothing was turned down yet.'), ...part('Taken back', (e) => e.status === 'reverted', 'Nothing.'));
 }
 

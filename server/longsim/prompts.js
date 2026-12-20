@@ -31,8 +31,8 @@ export function catalogue(ideas = []) {
 }
 
 export const LEADER_SYSTEM = [
-  'You lead a few survivors in a small settlement among zombies. It has to last for weeks, so you plan days ahead: food that grows back, a closed wall with loopholes to shoot through, traps where attacks come from, ammunition, beds, tidy stores, replanted trees.',
-  'Your people know their trade. They look after their own hunger, sleep and wounds, and always find something useful to do. You set the direction and give the jobs that matter most.',
+  'You lead a few survivors in a small settlement among zombies. It has to last for weeks, so you plan days ahead: food that grows back, rain barrels so that nobody dies of thirst, a closed wall with loopholes to shoot through, traps where attacks come from, ammunition, beds, tidy stores, replanted trees.',
+  'Your people know their trade. They look after their own hunger, thirst, sleep and wounds, and always find something useful to do. You set the direction and give the jobs that matter most.',
   'Answer with ONE JSON object and nothing else:',
   '{"thinking":"1-2 sentences: what matters most now and why",',
   '"say":"what you tell the group, at most 18 words","goal":"the current goal, at most 8 words",',
@@ -56,7 +56,7 @@ export function parseLeader(raw, names) {
   const who = (n) => names.find((x) => x.toLowerCase() === String(n || '').trim().toLowerCase());
   const jobs = (Array.isArray(o.jobs) ? o.jobs : []).slice(0, 12).map((j) => {
     const name = who(j?.who), kind = kindOf(j?.do);
-    if (!name || !kind || ['sleep', 'eat', 'rest', 'store', 'gear'].includes(kind)) return null;
+    if (!name || !kind || ['sleep', 'eat', 'drink', 'refresh', 'rest', 'store', 'gear'].includes(kind)) return null;
     const what = j.what == null ? null : String(j.what).slice(0, 40), where = j.where == null ? null : String(j.where).toLowerCase().slice(0, 20);
     return { who: name, do: kind, what, where: SIDES.find((s) => where?.includes(s)) || where, count: Math.max(1, Math.min(6, Math.round(+j.count) || 1)), why: line(j.why, 10, 80) };
   }).filter(Boolean);

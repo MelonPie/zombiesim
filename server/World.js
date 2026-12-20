@@ -66,6 +66,8 @@ import {
   tickReload,
 } from './Survivor.js';
 import { updateSafety, tickMigration } from './safety.js';
+import * as yard from './yard.js';
+import { help, cheaper, BARREL } from '../shared/yard.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
 import { startSearch, takeFromContainer, tickSearches, closeContainer, leaveContainers, containerState } from './search.js';
@@ -393,6 +395,7 @@ export class World {
 
     // structures (towers fire, gardens produce)
     this.tickStructures(dt);
+    yard.tick(this, dt); // rain barrels, traps, bells, what heals nearby
 
     // safety + migration
     const safetyChanged = updateSafety(this, dt);
@@ -651,7 +654,7 @@ export class World {
         // strawberries ripen on the same plot; the stage is what the client
         // renders, so only a stage change is worth a structural broadcast
         if (safe && (s.crop || 0) < CROP.STAGES - 1) {
-          s.growth = (s.growth || 0) + dt * (s.garrison ? 2 : 1);
+          s.growth = (s.growth || 0) + dt * (s.garrison ? 2 : 1) * (1 + help(this.structures.values(), s.x, s.z, 'grow') / 100);
           const stage = Math.min(CROP.STAGES - 1,
             Math.floor(s.growth / (CROP.GROW_TIME / (CROP.STAGES - 1))));
           if (stage !== (s.crop || 0)) { s.crop = stage; this.dirty = true; }
@@ -1595,11 +1598,12 @@ export class World {
       this.events.push({ kind: 'needBench', target: h.id });
       return;
     }
-    if (!this.canAffordCombined(h, recipe.cost)) {
+    const cost = cheaper(recipe.cost, help(this.structures.values(), h.x, h.z, 'cheaper'));
+    if (!this.canAffordCombined(h, cost)) {
       this.events.push({ kind: 'cantAfford', recipe: msg.recipeId, target: h.id });
       return;
     }
-    this.payCostCombined(h, recipe.cost);
+    this.payCostCombined(h, cost);
     const def = getItem(recipe.output.item);
     const leftover = addToBelt(h, recipe.output.item, recipe.output.qty, def);
     if (leftover > 0) this.addPlayerMaterial(h, recipe.output.item, leftover); // belt full -> your inventory
@@ -1732,6 +1736,8 @@ export class World {
     this.events.push({ kind: 'harvest', item: 'strawberry', qty, target: h.id, x: s.x, z: s.z });
   }
 
+  handleUse(h, msg) { yard.use(this, h, msg); }
+
   // Use the equipped consumable (left-click, like planting the torch). A plain
   // consumable (a berry) only ever heals its user; one flagged `assist` (the
   // medkit) is applied to the hurt ally you are looking at, and falls back to
@@ -1745,7 +1751,8 @@ export class World {
     const target = (def.assist && this.healTarget(h)) || h;
     if (target.hp >= target.maxHp) { this.events.push({ kind: 'eatFull', target: h.id }); return; }
     consumeAmmo(h, slot.id, 1);
-    const healed = Math.min(def.heal || 0, target.maxHp - target.hp);
+    const more = def.id === 'strawberry' ? help(this.structures.values(), h.x, h.z, 'cook') : 0; // smoked
+    const healed = Math.min((def.heal || 0) * (1 + more / 100), target.maxHp - target.hp);
     target.hp += healed;
     h.attackCd = def.useTime || CROP.EAT_TIME;
     this.pushBeltUpdate(h);
@@ -1914,7 +1921,7 @@ export class World {
 
   _nearBench(h) {
     for (const s of this.structures.values()) {
-      if (s.type === 'bench' && dist2(h.x, h.z, s.x, s.z) <= STRUCTURES.bench.craftRange ** 2 && this.atHand(h, this.baseOf(s))) {
+      if ((s.type === 'bench' || s.type === 'toolshed') && dist2(h.x, h.z, s.x, s.z) <= STRUCTURES.bench.craftRange ** 2 && this.atHand(h, this.baseOf(s))) {
         return true;
       }
     }
@@ -2049,6 +2056,7 @@ export class World {
         garrison: s.garrison || null,
         ...(s.crop ? { crop: s.crop } : {}), // garden: strawberry growth stage
         ...(s.open ? { open: true } : {}), // gate
+        ...(s.water !== undefined ? { fill: Math.floor(s.water / BARREL.CUP) } : {}), // rain barrel: cups in it
         ...(s.post ? { post: true } : {}),
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),

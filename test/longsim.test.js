@@ -259,3 +259,33 @@ test('a settlement from before gets the new zombies bit by bit', () => {
   assert.ok(brutes(60) > 60);
   assert.equal(new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) }).grimFrom, 35, 'and a restart does not begin that again');
 });
+
+test('they drink; without water they suffer, with a barrel they recover', () => {
+  const sim = new LongSim({ seed: 7 });
+  sim.next.t = Infinity;
+  for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
+  assert.equal(sim.barrels().length, 1);
+  for (const h of sim.crew()) h.thirst = 30;
+  run(sim, 0.12);
+  assert.ok(sim.crew().every((h) => h.thirst > 45), sim.crew().map((h) => Math.round(h.thirst)).join());
+  const b = sim.barrels()[0]; sim.world.structures.delete(b.id);
+  const h = sim.crew()[0]; h.thirst = 0; h.hp = 60;
+  const r = makeJob(sim, h, { do: 'drink' });
+  assert.match(r.no, /no rain barrel/);
+  for (let i = 0; i < 10; i++) sim._needs(1);
+  assert.ok(h.hp < 60 && h.maxHp < 100);
+  run(sim, 0.5);
+  assert.ok(sim.barrels().length >= 1, 'they build a new one');
+});
+
+test('stools are used now, and go back into the chest', () => {
+  const book = new IdeaBook(), sim = new LongSim({ seed: 7, book }), def = shapeIdea({ name: 'Guard Stool', effect: 'rest', amount: 15, cost: { wood: 4 } });
+  sim.next.t = Infinity; sim.adopt(def);
+  sim.stock.put(sim.stock.chests()[0], def.id, 1);
+  const h = sim.crew()[0]; h.rest = 30; h.thirst = h.hunger = 100;
+  const r = makeJob(sim, h, { do: 'refresh' });
+  sim.give(h, r.job);
+  run(sim, 40 / 900);
+  assert.ok(h.rest > 38, `${h.rest}`);
+  assert.equal(sim.stock.count(def.id) + sim.crew().reduce((n, o) => n + (o.cargo[def.id] || 0), 0) >= 1, true);
+});

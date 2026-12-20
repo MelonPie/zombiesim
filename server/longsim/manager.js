@@ -6,7 +6,9 @@ import { SIM, BUILD, dayOf, phaseOf, clockOf, isNight, SIDES, CHEST_ROOM } from 
 import { World } from '../World.js';
 import { LongSim, sizeOfAll } from './Sim.js';
 import { Minds, MIND } from './minds.js';
-import { IdeaBook, FX, shapeIdea } from './ideas.js';
+import { IdeaBook, FX, shapeIdea, slugOf } from './ideas.js';
+import { BUILD_RECIPES, CRAFT_RECIPES } from '../../shared/recipes.js';
+import { BARREL } from '../../shared/yard.js';
 import * as files from './store.js';
 
 const SAVE_EVERY = 20_000, LOG_EVERY = 2_000; // ms
@@ -131,16 +133,16 @@ export class SimManager {
         goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
       },
       people: s.crew().map((h) => ({
-        id: h.id, name: h.name, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), rest: Math.round(h.rest), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
+        id: h.id, name: h.name, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), thirst: Math.round(h.thirst), rest: Math.round(h.rest), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
         doing: s.state !== 'calm' && h.order?.type === 'post' ? (h.order.post === 'shelter' ? 'sheltering' : `defending the ${h.order.post} side`) : h.job?.label || (h.mind === 'fight' ? 'fighting' : 'looking around'), why: h.job?.why || '', by: h.job?.by || '',
         todo: h.todo.map((j) => `${j.do} ${j.what || ''} ${j.where || ''}`.replace(/\s+/g, ' ').trim()), thought: h.thought, gun: s.gunOf(h), rounds: s.gunOf(h) ? (h.belt || []).reduce((n, b) => n + (b && (b.id === 'bullet' || b.id === 'arrow') ? b.qty : 0), 0) : 0,
         load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
       })),
-      stock: t,
+      stock: t, water: s.barrels().map((b) => Math.floor((b.water || 0) / BARREL.CUP)),
     };
   }
   slow() {
-    const s = this.sim, out = { ideas: this.book.list.slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '' })), past: this.past.slice(-10).reverse() };
+    const s = this.sim, out = { ideas: this.book.list.slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '', everywhere: kept(e) })), past: this.past.slice(-10).reverse() };
     if (!s) return out;
     const names = Object.fromEntries([...new Set([...Object.keys(s.stock.total()), ...s.ideas.keys()])].map((id) => [id, s.nameOf(id)]));
     return {
@@ -153,4 +155,7 @@ export class SimManager {
   }
   rows(after = 0) { return this.sim ? this.sim.rows.filter((r) => r.i > after) : []; }
 }
+// Ideas that were taken over into the normal game as well (shared/recipes.js).
+const LABELS = new Set([...Object.values(BUILD_RECIPES), ...Object.values(CRAFT_RECIPES)].map((r) => slugOf(r.label)));
+const kept = (e) => LABELS.has(slugOf(e.def?.name || e.name));
 const warn = (e) => console.warn('[longsim] saving failed:', e?.message || e);

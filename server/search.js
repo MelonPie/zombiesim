@@ -12,6 +12,8 @@
 // container record: the layout is sent to every client, the loot must not be.
 
 import { PLAYER, SEARCH } from '../shared/constants.js';
+import { isMaterial } from '../shared/items.js';
+import { CART_BONUS } from '../shared/yard.js';
 
 const itemsOf = (w, c) => w.containerItems.get(c.id) || [];
 
@@ -59,9 +61,12 @@ function finish(w, h, { b, c, quick }) {
 // Move one stack (or, with itemId null, everything) to the player.
 function take(w, h, c, itemId) {
   const items = itemsOf(w, c);
-  const taken = itemId === null ? items : items.filter(([id]) => id === itemId);
+  let taken = itemId === null ? items : items.filter(([id]) => id === itemId);
   if (!taken.length) return;
   w.containerItems.set(c.id, items.filter((i) => !taken.includes(i)));
+  const cart = h.controller && (h.inventory?.handcart > 0 || (h.belt || []).some((s) => s?.id === 'handcart'));
+  // a quarter more fits on a cart; the fraction is a matter of luck
+  if (cart) taken = taken.map(([id, n]) => [id, isMaterial(id) ? Math.floor(n * (1 + CART_BONUS) + Math.random()) : n]);
   for (const [id, qty] of taken) w.addPlayerMaterial(h, id, qty);
   w.events.push({ kind: 'scavenge', containerId: c.id, loot: taken, by: h.id });
   if (!itemsOf(w, c).length) w.dirty = true; // now empty: the prompt goes for everyone

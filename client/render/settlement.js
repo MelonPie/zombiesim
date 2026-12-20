@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { modelGroup } from './models.js';
 import { makeFlame } from './flame.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
+import { BUILD_RECIPES } from '@shared/recipes.js';
 
 const mats = {};
 const flat = (color, more = {}) => (mats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more }));
@@ -67,7 +68,10 @@ const MAKE = {
   ),
   chest: () => modelGroup(DEFAULT_MODELS.crate, mesh(geo('chest', () => boards([[0.85, 0.6, 0.55, 0, 0.3, 0], [0.9, 0.1, 0.6, 0, 0.65, 0]])), wood())),
   sapling: (s) => { const g = modelGroup(DEFAULT_MODELS.tree, mesh(geo('sprout', () => new THREE.ConeGeometry(0.25, 0.7, 6).translate(0, 0.35, 0)), flat(0x4a6b35))); g.userData.onModel = () => rootTree(g); g.scale.setScalar(0.12 + (s?.stage || 1) * 0.11); return g; },
-  idea: (s) => { const look = LOOKS[s?.look] || LOOKS.crate, g = look(); if (['campfire', 'lantern', 'smoker', 'pot'].includes(s?.look)) g.userData.glows = true; return g; },
+  idea: (s) => {
+    const own = OWN[String(s?.name || '').toLowerCase()];
+    if (own) return OWN_MAKE(own);
+    const look = LOOKS[s?.look] || LOOKS.crate, g = look(); if (['campfire', 'lantern', 'smoker', 'pot'].includes(s?.look)) g.userData.glows = true; return g; },
 };
 // the pine's origin is the middle of its crown, not its foot
 function rootTree(g) { const b = new THREE.Box3().setFromObject(g); const y = (b.min.y - g.getWorldPosition(new THREE.Vector3()).y) / g.scale.y; for (const c of g.children) c.position.y -= y; }
@@ -98,6 +102,37 @@ const LOOKS = {
   windmill: () => group(cyl(0.06, 2, 1, 0x5b4636), mesh(geo('blades', () => mergeGeometries([0, 1, 2, 3].map((i) => new THREE.BoxGeometry(0.14, 0.75, 0.03).translate(0, 0.4, 0).rotateZ((i * Math.PI) / 2).translate(0, 2, 0.1)))), flat(0xb9b2a0))),
 };
 
+// The inventions that became part of the game (shared/recipes.js) each look like themselves.
+const sheet = (w, h, x, y, color) => mesh(new THREE.BoxGeometry(w, h, 0.02).translate(x, y, 0), flat(color));
+const KEPT = {
+  rainbarrel() {
+    const staves = new THREE.CylinderGeometry(0.36, 0.33, 0.95, 14, 1, true).translate(0, 0.475, 0);
+    const g = group(mesh(staves, flat(0x6b4a2c, { side: THREE.DoubleSide })), cyl(0.375, 0.05, 0.22, 0x39424a), cyl(0.39, 0.05, 0.74, 0x39424a), cyl(0.32, 0.04, 0.03, 0x3b2a1a), frame('spout', [[0.1, 0.07, 0.5, 0, 1.12, -0.28, 0, 0.35], [0.07, 1.15, 0.07, 0, 0.57, -0.44]]));
+    const water = new THREE.Mesh(geo('water', () => new THREE.CircleGeometry(0.34, 18).rotateX(-Math.PI / 2)), flat(0x3f86b8, { roughness: 0.15, metalness: 0.1 }));
+    g.add(water);
+    g.userData.setFill = (cups) => { water.visible = cups > 0; water.position.y = 0.08 + (cups / 10) * 0.8; };
+    g.userData.setFill(0);
+    return g;
+  },
+  compostbin: () => group(frame('compost', [...[0.12, 0.34, 0.56].flatMap((y) => [[0.86, 0.15, 0.05, 0, y, 0.4], [0.86, 0.15, 0.05, 0, y, -0.4], [0.05, 0.15, 0.8, 0.41, y, 0], [0.05, 0.15, 0.8, -0.41, y, 0]]), ...[-0.4, 0.4].flatMap((x) => [[0.08, 0.75, 0.08, x, 0.37, 0.4], [0.08, 0.75, 0.08, x, 0.37, -0.4]])]), mesh(geo('heap', () => new THREE.SphereGeometry(0.42, 10, 6).scale(0.95, 0.42, 0.9).translate(0, 0.5, 0)), flat(0x3d2c1b))),
+  scarecrow: () => LOOKS.scarecrow(),
+  medcabinet: () => group(frame('cabinet', [[0.72, 1.45, 0.38, 0, 0.75, 0], [0.78, 0.06, 0.44, 0, 1.49, 0]]), sheet(0.3, 0.09, 0, 1, 0xb3312b).translateZ(0.2), sheet(0.09, 0.3, 0, 1, 0xb3312b).translateZ(0.2)),
+  laundry: () => group(frame('poles', [[0.07, 1.6, 0.07, -0.46, 0.8, 0], [0.07, 1.6, 0.07, 0.46, 0.8, 0], [0.96, 0.04, 0.04, 0, 1.55, 0]]), sheet(0.34, 0.55, -0.22, 1.26, 0xcfc8b8), sheet(0.3, 0.42, 0.2, 1.33, 0x7d8f9a)),
+  toolrack: () => group(LOOKS.rack(), frame('tools', [[0.05, 0.6, 0.05, -0.28, 1, 0.23, 0.15], [0.16, 0.07, 0.07, -0.33, 1.28, 0.23, 0.15], [0.05, 0.6, 0.05, 0.05, 1, 0.23, -0.1], [0.2, 0.2, 0.03, 0.3, 0.95, 0.23]])),
+  toolshed: () => frame('shed', [[1.15, 1.9, 0.07, 0, 0.95, -0.5], [0.07, 1.9, 1, -0.55, 0.95, 0], [0.07, 1.9, 1, 0.55, 0.95, 0], [1.3, 0.07, 1.25, 0, 1.98, 0, 0, 0.14], [1.05, 0.06, 0.5, 0, 0.85, -0.2], [0.06, 0.5, 0.05, -0.2, 1.4, -0.43, 0.2], [0.06, 0.5, 0.05, 0.15, 1.4, -0.43, -0.2]]),
+  smokehouse: () => LOOKS.smoker(),
+  ammocrate: () => group(frame('ammobox', [[0.85, 0.5, 0.55, 0, 0.26, 0]]), mesh(geo('ammolid', () => new THREE.BoxGeometry(0.9, 0.08, 0.6).translate(0, 0.56, 0)), flat(0x4d5b39)), sheet(0.5, 0.12, 0, 0.3, 0xd9c36a).translateZ(0.28)),
+  weaponrack: () => group(LOOKS.rack(), ...[-0.25, 0, 0.25].map((x) => { const o = cyl(0.025, 0.95, 0.72, 0x2e3235); o.position.set(x, 0.12, 0.2); o.rotation.x = -0.16; return o; })),
+  lanterns: () => LOOKS.lantern(),
+  bell: () => LOOKS.bell(),
+  mirror: () => group(cyl(0.04, 1.8, 0.9, 0x5b4636), mesh(geo('disc', () => new THREE.CylinderGeometry(0.24, 0.24, 0.03, 18).rotateX(Math.PI / 2 - 0.25).translate(0, 1.85, 0.05)), flat(0xc9d6dd, { metalness: 0.9, roughness: 0.12 }))),
+  stakedtrench: () => group(mesh(geo('ditch', () => new THREE.BoxGeometry(0.98, 0.03, 0.9).translate(0, 0.015, 0)), flat(0x2c2117)), LOOKS.stakes()),
+  tanglewire: () => LOOKS.wire(),
+  spikewall: () => frame('spikewall', [[1.02, 0.14, 0.1, 0, 0.3, -0.08], [1.02, 0.14, 0.1, 0, 0.62, -0.08], ...[-0.42, -0.21, 0, 0.21, 0.42].map((x, i) => [0.13, 1 + (i % 2) * 0.08, 0.1, x, 0.48, 0.05, 0, 0.28])]),
+};
+const OWN = Object.fromEntries(Object.keys(KEPT).map((k) => [BUILD_RECIPES[k].label.toLowerCase(), k]));
+function OWN_MAKE(type) { const g = KEPT[type](); if (type === 'lanterns' || type === 'smokehouse') g.userData.glows = true; return g; }
+
 // null: not one of these, the normal game draws it.
 export function makeSettlerStructure(type, s) {
   if (type === 'gate' && s?.slim) { // one metre wide, its leaf swings on the hinge
@@ -107,5 +142,5 @@ export function makeSettlerStructure(type, s) {
     g.userData.leaf = leaf;
     return g;
   }
-  return Object.hasOwn(MAKE, type) ? MAKE[type](s) : null;
+  return Object.hasOwn(MAKE, type) ? MAKE[type](s) : Object.hasOwn(KEPT, type) ? OWN_MAKE(type) : null;
 }
