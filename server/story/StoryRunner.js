@@ -1,0 +1,409 @@
+// Runs a story (shared/stories/) on a World for one player.
+//
+// A story is a list of chapters, a chapter a list of goals, done one after the other:
+//   talk     a conversation with `who`, starting at `node`, led to its end
+//   use      an object, perhaps with an item from the bag (`needs`)
+//   go       be within `r` of a place          carry    bring things home from a supply run
+//   capture  something in the snare, tied up   trial    an experiment solved
+//   find     the one object that matches       hold     waves survived
+// `if` leaves a goal out, `start` and `do` are effects at its beginning and end. Conditions are
+// flag names, `!flag` for not, `has_item` for the bag.
+//
+// The saved state is small because the world follows from it: dress() builds everything from the
+// flags. It is saved whenever a goal begins; dying or coming back starts that goal again.
+
+import { getItem } from '../../shared/items.js';
+import { DAYCYCLE } from '../../shared/constants.js';
+import { placeXYZ } from '../../shared/worldgen.js';
+import { makeHuman, addToBelt, newBelt } from '../Survivor.js';
+import { spawnZombie } from '../Zombie.js';
+import { dist2 } from '../combat.js';
+import { Trial, SPEAKERS, newSecret } from './trials.js';
+import { Tools } from './tools.js';
+
+export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, TIE: 2.5 };
+
+export const freshState = (story) => ({
+  v: 1, story: story.id, ch: 0, goal: 0, flags: {}, trust: {}, bag: {}, got: {}, notes: [], tools: {}, worn: 0,
+  secret: newSecret(), body: null, wood: { wood: 20, nails: 20 }, endings: [],
+});
+
+export class StoryRunner {
+  constructor(world, story, { state = null, onSave = () => {}, respawn = null } = {}) {
+    Object.assign(this, { world, story, onSave });
+    this.respawn = respawn || (() => this.spawnPlayer(this.connId));
+    this.state = state || freshState(story);
+    this.player = null;
+    this.restore();
+    world.story = this;
+  }
+
+  // ---- small helpers ----
+  get chapter() { return this.story.chapters[this.state.ch]; }
+  get goal() { return this.ending ? null : this.chapter?.goals[this.state.goal]; }
+  at(place) { return placeXYZ(this.world.layout, this.story.places[place]); }
+  cond(c) {
+    return [].concat(c || []).every((f) => {
+      const no = f.startsWith('!'), name = no ? f.slice(1) : f;
+      const yes = name.startsWith('has_') ? this.state.bag[name.slice(4)] > 0 : !!this.state.flags[name];
+      return yes !== no;
+    });
+  }
+  near(e, p, r) { return dist2(e.x, e.z, p.x, p.z) <= r * r && Math.abs((e.y ?? 0) - p.y) < 2.2; }
+  note(text) { if (!this.state.notes.includes(text)) this.state.notes.push(text); }
+  say(text) { this.message = { n: (this.message?.n || 0) + 1, text }; }
+
+  // ---- the world as the flags describe it ----
+  restore() {
+    const w = this.world;
+    for (const m of [w.zombies, w.projectiles, w.droppedItems, w.structures, w.destroyed, w.voxHealth]) m.clear();
+    for (const h of [...w.humans.values()]) w.humans.delete(h.id);
+    w.risers.length = 0;
+    for (const l of this.ladders ||= [...w.layoutLadders()]) w.structures.set(l.id, { ...l });
+    for (const d of w.doors.values()) Object.assign(d, { open: false, broken: false, hp: d.hp > 0 ? d.hp : 150 });
+    this.tools = new Tools(w);
+    this.people = {}; this.talk = null; this.trial = null; this.using = null; this.waves = null; this.tied = null; this.subject = null;
+    this.ending = this.state.ended ? this.story.endings.find((e) => e.id === this.state.ended) : null;
+    w.globalInventory = { ...this.state.wood };
+    this.dress();
+    for (const [id, c] of Object.entries(this.story.cast)) {
+      const at = this.at(this.chapter.people[id]);
+      const h = makeHuman(w, { name: c.name, x: at.x, z: at.z, faction: true });
+      Object.assign(h, { y: at.y, cast: id, look: c.look, essential: true, order: { type: 'post', ...at }, greetAt: Infinity });
+      for (const [item, n] of Object.entries(c.gear)) addToBelt(h, item, n, getItem(item));
+      this.people[id] = h;
+    }
+    w.dirty = true;
+    this.begin(true);
+  }
+
+  dress() {
+    const w = this.world, f = this.state.flags, put = (id, type, x, z, more = {}) => {
+      if (!w.structures.has(id)) w.structures.set(id, { id, type, x, z, rot: 0, hp: 300, buildingId: null, ...more });
+    };
+    const [f0, f1, f2] = [0, 1, 2].map((floor) => placeXYZ(w.layout, { x: 0, z: 0, floor }).y);
+    for (const [i, y] of [f0, f1, f2].entries()) {
+      for (const [k, [x, z]] of [[-5.75, -5.75], [5.75, 4.25]].entries()) put(`st-lamp${i}${k}`, 'lamp', x, z, { y: y + 3 });
+      for (const [k, [x, z]] of [[-2.25, -3.25], [3.25, 3.75], [-8.75, 8.25], [8.75, -8.75]].entries()) put(`st-torch${i}${k}`, 'torch', x, z, { y });
+    }
+    if (f.power) put('st-generator', 'generator', this.story.places.engine.x + 0.25, this.story.places.engine.z + 0.25, { y: f0 });
+    // the yard around the hatch: a ring of boards with a gate to the south
+    for (let x = -8.25; x <= 8.25; x += 1) { put(`st-n${x}`, 'wall', x, -14.75); if (Math.abs(x - 0.25) > 0.6) put(`st-s${x}`, 'wall', x < 0.25 ? x - 0.2 : x + 0.2, -0.75); }
+    for (let z = -13.75; z <= -1.75; z += 1) { put(`st-w${z}`, 'wall', -8.45, z, { rot: Math.PI / 2 }); put(`st-e${z}`, 'wall', 8.45, z, { rot: Math.PI / 2 }); }
+    put('st-gate', 'gate', 0.25, -0.75);
+    for (const [k, [x, z]] of [[-7.25, -13.75], [7.25, -13.75], [-7.25, -1.75], [7.25, -1.75]].entries()) put(`st-yard${k}`, 'torch', x, z);
+    // they run off the generator below, so there is light up here once that is mended
+    for (const [k, [x, z, rot]] of [[-7.25, -12.75, 0.9], [7.25, -12.75, -0.9], [7.25, -2.75, -2.1]].entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });
+    if (f.subject && !f.stopped) {
+      const c = this.at('pen');
+      for (let d = -1.5; d <= 1.5; d += 1) for (const [x, z] of [[d, -2], [d, 2], [-2, d], [2, d]]) put(`st-pen${x},${z}`, 'wall', c.x + x, c.z + z, { y: f2, look: 'bars', hp: 1e9, rot: Math.abs(x) === 2 ? Math.PI / 2 : 0 });
+      this.cage();
+    }
+    w.dirty = true;
+  }
+
+  // The subject of the trials, behind its bars.
+  cage() {
+    const c = this.at('pen'), z = this.subject = spawnZombie(this.world, null, c.x, c.z);
+    Object.assign(z, { y: c.y, held: true, subject: true });
+  }
+
+  // ---- the player ----
+  spawnPlayer(connId, username = this.username) {
+    this.connId = connId; this.username = username;
+    const s = this.state.body, at = this.at(this.chapter.start);
+    const h = makeHuman(this.world, { x: at.x, z: at.z, faction: true, belt: s ? structuredClone(s.belt) : newBelt(), inventory: s ? { ...s.inventory } : {} });
+    Object.assign(h, { y: at.y, controller: connId, username, mags: s ? { ...s.mags } : {}, equipped: s?.equipped ?? -1 });
+    if (!s) addToBelt(h, 'flashlight', 1, getItem('flashlight'));
+    this.player = h; this.lost = 0;
+    for (const p of Object.values(this.people)) if (p.follows) p.order = { type: 'follow', leader: username || h.id, x: p.x, y: p.y, z: p.z };
+    return h;
+  }
+
+  checkpoint() {
+    const h = this.player, s = this.state;
+    if (h && !h.dead) s.body = structuredClone({ belt: h.belt, inventory: h.inventory || {}, mags: h.mags || {}, equipped: h.equipped });
+    s.wood = { ...this.world.globalInventory };
+    this.onSave(structuredClone(s));
+  }
+
+  // ---- goals ----
+  // `again`: restored at this goal, so its chapter has begun already.
+  begin(again = false) {
+    if (this.ending) return;
+    while (this.goal && !this.cond(this.goal.if)) this.state.goal++;
+    if (!this.goal) {
+      if (this.state.ch + 1 >= this.story.chapters.length) { this.finish(); return; }
+      this.state.ch++; this.state.goal = 0;
+      for (const [id, place] of Object.entries(this.chapter.people)) { this.people[id].follows = false; this.people[id].order = { type: 'post', ...this.at(place) }; }
+      this.begin();
+      return;
+    }
+    if (!again) this.checkpoint();
+    if (this.chapter.time !== undefined && this.timed !== this.state.ch) { this.timed = this.state.ch; this.world.dayOrigin = Date.now() - this.chapter.time * DAYCYCLE.LENGTH * 1000; }
+    const g = this.goal;
+    this.effects(g.start);
+    this.talk = null; this.using = null; this.tied = null;
+    this.trial = g.kind === 'trial' ? new Trial(g.trial, this.state.secret) : null;
+    this.waves = g.kind === 'hold' ? { i: 0, left: g.waves[0].n, wait: 6, next: 0, since: 0 } : null;
+    if (g.kind === 'trial' && !this.subject) this.dress();
+  }
+
+  complete() {
+    const g = this.goal;
+    if (!g) return;
+    this.effects(g.do);
+    this.state.goal++;
+    this.begin();
+  }
+
+  finish() {
+    const e = this.story.endings.find((x) => this.cond(x.if));
+    this.ending = e;
+    this.state.ended = e.id;
+    if (!this.state.endings.includes(e.id)) this.state.endings.push(e.id);
+    for (const z of [...this.world.zombies.keys()]) this.world.zombies.delete(z);
+    this.checkpoint();
+  }
+
+  effects(list) {
+    const s = this.state;
+    for (const e of list || []) {
+      if (e.set) s.flags[e.set] = true;
+      if (e.set === 'power' || e.set === 'subject') this.dress();
+      if (e.set === 'stopped' && this.subject) {
+        this.world.zombies.delete(this.subject.id); this.subject = null;
+        for (const k of [...this.world.structures.keys()]) if (k.startsWith('st-pen')) this.world.structures.delete(k);
+        this.world.dirty = true;
+      }
+      if (e.note) this.note(e.note);
+      if (e.give) s.bag[e.give] = (s.bag[e.give] || 0) + 1;
+      if (e.take) this.spend(e.take);
+      if (e.trust) s.trust[e.trust] = (s.trust[e.trust] || 0) + e.n;
+      if (e.tool) s.tools[e.tool] = (s.tools[e.tool] || 0) + e.n;
+      if (e.snares) s.tools.snare = e.snares;
+      if (e.wood) this.world.addMaterial('wood', e.wood);
+      if (e.zombies) this.spawn(e.zombies, e.at, { lone: e.lone });
+      if (e.follow) { const p = this.people[e.move]; p.follows = true; p.order = { type: 'follow', leader: this.username || this.player?.id, x: p.x, y: p.y, z: p.z }; }
+      if (e.kit && this.player) {
+        for (const [id, n] of Object.entries(e.kit)) {
+          const left = addToBelt(this.player, id, n, getItem(id));
+          if (left > 0) this.world.addPlayerMaterial(this.player, id, left);
+        }
+        this.world.pushBeltUpdate(this.player);
+      }
+    }
+  }
+
+  spend(item) { const b = this.state.bag; if (b[item] > 1) b[item]--; else delete b[item]; }
+
+  spawn(n, place, { hunting = false, lone = false } = {}) {
+    const c = this.at(place);
+    for (let i = 0; i < n; i++) {
+      let x = c.x, z = c.z;
+      for (let t = 0; t < 12; t++) {
+        const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * (2 + n * 0.5);
+        x = c.x + Math.sin(a) * r; z = c.z + Math.cos(a) * r;
+        if (!this.world.isSolid(x, z, false, false, c.y)) break;
+      }
+      const m = spawnZombie(this.world, null, x, z);
+      Object.assign(m, { y: c.y, relentless: hunting, wave: hunting, lone });
+    }
+  }
+
+  // ---- what the player does ----
+  handle(h, msg) {
+    if (!h || h.dead || h !== this.player) return;
+    const { action } = msg;
+    if (this.ending) return;
+    if (action === 'talk') this.startTalk(String(msg.id));
+    else if (action === 'answer') this.answer(msg.n | 0);
+    else if (action === 'leave') this.talk = null;
+    else if (action === 'use') this.startUse(String(msg.id));
+    else if (action === 'release') this.using = null;
+    else if (action === 'tool') { const no = this.tools.use(h, String(msg.tool), this.state); if (no) this.say(no); }
+    else if (action === 'play' && this.trial && !this.trial.solved && !this.trial.broke && this.near(h, this.at('desk'), STORY.REACH)) this.trial.play(msg);
+  }
+
+  startTalk(id) {
+    const p = this.people[id], g = this.goal;
+    if (!p || p.knocked || !this.near(this.player, p, STORY.TALK)) return;
+    if (g?.kind === 'talk' && g.who === id) { this.talk = { who: id, node: g.node, goal: true, effects: [] }; return; }
+    const line = (this.story.smalltalk[id] || []).filter((l) => this.cond(l.if)).at(-1);
+    if (line) this.talk = { who: id, text: line.t, effects: [] };
+  }
+
+  answers() {
+    if (!this.talk) return [];
+    if (!this.talk.node) return [{ t: 'See you later.', end: true }];
+    return this.story.talks[this.talk.node].answers.filter((a) => this.cond(a.if));
+  }
+
+  // What was said only counts once the conversation is over: walking away halfway leaves it open.
+  answer(n) {
+    const a = this.answers()[n], t = this.talk;
+    if (!a) return;
+    t.effects.push(...(a.do || []));
+    if (a.to) { t.node = a.to; return; }
+    this.talk = null;
+    this.effects(t.effects);
+    if (t.goal) this.complete();
+  }
+
+  // Everything there is to use right now, the caught one included.
+  objects() {
+    const g = this.goal, out = [];
+    for (const [id, o] of Object.entries(this.story.objects)) {
+      if (o.if && !this.cond(o.if)) continue;
+      if (this.state.got[id] || (id === 'deadengine' && this.state.flags.power)) continue;
+      const wanted = g?.object === id;
+      if (o.supply && g?.kind !== 'carry') continue;
+      if (o.listen && g?.kind !== 'find') continue;
+      if (o.trial && g?.kind !== 'trial') continue;
+      if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'engine', 'panel', 'fan', 'pump'].includes(o.look)) continue;
+      out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...(o.take ? { item: this.story.items[o.take].name } : {}) });
+    }
+    const c = this.caught;
+    if (c) out.push({ id: 'tie', name: 'Tie it up', look: 'none', hold: STORY.TIE, x: c.x, y: c.y, z: c.z, on: true });
+    return out;
+  }
+  get caught() { return this.goal?.kind === 'capture' ? [...this.world.zombies.values()].find((z) => z.held && !z.subject) : null; }
+  get supplies() { return Object.entries(this.story.objects).filter(([id, o]) => o.supply && this.state.got[id]).length; }
+
+  startUse(id) {
+    const o = this.objects().find((x) => x.id === id);
+    if (!o?.on || !this.near(this.player, o, STORY.REACH)) return;
+    if (this.story.objects[id]?.supply && this.supplies >= this.story.carry) { this.say('You cannot carry any more.'); return; }
+    const needs = this.goal.object === id && this.goal.needs;
+    if (needs && !this.state.bag[needs]) { this.say(`You need: ${this.story.items[needs].name}.`); return; }
+    if (o.hold) this.using = { id, t: 0, of: o.hold }; else this.used(id);
+  }
+
+  used(id) {
+    const o = this.story.objects[id], g = this.goal, s = this.state;
+    if (id === 'tie') { this.world.zombies.delete(this.caught.id); s.tools.snare = 0; this.tools.snares = []; this.complete(); return; }
+    if (o.take) { s.got[id] = true; s.bag[o.take] = (s.bag[o.take] || 0) + 1; }
+    if (o.text) this.say(o.text);
+    if (o.listen) {
+      const hz = { fans: s.secret.draw, generator: s.secret.draw > 190 ? 50 : 320, pumps: s.secret.counter > 200 ? 90 : 350 }[o.listen];
+      this.say(`${o.name.replace(' (listen)', '')}: ${hz} Hz.`); this.note(`${o.name.replace(' (listen)', '')}: ${hz} Hz.`);
+    }
+    if (g.object === id) {
+      if (g.needs) this.spend(g.needs);
+      if (g.kind === 'find') this.note(`${s.secret.draw} Hz. The same number as on your arm.`);
+      this.complete();
+    }
+  }
+
+  // ---- once per tick, after the world ----
+  tick(dt) {
+    const w = this.world, h = this.player;
+    this.tools.tick();
+    if (this.ending) return;
+    for (const p of Object.values(this.people)) {
+      if (p.knocked && !p.outUntil) p.outUntil = p.downUntil = w.time + STORY.GET_UP;
+      if (p.outUntil && w.time > p.outUntil) { p.knocked = false; p.outUntil = 0; p.hp = p.maxHp * 0.6; }
+      if (p.order?.type === 'post') p.order.face = this.talk?.who === p.cast ? h : null;
+    }
+    if (!h || h.dead || !w.humans.has(h.id)) {
+      if (this.connId === undefined) return;
+      this.lost = (this.lost || 0) + dt;
+      if (this.lost >= STORY.BACK_AFTER) { this.lost = 0; this.deaths = (this.deaths || 0) + 1; this.restore(); this.respawn(this.connId); }
+      return;
+    }
+    if (this.talk && !this.near(h, this.people[this.talk.who], STORY.TALK + 1.5)) this.talk = null;
+    if (this.using) {
+      const o = this.objects().find((x) => x.id === this.using.id);
+      if (!o || !this.near(h, o, STORY.REACH + 0.4)) this.using = null;
+      else if ((this.using.t += dt) >= this.using.of) { this.using = null; this.used(o.id); }
+    }
+    const g = this.goal;
+    if (!g) return;
+    if (g.kind === 'go' && this.near(h, this.at(g.to), g.r)) this.complete();
+    else if (g.kind === 'carry' && (this.supplies >= this.story.carry || (this.supplies && this.near(h, this.at('yard'), 6)))) this.complete();
+    else if (g.kind === 'capture') this._capture();
+    else if (g.kind === 'trial') this._trial(dt);
+    else if (g.kind === 'hold') this._hold(dt);
+  }
+
+  _capture() {
+    const w = this.world;
+    for (const s of this.tools.snares) {
+      for (const z of w.zombies.values()) if (!z.held && !this.caught && this.near(z, s, 0.9)) { Object.assign(z, { held: true, path: null, x: s.x, z: s.z }); this.say('Caught! Tie it up before it tears loose.'); }
+    }
+    // shot by mistake: there is always another one
+    if (!w.zombies.size) this.spawn(1, 'fieldedge', { lone: true });
+  }
+
+  _trial(dt) {
+    const t = this.trial, z = this.subject, c = this.at('pen');
+    if (t.broke) {
+      if (z && this.world.zombies.has(z.id)) { if (z.held) { z.held = false; z.relentless = true; z.x = c.x - 3; z.z = c.z; this.say('The bars give way. It is loose!'); } return; }
+      this.wait = (this.wait || 0) + dt;
+      if (this.wait > 8) { this.wait = 0; this.cage(); this.trial = new Trial(t.kind, t.secret); this.say('Tilo and Ada have brought down another one. Go easier on this one.'); }
+      return;
+    }
+    t.tick(dt);
+    if (z && t.look) {
+      const [dx, dz] = t.look === 'away' ? [0.8, 0.8] : SPEAKERS[t.look];
+      z.x += (c.x + dx * 0.8 - z.x) * Math.min(1, dt); z.z += (c.z + dz * 0.8 - z.z) * Math.min(1, dt);
+      z.yaw = Math.atan2(dx, dz) + (t.look === 'away' ? Math.PI : 0);
+    }
+    if (t.solved && (t.done = (t.done || 0) + dt) > 2.5) {
+      if (t.kind === 'threshold') this.note(`${t.secret.draw} Hz draws them. You wrote it on your arm.`);
+      if (t.kind === 'silence') this.note('They feel it through the ground as well.');
+      if (t.kind === 'counter') this.note(`${t.secret.counter} Hz drives them back.`);
+      this.complete();
+    }
+  }
+
+  _hold(dt) {
+    const v = this.waves, all = this.goal.waves, wave = all[v.i], w = this.world;
+    if (v.wait > 0) { v.wait -= dt; return; }
+    if (v.left > 0) {
+      v.next -= dt;
+      if (v.next <= 0) { v.next = wave.every; v.left--; v.since = 0; this.spawn(1, wave.from[v.left % wave.from.length], { hunting: true }); }
+      return;
+    }
+    v.since += dt;
+    const rest = [...w.zombies.values()].filter((z) => z.wave && z.hp > 0);
+    // whatever is still somewhere in the wood after that long has lost interest
+    if (v.since > STORY.STRAGGLERS) for (const z of rest) w.zombies.delete(z.id);
+    else if (rest.length) return;
+    if (++v.i >= all.length) { this.complete(); return; }
+    Object.assign(v, { left: all[v.i].n, wait: all[v.i].pause || 10, next: 0, since: 0 });
+  }
+
+  // ---- what the player sees ----
+  target() {
+    const g = this.goal;
+    if (!g) return null;
+    if (g.kind === 'talk') { const p = this.people[g.who]; return { x: p.x, y: p.y, z: p.z }; }
+    if (g.kind === 'use') return this.at(this.story.objects[g.object].at);
+    if (g.kind === 'go') return this.at(g.to);
+    if (g.kind === 'trial') return this.at('desk');
+    if (g.kind === 'hold') return this.at('yard');
+    if (g.kind === 'capture') { const c = this.caught; return c ? { x: c.x, y: c.y, z: c.z } : this.at(g.at); }
+    if (g.kind === 'carry') return this.at(this.supplies ? 'yard' : 'village');
+    return null; // find: that is for the player to find out
+  }
+
+  view() {
+    const s = this.state, t = this.talk, left = this.waves ? this.waves.left + [...this.world.zombies.values()].filter((z) => z.wave).length : 0;
+    const r1 = (p) => p && { x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) };
+    if (this.ending) return { story: s.story, ending: { id: this.ending.id, title: this.ending.title, text: this.ending.text, lines: this.ending.lines.filter((l) => this.cond(l.if)).map((l) => l.t) }, endings: s.endings };
+    return {
+      story: s.story, chapter: { n: s.ch + 1, of: this.story.chapters.length, title: this.chapter.title, intro: this.chapter.intro }, time: this.chapter.time,
+      goal: { id: this.goal.id, kind: this.goal.kind, text: this.goal.text, at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
+      notes: s.notes, bag: Object.entries(s.bag).map(([id, n]) => ({ id, n, name: this.story.items[id].name, text: this.story.items[id].text })),
+      tools: { ...(s.tools.lure ? { lure: s.tools.lure } : {}), ...(s.tools.repeller ? { repeller: 1 } : {}), ...(s.tools.snare ? { snare: 1 } : {}) },
+      people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),
+      objects: this.objects().map((o) => ({ ...o, ...r1(o) })),
+      placed: [...this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })), ...this.tools.snares.map((l) => ({ kind: 'snare', ...r1(l) }))],
+      repel: this.tools.repel ? 1 : 0,
+      talk: t ? { who: t.who, name: this.story.cast[t.who].name, text: t.text || this.story.talks[t.node].text, answers: this.answers().map((a) => a.t) } : null,
+      trial: this.trial && this.near(this.player || {}, this.at('desk'), STORY.REACH) ? this.trial.view() : null,
+      using: this.using ? { id: this.using.id, of: this.using.of } : null, message: this.message || null,
+    };
+  }
+}

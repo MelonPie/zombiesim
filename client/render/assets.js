@@ -223,6 +223,12 @@ function buildStructure(type, s = null) {
       return modelGroup(DEFAULT_MODELS.bench, g);
     }
     case 'wall': {
+      if (s?.look === 'bars') { // the pen of story mode: one looks through it
+        const g = new THREE.Group(), steel = mat(0x59636a);
+        for (let x = -0.4; x <= 0.41; x += 0.2) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.4, 0.045), steel); b.position.set(x, 1.2, 0); b.castShadow = true; g.add(b); }
+        for (const y of [0.25, 2.2]) { const r = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.07, 0.07), steel); r.position.y = y; g.add(r); }
+        return g;
+      }
       const m = new THREE.Mesh(plankWallGeo(), plankMat());
       m.castShadow = true; m.receiveShadow = true; return wrap(m);
     }

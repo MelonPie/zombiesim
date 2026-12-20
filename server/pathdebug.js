@@ -9,14 +9,19 @@ import { spawnZombie } from './Zombie.js';
 import { makeHuman } from './Survivor.js';
 import { pathStats } from './path.js';
 import { dist2 } from './combat.js';
+import { walkTo } from './humanNav.js';
+import { tickClimb } from './floors.js';
 
 const RUN_TIMEOUT = 120; // s before a run is declared failed
 const RUN_PAUSE = 2; // s between runs
 const GOAL_RADIUS2 = 2 * 2; // a zombie this close to the goal has solved it
 
 export class PathDebugController {
-  constructor(world) {
+  // who: 'zombie', or 'survivor' for somebody who walks the course on two healthy legs
+  constructor(world, { who = 'zombie' } = {}) {
     this.world = world;
+    this.who = who;
+    this.walkers = [];
     this.course = world.layout.course;
     this.scenario = world.layout.scenario;
     this.runs = 0;
@@ -44,6 +49,7 @@ export class PathDebugController {
     });
     this.dummy.maxHp = 1e9;
     this.dummy.frozen = true;
+    this.dummy.y = this.course.goal.y; // undefined: on the ground
   }
 
   _resetCounters() {
@@ -71,12 +77,16 @@ export class PathDebugController {
   _startRun() {
     const w = this.world;
     this._restoreCourse();
-    for (const z of [...w.zombies.keys()]) w.zombies.delete(z);
+    this._clear();
     const n = this.course.zombies || 1;
     for (let i = 0; i < n; i++) {
-      const z = spawnZombie(w, null, this.course.spawn.x + (i - (n - 1) / 2) * 2, this.course.spawn.z);
-      z.relentless = true;
-      w.groundEntity(z);
+      const x = this.course.spawn.x + (i - (n - 1) / 2) * (this.course.floors ? 1 : 2), z = this.course.spawn.z;
+      const e = this.who === 'survivor' ? makeHuman(w, { x, z, faction: true, name: 'Läufer' }) : spawnZombie(w, null, x, z);
+      if (this.who === 'survivor') e.frozen = true; // walked by tick(), no mind of its own
+      else e.relentless = true;
+      e.y = this.course.spawn.y;
+      w.groundEntity(e);
+      this.walkers.push(e);
     }
     this._resetCounters();
     this.runStart = w.time;
@@ -92,12 +102,20 @@ export class PathDebugController {
       timeMs: Math.round((w.time - this.runStart) * 1000),
       bites: this._bites,
       stuckSeconds: +this._stuck.toFixed(1),
+      climbs: this._climbs(),
       searches: pathStats.searches - this._statsBase.searches,
       expansions: pathStats.expansions - this._statsBase.expansions,
     };
-    for (const z of [...w.zombies.keys()]) w.zombies.delete(z);
+    this._clear();
     this.state = 'pause';
     this.pause = RUN_PAUSE;
+  }
+
+  _climbs() { return this.walkers.reduce((n, e) => n + (e.climbs || 0), 0); }
+
+  _clear() {
+    for (const e of this.walkers) { this.world.zombies.delete(e.id); this.world.humans.delete(e.id); }
+    this.walkers = [];
   }
 
   handle(h, msg) {
@@ -115,11 +133,16 @@ export class PathDebugController {
     }
 
     for (const e of w.events) if (e.kind === 'dig') this._bites++;
-    for (const z of w.zombies.values()) if ((z.stuckTime || 0) > 0.2) this._stuck += dt;
+    const goal = this.course.goal;
+    for (const e of this.walkers) {
+      if (this.who === 'survivor' && !(e.climb && tickClimb(w, e, dt))) walkTo(w, e, goal.x, goal.z, 3, dt, 1, goal.y);
+      if ((e.stuckTime || e.nav?.stuck || 0) > 0.2) this._stuck += dt;
+    }
 
     const t = w.time - this.runStart;
-    const allArrived = w.zombies.size > 0 &&
-      [...w.zombies.values()].every((z) => dist2(z.x, z.z, this.course.goal.x, this.course.goal.z) < GOAL_RADIUS2);
+    const there = (e) => dist2(e.x, e.z, goal.x, goal.z) < GOAL_RADIUS2 * (this.course.floors && this.walkers.length > 1 ? 4 : 1)
+      && (goal.y === undefined || Math.abs(e.y - goal.y) < 1);
+    const allArrived = this.walkers.length > 0 && this.walkers.every(there);
     if (allArrived) this._finishRun('solved');
     else if (t > RUN_TIMEOUT) this._finishRun('timeout');
   }
@@ -128,13 +151,14 @@ export class PathDebugController {
   telemetry() {
     const w = this.world;
     const zombies = [];
-    for (const z of w.zombies.values()) {
+    for (const z of this.walkers) {
       zombies.push({
         id: z.id,
-        x: +z.x.toFixed(2), z: +z.z.toFixed(2),
-        stuck: +(z.stuckTime || 0).toFixed(2),
+        x: +z.x.toFixed(2), y: +(z.y ?? 0).toFixed(2), z: +z.z.toFixed(2),
+        stuck: +(z.stuckTime || z.nav?.stuck || 0).toFixed(2),
+        ...(z.climb ? { climb: 1 } : {}), ...(z.waitsFor ? { waits: 1 } : {}),
         crawl: z.crawl ? 1 : 0,
-        path: (z.path || []).map((wp) => [+wp.x.toFixed(2), +wp.z.toFixed(2), wp.chew ? 1 : 0, wp.crawl ? 1 : 0]),
+        path: (z.path || z.nav?.path || []).map((wp) => [+wp.x.toFixed(2), +wp.z.toFixed(2), wp.chew ? 1 : 0, wp.crawl ? 1 : 0, +(wp.y ?? 0).toFixed(2), wp.climb ? 1 : 0]),
       });
     }
     return {
@@ -146,6 +170,8 @@ export class PathDebugController {
         last: this.last,
         bites: this._bites,
         stuckSeconds: +this._stuck.toFixed(1),
+        climbs: this._climbs(),
+        who: this.who,
         searches: pathStats.searches - this._statsBase.searches,
         expansions: pathStats.expansions - this._statsBase.expansions,
       },
@@ -153,6 +179,7 @@ export class PathDebugController {
       goal: this.course.goal,
       spawn: this.course.spawn,
       bounds: this.bounds,
+      floors: this.course.floors || null,
     };
   }
 }

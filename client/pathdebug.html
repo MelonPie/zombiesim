@@ -14,12 +14,20 @@
         font-size: 13px; line-height: 1.5; z-index: 10;
       }
       #panel h1 { font-size: 15px; margin: 0 0 8px; }
-      #scenarios { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-      #scenarios a {
+      #panel h2 { font-size: 12px; margin: 0 0 6px; color: #8b949e; font-weight: 600; }
+      #floor-tools .tool { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+      #floor-tools .tool > span { width: 66px; color: #8b949e; font-size: 12px; flex: none; }
+      #floor-tools .links { margin-bottom: 0; }
+      #floors { display: flex; gap: 4px; flex-wrap: wrap; }
+      #floors button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
+      #floors button.now { border-color: #7ee787; }
+      #floors button.active { background: #1f6feb; border-color: #1f6feb; }
+      .links { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+      .links a {
         color: #e6edf3; text-decoration: none; padding: 3px 9px;
         border: 1px solid #30363d; border-radius: 6px; font-size: 12px;
       }
-      #scenarios a.active { background: #1f6feb; border-color: #1f6feb; }
+      .links a.active { background: #1f6feb; border-color: #1f6feb; }
       #stats div { display: flex; justify-content: space-between; }
       #stats span { color: #7ee787; font-variant-numeric: tabular-nums; }
       #lastrun { margin-top: 8px; padding-top: 8px; border-top: 1px solid #30363d; color: #8b949e; }
@@ -41,11 +49,18 @@
     <canvas id="game"></canvas>
     <div id="panel">
       <h1>🧭 Pathfinding Debug</h1>
-      <div id="scenarios"></div>
+      <div id="scenarios" class="links"></div>
+      <h2>Floors</h2>
+      <div id="floor-scenarios" class="links"></div>
+      <div id="floor-tools" hidden>
+        <div class="tool"><span>Walker</span><div id="walkers" class="links"></div></div>
+        <div class="tool"><span>Show floor</span><div id="floors"></div></div>
+      </div>
       <div id="stats">
         <div>Run <span id="s-run">–</span></div>
         <div>Elapsed <span id="s-time">–</span></div>
         <div>Bites <span id="s-bites">–</span></div>
+        <div>Climbs <span id="s-climbs">–</span></div>
         <div>Stuck <span id="s-stuck">–</span></div>
         <div>A* searches <span id="s-search">–</span></div>
         <div>A* expansions <span id="s-exp">–</span></div>
@@ -57,7 +72,7 @@
         <button id="btn-dl" disabled>Download</button>
       </div>
     </div>
-    <div id="hint">WASD pan · wheel zoom · yellow = planned path · red dot = chew target · orange dot = crawl cell · cyan = travelled trail</div>
+    <div id="hint">WASD pan · wheel zoom · yellow = planned path · red dot = chew target · orange dot = crawl cell · cyan = travelled trail · pink = ladder</div>
     <div id="conn">connecting…</div>
     <script type="module" src="./pathdebug/main.js"></script>
   </body>

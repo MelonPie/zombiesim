@@ -13,7 +13,7 @@ import { NET, AUTOSAVE_INTERVAL, WORLD } from '../shared/constants.js';
 import { C2S, S2C, encode, decode } from '../shared/protocol.js';
 import { World } from './World.js';
 import { makeHuman } from './Survivor.js';
-import { generateHordeWorld, generatePathDebugWorld, PATHDEBUG_SCENARIOS } from '../shared/worldgen.js';
+import { generateHordeWorld, generatePathDebugWorld, generateStoryWorld, PATHDEBUG_SCENARIOS, FLOOR_SCENARIOS } from '../shared/worldgen.js';
 import { WaveController } from './waves.js';
 import { PathDebugController } from './pathdebug.js';
 import {
@@ -41,6 +41,9 @@ import {
 } from './llmConfig.js';
 import { chat, callLog, listModels as listOllamaModels } from './llm.js';
 import { HordeBrain } from './HordeBrain.js';
+import { StoryRunner } from './story/StoryRunner.js';
+import * as storySaves from './story/saves.js';
+import { STORIES, storyById } from '../shared/stories/index.js';
 import { SurvivorSceneController } from './survivordebug.js';
 import { SCENES, SCENE_IDS } from './survivorScenes.js';
 import { BattleController } from './battle.js';
@@ -153,6 +156,24 @@ const httpServer = createServer(async (req, res) => {
     await handleLlmConfig(req, res, urlNoQuery);
     return;
   }
+  // Story mode, before anybody is connected: what this account can go on with. The token comes
+  // in the body, never in the address, where it would end up in logs.
+  if (req.method === 'POST' && urlNoQuery === '/story-data') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; if (body.length > 1000) req.destroy(); });
+    req.on('end', async () => {
+      let token = '';
+      try { token = String(JSON.parse(body).token || '').slice(0, 64); } catch { /* no save, then */ }
+      const out = {};
+      if (token) for (const s of STORIES) {
+        const save = await storySaves.load(storySaves.ownerOf(token), s.id);
+        if (save) out[s.id] = { ch: save.ch, endings: save.endings || [], ended: !!save.ended };
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(out));
+    });
+    return;
+  }
   // The long time simulation: its state and the full log of a run, as JSON
   if (req.method === 'GET' && urlNoQuery.startsWith('/longsim-data/')) {
     const q = new URL(req.url, 'http://x').searchParams;
@@ -176,6 +197,7 @@ const httpServer = createServer(async (req, res) => {
   if (urlPath === '/debug' || urlPath === '/debug/') urlPath = '/debug.html';
   if (urlPath === '/bugs' || urlPath === '/bugs/') urlPath = '/bugs.html';
   if (urlPath === '/credits' || urlPath === '/credits/') urlPath = '/credits.html';
+  if (urlPath === '/story' || urlPath === '/story/') urlPath = '/story.html';
   if (urlPath === '/llmzombie' || urlPath === '/llmzombie/') urlPath = '/llmzombie.html';
   if (urlPath === '/battle' || urlPath === '/battle/') urlPath = '/battle.html';
   if (urlPath === '/longsim' || urlPath === '/longsim/') urlPath = '/longsim.html';
@@ -563,8 +585,10 @@ function hordeRoom() {
 
 // Pathfinding debug rooms: one lazy, never-persisted room per scenario with a
 // fixed seed (the same maze every visit) and a scripted-run controller.
-function pathdebugRoom(scenario) {
-  const id = `pathdebug:${scenario}`;
+// `who` walks the course: a zombie, or a survivor on the floor courses.
+const pathdebugId = (scenario, who) => `pathdebug:${scenario}:${who}`;
+function pathdebugRoom(scenario, who) {
+  const id = pathdebugId(scenario, who);
   let room = rooms.get(id);
   if (!room) {
     const seed = WORLD.SEED_DEFAULT;
@@ -576,9 +600,9 @@ function pathdebugRoom(scenario) {
       populate: false,
     });
     room = makeRoom(id, w, false);
-    room.pathdebug = new PathDebugController(w);
+    room.pathdebug = new PathDebugController(w, { who });
     rooms.set(id, room);
-    console.log(`[server] pathdebug room created (${scenario})`);
+    console.log(`[server] pathdebug room created (${scenario}, ${who})`);
   }
   return room;
 }
@@ -612,6 +636,37 @@ function battleRoom() {
     rooms.set('battle', room);
     console.log('[server] battle room created');
   }
+  return room;
+}
+
+// Story mode (/story): a room per account and story. It goes on from the last checkpoint and is
+// taken down when its player leaves; a second tab of theirs takes the story over.
+async function storyRoom(story, owner, fresh) {
+  const id = `story:${owner}:${story.id}`;
+  const there = rooms.get(id);
+  if (there && !fresh) return there;
+  const saved = await storySaves.load(owner, story.id);
+  const again = rooms.get(id); // somebody was quicker while the file was read
+  if (again && !fresh) return again;
+  const w = new World(story.seed, { layout: generateStoryWorld(story.seed), wanderers: false, migration: false, water: false, populate: false });
+  const room = makeRoom(id, w, false);
+  // a new game keeps the endings already seen; a finished one starts over
+  let state = saved;
+  if (fresh || saved?.ended) { state = null; room.seen = saved?.endings || []; }
+  room.story = new StoryRunner(w, story, {
+    state, onSave: (s) => storySaves.save(owner, story.id, s),
+    respawn: (connId) => {
+      const c = room.clients.get(connId);
+      if (!c) return;
+      const body = room.story.spawnPlayer(connId, c.username);
+      c.humanId = body.id; c.pendingRespawn = false;
+      send(c.ws, S2C.RESPAWN, { id: body.id });
+      sendWelcome(room, c.ws, body);
+    },
+  });
+  if (room.seen) room.story.state.endings = room.seen;
+  for (const [connId, c] of again?.clients || []) room.clients.set(connId, c);
+  rooms.set(id, room);
   return room;
 }
 
@@ -712,7 +767,7 @@ function sendWelcome(room, ws, human) {
   if (room.brain) send(ws, S2C.HORDE, room.brain.snapshot());
 }
 
-wss.on('connection', (ws, req) => {
+wss.on('connection', async (ws, req) => {
   const connId = `conn${connSeq++}`;
   const ip = ((req?.headers['x-forwarded-for'] || '').split(',')[0].trim())
     || req?.socket?.remoteAddress || '';
@@ -720,25 +775,41 @@ wss.on('connection', (ws, req) => {
   const params = new URL(req.url, 'http://x').searchParams;
   const token = (params.get('token') || '').slice(0, 64);
   const rawMode = params.get('mode');
-  const mode = rawMode === 'horde' ? 'horde' : rawMode === 'pathdebug' ? 'pathdebug' : rawMode === 'survivors' ? 'survivors' : rawMode === 'battle' || rawMode === 'longsim' ? rawMode : 'main';
+  const mode = rawMode === 'horde' ? 'horde' : rawMode === 'pathdebug' ? 'pathdebug' : rawMode === 'survivors' ? 'survivors' : ['battle', 'longsim', 'story'].includes(rawMode) ? rawMode : 'main';
   const scene = SCENE_IDS.includes(params.get('scenario')) ? params.get('scenario') : SCENE_IDS[0];
   const scenario = PATHDEBUG_SCENARIOS.includes(params.get('scenario'))
     ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
+  const who = params.get('who') === 'survivor' && FLOOR_SCENARIOS.includes(scenario) ? 'survivor' : 'zombie';
   const { profile, error } = claim(token, params.get('name'));
   if (error) {
     send(ws, S2C.AUTH_ERROR, { reason: error });
     ws.close();
     return;
   }
+  const story = mode === 'story' ? storyById(params.get('scenario')) || STORIES[0] : null, owner = storySaves.ownerOf(token);
   // The horde room object is REPLACED on reset — always re-resolve by id.
   const roomNow = () => (mode === 'horde' ? rooms.get('horde')
-    : mode === 'pathdebug' ? rooms.get(`pathdebug:${scenario}`)
+    : mode === 'story' ? rooms.get(`story:${owner}:${story.id}`)
+    : mode === 'pathdebug' ? rooms.get(pathdebugId(scenario, who))
       : mode === 'survivors' ? rooms.get(`survivors:${scene}`) : mode === 'battle' || mode === 'longsim' ? rooms.get(mode) : mainRoom);
-  const room = mode === 'horde' ? hordeRoom()
-    : mode === 'pathdebug' ? pathdebugRoom(scenario)
+  // messages sent while the checkpoint is being read wait for their handler
+  const early = [], keep = (raw) => early.push(raw);
+  if (story) ws.on('message', keep);
+  const room = story ? await storyRoom(story, owner, params.get('who') === 'new')
+    : mode === 'horde' ? hordeRoom()
+    : mode === 'pathdebug' ? pathdebugRoom(scenario, who)
       : mode === 'survivors' ? survivorRoom(scene) : mode === 'battle' ? battleRoom() : mode === 'longsim' ? rooms.get('longsim') : mainRoom;
   let body;
-  if (mode === 'horde') {
+  if (mode === 'story') {
+    if (ws.readyState !== 1) { if (!room.clients.size) rooms.delete(room.id); return; } // gone already
+    for (const [id, c] of room.clients) { // one player, one story: the newest tab has it
+      room.clients.delete(id);
+      c.ws.close(4001, 'story opened elsewhere');
+    }
+    if (room.story.player) room.world.humans.delete(room.story.player.id);
+    body = room.story.spawnPlayer(connId, profile.username);
+    room.sentStory = null;
+  } else if (mode === 'horde') {
     // self-contained arena: account = identity only, no belt/inventory binding
     body = spawnHordeBody(room.world, connId);
     room.waves?.onJoin();
@@ -767,6 +838,7 @@ wss.on('connection', (ws, req) => {
   send(ws, S2C.CHAT, chatHello(room));
   if (room.longsim) send(ws, S2C.LONGSIM, { ...longsim.live(), ...longsim.slow(), rows: longsim.rows(), full: true });
 
+  ws.off('message', keep);
   ws.on('message', (raw) => {
     const msg = decode(raw.toString());
     if (!msg) return;
@@ -821,6 +893,7 @@ wss.on('connection', (ws, req) => {
           Promise.resolve(no).then((why) => { if (why) send(ws, S2C.LONGSIM, { notice: why }); });
           break;
         }
+        case C2S.STORY: room.story?.handle(h, msg); break;
         case C2S.PATHDEBUG: (room.pathdebug || room.scene || room.battle)?.handle(h, msg); break;
         case C2S.RECRUIT: recruit(w, h, msg.survivorId); break;
         case C2S.STATION: station(w, h, msg.survivorId, msg.buildingId); break;
@@ -865,13 +938,14 @@ wss.on('connection', (ws, req) => {
         }
         room.clients.delete(connId);
       }
-      if ((room.id === 'horde' || room.id.startsWith('pathdebug') || room.id.startsWith('survivors') || room.id === 'battle') && room.clients.size === 0) {
+      if ((room.id === 'horde' || room.id.startsWith('story:') || room.id.startsWith('pathdebug') || room.id.startsWith('survivors') || room.id === 'battle') && room.clients.size === 0) {
         rooms.delete(room.id); // next joiner gets a fresh arena/course
         console.log(`[server] ${room.id} room torn down (empty)`);
       }
     }
     console.log(`[server] ${connId} left`);
   });
+  for (const raw of early) ws.emit('message', raw);
 });
 
 // ---- fixed timestep simulation ----
@@ -888,6 +962,7 @@ function tickRoom(room, dt) {
   room.scene?.after(dt);
   room.brain?.tick(dt); // refreshes faction orders (never awaits an LLM call)
   room.waves?.tick(dt);
+  room.story?.tick(dt);
   room.pathdebug?.tick(dt); // reads this tick's events before they are cleared
 
   // handle deaths -> rebind connections whose body died
@@ -941,6 +1016,12 @@ function tickRoom(room, dt) {
     const rows = longsim.rows(room.rowsSent ?? longsim.sim?.seq ?? 0);
     room.rowsSent = longsim.sim?.seq || 0;
     broadcastRoom(room, S2C.LONGSIM, { ...longsim.live(), ...(room.beat === 0 ? longsim.slow() : {}), ...(rows.length ? { rows } : {}) });
+  }
+  if (room.story) { // five times a second, and only what changed
+    if ((room.beat = ((room.beat || 0) + 1) % 3) === 0 && room.story.player) {
+      const now = JSON.stringify(room.story.view());
+      if (now !== room.sentStory) { room.sentStory = now; broadcastRoom(room, S2C.STORY, JSON.parse(now)); }
+    }
   }
   if (room.pathdebug) broadcastRoom(room, S2C.PATHDEBUG, room.pathdebug.telemetry());
 

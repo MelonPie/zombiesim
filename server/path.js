@@ -5,11 +5,11 @@
 // walking around an obstacle (e.g. through a door) or eating through it.
 // Shared by every zombie in every mode — there is no horde-specific pathing.
 //
-// Grid: 1 cell = 1 voxel column (0.5 m); costs are SECONDS. Height is handled
-// per-node (a node carries the stand height it was reached at) so hills, roofs
-// and dug pits work without a 3D search.
+// Grid: 1 cell = 1 voxel column (0.5 m) at the height one stands there, so the same
+// square can be crossed on several floors; costs are SECONDS. Between floors lead the
+// ladders (floors.js) and, for whoever dares, the edges.
 
-import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR } from '../shared/constants.js';
+import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR, SURVIVOR, LADDER } from '../shared/constants.js';
 import { styledAim } from './moveStyle.js';
 import {
   V,
@@ -22,9 +22,12 @@ import {
   perimeterColumn,
   supportY,
   groundSupportY,
+  buildingAtCell,
+  floorRows,
 } from '../shared/voxel.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { dist2, moveToward, bodyOpenAt } from './combat.js';
+import { STOREY, ladderLinks, queues, floorsApart, mount, standAt } from './floors.js';
 
 let WALK = V / ZOMBIE.CHASE_SPEED; // seconds to cross one open cell
 let CRAWL_T = V / ZOMBIE.CRAWL_SPEED; // seconds to crawl across one cell
@@ -40,6 +43,7 @@ const MAX_NODES = 3000; // A* expansion budget per search
 export const MAX_DIST = 70; // don't even try to path further than this (m)
 const REPATH_AGE = 2.5; // s before an en-route path refresh is requested
 const RETARGET_DIST2 = 9; // refresh when the target moved > 3 m from the path goal
+const QUEUE2 = 5 * 5; // m²: this close to its ladder a zombie that cannot move is in the queue
 const WAYPOINT_RADIUS2 = 0.35 * 0.35;
 const STUCK_CHEW_DELAY = 0.9; // s of continuous stuck before the blind chew fallback
 const paceOf = (z) => (z.crawl ? ZOMBIE.CRAWL_SPEED : ZOMBIE.CHASE_SPEED * (z.pace || 1)); // `pace`: longsim's runners and brutes
@@ -61,7 +65,7 @@ function chewSeconds(hp) {
   return Math.ceil(hp / ZOMBIE.BLOCK_DAMAGE) * ZOMBIE.ATTACK_COOLDOWN;
 }
 
-// cell -> blocking placed structure, resolved once per search.
+// cell -> blocking placed structures (one per floor at most), resolved once per search.
 function structureCells(world) {
   const map = new Map();
   for (const s of world.structures.values()) {
@@ -70,7 +74,10 @@ function structureCells(world) {
     const gx0 = Math.floor((s.x - half) / V), gx1 = Math.floor((s.x + half) / V);
     const gz0 = Math.floor((s.z - half) / V), gz1 = Math.floor((s.z + half) / V);
     for (let gx = gx0; gx <= gx1; gx++) {
-      for (let gz = gz0; gz <= gz1; gz++) map.set(`${gx},${gz}`, s);
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const k = `${gx},${gz}`, there = map.get(k);
+        if (there) there.push(s); else map.set(k, [s]);
+      }
     }
   }
   return map;
@@ -131,13 +138,14 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;
-  const s = structMap.get(key);
+  const s = structMap.get(key)?.findLast((one) => world.sameFloor(one, fromY));
   if (s) {
     if (s.type === 'garden') return { cost: Infinity }; // too low to bite: walk round it
     base += chewSeconds(s.hp);
     baseChew = true;
   }
-  const dr = doorMap.get(key);
+  let dr = doorMap.get(key);
+  if (dr && (fromY > dr.y + DOOR.HEIGHT - 0.1 || fromY + PLAYER.HEIGHT + 1 < dr.y)) dr = null; // on another floor
   if (dr) {
     base += chewSeconds(dr.hp);
     baseChew = true;
@@ -149,8 +157,10 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // downstream can't rescue that — from a wedged spot every body-open nudge
   // points back the way it came. A CLOSED door (dr) is excluded: it blocks the
   // whole gap and is meant to be priced as chewable above, not sealed off.
-  if (!dr && doorwaySet.has(key) && !bodyOpenAt(world, wx, wz)) return { cost: Infinity };
   const ci = columnInfo(world.vctx, gx, gz);
+  // the row of the building's shell the feet are on, and the floor that belongs to it
+  const feet = ci.b ? Math.round(fromY / V) - ci.b.vox.baseVy : 0;
+  if (!dr && feet <= 2 && doorwaySet.has(key) && !bodyOpenAt(world, wx, wz, false, fromY)) return { cost: Infinity };
   // chew seconds of intact voxels in the vertical span [fromY+lo, fromY+hi]
   const spanChew = (lo, hi) => {
     let c = 0;
@@ -188,7 +198,8 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // the fiction lifts the moment nothing in the body rows still stands, and the
   // horde walks through a breach it really made for free.
   const bodyChew = spanChew(0.05, BODY_K * V - 0.1);
-  const standChew = bodyChew > 0 && windowWallColumn(ci.b, gx, gz)
+  const standChew = bodyChew > 0 && ci.b?.vox.windows
+    && windowWallColumn(ci.b, gx, gz, feet > 2 ? floorRows(ci.b).findLast((k) => k < feet) : 0)
     ? Math.max(spanChew(PLAYER.STEP, PLAYER.HEIGHT),
       bodyChew + portChew(0.05, BODY_K * V - 0.1))
     : spanChew(PLAYER.STEP, PLAYER.HEIGHT);
@@ -211,10 +222,10 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // perpendicular — what the steering does downstream — deliberately does not
   // count: a body-open spot on the far SIDE of the wall is not a lane through
   // it, and accepting one is how the horde ends up in the slot again.
-  const wallLine = !!ci.b && perimeterColumn(ci.b, gx, gz);
+  const wallLine = !!ci.b && feet < ci.b.vox.ny && feet > -BODY_K && perimeterColumn(ci.b, gx, gz);
   const alongZ = wallLine && (gx === ci.b.vox.gx0 || gx === ci.b.vox.gx0 + ci.b.vox.nx - 1);
   const wallFits = (crawl) => [0, V / 2, -V / 2].some((t) =>
-    bodyOpenAt(world, wx + (alongZ ? 0 : t), wz + (alongZ ? t : 0), crawl));
+    bodyOpenAt(world, wx + (alongZ ? 0 : t), wz + (alongZ ? t : 0), crawl, fromY));
   const passable = (chews, crawl) =>
     chews > 0 || baseChew || !wallLine || wallFits(crawl);
   const standCost = passable(standChew, false) ? base + standChew + WALK : Infinity;
@@ -281,13 +292,14 @@ function octile(ax, az, bx, bz) {
 function reconstruct(node) {
   const path = [];
   for (let n = node; n.parent; n = n.parent) {
-    path.push({ x: (n.gx + 0.5) * V, z: (n.gz + 0.5) * V, chew: n.chew, crawl: n.crawl });
+    path.push({ x: (n.gx + 0.5) * V, z: (n.gz + 0.5) * V, y: n.y, chew: n.chew, crawl: n.crawl, ...(n.climb ? { climb: n.climb } : {}) });
   }
   return path.length ? path.reverse() : null;
 }
 
-// A* from the entity to (tx,tz). Returns waypoints [{x,z,chew}] (world-space
-// cell centers, start cell excluded) or null (too far / no progress possible).
+// A* from the entity to (tx,tz) at height ty (none: on the ground there). Returns
+// waypoints [{x,z,y,chew,crawl,climb?}] (world-space cell centers, start cell
+// excluded) or null (too far / no progress possible).
 //
 // When the expansion budget runs out before the goal is reached (a target
 // behind walls makes A* flood every walking alternative cheaper than the chew
@@ -298,14 +310,15 @@ function reconstruct(node) {
 // budget, so it finds the chew-through-the-DOOR route instead of degrading to
 // blind wall-gnawing. Behavior therefore degrades door -> wall -> old blind
 // chew, never to freezing.
-export function findPath(world, ent, tx, tz) {
+export function findPath(world, ent, tx, tz, ty = undefined) {
   if (dist2(ent.x, ent.z, tx, tz) > MAX_DIST * MAX_DIST) return null;
   const structMap = structureCells(world);
   const doorMap = doorCells(world);
   const doorwaySet = doorwayCells(world);
   pathStats.searches++;
   const cell = (gx, gz, y) => cellEval(world, structMap, doorMap, doorwaySet, gx, gz, y);
-  const primary = searchPath(world, cell, ent, tx, tz, 1, MAX_NODES);
+  const floors = floorPlan(world, ent, tx, tz, ty, true);
+  const primary = searchPath(world, cell, ent, tx, tz, 1, MAX_NODES, floors);
   // exhausted only ever means the budget tripped — an emptied open set means
   // no route exists at all, and the retry could not do better
   if (primary.done || !primary.exhausted) return primary.path;
@@ -313,7 +326,7 @@ export function findPath(world, ent, tx, tz) {
   // A*) — rate-limit this entity so a stuck horde can't burn the tick on
   // fruitless re-searches; the chew fallback bridges the cooldown
   ent.searchCd = SEARCH_COOLDOWN;
-  const retry = searchPath(world, cell, ent, tx, tz, GREEDY_WEIGHT, RETRY_NODES);
+  const retry = searchPath(world, cell, ent, tx, tz, GREEDY_WEIGHT, RETRY_NODES, floors);
   if (retry.done) return retry.path;
   return retry.progress > primary.progress ? retry.path : primary.path;
 }
@@ -323,7 +336,7 @@ export function findPath(world, ent, tx, tz) {
 // closed door costs a moment, because whoever walks this path opens it
 // (humanNav.js). Returns { path, done }: `done` false means the goal cannot be
 // reached and the path only leads as close as possible.
-export function findHumanPath(world, ent, tx, tz) {
+export function findHumanPath(world, ent, tx, tz, ty = undefined) {
   if (dist2(ent.x, ent.z, tx, tz) > MAX_DIST * MAX_DIST) return { path: null, done: false };
   const lanes = new Map(); // doorway cell -> door
   for (const d of world.doors?.values() ?? []) {
@@ -333,14 +346,17 @@ export function findHumanPath(world, ent, tx, tz) {
     }
   }
   const gates = [...world.structures.values()].filter((s) => s.type === 'gate' && !s.open);
-  const doorless = { isSolid: (x, z, crawl) => world.isSolid(x, z, crawl, true) };
+  const doorless = { isSolid: (x, z, crawl, _, y) => world.isSolid(x, z, crawl, true, y) };
   const cell = (gx, gz, fromY) => {
     const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
     if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
+    const y = standAt(world, wx, wz, fromY);
+    if (y === null || fromY - y > SURVIVOR.MAX_DROP) return { cost: Infinity };
     let cost = WALK;
-    const d = lanes.get(`${gx},${gz}`);
+    let d = lanes.get(`${gx},${gz}`);
+    if (d && Math.abs(d.y - y) > STOREY) d = null;
     if (d && !d.open && !d.broken) cost += 1;
-    if (gates.some((s) => Math.abs(s.x - wx) < 0.6 && Math.abs(s.z - wz) < 0.6)) cost += 0.5;
+    if (gates.some((s) => Math.abs(s.x - wx) < 0.6 && Math.abs(s.z - wz) < 0.6 && world.sameFloor(s, y))) cost += 0.5;
     if (world.sim && world.structures.near(wx, wz).some((s) => s.hurts && Math.abs(s.x - wx) < 0.7 && Math.abs(s.z - wz) < 0.7)) cost += 2; // their own traps
     // the whole body has to fit; beside a wall it may lean away from it, but in a
     // gap in the wall line it may not (see cellEval: that way lies no way through)
@@ -348,14 +364,93 @@ export function findHumanPath(world, ent, tx, tz) {
     // The settlers of /longsim only lean in their own gates, which are as narrow as a body:
     // round the end of a row of barricades it left them hanging on the corner.
     const lean = !world.sim || world.structures.gates.some((s) => Math.abs(s.x - wx) < 0.6 && Math.abs(s.z - wz) < 1.2);
-    const fits = bodyOpenAt(doorless, wx, wz)
-      || (lean && !d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz)
-        && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz)));
-    return fits ? { cost, chew: false, crawl: false, standY: fromY } : { cost: Infinity };
+    const fits = bodyOpenAt(doorless, wx, wz, false, y)
+      || (lean && !d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz, false, true, y)
+        && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz, false, y)));
+    return fits ? { cost, chew: false, crawl: false, standY: y } : { cost: Infinity };
   };
-  const r = searchPath(world, cell, ent, tx, tz, 1, MAX_NODES);
+  const r = searchPath(world, cell, ent, tx, tz, 1, MAX_NODES, floorPlan(world, ent, tx, tz, ty, false));
   return { path: r.path, done: r.done };
 }
+
+// What a search has to know about floors, or null when only the square matters: there are
+// no ladders here, or none that leads to the goal (then everybody gathers below or above
+// it, as they always did, instead of looking everywhere for a way that does not exist).
+//   goalY   the height of the floor the goal is on
+//   edges   cell -> [{ to, cost, climb }], both ways along every ladder
+//   guess   lower bound in cells from a place to the goal, by way of the ladders. Without
+//           it the search would flood the floor right below the goal first.
+function floorPlan(world, ent, tx, tz, ty, zombie) {
+  const links = ladderLinks(world);
+  // up on a floor whose ladders are gone there is still the hatch to fall through
+  if (!links.length && !(ent.y !== undefined && floorsApart(world, ent, { x: tx, y: ty, z: tz }) && ent.y > (ty ?? groundSupportY(world.vctx, tx, tz)))) return null;
+  const level = groundSupportY(world.vctx, tx, tz);
+  const goalY = ty === undefined ? level : supportY(world.vctx, tx, tz, ty + 0.3);
+  const startY = ent.y ?? groundSupportY(world.vctx, ent.x, ent.z);
+  const speed = zombie ? LADDER.ZOMBIE_SPEED : LADDER.CLIMB_SPEED;
+  const tgx = Math.floor(tx / V), tgz = Math.floor(tz / V), busy = queues(world, ent);
+
+  const ends = [];
+  for (const l of links) {
+    const climb = ((l.y1 - l.y0) / speed) * (1 + (busy.get(l.id) || 0));
+    const a = { gx: Math.floor(l.x / V), gz: Math.floor(l.z / V), y: l.y0, link: l, climb, cells: l.feet };
+    const b = { ...a, y: l.y1, cells: l.landings };
+    a.other = b; b.other = a;
+    ends.push(a, b);
+  }
+  // open hatches are a way down for the dead, with or without a ladder in them
+  if (zombie) {
+    for (const b of Object.values(world.buildings)) {
+      const rows = floorRows(b);
+      b.vox.levels.forEach((l, i) => l.hatches.forEach((h) => {
+        const at = { gx: (h.hx0 + h.hx1) >> 1, gz: (h.hz0 + h.hz1) >> 1, climb: Infinity, cells: [] };
+        const a = { ...at, y: (b.vox.baseVy + rows[i] + 1) * V }, t = { ...at, y: (b.vox.baseVy + l.k + 1) * V };
+        a.other = t; t.other = a;
+        ends.push(a, t);
+      }));
+    }
+  }
+  // ends that stand on the ground: where a way in from outside begins, whatever the slope
+  for (const e of ends) e.low = Math.abs(e.y - groundSupportY(world.vctx, (e.gx + 0.5) * V, (e.gz + 0.5) * V)) < STOREY;
+  const flat = (a, b) => octile(a.gx, a.gz, b.gx, b.gz) * WALK;
+  const goal = { gx: tgx, gz: tgz };
+  for (const e of ends) e.left = Math.abs(e.y - goalY) < STOREY ? flat(e, goal) : Infinity;
+  for (let again = true; again;) {
+    again = false;
+    for (const e of ends) {
+      let left = (zombie && e.y > e.other.y ? WALK : e.climb) + e.other.left; // the dead just fall down the hatch
+      for (const o of ends) if (Math.abs(o.y - e.y) < STOREY) left = Math.min(left, flat(e, o) + o.left);
+      if (left < e.left - 1e-6) { e.left = left; again = true; }
+    }
+  }
+  const upstairs = Math.abs(goalY - level) > STOREY;
+  if (upstairs && Math.abs(goalY - startY) > STOREY && !ends.some((e) => e.left < Infinity && Math.abs(e.y - goalY) > STOREY)) return null;
+
+  const edges = new Map();
+  for (const e of ends) {
+    for (const from of e.cells) {
+      const out = [];
+      for (const to of e.other.cells) out.push({ to, cost: e.climb + (from.d + to.d) / 2, climb: e.link.id });
+      const k = nodeKey(from.gx, from.gz, from.y);
+      edges.set(k, [...(edges.get(k) || []), ...out]);
+    }
+  }
+  const level0 = Math.abs(startY - groundSupportY(world.vctx, ent.x, ent.z)) < STOREY; // setting out from the ground
+  const guess = (gx, gz, y) => {
+    const direct = octile(gx, gz, tgx, tgz);
+    // on the slope outside one is far below the goal and still on its floor
+    if (!upstairs && level0 && y < goalY + STOREY) return direct;
+    if (Math.abs(y - goalY) < STOREY) return direct;
+    let best = Infinity;
+    for (const e of ends) if (Math.abs(e.y - y) < STOREY) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
+    if (best === Infinity) for (const e of ends) if (e.low) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
+    return best === Infinity ? direct : Math.max(direct, best);
+  };
+  return { goalY, edges, guess };
+}
+
+// One place to stand: the column and the voxel row under the feet, as one number.
+const nodeKey = (gx, gz, y) => ((gx + 8192) * 16384 + (gz + 8192)) * 256 + (Math.round(y / V) + 64);
 
 const GREEDY_WEIGHT = 4; // heuristic inflation of the goal-directed retry
 const RETRY_NODES = 2000; // its (smaller) expansion budget
@@ -363,25 +458,26 @@ const SEARCH_COOLDOWN = 1.5; // s an entity waits after a budget-tripping search
 
 // One A* run with heuristic weight `weight`. Returns { path, done (goal
 // reached), progress (start.h - best.h, cells), exhausted (budget tripped) }.
-// `evalCell(gx, gz, fromY)` prices a cell: zombies chew, humans do not.
-function searchPath(world, evalCell, ent, tx, tz, weight, maxNodes) {
+// `evalCell(gx, gz, fromY)` prices a cell: zombies chew, humans do not. `floors`: floorPlan.
+function searchPath(world, evalCell, ent, tx, tz, weight, maxNodes, floors) {
   const sx = Math.floor(ent.x / V), sz = Math.floor(ent.z / V);
   const tgx = Math.floor(tx / V), tgz = Math.floor(tz / V);
   const startY = ent.y ?? groundSupportY(world.vctx, ent.x, ent.z);
 
   const open = new Heap();
-  const nodes = new Map(); // "gx,gz" -> node
+  const nodes = new Map(); // nodeKey -> node
+  const guess = floors ? floors.guess : (gx, gz) => octile(gx, gz, tgx, tgz);
   const evals = new Map(); // per-search cell cost cache
   const evalAt = (gx, gz, fromY) => {
-    const k = `${gx},${gz}`;
+    const k = nodeKey(gx, gz, fromY);
     let e = evals.get(k);
     if (!e) { e = evalCell(gx, gz, fromY); evals.set(k, e); }
     return e;
   };
 
-  const h0 = octile(sx, sz, tgx, tgz);
+  const h0 = guess(sx, sz, startY);
   const start = { gx: sx, gz: sz, g: 0, f: h0 * WALK * weight, h: h0, y: startY, parent: null, chew: false, closed: false };
-  nodes.set(`${sx},${sz}`, start);
+  nodes.set(nodeKey(sx, sz, startY), start);
   open.push(start);
   let expansions = 0;
   let exhausted = false;
@@ -392,18 +488,18 @@ function searchPath(world, evalCell, ent, tx, tz, weight, maxNodes) {
     if (cur.closed) continue;
     cur.closed = true;
     if (cur.h < best.h) best = cur;
-    if (cur.gx === tgx && cur.gz === tgz) {
+    if (cur.gx === tgx && cur.gz === tgz && (!floors || Math.abs(cur.y - floors.goalY) < STOREY)) {
       pathStats.expansions += expansions;
       return { path: reconstruct(cur), done: true, progress: h0 - cur.h };
     }
     if (++expansions > maxNodes) { exhausted = true; break; }
     for (const [dx, dz] of DIRS) {
       const ngx = cur.gx + dx, ngz = cur.gz + dz;
-      const key = `${ngx},${ngz}`;
-      const existing = nodes.get(key);
-      if (existing && existing.closed) continue;
       const ev = evalAt(ngx, ngz, cur.y);
       if (ev.cost === Infinity) continue;
+      const key = nodeKey(ngx, ngz, ev.standY);
+      const existing = nodes.get(key);
+      if (existing && existing.closed) continue;
       const diag = dx !== 0 && dz !== 0;
       if (diag) {
         // diagonals only across fully open STANDING cells — no corner-cutting
@@ -420,11 +516,21 @@ function searchPath(world, evalCell, ent, tx, tz, weight, maxNodes) {
       node.y = ev.standY;
       node.chew = ev.chew;
       node.crawl = ev.crawl;
+      node.climb = null;
       node.parent = cur;
-      node.h = octile(ngx, ngz, tgx, tgz);
+      node.h = guess(ngx, ngz, node.y);
       node.f = g + node.h * WALK * weight;
       if (!existing) nodes.set(key, node);
       open.push(node); // possibly a duplicate entry; closed check on pop handles it
+    }
+    for (const { to, cost, climb } of floors?.edges.get(nodeKey(cur.gx, cur.gz, cur.y)) || []) {
+      const key = nodeKey(to.gx, to.gz, to.y), existing = nodes.get(key), g = cur.g + cost;
+      if (existing && (existing.closed || g >= existing.g)) continue;
+      const node = existing || { gx: to.gx, gz: to.gz, closed: false };
+      Object.assign(node, { g, y: to.y, chew: false, crawl: false, climb, parent: cur, h: guess(to.gx, to.gz, to.y) });
+      node.f = g + node.h * WALK * weight;
+      if (!existing) nodes.set(key, node);
+      open.push(node);
     }
   }
   pathStats.expansions += expansions;
@@ -446,9 +552,9 @@ export function waypointAim(world, wp) {
   if (wp.ax === undefined) {
     wp.ax = wp.x;
     wp.az = wp.z;
-    if (!wp.chew && !bodyOpenAt(world, wp.x, wp.z, wp.crawl)) {
+    if (!wp.chew && !bodyOpenAt(world, wp.x, wp.z, wp.crawl, wp.y)) {
       for (const [ox, oz] of NUDGE) {
-        if (bodyOpenAt(world, wp.x + ox, wp.z + oz, wp.crawl)) {
+        if (bodyOpenAt(world, wp.x + ox, wp.z + oz, wp.crawl, wp.y)) {
           wp.ax = wp.x + ox;
           wp.az = wp.z + oz;
           break;
@@ -459,6 +565,16 @@ export function waypointAim(world, wp) {
   return wp;
 }
 
+// Take the ladder if it is next on the path. Returns what mount() said, or null when there
+// is nothing to climb yet. Getting on takes the waypoints up to the other floor off the path.
+export function climbNext(world, ent, path) {
+  const i = path[0]?.climb ? 0 : path[1]?.climb ? 1 : -1;
+  if (i < 0) return null;
+  const r = mount(world, ent, path[i]);
+  if (r === 'on') path.splice(0, i + 1);
+  return r === 'far' && i === 1 ? null : r;
+}
+
 // Advance along the cached path. Returns false when there is none (caller
 // falls back to straight steering). Sets the zombie's crawl mode from the
 // current waypoint: it drops to the ground for CRAWL cells (low profile, slow)
@@ -466,12 +582,22 @@ export function waypointAim(world, wp) {
 function followPath(world, z, dt) {
   const path = z.path;
   if (!path || !path.length) return false;
+  const ladder = climbNext(world, z, path);
+  if (ladder === 'on' || ladder === 'wait') { z._aimRaw = null; return true; }
+  if (ladder === 'gone') { z.path = null; return false; }
+  if (ladder === 'far') { // shoved away from its foot
+    const s = world.structures.get(path[0].climb);
+    z._aimRaw = { x: s.x, z: s.z };
+    moveToward(world, z, s.x, s.z, paceOf(z), dt);
+    return true;
+  }
   while (path.length) {
     const wp = waypointAim(world, path[0]);
+    if (Math.abs((z.y ?? 0) - wp.y) > STOREY && !wp.chew) break; // still to fall onto: through a hatch, off an edge
     if (dist2(z.x, z.z, wp.ax, wp.az) < WAYPOINT_RADIUS2) { path.shift(); continue; }
     // crowd shove can push a body PAST its waypoint — turning back into a
     // doorway to touch it exactly re-wedges the frame; skip ahead instead
-    if (path.length >= 2 && !wp.chew &&
+    if (path.length >= 2 && !wp.chew && !path[1].climb &&
         dist2(z.x, z.z, path[1].x, path[1].z) < dist2(wp.x, wp.z, path[1].x, path[1].z)) {
       path.shift();
       continue;
@@ -494,7 +620,7 @@ function followPath(world, z, dt) {
 // whose torso is still inside a crawl hole must keep crawling until it has
 // fully cleared the low section, or it wedges under the lintel.
 export function setCrawl(world, z, want) {
-  z.crawl = want || (!!z.crawl && !bodyOpenAt(world, z.x, z.z, false));
+  z.crawl = want || (!!z.crawl && !bodyOpenAt(world, z.x, z.z, false, z.y));
 }
 
 // The chase-state movement step shared by ALL zombies (both modes):
@@ -513,10 +639,20 @@ export function chaseMove(world, z, target, dt) {
   if (z.path) {
     z.pathAge = (z.pathAge || 0) + dt;
     const t = z.pathTarget;
-    if (z.pathAge > REPATH_AGE || !t || dist2(target.x, target.z, t.x, t.z) > RETARGET_DIST2) {
+    if (z.pathAge > REPATH_AGE || !t || dist2(target.x, target.z, t.x, t.z) > RETARGET_DIST2
+      || Math.abs((target.y ?? 0) - (t.y ?? 0)) > STOREY) {
       wantRepath = true; // refresh, but keep following the old path meanwhile
     }
   }
+
+  // below or above the prey: straight at it leads nowhere, so plan before getting stuck
+  // That only goes once it is in the same building. From outside the way in comes first, and
+  // planning the stairs along with it, for a whole wave, over and over, cost five times as much.
+  const cellB = (e) => buildingAtCell(world.vctx, Math.floor(e.x / V), Math.floor(e.z / V));
+  const other = ladderLinks(world).length > 0 && floorsApart(world, z, target);
+  const outside = other && cellB(target) !== cellB(z) && !cellB(z)?.vox.levels.length;
+  const apart = other && !outside;
+  if (apart && (!z.path || z.pathOutside)) wantRepath = true;
 
   const px = z.x, pz = z.z;
   if (!followPath(world, z, dt)) {
@@ -525,6 +661,8 @@ export function chaseMove(world, z, target, dt) {
     const aim = styledAim(world, z, target.x, target.z, target, world.time);
     moveToward(world, z, aim.x, aim.z, paceOf(z), dt);
   }
+
+  if (z.climb || z.waitsFor) { z.stuckTime = 0; return; } // on a ladder, or next in line
 
   // Pressed against an obstacle? Measured as progress ALONG the intended
   // direction, not raw displacement: a zombie weaving (or sliding along a wall,
@@ -541,20 +679,27 @@ export function chaseMove(world, z, target, dt) {
   z.stuckTime = stuck ? (z.stuckTime || 0) + dt : 0;
   if (!stuck && !wantRepath) return;
 
+  // in the crowd at the foot of a ladder: another search would only find the same one
+  const ladder = stuck && z.path?.slice(0, 12).find((p) => p.climb), foot = ladder && world.structures.get(ladder.climb);
+  if (foot && !wantRepath && dist2(z.x, z.z, foot.x, foot.z) < QUEUE2) { z.stuckTime = 0; return; }
+
   // jammed on our own path (waypoint newly blocked / crowd shove): re-route
   if (stuck && z.path && !z.path[0]?.chew && z.stuckTime > 0.3) wantRepath = true;
 
   if ((wantRepath || !z.path) && world.pathBudget > 0 && !(z.searchCd > 0)) {
     world.pathBudget--;
-    const path = findPath(world, z, target.x, target.z);
+    const path = findPath(world, z, target.x, target.z, outside ? undefined : target.y);
+    if (!path && apart) z.searchCd = 1; // no way there from here
     if (path) {
       z.path = path;
-      z.pathTarget = { x: target.x, z: target.z };
+      z.pathTarget = { x: target.x, y: target.y, z: target.z };
       z.pathAge = 0;
+      z.pathOutside = outside;
       if (stuck) return; // start following next tick
     }
   }
   if (!stuck) return; // still moving (path refresh only) — no need to chew
+  if (apart && !z.path && dist2(z.x, z.z, target.x, target.z) < 1.5 * 1.5) return; // right below it
 
   // chew: A*'s explicit chew waypoint immediately (aimed slightly below body
   // height so low terrain steps are hit too); the blind straight-at-target

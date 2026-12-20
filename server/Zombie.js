@@ -6,6 +6,7 @@ import { makeRng } from '../shared/worldgen.js';
 import { dist, dist2, applyDamage, pushFrom, moveToward, bodyOpenAt } from './combat.js';
 import { chaseMove, setCrawl } from './path.js';
 import { laneClear } from './humanNav.js';
+import { tickClimb } from './floors.js';
 
 // How close a chewing zombie must be to its stand-off spot to bite from it.
 // Loose enough that crowd separation cannot keep bumping it out of range,
@@ -161,7 +162,7 @@ function preyInReach(world, z, humans) {
   for (const h of humans) {
     if (h.dead || h.hp <= 0) continue;
     const d = dist2(z.x, z.z, h.x, h.z);
-    if (d < bd && Math.abs((h.y ?? 0) - (z.y ?? 0)) < 2 && laneClear(world, z, h.x, h.z)) { bd = d; z.prey = h; }
+    if (d < bd && Math.abs((h.y ?? 0) - (z.y ?? 0)) < 2 && laneClear(world, z, h.x, h.z, h.y)) { bd = d; z.prey = h; }
   }
   return z.prey;
 }
@@ -259,7 +260,7 @@ function followOrder(world, z, dt, humans) {
       // five of them chew the same spot and widen it between them, which is why
       // this only showed up with a single attacker.)
       const wantCrawl = !!o.crawl;
-      const open = bodyOpenAt(world, o.chew.x, o.chew.z, wantCrawl);
+      const open = bodyOpenAt(world, o.chew.x, o.chew.z, wantCrawl, z.y);
       if (!open) {
         z.state = 'plan';
         // A tunneller stays low on purpose: zombieChew stops after two rows for
@@ -367,6 +368,10 @@ export function tickZombie(world, z, dt, humans) {
   if (z.attackCd > 0) z.attackCd -= dt;
   if (world.time < z.risingUntil) { z.state = 'rising'; return; } // a fallen human getting to its feet
 
+  if (z.climb) { z.state = 'chase'; tickClimb(world, z, dt); return; }
+
+  if (world.story?.tools.steer(z, dt)) return; // lures, repeller, snares
+
   if (followOrder(world, z, dt, humans)) return;
 
   // acquire / refresh target. Relentless zombies (horde waves) hunt the
@@ -375,7 +380,8 @@ export function tickZombie(world, z, dt, humans) {
   let bestD = z.relentless ? Infinity : ZOMBIE.AGGRO_RANGE * ZOMBIE.AGGRO_RANGE;
   for (const h of humans) {
     if (h.dead || h.hp <= 0) continue;
-    const d = dist2(z.x, z.z, h.x, h.z);
+    const dy = Math.abs((h.y ?? 0) - (z.y ?? 0)); // a floor up is a long way round
+    const d = dist2(z.x, z.z, h.x, h.z) + (dy > 2 ? (dy * 2) ** 2 : 0);
     if (d < bestD) {
       bestD = d;
       target = h;
@@ -387,7 +393,7 @@ export function tickZombie(world, z, dt, humans) {
     z.target = target.id;
     const d = dist(z.x, z.z, target.x, target.z);
     z.yaw = Math.atan2(target.x - z.x, target.z - z.z); // face the target while chasing/attacking
-    if (d <= ZOMBIE.ATTACK_RANGE) {
+    if (d <= ZOMBIE.ATTACK_RANGE && Math.abs((target.y ?? 0) - (z.y ?? 0)) < 2) {
       // a wall between the two blocks the bite (no more hitting through walls)
       const blocked = world.losBlocked(
         z.x, (z.y ?? 0) + 1.2, z.z,

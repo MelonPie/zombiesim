@@ -200,7 +200,7 @@ export class EntityView {
     // it survives respawning into another body), an NPC's or zombie's entity id
     this._sync(state.players, this.humans, (p) => {
       const el = p.controlled ? 'player' : 'survivor';
-      return new Character(this.scene, modelFor(el, p.controlled ? p.name : p.id), p.controlled ? 'player' : 'human', el);
+      return new Character(this.scene, p.look || modelFor(el, p.controlled ? p.name : p.id), p.controlled ? 'player' : 'human', el);
     });
     this._sync(state.zombies, this.zombies, (z) => (z.from ? this._rise(z)
       : new Character(this.scene, modelFor('zombie', z.id), 'zombie', 'zombie')));

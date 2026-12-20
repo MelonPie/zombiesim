@@ -12,6 +12,7 @@
 // around is the expensive part (sight lines), so it happens four times a second per
 // survivor, staggered, and everything in between acts on what was last seen.
 
+import { tickClimb } from './floors.js';
 import { SURVIVOR, PLAYER, ZOMBIE, WEAPONS } from '../shared/constants.js';
 import { dist, dist2, applyDamage, pushFrom, tryMove } from './combat.js';
 import { magRounds, usesMag, ammoCount, equippedWeaponId } from './Survivor.js';
@@ -72,7 +73,7 @@ export function setOrder(world, player, h, type) {
   leavePost(world, h);
   stopWalking(h);
   world.searches.delete(h.id);
-  h.order = { type, x: h.x, z: h.z };
+  h.order = { type, x: h.x, y: h.y, z: h.z };
   if (type === 'follow') h.order.leader = identity(player);
   if (type === 'loot') h.order.skip = [];
   if (building) { h.stationedBuilding = building.id; h.order = null; h.wanderTimer = 0; }
@@ -89,7 +90,7 @@ export function setOrder(world, player, h, type) {
 export function canTalk(world, player, h) {
   return alive(player) && alive(h) && !h.controller && !h.spectator
     && !(h.angry?.until > world.time) && !(h.downUntil > world.time)
-    && dist2(player.x, player.z, h.x, h.z) <= SURVIVOR.ORDER_RANGE ** 2;
+    && dist2(player.x, player.z, h.x, h.z) <= SURVIVOR.ORDER_RANGE ** 2 && world.atHand(player, h.y ?? 0);
 }
 export function startTalk(world, player, h) {
   if (!canTalk(world, player, h)) return false;
@@ -166,7 +167,7 @@ function look(world, h) {
   h.seen = [];
   const near = [];
   for (const z of world.zombies.values()) {
-    if (alive(z) && dist2(h.x, h.z, z.x, z.z) < SURVIVOR.ENGAGE_RANGE ** 2) near.push(z);
+    if (alive(z) && !z.held && dist2(h.x, h.z, z.x, z.z) < SURVIVOR.ENGAGE_RANGE ** 2) near.push(z);
   }
   near.sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z));
   for (const z of near.slice(0, 8)) if (sees(world, h, z)) h.seen.push(z.id);
@@ -252,7 +253,8 @@ function anchorOf(world, h) {
 export function tickHuman(world, h, dt) {
   if (h.dead || h.hp <= 0 || h.controller || h.frozen) return;
   if (h.attackCd > 0) h.attackCd -= dt;
-  if (h.downUntil > world.time) { lieDown(world, h, dt); return; }
+  if (h.downUntil > world.time) { h.climb = null; lieDown(world, h, dt); return; }
+  if (h.climb) { tickClimb(world, h, dt); return; } // both hands busy
   if (h.asleep) { h.mind = 'sleep'; return; }
   h.lookIn = (h.lookIn ?? Math.random() * LOOK_EVERY) - dt;
   if (h.lookIn <= 0) { h.lookIn = LOOK_EVERY; look(world, h); }
@@ -279,7 +281,7 @@ export function tickHuman(world, h, dt) {
     return;
   }
   const friend = h.helping && world.humans.get(h.helping);
-  if (alive(friend)) { h.mind = 'help'; interrupt(world, h); walkTo(world, h, friend.x, friend.z, SURVIVOR.RUN_SPEED, dt, 3); return; }
+  if (alive(friend)) { h.mind = 'help'; interrupt(world, h); walkTo(world, h, friend.x, friend.z, SURVIVOR.RUN_SPEED, dt, 3, friend.y); return; }
   // out of danger: nobody walks around bleeding with a medkit in the bag
   if (h.hp < h.maxHp * 0.6 && h.attackCd <= 0 && !threat && healSelf(world, h)) return;
 
@@ -287,7 +289,7 @@ export function tickHuman(world, h, dt) {
   if (h.stationedStructure || h.stationedBuilding) { if (post(world, h, dt)) return; }
   if (h.order) { h.mind = h.order.type; ACTIONS[h.order.type](world, h, dt); return; }
   h.mind = 'idle';
-  stroll(world, h, { x: h.x, z: h.z }, 10, 3 + Math.random() * 4, dt);
+  stroll(world, h, { x: h.x, y: h.y, z: h.z }, 10, 3 + Math.random() * 4, dt);
 }
 
 function nearestSeen(world, h) {
@@ -328,7 +330,7 @@ function fight(world, h, z, dt) {
   const side = (hash(h.id) % 5 - 2) * 0.5;
   const a = Math.atan2(h.x - z.x, h.z - z.z) + (d > 3 ? side : 0);
   const near = w.range * 0.7;
-  walkTo(world, h, z.x + Math.sin(a) * near, z.z + Math.cos(a) * near, SURVIVOR.RUN_SPEED, dt, 0.2);
+  walkTo(world, h, z.x + Math.sin(a) * near, z.z + Math.cos(a) * near, SURVIVOR.RUN_SPEED, dt, 0.2, z.y);
 }
 
 const hash = (s) => { let n = 0; for (const c of String(s)) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n; };
@@ -347,7 +349,7 @@ function shootAt(world, h, z, d, id, w, dt) {
   const close = nearestSeen(world, h);
   if (close && dist(h.x, h.z, close.x, close.z) < KEEP_AWAY) backOff(world, h, dt, close);
   else if (d > Math.min(GUN_REACH, w.range) || !sees(world, h, z)) {
-    walkTo(world, h, z.x, z.z, SURVIVOR.RUN_SPEED, dt, 2);
+    walkTo(world, h, z.x, z.z, SURVIVOR.RUN_SPEED, dt, 2, z.y);
     return;
   } else stopWalking(h);
   face(h, z);
@@ -415,7 +417,7 @@ function flee(world, h, threat, dt) {
   if (w.type === 'ranged' && threat && d > 2) { shootAt(world, h, threat, d, id, w, dt); if (d > KEEP_AWAY + 2) return; }
   if (d < 6) { backOff(world, h, dt); return; }
   const f = friends(world, h).filter((x) => !x.fleeing).sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z))[0];
-  if (f && dist(f.x, f.z, threat.x, threat.z) > 3) walkTo(world, h, f.x, f.z, SURVIVOR.RUN_SPEED, dt, 2.5);
+  if (f && dist(f.x, f.z, threat.x, threat.z) > 3) walkTo(world, h, f.x, f.z, SURVIVOR.RUN_SPEED, dt, 2.5, f.y);
   else backOff(world, h, dt);
 }
 
@@ -457,8 +459,8 @@ function post(world, h, dt) {
   if (!at) return false;
   h.mind = tower ? 'tower' : 'guard';
   const d = dist(h.x, h.z, at.x, at.z);
-  if (d > SURVIVOR.PATROL_RADIUS * 1.5) walkTo(world, h, at.x, at.z, SURVIVOR.RUN_SPEED, dt, 1);
-  else if (tower) { if (d > 2) walkTo(world, h, at.x, at.z, SURVIVOR.RUN_SPEED, dt, 1.2); }
+  if (d > SURVIVOR.PATROL_RADIUS * 1.5) walkTo(world, h, at.x, at.z, SURVIVOR.RUN_SPEED, dt, 1, at.y);
+  else if (tower) { if (d > 2) walkTo(world, h, at.x, at.z, SURVIVOR.RUN_SPEED, dt, 1.2, at.y); }
   else stroll(world, h, at, SURVIVOR.PATROL_RADIUS, 3 + Math.random() * 5, dt);
   return true;
 }
@@ -474,7 +476,7 @@ function stroll(world, h, at, radius, pause, dt) {
     stopWalking(h);
   }
   if (h.nav?.blocked) { h.wanderTimer = 0; h.nav.blocked = false; return; } // a spot nobody can reach
-  walkTo(world, h, h.wx, h.wz, SURVIVOR.MOVE_SPEED, dt);
+  walkTo(world, h, h.wx, h.wz, SURVIVOR.MOVE_SPEED, dt, 0.3, at.y);
 }
 
 // A commander's order (SurvivorBrain.js): be at this spot and defend it. Unlike the
@@ -488,7 +490,7 @@ function holdPost(world, h, threat, dt) {
   const d = threat ? dist(h.x, h.z, threat.x, threat.z) : Infinity;
   const away = dist(h.x, h.z, o.x, o.z);
   if (d < KEEP_AWAY && away < 5) { fight(world, h, threat, dt); return; }
-  if (away > 1) { walkTo(world, h, o.x, o.z, SURVIVOR.RUN_SPEED, dt, 0.6); return; }
+  if (away > 1) { walkTo(world, h, o.x, o.z, SURVIVOR.RUN_SPEED, dt, 0.6, o.y); return; }
   stopWalking(h);
   if (threat && w.type === 'ranged' && d < GUN_REACH) { shootAt(world, h, threat, d, id, w, dt); return; }
   if (threat && d < 4.5 && dist(threat.x, threat.z, o.x, o.z) < 4.5) { fight(world, h, threat, dt); return; }
@@ -498,7 +500,7 @@ function holdPost(world, h, threat, dt) {
 const ACTIONS = {
   follow(world, h, dt) {
     const p = leaderOf(world, h);
-    if (!p) { h.order = { type: 'stay', x: h.x, z: h.z }; return; } // they left: wait here
+    if (!p) { h.order = { type: 'stay', x: h.x, y: h.y, z: h.z }; return; } // they left: wait here
     // fan out behind the leader instead of queueing on one spot
     const crew = [...world.humans.values()].filter((f) => alive(f) && f.order?.type === 'follow' && f.order.leader === h.order.leader);
     const slot = crew.indexOf(h) - (crew.length - 1) / 2;
@@ -509,11 +511,11 @@ const ACTIONS = {
     const speed = d > 5 ? Math.max(SURVIVOR.RUN_SPEED, PLAYER.MOVE_SPEED * 0.97) : SURVIVOR.MOVE_SPEED; // keeps up with a sprint
     // near walls the spot behind may be outside: then simply to the leader
     const x = p.x + Math.sin(a) * gap, z = p.z + Math.cos(a) * gap;
-    if (d < 8 && !world.isSolid(x, z) && sees(world, p, { x, z, y: p.y })) walkTo(world, h, x, z, speed, dt, 0.4);
-    else walkTo(world, h, p.x, p.z, speed, dt, gap);
+    if (d < 8 && !world.isSolid(x, z, false, false, p.y) && sees(world, p, { x, z, y: p.y })) walkTo(world, h, x, z, speed, dt, 0.4, p.y);
+    else walkTo(world, h, p.x, p.z, speed, dt, gap, p.y);
   },
 
-  stay(world, h, dt) { walkTo(world, h, h.order.x, h.order.z, SURVIVOR.MOVE_SPEED, dt, 0.8); },
+  stay(world, h, dt) { walkTo(world, h, h.order.x, h.order.z, SURVIVOR.MOVE_SPEED, dt, 0.8, h.order.y); },
 
   patrol(world, h, dt) { stroll(world, h, h.order, SURVIVOR.PATROL_AREA, 5 + Math.random() * 4, dt); },
 
@@ -526,14 +528,14 @@ const ACTIONS = {
     const t = lootTarget(world, h);
     if (!t) {
       say(world, h, "There's nothing left here.");
-      h.order = { type: 'stay', x: o.x, z: o.z };
+      h.order = { type: 'stay', x: o.x, y: o.y, z: o.z };
       world.dirty = true;
       return;
     }
     if (o.at !== t.key) { o.at = t.key; o.since = 0; }
     o.since += dt;
     if (o.since > LOOT_PATIENCE || h.nav?.blocked) { o.skip.push(t.key); o.at = null; if (h.nav) h.nav.blocked = false; return; }
-    if (!walkTo(world, h, t.x, t.z, SURVIVOR.MOVE_SPEED, dt, 1.3)) return;
+    if (!walkTo(world, h, t.x, t.z, SURVIVOR.MOVE_SPEED, dt, 1.3, t.y)) return;
     face(h, t);
     if (t.item) world.handlePickupItem(h, { id: t.item });
     else if (!world.searches.has(h.id)) startSearch(world, h, { buildingId: t.b.id, containerId: t.c.id, quick: true });
@@ -546,20 +548,20 @@ function lootTarget(world, h) {
   const o = h.order, claimed = new Set(o.skip);
   for (const f of world.humans.values()) if (f !== h && alive(f) && f.order?.type === 'loot' && f.order.at) claimed.add(f.order.at);
   let best = null, bd = Infinity;
-  const offer = (key, x, z, extra) => {
+  const offer = (key, { x, y, z }, extra) => {
     if (claimed.has(key) || dist2(o.x, o.z, x, z) > SURVIVOR.LOOT_RADIUS ** 2) return;
     const d = dist(h.x, h.z, x, z) - (o.at === key ? 3 : 0); // finish what was started
-    if (d < bd) { bd = d; best = { key, x, z, ...extra }; }
+    if (d < bd) { bd = d; best = { key, x, y, z, ...extra }; }
   };
   for (const b of Object.values(world.buildings)) {
     if (dist2(o.x, o.z, b.pos.x, b.pos.z) > (SURVIVOR.LOOT_RADIUS + 20) ** 2) continue;
     for (const c of b.containers) {
       if (world.containerState(c).empty) continue;
       const p = world._containerWorld(b, c);
-      offer(c.id, p.x, p.z, { b, c });
+      offer(c.id, p, { b, c });
     }
   }
-  for (const it of world.droppedItems.values()) offer(it.id, it.x, it.z, { item: it.id });
+  for (const it of world.droppedItems.values()) offer(it.id, it, { item: it.id });
   return best;
 }
 

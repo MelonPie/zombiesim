@@ -22,7 +22,8 @@ export class Net {
     // pathdebug page: the scenario rides along so the server picks the right room
     const scen = document.body.dataset.scenario;
     const q = `?token=${encodeURIComponent(this.token || '')}&name=${encodeURIComponent(this.name || '')}&mode=${mode}`
-      + (scen ? `&scenario=${encodeURIComponent(scen)}` : '');
+      + (scen ? `&scenario=${encodeURIComponent(scen)}` : '')
+      + (document.body.dataset.who ? `&who=${encodeURIComponent(document.body.dataset.who)}` : '');
     const url = `${proto}://${location.host}${base}ws${q}`;
     this.ws = new WebSocket(url);
     this.ws.onopen = () => {

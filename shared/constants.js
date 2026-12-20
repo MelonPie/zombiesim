@@ -51,6 +51,7 @@ export const SURVIVOR = {
   // closing in on a zombie. Above the client's 3.2 m/s run-animation threshold
   // so runners visibly run, and above zombie CHASE_SPEED so they can outrun them.
   RUN_SPEED: 3.6,
+  MAX_DROP: 2, // m they jump down of their own accord
   PATROL_RADIUS: 9, // building guards stroll this far around their post (m)
   RADIUS: 0.4,
   ENGAGE_RANGE: 16, // will target zombies within this range when stationed
@@ -301,6 +302,8 @@ export const LADDER = {
   GRIP_TIME: 0.6, // s of no input before hanging turns into sliding
   HUG_SPEED: 1.6, // m/s drift onto the ladder's column while climbing up
   TOP_MARGIN: 0.5, // climb ceiling below the ladder's top (m)
+  ZOMBIE_SPEED: 0.9, // m/s: the dead are no climbers
+  SHAKE_OFF: 25, // damage in one hit that makes a climbing zombie let go
 };
 
 export const VOXEL = 0.5; // edge length of one voxel (m)

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeContainer, makeStructure, makeDoor } from './assets.js';
-import { localToWorld } from '@shared/worldgen.js';
+import { localToWorld, containerY } from '@shared/worldgen.js';
 import { TreeView } from './trees.js';
 import {
   makeVoxContext,
@@ -107,7 +107,7 @@ export class WorldView {
         for (const c of b.containers) {
           const cm = makeContainer(c.type);
           const wp = localToWorld(b, c.lx, c.lz);
-          const cy = b.baseY + 0.5; // the floor slab's top
+          const cy = containerY(b, c); // the top of the floor it stands on
           cm.position.set(wp.x, cy, wp.z);
           cm.rotation.y = containerYaw(b, c);
           Object.assign(cm.userData, { containerId: c.id, buildingId: b.id, type: c.type });
@@ -287,7 +287,9 @@ export class WorldView {
         if (glow) glow.material.emissiveIntensity = lit ? 1.8 : 0;
         if (!lit) continue;
         const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
-        (t === 'floodlight' ? spots : points).push({ mesh, torch: t === 'torch', d: dx * dx + dz * dz });
+        // what burns on another floor comes last: no light gets through the slab between
+        const dy = mesh.position.y - pos.y, far = dy < -2.7 || dy > 3.7 ? 1e4 : 0;
+        (t === 'floodlight' ? spots : points).push({ mesh, torch: t === 'torch', d: dx * dx + dz * dz + far });
       }
       points.sort((a, b) => a.d - b.d);
       spots.sort((a, b) => a.d - b.d);
@@ -367,8 +369,8 @@ export class WorldView {
 
   // Underside of the ceiling over this column, or null under open sky (client
   // mirror of the server's ceiling-fixture placement test).
-  ceilingY(x, z) {
-    return this.vctx ? ceilingY(this.vctx, x, z) : null;
+  ceilingY(x, z, from) {
+    return this.vctx ? ceilingY(this.vctx, x, z, 8, from) : null;
   }
 
   applyWorld(world) {
@@ -506,12 +508,14 @@ export class WorldView {
 
   // Client mirror of World.isSolid: is this cell occupied by a wall voxel or a
   // placed structure? Used to validate build placement.
-  cellSolid(x, z) {
-    if (this.vctx && buildingBlockedAt(this.vctx, x, z)) return true;
+  // `y`: the upper floor one builds on, if it is not the ground.
+  cellSolid(x, z, y = undefined) {
+    if (this.vctx && buildingBlockedAt(this.vctx, x, z, undefined, y)) return true;
     for (const mesh of Object.values(this.structures)) {
       const t = mesh.userData.type;
       if (t === 'torch' || t === 'ladder' || t === 'lamp' || STRUCTURES[t]?.walk) continue; // walkable
       const half = structHalf(t);
+      if (Math.abs(mesh.position.y - (y ?? this.groundY(mesh.position.x, mesh.position.z))) > 2) continue; // another floor
       if (Math.abs(x - mesh.position.x) <= half && Math.abs(z - mesh.position.z) <= half) return true;
     }
     return false;
@@ -540,6 +544,11 @@ export class WorldView {
   setRoofless(on) {
     this._roofless = !!on;
     if (this.voxelWorld) this.voxelWorld.setRoofless(this._roofless);
+  }
+
+  // See ChunkedVoxelWorld.setCutaway.
+  setCutaway(y) {
+    if (this.voxelWorld) this.voxelWorld.setCutaway(y);
   }
 
   pickStructure(raycaster) {

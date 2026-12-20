@@ -121,6 +121,7 @@ export class ChunkedVoxelWorld {
     this.digFloor = new Map(); // 'cx,cz' -> lowest gy dug out in it (see _buildChunk)
     this._buildView = false;
     this._roofless = false;
+    this._cut = null; // voxel row from which up buildings are left out (setCutaway)
     this._chunkMs = 0; // running estimate of one chunk's mesh cost (see update)
     this.renderRadius = RENDER_RADIUS; // chunks; adjustable via draw-distance setting
   }
@@ -227,6 +228,15 @@ export class ChunkedVoxelWorld {
     for (const ch of this.chunks.values()) ch.dirty = true;
   }
 
+  // Open every building at height `y` (and the ground over a buried one), to look at the
+  // floor below; null puts them back.
+  setCutaway(y) {
+    const cut = y === null ? null : Math.round(y / V);
+    if (this._cut === cut) return;
+    this._cut = cut;
+    for (const ch of this.chunks.values()) ch.dirty = true;
+  }
+
   // Build mode: fade walls/roofs (wood) so you can see/place inside buildings.
   // Earth (ground + floor slabs) stays opaque.
   setBuildView(on) {
@@ -291,7 +301,7 @@ export class ChunkedVoxelWorld {
     // Cutaway: the roof slab (top row of a building's shell) is skipped both as
     // geometry and as an occluder, so the wall tops below it still get their
     // faces instead of a rim of holes.
-    const cutaway = (ci, gy) =>
+    const cutaway = (ci, gy) => (this._cut !== null && ci.b && gy >= this._cut) ||
       this._roofless && ci.b && gy === ci.b.vox.baseVy + ci.b.vox.ny - 1;
     const solid = (gx, gy, gz) => {
       const ci = cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)];
@@ -334,7 +344,7 @@ export class ChunkedVoxelWorld {
           ctr.x = (gx + 0.5) * V; ctr.y = (gy + 0.5) * V; ctr.z = (gz + 0.5) * V;
           const rect = rt[m][variantOf(gx, gy, gz, BLOCK_MATERIALS[m].variants)];
           // natural surface tops get grass (not dug-out pit floors deep below)
-          const grassRect = (m === 'earth' && !ci.b && gy >= ci.tVy - 1)
+          const grassRect = (m === 'earth' && (!ci.b || ci.b.vox.buried) && gy >= ci.tVy - 1)
             ? rt.grass[variantOf(gx, gy, gz, GRASS_VARIANTS)] : null;
           const bucket = m === 'wood' ? wood : earth;
           const hp = this.health.size ? this.health.get(k) : undefined;

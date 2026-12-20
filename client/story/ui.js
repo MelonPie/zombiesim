@@ -1,0 +1,211 @@
+// Everything story mode draws over the shared game: goal and marker, conversations, journal,
+// the trial desk, what one can use, and the ending. It only shows what the server sends
+// (S2C.STORY, StoryRunner.view) and sends back what was pressed.
+import * as THREE from 'three';
+import { C2S } from '@shared/protocol.js';
+import { makeProp } from './props.js';
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const TOOLS = [['snare', 'Q', 'Snare'], ['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
+
+export class StoryUI {
+  // hooks: grab() frees the mouse for a panel, release() gives it back, setDay(phase),
+  // me() and person(id) are positions
+  constructor(net, scene, camera, hooks) {
+    Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, pitch: 100, loud: 2, speaker: 'left' });
+    const root = document.getElementById('uiroot');
+    this.goal = root.appendChild(el('div', 'story-goal hidden'));
+    this.marker = root.appendChild(el('div', 'story-marker hidden'));
+    this.tools = root.appendChild(el('div', 'story-tools hidden'));
+    this.line = root.appendChild(el('div', 'story-line hidden'));
+    this.bar = root.appendChild(el('div', 'story-use hidden'));
+    this.bar.append(el('i'));
+    this.card = root.appendChild(el('div', 'story-card hidden'));
+    this.box = root.appendChild(el('div', 'story-panel story-talk hidden'));
+    this.book = root.appendChild(el('div', 'story-panel story-journal hidden'));
+    this.bench = root.appendChild(el('div', 'story-panel story-desk hidden'));
+    this.end = root.appendChild(el('div', 'story-panel story-end hidden'));
+    this._buildDesk();
+    const loop = (t) => { requestAnimationFrame(loop); this._frame(t); };
+    requestAnimationFrame(loop);
+  }
+
+  send(action, more = {}) { this.net.send(C2S.STORY, { action, ...more }); }
+  // Is something open that needs the mouse and the keys?
+  get panel() { return !!(this.view?.talk || this.journal || (this.desk && this.view?.trial) || this.view?.ending); }
+
+  apply(v) {
+    const was = this.view, had = this.panel;
+    this.view = v;
+    if (v.ending) { this._ending(v); if (!had) this.hooks.grab(); return; }
+    if (was?.chapter?.n !== v.chapter.n) { this._chapter(v.chapter); if (v.time !== undefined) this.hooks.setDay(v.time); }
+    this._goal(v.goal);
+    this._tools(v);
+    if (JSON.stringify(was?.talk) !== JSON.stringify(v.talk)) this._talk(v.talk);
+    if (v.message && v.message.n !== was?.message?.n) this._say(v.message.text);
+    if (v.using?.id !== was?.using?.id) this._using(v.using);
+    if (!v.trial) this.desk = false;
+    this._desk(v.trial);
+    if (this.journal) this._journal();
+    this._things(v);
+    if (this.panel && !had) this.hooks.grab(); else if (!this.panel && had) this.hooks.release();
+  }
+
+  // ---- things in the world ----
+  things() {
+    const v = this.view;
+    if (!v?.objects) return [];
+    return v.objects.filter((o) => o.on).map((o) => ({
+      x: o.x, y: o.y, z: o.z,
+      label: o.id === 'trialdesk' ? '<b>E</b> Sit down at the trial desk' : `${o.hold ? 'Hold ' : ''}<b>E</b> ${o.item ? `Take: ${o.item}` : o.id === 'tie' ? 'Tie it up' : o.name}`,
+      run: () => { if (o.id === 'trialdesk') { this.desk = true; this._desk(this.view.trial); this.hooks.grab(); } else this.send('use', { id: o.id }); },
+    }));
+  }
+  talkTo(humanId) { const p = this.view?.people?.[humanId]; if (p) this.send('talk', { id: p.id }); }
+  letGo() { if (this.view?.using) this.send('release'); }
+
+  _things(v) {
+    const want = new Map();
+    for (const o of v.objects) if (o.look !== 'none' && o.look !== 'mark') want.set(o.id, o);
+    v.placed.forEach((p, i) => want.set(`placed${p.kind}${i}${p.x}`, { ...p, look: p.kind }));
+    for (const [id, g] of this.props) if (!want.has(id)) { this.scene.remove(g); this.props.delete(id); }
+    for (const [id, o] of want) {
+      let g = this.props.get(id);
+      if (!g) { g = makeProp(o.look); this.scene.add(g); this.props.set(id, g); }
+      g.position.set(o.x, o.y, o.z);
+    }
+  }
+
+  // ---- keys ---- true when the key was meant for the story
+  key(code) {
+    const v = this.view;
+    if (!v || v.ending) return !!v?.ending;
+    const n = code.startsWith('Digit') ? +code.slice(5) - 1 : -1;
+    if (v.talk) {
+      if (v.talk.answers[n] !== undefined) this.send('answer', { n });
+      else if (code === 'KeyE' && v.talk.answers.length === 1) this.send('answer', { n: 0 });
+      else if (code === 'Escape') this.send('leave');
+      return true;
+    }
+    if (code === 'KeyJ') { this.journal = !this.journal; this._journal(); if (this.journal) this.hooks.grab(); else this.hooks.release(); return true; }
+    if (this.journal) { if (code === 'Escape') { this.journal = false; this._journal(); this.hooks.release(); } return true; }
+    if (this.desk && v.trial) { if (code === 'Escape' || code === 'KeyE') this._leaveDesk(); else if (code === 'Enter') this._play(); return true; }
+    if (code === 'KeyQ') { this.send('tool', { tool: v.tools.snare ? 'snare' : 'lure' }); return true; }
+    if (code === 'KeyX') { this.send('tool', { tool: 'repeller' }); return true; }
+    return false;
+  }
+
+  // ---- goal, marker, tools ----
+  _goal(g) {
+    this.goal.classList.remove('hidden');
+    this.goal.replaceChildren(el('small', '', this.view.chapter.title), el('div', '', g.text));
+    if (g.kind === 'carry') this.goal.append(el('span', '', `${g.n} of ${g.of}`));
+    if (g.waves) this.goal.append(el('span', '', `Attack ${g.wave} of ${g.waves} · ${g.left} left`));
+  }
+  _tools(v) {
+    const have = TOOLS.filter(([id]) => v.tools[id]);
+    this.tools.classList.toggle('hidden', !have.length);
+    this.tools.replaceChildren(...have.map(([id, k, name]) => {
+      const e = el('div', id === 'repeller' && v.repel ? 'on' : ''); e.append(el('b', '', k), document.createTextNode(` ${name}${v.tools[id] > 1 ? ` ×${v.tools[id]}` : ''}`)); return e;
+    }));
+  }
+  _say(text) {
+    this.line.textContent = text; this.line.classList.remove('hidden');
+    clearTimeout(this.lineT); this.lineT = setTimeout(() => this.line.classList.add('hidden'), 2500 + text.length * 45);
+  }
+  _chapter(c) {
+    this.card.replaceChildren(el('small', '', `Chapter ${c.n} of ${c.of}`), el('h2', '', c.title), el('p', '', c.intro));
+    this.card.classList.remove('hidden', 'go'); void this.card.offsetWidth; this.card.classList.add('go');
+    clearTimeout(this.cardT); this.cardT = setTimeout(() => this.card.classList.add('hidden'), 9000);
+  }
+  _using(u) {
+    this.bar.classList.toggle('hidden', !u);
+    if (!u) return;
+    const i = this.bar.firstChild; i.style.animation = 'none'; void i.offsetWidth; i.style.animation = `story-fill ${u.of}s linear forwards`;
+  }
+
+  // ---- conversation ----
+  _talk(t) {
+    this.box.classList.toggle('hidden', !t);
+    if (!t) return;
+    const person = Object.values(this.view.people).find((p) => p.id === t.who);
+    const head = el('h3', '', t.name); head.append(el('small', '', person?.role || ''));
+    this.box.replaceChildren(head, el('p', '', t.text), ...t.answers.map((a, n) => {
+      const b = el('button'); b.append(el('b', '', String(n + 1)), document.createTextNode(a));
+      b.addEventListener('click', () => this.send('answer', { n })); return b;
+    }));
+  }
+
+  // ---- journal ----
+  _journal() {
+    this.book.classList.toggle('hidden', !this.journal);
+    if (!this.journal) return;
+    const v = this.view, list = (items, none) => { const u = el('ul'); for (const i of items.length ? items : [none]) u.append(el('li', items.length ? '' : 'st-dim', i)); return u; };
+    this.book.replaceChildren(el('h3', '', 'Journal'), el('h4', '', 'To do'), el('p', '', v.goal.text), el('h4', '', 'Notes'), list(v.notes, 'Nothing written down yet.'),
+      el('h4', '', 'In the bag'), list(v.bag.map((b) => `${b.name}${b.n > 1 ? ` ×${b.n}` : ''}: ${b.text}`), 'Empty.'), el('p', 'st-dim', 'J or Esc closes it'));
+  }
+
+  // ---- trial desk ----
+  _buildDesk() {
+    const range = (name, min, max, step, key, unit) => {
+      const row = el('label', 'st-slide'), out = el('output', '', `${this[key]}${unit}`), i = el('input');
+      Object.assign(i, { type: 'range', min, max, step, value: this[key] });
+      i.addEventListener('input', () => { this[key] = +i.value; out.textContent = `${i.value}${unit}`; });
+      row.append(el('span', '', name), i, out); return row;
+    };
+    const choice = (name, options, get, set) => {
+      const row = el('div', 'st-slide'), group = el('div', 'st-choice');
+      for (const [value, text] of options) {
+        const b = el('button', get() === value ? 'on' : '', text);
+        b.addEventListener('click', () => { set(value); for (const o of group.children) o.classList.toggle('on', o === b); }); group.append(b);
+      }
+      row.append(el('span', '', name), group); return row;
+    };
+    Object.assign(this, { dark: false, hush: false, thumper: false });
+    this.deskTitle = el('h3'); this.rage = el('div', 'st-rage'); this.rage.append(el('i')); this.readings = el('ol', 'st-log');
+    this.forPitch = [range('Pitch', 20, 400, 10, 'pitch', ' Hz'), choice('Speaker', [['left', 'Left'], ['right', 'Right'], ['back', 'Back']], () => this.speaker, (v) => { this.speaker = v; })];
+    this.forSilence = [choice('Lamp', [[false, 'On'], [true, 'Off']], () => this.dark, (v) => { this.dark = v; }), choice('Pen', [[false, 'Open'], [true, 'Muffled']], () => this.hush, (v) => { this.hush = v; }),
+      choice('Source', [[false, 'Speaker'], [true, 'Thumper']], () => this.thumper, (v) => { this.thumper = v; })];
+    const play = el('button', 'st-main', 'Play'), leave = el('button', '', 'Get up'), row = el('div', 'st-row');
+    play.addEventListener('click', () => this._play()); leave.addEventListener('click', () => this._leaveDesk());
+    row.append(play, leave);
+    this.bench.append(this.deskTitle, el('span', 'st-dim', 'Agitation'), this.rage, ...this.forPitch, ...this.forSilence, range('Loudness', 1, 5, 1, 'loud', ''), row, el('h4', '', 'What it does'), this.readings);
+  }
+  _play() { this.send('play', { pitch: this.pitch, loud: this.loud, speaker: this.speaker, dark: this.dark, hush: this.hush, thumper: this.thumper }); }
+  _leaveDesk() { this.desk = false; this._desk(this.view.trial); this.hooks.release(); }
+  _desk(t) {
+    const open = !!(this.desk && t);
+    this.bench.classList.toggle('hidden', !open);
+    if (!open) return;
+    this.deskTitle.textContent = { threshold: 'First trial: which pitch does it turn to?', silence: 'Second trial: what is left without sight and sound?', counter: 'Third trial: which pitch drives it back?' }[t.kind];
+    for (const e of this.forPitch) e.hidden = t.kind === 'silence';
+    this.forPitch[1].hidden = t.kind !== 'threshold';
+    for (const e of this.forSilence) e.hidden = t.kind !== 'silence';
+    this.rage.firstChild.style.width = `${Math.min(100, t.rage)}%`; this.rage.classList.toggle('high', t.rage > 65);
+    this.readings.replaceChildren(...(t.log.length ? t.log : ['It stands in the middle of the pen and waits.']).map((l) => el('li', '', l)));
+  }
+
+  // ---- the end ----
+  _ending(v) {
+    for (const e of [this.goal, this.marker, this.tools, this.box, this.book, this.bench, this.bar]) e.classList.add('hidden');
+    const again = el('button', 'st-main', 'Back to the stories');
+    again.addEventListener('click', () => location.reload());
+    this.end.replaceChildren(el('small', '', 'The end'), el('h2', '', v.ending.title), el('p', '', v.ending.text), ...v.ending.lines.map((l) => el('p', '', l)), again);
+    this.end.classList.remove('hidden');
+  }
+
+  // ---- every frame: the marker over the goal, turning fans ----
+  _frame(t) {
+    const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
+    const g = this.view?.goal, me = this.hooks.me();
+    if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }
+    const p = (this._p ||= new THREE.Vector3()).set(g.at.x, g.at.y + 2.3, g.at.z), d = Math.hypot(g.at.x - me.x, g.at.y - me.y, g.at.z - me.z);
+    const up = g.at.y - me.y, floor = Math.abs(up) > 2 ? (up > 0 ? ' ▲' : ' ▼') : '';
+    p.project(this.camera);
+    const behind = p.z > 1; let x = behind ? -p.x : p.x, y = behind ? -1 : p.y;
+    x = Math.max(-0.92, Math.min(0.92, x)); y = Math.max(-0.8, Math.min(0.8, y));
+    this.marker.classList.toggle('hidden', d < 2.5);
+    this.marker.textContent = `◆ ${Math.round(d)} m${floor}`;
+    this.marker.style.left = `${(x + 1) * 50}%`; this.marker.style.top = `${(1 - y) * 50}%`;
+  }
+}

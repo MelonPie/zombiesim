@@ -39,6 +39,10 @@ export default defineConfig({
       '/llm-config': {
         target: 'http://localhost:8080',
       },
+      // What can be continued in story mode; not /story, that is the page
+      '/story-data': {
+        target: 'http://localhost:8080',
+      },
       // Log and state of the long time simulation; not /longsim, that is the page
       '/longsim-data': {
         target: 'http://localhost:8080',
@@ -63,6 +67,7 @@ export default defineConfig({
         bugs: new URL('./client/bugs.html', import.meta.url).pathname,
         credits: new URL('./client/credits.html', import.meta.url).pathname,
         llmzombie: new URL('./client/llmzombie.html', import.meta.url).pathname,
+        story: new URL('./client/story.html', import.meta.url).pathname,
         pathdebug: new URL('./client/pathdebug.html', import.meta.url).pathname,
         survivors: new URL('./client/survivors.html', import.meta.url).pathname,
         battle: new URL('./client/battle.html', import.meta.url).pathname,

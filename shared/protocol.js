@@ -31,6 +31,7 @@ export const C2S = {
   HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
   CONSUME: 'consume', // { } eat the equipped consumable (heals)
   LONGSIM: 'longsim', // { action: start|stop|speed|approve|revert, value?, id? } the long time simulation
+  STORY: 'story', // { action: talk|answer|leave|use|release|tool|play|restart|load, ... } story mode (story/StoryRunner.js)
   PATHDEBUG: 'pathdebug', // { action } pathfinding debug level control (reset)
 };
 
@@ -50,6 +51,7 @@ export const S2C = {
   RESPAWN: 'respawn', // { id } you took over a new body
   SERVERSTATS: 'serverstats', // { cpu, mem, cores } container/server perf (~1 Hz)
   AUTH_ERROR: 'authError', // { reason } e.g. username already taken
+  STORY: 'story', // what the player of a story sees: goal, conversation, objects, trial (StoryRunner.view)
   PATHDEBUG: 'pathdebug', // { run, zombies, stats } pathfinding debug telemetry
   CHAT: 'chat', // player chat: { lines: [{ name, text }], full?, notice?, cheats?: { god } | null, done? }
   HORDE: 'horde', // { wave, plans, chat } organized-horde leader plans + lobby chat

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeStructure } from '../render/assets.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
 import { VOXEL } from '@shared/constants.js';
+import { floorFor } from '@shared/voxel.js';
 
 // Build-mode placement: shows a ghost of the selected structure under the cursor,
 // tints it by validity (must sit on a safe building footprint), and places on click.
@@ -17,6 +18,7 @@ export class BuildPlacer {
     this.ghostFor = null;
     this.valid = false;
     this.rot = 0;
+    this.body = () => null; // where the player stands: upstairs one builds upstairs
 
     window.addEventListener('keydown', (e) => {
       if (!this.menu.open || !this.menu.selected) return;
@@ -63,13 +65,15 @@ export class BuildPlacer {
     const gz = (Math.floor(pt.z / VOXEL) + 0.5) * VOXEL;
     // a ceiling fixture hangs from the roof over the cell, not on its floor —
     // and cannot be placed at all where the sky is (mirrors World.handlePlace)
-    const ceil = recipe.ceiling ? this.world.ceilingY(gx, gz) : null;
-    const gy = recipe.ceiling ? (ceil ?? this.world.groundY(gx, gz) + 3) : this.world.groundY(gx, gz);
+    const body = this.body(), floor = body && this.world.vctx ? floorFor(this.world.vctx, body, gx, gz) : undefined;
+    const ceil = recipe.ceiling ? this.world.ceilingY(gx, gz, floor) : null;
+    const ground = floor ?? this.world.groundY(gx, gz);
+    const gy = recipe.ceiling ? (ceil ?? ground + 3) : ground;
     this.ghost.position.set(gx, gy, gz);
     this.ghost.rotation.y = this.rot;
 
     // validity: build anywhere except on a solid cell (wall voxel / structure)
-    this.valid = !this.world.cellSolid(gx, gz) && !(recipe.ceiling && ceil === null);
+    this.valid = !this.world.cellSolid(gx, gz, floor) && !(recipe.ceiling && ceil === null);
     this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
 
     // drag-to-place: lay a line of the selected structure as the cursor moves

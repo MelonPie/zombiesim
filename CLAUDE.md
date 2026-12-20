@@ -2,7 +2,7 @@
 
 Multiplayer three.js zombie scavenging game. Authoritative node server (`server/index.js`,
 plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: game `index.html`,
-asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`,
+asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`, story mode `story.html`,
 pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, long time simulation `longsim.html`, LLM settings `llm.html` — every page must be
 listed in `vite.config.js` `rollupOptions.input`).
 
@@ -179,6 +179,49 @@ listed in `vite.config.js` `rollupOptions.input`).
   the voxel mesher in cutaway mode (`WorldView.setRoofless`), which drops the roof
   slab of every building so the camera sees into the funnel/crawl interiors;
   walls stay opaque (unlike the game's build view, which fades all wood).
+
+- **Floors** — zombies and survivors change floors by themselves, in every mode
+  (`server/floors.js`, used by `path.js`). Upstairs in the fortress is not safe. A search node
+  is a square plus the height one stands at; a ladder is a link between the cells at its foot
+  and those around its hatch, and the waypoint carrying `climb` is the first on the other
+  floor. One AI body per ladder, zombies slowly (`LADDER.ZOMBIE_SPEED`), and a hit of
+  `SHAKE_OFF` damage makes them let go. Zombies fall through hatches and off edges, people
+  drop `SURVIVOR.MAX_DROP` at most. Buildings take `levels`, `roofHatches` and `buried` (then
+  with a `baseVy` of their own); ladders name the `level` they start from.
+
+  `/pathdebug` has a course for each case (`FLOOR_SCENARIOS`, walker zombie or survivor, floor
+  selector), and `test/floors.test.js` runs the same ones headless. Easy to break again:
+  - *Pass the height.* `isSolid`, `bodyOpenAt`, `walkTo`, `findPath` and `laneClear` mean the
+    ground floor without a `y`. Somebody upstairs is then sent down.
+  - *A structure's base is `world.baseOf(s)`*, never `groundSupportY`: only what does not stand
+    on the ground has a `y`. Reach checks use `atHand`, or hands go through ceilings.
+  - *From outside a building zombies do not plan the floors* (`outside` in `chaseMove`), only
+    the way in. A whole wave planning the stairs from 40 m away cost five times the tick.
+  - *The estimate must lead by way of the ladders* (`floorPlan`). Plain distance floods the
+    floor right below the goal first.
+  - *Waiting in line at a ladder is not being stuck*, or everybody searches again every tick.
+
+- **Story mode** (`/story`) — pick a story, then play it alone. A story is a data file
+  (`shared/stories/`, ours is the original "Quiet Hours"): people, places, objects, chapters
+  with goals, conversations, endings. `StoryRunner.js` runs it and explains the words at its
+  top; a second story is a second file in `STORIES`, and `check()` in the tests finds every
+  goal, answer or flag that leads nowhere. Progress is in `data/stories/`, named after a hash
+  of the account token.
+
+  - *The world follows from the flags* (`dress`), so a checkpoint is a few lines of JSON. A
+    change to the world that is not derived from a flag is gone after the next death.
+  - *Effects of a conversation count when it ends*; walking away halfway leaves the goal open.
+  - *Never let a goal become impossible*: the caught one that gets shot is replaced, waves end
+    after `STRAGGLERS`, a subject that broke out is followed by another, one find is enough.
+  - The trials (`trials.js`) must stay solvable from their readings alone, the pitches differ
+    per save. Lure, repeller and snare live in `tools.js`, not in `ITEMS` or any loot table.
+  - `world.story` is the only hook: `steer` in `tickZombie`, `essential` / `held` in
+    `applyDamage`.
+
+  `node scripts/story-play.mjs --ending off|loud|stay [--verbose]` plays it without a model
+  (seconds), `--llm --out file.md` with the one set on /llm. `pilot.js` uses the handlers of a
+  real player and nothing else, so when it gets stuck, players do too: that is how three
+  pathfinding bugs were found. All three endings are played in `test/story.test.js`.
 
 - **Organized horde** (`/llmzombie`) — each wave, three LLM-backed zombie leaders get a
   *limited* recon brief on the fortress (per-side door state, how many barricades the

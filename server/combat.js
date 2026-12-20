@@ -1,6 +1,6 @@
 // Damage resolution shared by players, survivors and zombies.
 
-import { WEAPONS } from '../shared/constants.js';
+import { WEAPONS, LADDER } from '../shared/constants.js';
 
 export function dist2(ax, az, bx, bz) {
   const dx = ax - bx;
@@ -18,11 +18,12 @@ export function dist(ax, az, bx, bz) {
 const BODY_R = 0.35;
 
 // Is there room for a whole body (center + 4 cardinal edge points) at (x,z)?
-// `crawl` uses the low body profile (fits through crawl-height wall holes).
-export function bodyOpenAt(world, x, z, crawl = false) {
-  return !world.isSolid(x, z, crawl) &&
-    !world.isSolid(x + BODY_R, z, crawl) && !world.isSolid(x - BODY_R, z, crawl) &&
-    !world.isSolid(x, z + BODY_R, crawl) && !world.isSolid(x, z - BODY_R, crawl);
+// `crawl` uses the low body profile (fits through crawl-height wall holes), `y` is the
+// height of its feet: without one, the ground floor is meant.
+export function bodyOpenAt(world, x, z, crawl = false, y = undefined) {
+  return !world.isSolid(x, z, crawl, false, y) &&
+    !world.isSolid(x + BODY_R, z, crawl, false, y) && !world.isSolid(x - BODY_R, z, crawl, false, y) &&
+    !world.isSolid(x, z + BODY_R, crawl, false, y) && !world.isSolid(x, z - BODY_R, crawl, false, y);
 }
 
 // Move an entity toward (nx,nz) but slide along solid voxels: try the full move,
@@ -32,9 +33,9 @@ export function bodyOpenAt(world, x, z, crawl = false) {
 // A crawling entity (ent.crawl) collides with its low profile.
 export function tryMove(world, ent, nx, nz) {
   const crawl = !!ent.crawl;
-  const open = bodyOpenAt(world, ent.x, ent.z, crawl)
-    ? (x, z) => bodyOpenAt(world, x, z, crawl)
-    : (x, z) => !world.isSolid(x, z, crawl);
+  const open = bodyOpenAt(world, ent.x, ent.z, crawl, ent.y)
+    ? (x, z) => bodyOpenAt(world, x, z, crawl, ent.y)
+    : (x, z) => !world.isSolid(x, z, crawl, false, ent.y);
   if (open(nx, nz)) { ent.x = nx; ent.z = nz; return; }
   if (open(nx, ent.z)) { ent.x = nx; return; }
   if (open(ent.x, nz)) { ent.z = nz; return; }
@@ -65,9 +66,11 @@ export function weaponFor(itemId) {
 // and the scan skips anyone whose dead flag is already set).
 // `push` (see pushFrom) is how hard the hit shoves a body it kills.
 export function applyDamage(target, amount, push = null) {
-  if (target.god) return false; // cheat menu
+  if (target.god || target.held) return false; // cheat menu; caught in a story's snare
+  if (target.essential && target.hp <= amount) { target.hp = 1; target.knocked = true; return false; } // a story needs them: see StoryRunner.tick
   if (target.hp > 0 && target.hp <= amount) target.push = push;
   target.hp -= amount;
+  if (target.climb && target.kind === 'zombie' && amount >= LADDER.SHAKE_OFF) target.climb = null; // loses its grip
   if (target.hp <= 0) {
     target.hp = 0;
     return true;

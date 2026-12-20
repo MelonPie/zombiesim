@@ -114,7 +114,7 @@ export function grantDebugLoadout(world, h) {
 export function recruit(world, h, survivorId) {
   const s = world.humans.get(survivorId);
   if (!s || !s.wandering || s.faction) return false;
-  if (dist2(h.x, h.z, s.x, s.z) > PLAYER.INTERACT_RANGE * PLAYER.INTERACT_RANGE * 4) return false;
+  if (dist2(h.x, h.z, s.x, s.z) > PLAYER.INTERACT_RANGE * PLAYER.INTERACT_RANGE * 4 || !world.atHand(h, s.y ?? 0)) return false;
   s.wandering = false;
   s.faction = true;
   s.maxHp = PLAYER.MAX_HEALTH;

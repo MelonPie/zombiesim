@@ -13,6 +13,8 @@ import { showLoading, hideLoading, updateLoadingProgress } from './ui/loading.js
 import { preloadAssets } from './render/preload.js';
 import { HUD } from './ui/hud.js';
 import { HordeLLM } from './ui/hordellm.js';
+import { StoryUI } from './story/ui.js';
+import { chooseStory } from './story/select.js';
 import { LootWindow } from './ui/loot.js';
 import { OrderWheel } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
@@ -51,8 +53,14 @@ const map = new MapView(worldView, entityView); // M: the muddy paper map
 const hud = new HUD();
 const hordeLlm = new HordeLLM(); // organized horde plans + lobby chat (llmzombie.html only)
 const inventory = new Inventory(net);
+// story.html only: goals, conversations, trials and the things to use (S2C.STORY)
+const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, camera, {
+  grab: () => { map.close(); loot.close(); fps.setEnabled(false); }, release: () => releaseMouse(),
+  setDay: (phase) => setDayPhase(phase), me: () => entityView.getLocal()?.group.position, person: (id) => entityView.humans.get(id)?.group.position,
+}) : null;
 const buildMenu = new BuildMenu(net, inventory);
 const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
+placer.body = () => entityView.getLocal()?.group.position;
 const gate = new AttackGate();
 const loot = new LootWindow(net, { onClose: () => releaseMouse() });
 
@@ -76,7 +84,7 @@ function openWheel(id) {
 }
 // Back to looking around, unless another panel still needs the mouse.
 function releaseMouse() {
-  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !chat.typing && !chat.menuOpen) fps.setEnabled(true);
+  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !chat.typing && !chat.menuOpen && !story?.panel) fps.setEnabled(true);
 }
 function closeBag() {
   if (!inventory.crew) return;
@@ -208,7 +216,7 @@ net.on(S2C.WELCOME, (m) => {
   inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
   setDead(false); // a welcome always comes with a fresh, living body
-  hud.toast('You are alive. Survive.', '#2ecc71');
+  if (!story) hud.toast('You are alive. Survive.', '#2ecc71');
 });
 
 net.on(S2C.WATER, (m) => worldView.applyWaterChanges(m.changes));
@@ -216,6 +224,7 @@ net.on(S2C.WATER, (m) => worldView.applyWaterChanges(m.changes));
 // Organized horde: leader plans + lobby chat (only ever sent to horde clients)
 net.on(S2C.CHAT, (m) => chat.apply(m));
 net.on(S2C.HORDE, (m) => hordeLlm.apply(m));
+net.on(S2C.STORY, (m) => story?.apply(m));
 
 net.on(S2C.STATE, (m) => {
   entityView.applyState(m);
@@ -274,15 +283,15 @@ net.on(S2C.DEATH, () => {
   const horde = document.body.dataset.mode === 'horde';
   // In the main world RESPAWN follows in the same tick (you take over a
   // survivor), so the lock lifts again before the next frame is drawn.
-  setDead(true, horde ? 'YOU ARE DOWN\nback when this wave is cleared' : 'YOU DIED');
-  hud.toast(horde ? 'You are down — back when this wave is cleared' : 'You died!', '#e74c3c');
+  setDead(true, horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
+  if (!story) hud.toast(horde ? 'You are down — back when this wave is cleared' : 'You died!', '#e74c3c');
   sfx.zombieDie();
 });
 net.on(S2C.RESPAWN, (m) => {
   game.localId = m.id;
   entityView.setLocalId(m.id);
   setDead(false);
-  hud.toast('You took over a survivor.', '#3498db');
+  if (!story) hud.toast('You took over a survivor.', '#3498db');
 });
 
 net.on('open', () => { console.log('[net] connected'); hideLogin(); });
@@ -294,7 +303,7 @@ net.on(S2C.AUTH_ERROR, (m) => { if (net.onAuthError) net.onAuthError(m.reason); 
 showLoading();
 loadAssetConfig()
   .then(() => preloadAssets(updateLoadingProgress))
-  .finally(() => { hideLoading(); startLogin(net); }); // shows the username overlay, then connects
+  .finally(async () => { hideLoading(); if (story) await chooseStory(); startLogin(net); }); // shows the username overlay, then connects
 
 // ---- HUD from local player state ----
 function updateLocalHud(players) {
@@ -418,11 +427,12 @@ window.addEventListener('keydown', (e) => {
   // when typing in a text field (e.g. bug report), ignore the game bindings —
   // ui/bugreport.js handles Escape for its own modal
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
-  if (e.code === 'Enter' && !wheel.open) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
+  if (e.code === 'Enter' && !wheel.open && !story) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
   // downed: nothing but Escape (panels) does anything — the server has no body
   // of ours left to act on, so these would be silent no-ops
   if (game.dead && e.code !== 'Escape') return;
   if (wheel.key(e.code)) return;
+  if (story?.key(e.code)) return;
   switch (e.code) {
     case 'KeyI': toggleInventory(); break;
     case 'KeyM': toggleMap(); break;
@@ -430,7 +440,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyV': fps.toggleView(); break;
     case 'KeyE': if (loot.open) loot.takeAll(); else doInteract(); break;
     case 'KeyF': toggleFlashlight(); break;
-    case 'KeyG': doStation(); break;
+    case 'KeyG': if (!story) doStation(); break;
     case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
     case 'KeyC': fps.toggleCrouch(); break; // crouch: fits the gaps zombies gnaw
     case 'KeyR': if (!game.buildMode) net.reload(); break; // R rotates the ghost in build mode
@@ -444,14 +454,14 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-window.addEventListener('keyup', (e) => { if (e.code === 'KeyE') cancelSearch(); });
+window.addEventListener('keyup', (e) => { if (e.code === 'KeyE') { cancelSearch(); story?.letGo(); } });
 window.addEventListener('blur', () => cancelSearch());
 
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   // ignore clicks that land on a UI panel/button (let the DOM handle them)
-  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu')) return;
-  if (wheel.open) return;
+  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
+  if (wheel.open || story?.panel) return;
   if (game.dead) return; // no body: no shooting, no building, no torch
   if (game.buildMode) {
     if (buildMenu.selected) { placer.beginDrag(); return; } // armed -> place (drag to lay a line)
@@ -773,6 +783,7 @@ function bestInteraction() {
     if (worldView.lineBlocked(eye.x, eye.y, eye.z, x, y + 0.2, z)) return; // no reaching through walls
     out.push({ d, label, run });
   };
+  for (const o of story?.things() || []) consider(o.x, o.y + 0.9, o.z, o.label, o.run, 2.8);
   for (const cp of worldView.containerList) {
     const bv = worldView.buildings[cp.buildingId];
     const state = bv?.containers[cp.id]?.userData;
@@ -809,7 +820,7 @@ function bestInteraction() {
     const p = e.group.position, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz) || 1;
     if ((dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / d < 0.85) continue;
     const n = out.length;
-    consider(p.x, p.y + 1, p.z, `<b>E</b> Talk to ${e.data.name || 'survivor'}`, () => openWheel(id), R * 1.8);
+    consider(p.x, p.y + 1, p.z, `<b>E</b> Talk to ${e.data.name || 'survivor'}`, () => (story ? story.talkTo(id) : openWheel(id)), R * 1.8);
     if (out.length > n) out[n].d *= 0.35; // looked at: goes before things that are merely near
   }
   for (const [id, d] of Object.entries(worldView.doorData)) {
@@ -897,7 +908,7 @@ function updatePrompt() {
     if (gone || (done && searchMode === 'quick')) stopSearch();
     else { hud.setPrompt(`Searching ${c.type}…`); return; }
   }
-  if (loot.open || wheel.open) { hud.setPrompt(null); return; }
+  if (loot.open || wheel.open || story?.panel) { hud.setPrompt(null); return; }
   if (game.craftingOpen) { hud.setPrompt('<b>E</b> / <b>Esc</b> Close workbench'); return; }
   if (game.buildMode || inventory.open) { hud.setPrompt(null); return; }
   const me = entityView.getLocal();
@@ -909,7 +920,7 @@ function updatePrompt() {
     const ally = nearestHealable(me.group.position, fps.yaw, entityView, game.localId);
     if (ally) { hud.setPrompt(`<b>Left-click</b> Heal ${ally.data.name || 'ally'}`); return; }
   }
-  if (nearestStationable(me.group.position, entityView, game.localId) && buildingAtPoint(me.group.position)) {
+  if (!story && nearestStationable(me.group.position, entityView, game.localId) && buildingAtPoint(me.group.position)) {
     hud.setPrompt('<b>G</b> Station survivor here'); return;
   }
   hud.setPrompt(null);

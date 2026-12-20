@@ -9,9 +9,10 @@ const NONE = [];
 const key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
 
 export class StructMap extends Map {
-  set(id, s) { if (this._cells && this.get(id) !== s) this._cells = null; return super.set(id, s); }
-  delete(id) { this._cells = null; return super.delete(id); }
-  clear() { this._cells = null; super.clear(); }
+  // `version` changes with every structure that comes or goes (the ladder links of floors.js)
+  set(id, s) { if (this.get(id) !== s) this.version = (this.version || 0) + 1; if (this._cells && this.get(id) !== s) this._cells = null; return super.set(id, s); }
+  delete(id) { this._cells = null; this.version = (this.version || 0) + 1; return super.delete(id); }
+  clear() { this._cells = null; this.version = (this.version || 0) + 1; super.clear(); }
 
   _index() {
     this._cells = new Map();

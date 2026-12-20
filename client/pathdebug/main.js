@@ -13,7 +13,7 @@ import { Net, S2C, C2S } from '../net.js';
 import { loadAssetConfig } from '../render/assetConfig.js';
 import { bugReport } from '../ui/devbar.js';
 import { captureCanvas } from '../ui/bugreport.js';
-import { PATHDEBUG_SCENARIOS } from '@shared/worldgen.js';
+import { PATHDEBUG_SCENARIOS, FLOOR_SCENARIOS } from '@shared/worldgen.js';
 
 // ---- scenario from the URL ----
 const params = new URLSearchParams(location.search);
@@ -21,13 +21,58 @@ const scenario = PATHDEBUG_SCENARIOS.includes(params.get('scenario'))
   ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
 document.body.dataset.scenario = scenario;
 
-const nav = document.getElementById('scenarios');
-for (const s of PATHDEBUG_SCENARIOS) {
+const onFloors = FLOOR_SCENARIOS.includes(scenario);
+const who = onFloors && params.get('who') === 'survivor' ? 'survivor' : 'zombie';
+if (onFloors) document.body.dataset.who = who;
+
+function link(parent, href, text, active) {
   const a = document.createElement('a');
-  a.href = `?scenario=${s}`;
-  a.textContent = s;
-  if (s === scenario) a.classList.add('active');
-  nav.appendChild(a);
+  a.href = href;
+  a.textContent = text;
+  if (active) a.classList.add('active');
+  parent.appendChild(a);
+}
+for (const s of PATHDEBUG_SCENARIOS) {
+  const floors = FLOOR_SCENARIOS.includes(s);
+  link(document.getElementById(floors ? 'floor-scenarios' : 'scenarios'), `?scenario=${s}${floors && who === 'survivor' ? '&who=survivor' : ''}`, s, s === scenario);
+}
+document.getElementById('floor-tools').hidden = !onFloors;
+for (const w of ['zombie', 'survivor']) link(document.getElementById('walkers'), `?scenario=${scenario}&who=${w}`, w, w === who);
+
+// ---- floors: which one is open to look at ----
+// 'auto' goes along with the first walker. A floor is shown by leaving out everything of the
+// building above its rooms; what happens on the others stays visible, but faded.
+const STOREY = 3; // m of room over a floor
+let floors = null; // heights, from the bottom up (the last one of the bunker is the surface)
+let chosen = 'auto';
+let shown = null; // index into floors
+const floorAt = (y) => { let i = 0; floors.forEach((f, k) => { if (y > f - 0.8) i = k; }); return i; };
+const here = (y) => !floors || shown === null || floorAt(y) === shown;
+
+function showFloor(i) {
+  if (i === shown) return;
+  shown = i;
+  worldView.setCutaway(i === null ? null : floors[i] + STOREY);
+  for (const b of document.querySelectorAll('#floors button')) b.classList.toggle('now', b.dataset.floor === String(i));
+}
+
+function setupFloors(list) {
+  floors = list;
+  const box = document.getElementById('floors'), buried = scenario === 'bunker';
+  const add = (value, text) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.dataset.floor = value;
+    b.addEventListener('click', () => {
+      chosen = value;
+      for (const o of box.children) o.classList.toggle('active', o === b);
+      if (value !== 'auto') showFloor(+value);
+    });
+    b.classList.toggle('active', value === chosen);
+    box.appendChild(b);
+  };
+  add('auto', 'Follow');
+  list.forEach((_, i) => add(String(i), buried ? (i === list.length - 1 ? 'Surface' : `−${list.length - 1 - i}`) : String(i)));
 }
 
 // ---- scene ----
@@ -95,8 +140,8 @@ const pathLines = new Map(); // zombie id -> THREE.Line (planned path)
 const trailLines = new Map(); // zombie id -> { line, points }
 const chewDots = []; // pooled red chew-target markers
 let chewDotsUsed = 0;
-const pathMat = new THREE.LineBasicMaterial({ color: 0xf1c40f });
-const trailMat = new THREE.LineBasicMaterial({ color: 0x00e5ff });
+const pathMat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: !onFloors, transparent: onFloors });
+const trailMat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: !onFloors, transparent: onFloors });
 const chewMat = new THREE.MeshBasicMaterial({ color: 0xff4136 });
 const crawlMat = new THREE.MeshBasicMaterial({ color: 0xff9500 });
 const chewGeo = new THREE.SphereGeometry(0.22, 10, 10);
@@ -115,7 +160,19 @@ function chewDot(crawl = false) {
   return m;
 }
 
-const overlayY = (x, z) => worldView.groundY(x, z) + 0.3;
+const overlayY = (x, z, y) => (floors && y !== undefined ? y : worldView.groundY(x, z)) + 0.3;
+
+// Lines are seen through floors, bright where they run on the one on show.
+const rgb = (hex) => new THREE.Color(hex);
+const PATH = [rgb(0xf1c40f), rgb(0x5a4c12)], TRAIL = [rgb(0x00e5ff), rgb(0x0f4a52)], CLIMB = rgb(0xff4fd8);
+function drawLine(line, pts, [bright, faded]) {
+  line.frustumCulled = false;
+  if (onFloors) line.renderOrder = 10; // after the floors they are seen through
+  line.geometry.setFromPoints(pts);
+  const c = new Float32Array(pts.length * 3);
+  pts.forEach((p, i) => (p.climb ? CLIMB : here(p.y - 0.3) ? bright : faded).toArray(c, i * 3));
+  line.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3));
+}
 
 function clearRunOverlays() {
   for (const l of pathLines.values()) overlays.remove(l);
@@ -133,13 +190,14 @@ function updateHud(m) {
   el('s-run').textContent = `#${m.run.runs + 1} (${m.run.state})`;
   el('s-time').textContent = `${m.run.t.toFixed(1)} s`;
   el('s-bites').textContent = m.run.bites;
+  el('s-climbs').textContent = m.run.climbs;
   el('s-stuck').textContent = `${m.run.stuckSeconds} s`;
   el('s-search').textContent = m.run.searches;
   el('s-exp').textContent = m.run.expansions;
   const last = m.run.last;
   if (last) {
     lastrunEl.innerHTML = `Last run: <b>${last.outcome}</b> in <b>${(last.timeMs / 1000).toFixed(1)} s</b>` +
-      ` — ${last.bites} bites, ${last.stuckSeconds} s stuck,` +
+      ` — ${last.bites} bites, ${last.climbs} climbs, ${last.stuckSeconds} s stuck,` +
       ` ${last.searches} searches / ${last.expansions} expansions`;
   }
 }
@@ -153,8 +211,10 @@ function onTelemetry(m) {
     lastRuns = m.run.runs;
     clearRunOverlays();
   }
-  goalMarker.position.set(m.goal.x, worldView.groundY(m.goal.x, m.goal.z), m.goal.z);
-  spawnMarker.position.set(m.spawn.x, worldView.groundY(m.spawn.x, m.spawn.z), m.spawn.z);
+  if (m.floors && !floors) setupFloors(m.floors);
+  if (floors) showFloor(chosen === 'auto' ? floorAt(m.zombies[0]?.y ?? m.spawn.y) : +chosen);
+  goalMarker.position.set(m.goal.x, overlayY(m.goal.x, m.goal.z, m.goal.y) - 0.3, m.goal.z);
+  spawnMarker.position.set(m.spawn.x, overlayY(m.spawn.x, m.spawn.z, m.spawn.y) - 0.3, m.spawn.z);
   if (!framed && m.bounds) frameCourse(m.bounds);
 
   chewDotsUsed = 0;
@@ -162,11 +222,12 @@ function onTelemetry(m) {
   for (const z of m.zombies) {
     seen.add(z.id);
     // planned path
-    const pts = [new THREE.Vector3(z.x, overlayY(z.x, z.z), z.z)];
-    for (const [x, zz, chew, crawl] of z.path) {
-      pts.push(new THREE.Vector3(x, overlayY(x, zz), zz));
-      if (chew) chewDot().position.set(x, overlayY(x, zz) + 0.2, zz);
-      else if (crawl) chewDot(true).position.set(x, overlayY(x, zz) + 0.2, zz);
+    const pts = [new THREE.Vector3(z.x, overlayY(z.x, z.z, z.y), z.z)];
+    for (const [x, zz, chew, crawl, y, climb] of z.path) {
+      const at = overlayY(x, zz, y);
+      pts.push(Object.assign(new THREE.Vector3(x, at, zz), { climb }));
+      if (chew) chewDot().position.set(x, at + 0.2, zz);
+      else if (crawl) chewDot(true).position.set(x, at + 0.2, zz);
     }
     let line = pathLines.get(z.id);
     if (!line) {
@@ -174,7 +235,7 @@ function onTelemetry(m) {
       overlays.add(line);
       pathLines.set(z.id, line);
     }
-    line.geometry.setFromPoints(pts);
+    drawLine(line, pts, PATH);
     line.visible = pts.length > 1;
 
     // travelled trail
@@ -185,11 +246,12 @@ function onTelemetry(m) {
       trailLines.set(z.id, trail);
     }
     const lastPt = trail.points[trail.points.length - 1];
-    if (!lastPt || Math.hypot(lastPt.x - z.x, lastPt.z - z.z) > 0.1) {
-      trail.points.push(new THREE.Vector3(z.x, overlayY(z.x, z.z) - 0.1, z.z));
+    if (!lastPt || Math.hypot(lastPt.x - z.x, lastPt.z - z.z) > 0.1 || (floors && Math.abs(lastPt.y - z.y) > 0.5)) {
+      trail.points.push(new THREE.Vector3(z.x, overlayY(z.x, z.z, z.y) - 0.1, z.z));
       if (trail.points.length > 5000) trail.points.shift();
-      trail.line.geometry.setFromPoints(trail.points);
+      trail.floor = undefined;
     }
+    if (trail.floor !== shown || !lastPt) { trail.floor = shown; drawLine(trail.line, trail.points, TRAIL); }
   }
   for (const [id, line] of pathLines) if (!seen.has(id)) { overlays.remove(line); pathLines.delete(id); }
   for (const m2 of chewDots.slice(chewDotsUsed)) m2.position.set(0, -100, 0); // park unused dots
@@ -216,7 +278,7 @@ el('btn-dl').addEventListener('click', () => {
   );
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `pathdebug-${scenario}-${Date.now()}.json`;
+  a.download = `pathdebug-${scenario}-${who}-${Date.now()}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
 });
@@ -224,7 +286,7 @@ el('btn-dl').addEventListener('click', () => {
 // ---- network ----
 const net = new Net();
 const connEl = document.getElementById('conn');
-net.on('open', () => { connEl.textContent = `● ${scenario}`; connEl.style.color = '#2ecc71'; });
+net.on('open', () => { connEl.textContent = `● ${scenario}${onFloors ? ` · ${who}` : ''}`; connEl.style.color = '#2ecc71'; });
 net.on('close', () => { connEl.textContent = 'reconnecting…'; connEl.style.color = '#e74c3c'; });
 
 net.on(S2C.WELCOME, (m) => {

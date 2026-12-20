@@ -3,7 +3,7 @@
 
 import { WORLD, VOXEL, STRUCTURES, LADDER } from './constants.js';
 import { CONTAINER_TYPES } from './items.js';
-import { computeBuildingVox, vkey } from './voxel.js';
+import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
@@ -196,15 +196,20 @@ export function buildingLadderStructures(buildings) {
   const out = [];
   for (const b of list) {
     const ladders = b.ladders || (b.ladder ? [b.ladder] : []);
-    if (!ladders.length || !b.vox?.upper) continue;
-    // floor slab top is row 0; the storey floor's top is row upper.k
-    const rise = b.vox.upper.k * VOXEL;
+    const v = b.vox;
+    if (!ladders.length || (!v?.levels.length && !v?.roofHatches.length)) continue;
+    const rows = floorRows(b);
     ladders.forEach((l, i) => {
       const p = localToWorld(b, l.lx, l.lz);
+      // from floor `level` to the one above it; from the topmost, out through the roof
+      const at = l.level || 0, from = v.baseVy + rows[at];
+      const to = at + 1 < rows.length ? v.baseVy + rows[at + 1] : v.buried ? v.surfaceVy : v.baseVy + v.ny - 1;
+      const rise = (to - from) * VOXEL;
       out.push({
         id: i === 0 ? `${b.id}:ladder` : `${b.id}:ladder${i}`,
         type: 'ladder', x: p.x, z: p.z, rot: l.rot || 0,
         h: rise + LADDER.TOP_MARGIN, hp: STRUCTURES.ladder.health, buildingId: b.id,
+        ...(at || v.buried ? { y: (from + 1) * VOXEL } : {}), // the others stand on the ground
       });
     });
   }
@@ -250,7 +255,38 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
 // entities; the funnel uses a real voxel building so the doorway geometry
 // matches the horde fortress exactly.
 
-export const PATHDEBUG_SCENARIOS = ['maze', 'breakwall', 'door', 'funnel', 'crawl'];
+// Courses about getting from one floor to another; each can be walked by zombies or survivors.
+export const FLOOR_SCENARIOS = ['ladder', 'down', 'levels', 'twoways', 'bridge', 'queue', 'bunker'];
+export const PATHDEBUG_SCENARIOS = ['maze', 'breakwall', 'door', 'funnel', 'crawl', ...FLOOR_SCENARIOS];
+
+// The building of a floor course. Rooms are 3 m high on slabs of one voxel (7 rows a storey).
+// Hatches stand against the west (w) or east (e) wall and carry a ladder each.
+const STOREY_ROWS = 7;
+function floorCourse(scenario) {
+  const hatch = { w: { x0: -7.5, x1: -6.5, z0: -5.5, z1: -4 }, e: { x0: 6.5, x1: 7.5, z0: 4, z1: 5.5 } };
+  const ladder = { w: { lx: -7.25, lz: -4.75, rot: Math.PI / 2 }, e: { lx: 7.25, lz: 4.75, rot: -Math.PI / 2 } };
+  const build = (storeys, sides, extra = {}) => ({
+    floors: storeys, height: (storeys * STOREY_ROWS + 1) * VOXEL, doors: [{ axis: 'z', side: 1 }],
+    levels: sides.slice(0, storeys - 1).map((s, i) => ({ k: (i + 1) * STOREY_ROWS, hatches: [...s].map((c) => hatch[c]) })),
+    ladders: sides.flatMap((s, level) => [...s].map((c) => ({ ...ladder[c], level }))), ...extra,
+  });
+  const at = (x, z, floor) => ({ x, z, floor });
+  switch (scenario) {
+    case 'ladder': return { b: build(2, ['w']), spawn: at(5.25, 5.25, 0), goal: at(4.25, 4.25, 1) };
+    case 'down': return { b: build(2, ['w']), spawn: at(4.25, 4.25, 1), goal: at(5.25, 5.25, 0) };
+    case 'levels': return { b: build(4, ['w', 'e', 'w']), spawn: at(0.25, 4.25, 0), goal: at(5.25, 0.25, 3) };
+    // the near ladder stands in a cage of walls, the other one is at the far end
+    case 'twoways': return { b: build(2, ['we']), spawn: at(5.25, 1.25, 0), goal: at(3.25, 4.25, 1), cage: true };
+    // up in the west, over the room, down in the east into a part that is walled off below
+    case 'bridge': return { b: build(2, ['we']), spawn: at(-5.25, 5.25, 0), goal: at(5.25, 0.25, 0), split: true };
+    case 'queue': return { b: build(2, ['w']), spawn: at(3.25, 4.25, 0), goal: at(4.25, 4.25, 1), walkers: 6 };
+    case 'bunker': return {
+      b: build(2, ['w', 'e'], { buried: true, doors: [], roofHatches: [hatch.e] }),
+      spawn: at(-12.25, 0.25, 'surface'), goal: at(4.25, -4.25, 0),
+    };
+    default: return null;
+  }
+}
 
 const cellCenter = (v) => Math.floor(v / VOXEL) * VOXEL + VOXEL / 2;
 
@@ -486,7 +522,28 @@ export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PAT
   // every cell the courses touch
   const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
   const buildings = [];
-  const course = buildCourse(scenario);
+  const floors = floorCourse(scenario);
+  const course = floors ? { spawn: floors.spawn, goal: floors.goal, zombies: floors.walkers || 1, walls: [], doors: [] } : buildCourse(scenario);
+  if (floors) {
+    const b = {
+      id: 'pd-b0', cityId: 'pd', name: 'Stockwerke', street: 'Testgelände', pos: { x: 0, z: 0 }, size: { w: 16, d: 16 },
+      rot: 0, door: { lx: 0, lz: 8 }, safety: 'safe', containers: [], ...floors.b,
+    };
+    // a metre and a half of earth over the roof of the buried one
+    if (b.buried) b.baseVy = surfaceVyTerrain(0, 0, seed, terrain) - 3 - Math.round(b.height / VOXEL);
+    b.vox = computeBuildingVox(b, seed, terrain);
+    b.baseY = b.vox.baseVy * VOXEL;
+    buildings.push(b);
+    const rows = floorRows(b);
+    const height = (p) => ((p.floor === 'surface' ? b.vox.surfaceVy : b.vox.baseVy + rows[p.floor]) + 1) * VOXEL;
+    for (const p of [course.spawn, course.goal]) p.y = height(p);
+    course.floors = [...rows.map((k) => (b.vox.baseVy + k + 1) * VOXEL), ...(b.buried ? [(b.vox.surfaceVy + 1) * VOXEL] : [])];
+    if (floors.cage) { // the foot of the east ladder
+      for (let x = 4.75; x <= 7.25; x += 0.5) for (const z of [2.75, 6.75]) course.walls.push({ x, z });
+      for (let z = 3.25; z <= 6.25; z += 0.5) course.walls.push({ x: 4.75, z });
+    }
+    if (floors.split) for (let z = -7.25; z <= 7.25; z += 0.5) course.walls.push({ x: 0.25, z });
+  }
   if (scenario === 'funnel' || scenario === 'crawl') {
     const b = {
       id: 'pd-b0',
@@ -665,6 +722,9 @@ export function localToWorld(b, lx, lz) {
 }
 
 // Helper: is a world point inside a building footprint (axis-aligned in local space)?
+// Height of the floor a container stands on; `level` counts from the building's own floor.
+export const containerY = (b, c) => (b.vox.baseVy + floorRows(b)[c.level || 0] + 1) * VOXEL;
+
 export function pointInBuilding(b, x, z) {
   const cos = Math.cos(-b.rot);
   const sin = Math.sin(-b.rot);
@@ -673,4 +733,72 @@ export function pointInBuilding(b, x, z) {
   const lx = dx * cos - dz * sin;
   const lz = dx * sin + dz * cos;
   return Math.abs(lx) <= b.size.w / 2 && Math.abs(lz) <= b.size.d / 2;
+}
+
+// ---- Story mode (/story) ----
+// The world of "Quiet Hours": a buried silo with three levels, a village in the east, a
+// clinic in the west and wood in between, all within one path search of the hatch.
+export const SILO = { HALF: 12, ROWS: 7, LEVELS: 3 };
+
+export function generateStoryWorld(seed = 4107) {
+  const rng = makeRng(seed);
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const shell = (b) => { b.vox = computeBuildingVox(b, seed, terrain); b.baseY = b.vox.baseVy * VOXEL; return b; };
+  const rows = SILO.LEVELS * SILO.ROWS + 1;
+  const box = (type, lx, lz, level, i) => ({ id: `silo:c${i}`, type, lx, lz, level, searched: false });
+  const silo = shell({
+    id: 'silo', cityId: 'st', name: 'Silo', street: 'Museum', number: 0, pos: { x: 0, z: 0 }, size: { w: 24, d: 24 }, rot: 0,
+    floors: SILO.LEVELS, height: rows * VOXEL, buried: true, baseVy: surfaceVyTerrain(0, 0, seed, terrain) - 3 - rows,
+    doors: [], door: { lx: 0, lz: 12 }, safety: 'safe',
+    levels: [
+      { k: SILO.ROWS, hatches: [{ x0: -11.5, x1: -10.5, z0: -6.5, z1: -5 }] },
+      { k: SILO.ROWS * 2, hatches: [{ x0: 10.5, x1: 11.5, z0: 5, z1: 6.5 }] },
+    ],
+    roofHatches: [{ x0: -1, x1: 0.5, z0: -11.5, z1: -10.5 }],
+    ladders: [
+      { lx: -11.25, lz: -5.75, rot: Math.PI / 2, level: 0 }, { lx: 11.25, lz: 5.75, rot: -Math.PI / 2, level: 1 },
+      { lx: -0.25, lz: -11.25, rot: 0, level: 2 },
+    ],
+    containers: [box('locker', -10.8, 9, 0, 0), box('crate', -8, 10.8, 0, 1), box('fridge', 10.8, -9, 1, 2), box('cupboard', 8, -10.8, 1, 3), box('drawer', -10.8, 4, 1, 4), box('toolbox', -8, 10.6, 2, 5)],
+  });
+  const house = (id, name, x, z, w, d, door, types) => {
+    const b = {
+      id, cityId: 'st', name, street: 'Dorfstrasse', number: 0, pos: { x, z }, size: { w, d }, floors: 1, height: snap(3.5), rot: 0,
+      doors: [door], door: { lx: 0, lz: d / 2 }, safety: 'safe', containers: [],
+    };
+    // along the wall opposite the door
+    types.forEach((type, i) => {
+      const t = ((i + 0.5) / types.length - 0.5) * ((door.axis === 'x' ? d : w) - 3);
+      b.containers.push({ id: `${id}:c${i}`, type, searched: false, ...(door.axis === 'x' ? { lx: -door.side * (w / 2 - 1), lz: t } : { lx: t, lz: -door.side * (d / 2 - 1) }) });
+    });
+    return shell(b);
+  };
+  const W = { axis: 'x', side: -1 }, E = { axis: 'x', side: 1 };
+  const buildings = [
+    silo, house('garage', 'Garage', 44, -16, 11, 9, W, ['toolbox', 'crate']), house('bakery', 'Bakery', 44, 6, 11, 9, W, ['cupboard', 'fridge']),
+    house('pharmacy', 'Pharmacy', 55, -5, 10, 9, W, ['drawer', 'locker']), house('farm', 'Farmhouse', 32, 27, 12, 10, W, ['cupboard', 'drawer', 'crate']),
+    house('clinic', 'Hearing clinic', -45, 11, 13, 11, E, ['locker', 'drawer']),
+  ];
+  const trees = [], ways = [[0, -7, 44, -5], [0, -7, 30, 16], [0, -7, -43, 12], [0, -2, -6, 52], [0, -7, -50, -18], [0, -7, 4, -48]];
+  const toWay = (x, z) => Math.min(...ways.map(([ax, az, bx, bz]) => {
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+    return Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t);
+  }));
+  for (let tries = 0; trees.length < 110 && tries < 5000; tries++) {
+    const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 48, x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if (toWay(x, z) < 5 || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 2.8)) continue;
+    if (buildings.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 3 && Math.abs(z - b.pos.z) < b.size.d / 2 + 3)) continue;
+    trees.push({ id: `t${trees.length}`, x: +x.toFixed(2), z: +z.toFixed(2), scale: +range(rng, 0.7, 1.2).toFixed(2) });
+  }
+  return {
+    seed, mode: 'story', terrain, trees,
+    cities: [{ id: 'st', name: 'Eifel', center: { x: 0, z: 0 }, buildings }],
+    buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
+  };
+}
+
+// Where a place of a story is, height included.
+export function placeXYZ(layout, { x, z, floor }) {
+  const v = layout.buildings.silo.vox;
+  return { x, z, y: ((floor === 'surface' ? v.surfaceVy : v.baseVy + floorRows(layout.buildings.silo)[floor]) + 1) * VOXEL };
 }

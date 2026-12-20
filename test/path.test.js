@@ -458,7 +458,8 @@ test('climbing works from beside the ladder, not just square in front (report ys
   assert.ok(p.z > lad.z, 'walked past the ladder instead of sticking to it');
 });
 
-test('zombies cannot use the ladder: the upper storey is out of their reach', () => {
+test('no bite reaches through a storey floor, and no ladder means no way up', () => {
+  // With a ladder they do come up: test/floors.test.js.
   const w = hordeWorld();
   const f = w.layout.cities[0].buildings[0];
   const lad = [...w.structures.values()].find((s) => s.type === 'ladder');
@@ -466,6 +467,7 @@ test('zombies cannot use the ladder: the upper storey is out of their reach', ()
   const target = makeHuman(w, { x: lad.x + 1.5, z: lad.z, faction: true });
   target.controller = 'c1';
   target.y = storeyTop;
+  for (const l of [...w.structures.values()]) if (l.type === 'ladder') w.structures.delete(l.id);
   const z = spawnZombie(w, null, lad.x + 1.5, lad.z + 1);
   w.groundEntity(z);
   const hp0 = target.hp;

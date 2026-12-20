@@ -17,7 +17,7 @@ const itemsOf = (w, c) => w.containerItems.get(c.id) || [];
 
 function inReach(w, h, b, c) {
   const p = w._containerWorld(b, c);
-  return (h.x - p.x) ** 2 + (h.z - p.z) ** 2 <= PLAYER.INTERACT_RANGE ** 2 * 1.5;
+  return (h.x - p.x) ** 2 + (h.z - p.z) ** 2 <= PLAYER.INTERACT_RANGE ** 2 * 1.5 && w.atHand(h, p.y);
 }
 
 // Doors stand open while someone looks inside, and for good once it is empty. With

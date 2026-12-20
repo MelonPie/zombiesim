@@ -30,6 +30,7 @@ const TABS = [
 const GAMES = [
   { href: '', label: '▶ Game' },
   { href: 'llmzombie.html', label: '▶ Horde' },
+  { href: 'story.html', label: '▶ Story' },
 ];
 
 const style = document.createElement('style');

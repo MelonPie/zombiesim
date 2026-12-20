@@ -2,47 +2,61 @@
 // is not, opening doors on the way and shutting them again behind.
 
 import { dist2, moveToward, bodyOpenAt } from './combat.js';
-import { findHumanPath, waypointAim } from './path.js';
+import { findHumanPath, waypointAim, climbNext } from './path.js';
+import { STOREY, ladderLinks, floorsApart, standAt } from './floors.js';
 
 const CHECK_EVERY = 0.5; // s between looks at whether the straight way is clear
 const LANE_MAX = 40; // m; further than this a path is planned regardless
 const DOOR_REACH = 1.3; // m at which a door in the way gets opened
 
-// Could a body walk straight from h to (tx,tz)?
-export function laneClear(world, h, tx, tz) {
+// Could a body walk straight from h to (tx,tz), and end up at height ty there?
+export function laneClear(world, h, tx, tz, ty = undefined) {
   const dx = tx - h.x, dz = tz - h.z, d = Math.hypot(dx, dz);
   if (d > LANE_MAX) return false;
   const n = Math.ceil(d / 0.4);
-  for (let i = 1; i < n; i++) if (!bodyOpenAt(world, h.x + (dx * i) / n, h.z + (dz * i) / n)) return false;
+  if (!ladderLinks(world).length) { // one floor: only the walls matter
+    for (let i = 1; i < n; i++) if (!bodyOpenAt(world, h.x + (dx * i) / n, h.z + (dz * i) / n)) return false;
+    return true;
+  }
+  if (floorsApart(world, h, { x: tx, y: ty, z: tz })) return false;
+  let y = h.y ?? 0;
+  for (let i = 1; i <= n; i++) {
+    const x = h.x + (dx * i) / n, z = h.z + (dz * i) / n, at = standAt(world, x, z, y);
+    if (at === null || y - at > 1.2) return false; // into the earth, or over an edge
+    y = at;
+    if (i < n && !bodyOpenAt(world, x, z, false, y)) return false;
+  }
   return true;
 }
 
-// One step towards (tx,tz). True once within `stop` metres. h.nav.blocked is set
+// One step towards (tx,tz), at height ty (none: on the ground). True once within `stop` metres. h.nav.blocked is set
 // while the goal is known to be out of reach.
-export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3) {
+export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3, ty = undefined) {
+  if (h.climb) return false; // busy on a ladder (floors.js)
   const gate = world.sim?.gateOnTheWay(h, tx, tz); // the settlers of /longsim live behind walls
   if (gate) { step(world, h, gate.x, gate.z, speed, dt, 0.5); return false; }
-  return step(world, h, tx, tz, speed, dt, stop);
+  return step(world, h, tx, tz, speed, dt, stop, ty);
 }
 
-function step(world, h, tx, tz, speed, dt, stop) {
+function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   const nav = h.nav || (h.nav = { check: 0, stuck: 0 });
   shutDoor(world, h, nav);
-  if (dist2(h.x, h.z, tx, tz) <= stop * stop) { nav.path = null; nav.stuck = 0; nav.blocked = false; return true; }
+  const apart = ladderLinks(world).length > 0 && floorsApart(world, h, { x: tx, y: ty, z: tz });
+  if (!apart && dist2(h.x, h.z, tx, tz) <= stop * stop) { nav.path = null; nav.stuck = 0; nav.blocked = false; return true; }
 
-  const moved = !nav.goal || dist2(nav.goal.x, nav.goal.z, tx, tz) > 1.5 * 1.5;
-  if (moved) { nav.goal = { x: tx, z: tz }; nav.check = Math.min(nav.check, 0.1); nav.blocked = false; }
+  const moved = !nav.goal || dist2(nav.goal.x, nav.goal.z, tx, tz) > 1.5 * 1.5 || Math.abs((nav.goal.y ?? 0) - (ty ?? 0)) > STOREY;
+  if (moved) { nav.goal = { x: tx, y: ty, z: tz }; nav.check = Math.min(nav.check, 0.1); nav.blocked = false; }
   nav.cooldown = Math.max(0, (nav.cooldown || 0) - dt);
   nav.check -= dt;
   if (nav.check <= 0) {
     nav.check = CHECK_EVERY + Math.random() * 0.2;
-    if (laneClear(world, h, tx, tz)) { nav.path = null; nav.blocked = false; }
+    if (laneClear(world, h, tx, tz, ty)) { nav.path = null; nav.blocked = false; }
     else if (!nav.cooldown && world.humanPathBudget > 0
-      && (!nav.path?.length || nav.stuck > 0.6 || dist2(nav.pathGoal.x, nav.pathGoal.z, tx, tz) > 4)) {
+      && (!nav.path?.length || nav.stuck > 0.6 || dist2(nav.pathGoal.x, nav.pathGoal.z, tx, tz) > 4 || Math.abs((nav.pathGoal.y ?? 0) - (ty ?? 0)) > STOREY)) {
       world.humanPathBudget--;
-      const r = findHumanPath(world, h, tx, tz);
+      const r = findHumanPath(world, h, tx, tz, ty);
       nav.path = r.path;
-      nav.pathGoal = { x: tx, z: tz };
+      nav.pathGoal = { x: tx, y: ty, z: tz };
       nav.blocked = !r.done;
       nav.cooldown = r.done ? 0.4 : 2; // an unreachable goal floods the search: don't repeat it
       nav.stuck = 0;
@@ -50,13 +64,18 @@ function step(world, h, tx, tz, speed, dt, stop) {
   }
 
   const path = nav.path;
-  while (path?.length) {
+  const ladder = path?.length ? climbNext(world, h, path) : null;
+  if (ladder === 'on' || ladder === 'wait') { nav.stuck = 0; return false; }
+  if (ladder === 'gone') { nav.path = null; nav.check = 0; return false; }
+  while (path?.length && ladder !== 'far') {
     const wp = waypointAim(world, path[0]);
+    if (Math.abs((h.y ?? 0) - wp.y) > STOREY) break; // still to drop down to
     if (dist2(h.x, h.z, wp.ax, wp.az) < 0.35 * 0.35
-      || (path.length > 1 && dist2(h.x, h.z, path[1].x, path[1].z) < dist2(wp.x, wp.z, path[1].x, path[1].z))) path.shift();
+      || (path.length > 1 && !path[1].climb && dist2(h.x, h.z, path[1].x, path[1].z) < dist2(wp.x, wp.z, path[1].x, path[1].z))) path.shift();
     else break;
   }
-  const aim = path?.length ? { x: path[0].ax, z: path[0].az } : { x: tx, z: tz };
+  const aim = ladder === 'far' ? world.structures.get(path[0].climb) : path?.length ? { x: path[0].ax, z: path[0].az } : { x: tx, z: tz };
+  if (apart && !path?.length) return false; // below or above it, and no way known (yet)
   openDoor(world, h, nav, aim);
 
   const px = h.x, pz = h.z;
@@ -70,7 +89,7 @@ function step(world, h, tx, tz, speed, dt, stop) {
   return false;
 }
 
-export function stopWalking(h) { if (h.nav) { h.nav.path = null; h.nav.goal = null; } }
+export function stopWalking(h) { h.waitsFor = null; if (h.nav) { h.nav.path = null; h.nav.goal = null; } }
 
 // Doors of buildings and placed gates, as one kind of thing.
 const openings = (world) => [...world.doors.values(), ...world.structures.gates];
