@@ -4,7 +4,7 @@
 // minds.js, the work in jobs.js, what needs doing in autopilot.js.
 
 import {
-  SIM, FOOD, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
+  SIM, FOOD, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
 } from '../../shared/longsimDefs.js';
 import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE } from '../../shared/constants.js';
 import { ITEMS, getItem } from '../../shared/items.js';
@@ -21,6 +21,7 @@ import { Plans, sideAt, sideVec } from './plans.js';
 import { makeJob, runJob } from './jobs.js';
 import { pickJob, choices, propose, URGENT } from './autopilot.js';
 import { enlist, sameIdea, FX } from './ideas.js';
+import { recordOf } from '../../shared/inventions.js';
 
 const LOG_KEEP = 500;
 const GUNS = ['pistol', 'rifle', 'crossbow'];
@@ -206,7 +207,7 @@ export class LongSim {
   tooDark(a, b) {
     if (!isNight(this.t)) return false;
     const d = dist(a.x, a.z, b.x, b.z);
-    if (d < SIM.DARK_SIGHT) return false;
+    if (d < SIM.DARK_SIGHT + (a.worn ? this.worn(a, 'lamp') : 0)) return false;
     return !this.lights().some((l) => dist(l.x, l.z, b.x, b.z) < l.r);
   }
   lights() {
@@ -246,14 +247,16 @@ export class LongSim {
   }
   labelOf(s) { return (s.idea ? this.idea(s.idea)?.name || s.name : BUILD[s.type]?.name || s.type).toLowerCase(); }
 
+  // Water in jars in the stores, for when the barrels are dry.
+  jarRoom() { return this.ideaItems('jar').reduce((n, id) => n + this.stock.count(id) * Math.round(this.idea(id).num), 0); }
+
   place(site, h) {
     const r = this.buildRecipe(site.type), base = { id: site.id || undefined, rot: site.rot || 0 };
     if (!base.id) delete base.id;
     let s;
     if (r.effect) {
-      const low = r.on === 'front';
-      s = this.add('idea', site.x, site.z, { ...base, idea: r.id, name: r.name, look: r.look, effect: r.effect, num: r.num, hp: r.effect === 'barrier' || r.effect === 'decoy' ? r.num : 100,
-        ...(r.effect === 'trap' ? { hurts: r.num, walk: true } : {}), ...(low ? { high: 1 } : {}), ...(r.effect === 'storage' ? { items: {}, room: r.num, label: this.stock.nextLabel() } : {}) });
+      s = this.add('idea', site.x, site.z, { ...base, ...recordOf(r),
+        ...(r.effect === 'storage' ? { items: {}, room: r.num, label: this.stock.nextLabel() } : {}) });
       const e = this.book?.find(r.slug) || this.book?.list.find((x) => x.def?.slug === r.slug);
       if (e) { e.made = (e.made || 0) + 1; this.book.onChange(); }
     } else {
@@ -364,7 +367,7 @@ export class LongSim {
       if (has(a) < Math.min(26, fair)) { const n = Math.min(st.count(a), fair - has(a)); if (n >= 4) want.push([a, n]); }
     }
     if (has('bandage') < 1 && st.count('bandage') > 1) want.push(['bandage', 1]);
-    for (const d of this.ideas.values()) if (['carry', 'tool', 'armor'].includes(d.effect) && !h.worn[d.id] && st.count(d.id) > 0) want.push([d.id, 1]);
+    for (const d of this.ideas.values()) if (FX[d.effect].wear && !h.worn[d.id] && st.count(d.id) > 0) want.push([d.id, 1]);
     return want;
   }
 
@@ -727,6 +730,9 @@ export class LongSim {
       const top = 100 - (h.rest < 8 ? 40 : h.rest < 25 ? 20 : 0) - (h.hunger < 20 ? 20 : 0) - (h.thirst < 20 ? 15 : 0);
       if (h.maxHp !== top) { h.maxHp = top; h.hp = Math.min(h.hp, top); }
       h.shaky = (h.rest < 8 ? 2.8 : h.rest < 25 ? 1.9 : h.hunger < 20 || h.thirst < 20 ? 1.4 : 1) * (1 - Math.min(20, h.drill || 0) * 0.02);
+      h.shaky *= 1 - this.worn(h, 'sight') / 100;
+      h.edge = 1 + this.worn(h, 'edge') / 100;
+      if (h.flask > 0 && h.thirst < 50 && !h.asleep) { h.flask--; h.thirst = Math.min(100, h.thirst + DRINK); this.tally('sips'); } // on the way
       if (h.bleeding) { h.hp -= SIM.BLEED * dt; h.lastDamage = w.time; }
       else if (h.hunger <= 0 || h.thirst <= 0) h.hp -= SIM.STARVE * dt;
       else if (h.hunger > 30 && h.thirst > 25 && w.time - h.lastDamage > 8 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + (SIM.HEAL * (h.asleep ? 2.2 : 1) + heal) * dt);
@@ -744,6 +750,7 @@ export class LongSim {
 
   _things(dt) {
     const w = this.world;
+    if (this.jarWater) this.jarWater = Math.min(this.jarWater, this.jarRoom()); // broken jars hold nothing
     for (const s of [...w.structures.values()]) {
       if (s.hurts) {
         for (const z of w.zombies.values()) {
@@ -845,10 +852,10 @@ export class LongSim {
 
   snapshot() {
     const w = this.world;
-    const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, thirst: h.thirst, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0 });
+    const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, thirst: h.thirst, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0, flask: h.flask || 0, model: h.model || null });
     return {
       v: 1, id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
-      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, grim: 1, grimFrom: this.grimFrom || 0,
+      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
       zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
@@ -860,7 +867,7 @@ export class LongSim {
 
   _restore(s) {
     const w = this.world;
-    Object.assign(this, { id: s.id, t: s.t, wave: s.wave, waves: s.waves, state: s.state, next: s.next, fight: s.fight, over: s.over, focus: s.focus || [], goal: s.goal || '', plan: s.plan || '', lost: new Set(s.lost), tallies: s.tallies, history: s.history, ids: s.ids, dead: s.dead, names: s.names, lastNewcomer: s.lastNewcomer, grimFrom: s.grim ? s.grimFrom : s.wave > SIM.RUNNERS ? s.wave : 0, ringDone: s.ringDone, _dusk: s.dusk, _morning: s.morning, rows: s.rows, seq: s.seq });
+    Object.assign(this, { jarWater: s.jarWater || 0, turned: s.turned || [], id: s.id, t: s.t, wave: s.wave, waves: s.waves, state: s.state, next: s.next, fight: s.fight, over: s.over, focus: s.focus || [], goal: s.goal || '', plan: s.plan || '', lost: new Set(s.lost), tallies: s.tallies, history: s.history, ids: s.ids, dead: s.dead, names: s.names, lastNewcomer: s.lastNewcomer, grimFrom: s.grim ? s.grimFrom : s.wave > SIM.RUNNERS ? s.wave : 0, ringDone: s.ringDone, _dusk: s.dusk, _morning: s.morning, rows: s.rows, seq: s.seq });
     w.time = s.time;
     for (const x of s.structures) w.structures.set(x.id, x);
     for (const k of s.destroyed) w.destroyed.add(k);

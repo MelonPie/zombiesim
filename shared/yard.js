@@ -14,14 +14,18 @@ export const BARREL = {
 export const CART_BONUS = 0.25; // a hand cart brings home this much more material
 const MOST = { grow: 75, heal: 0.5, cheaper: 30, cook: 50, alarm: 30 };
 
+// What one thing contributes: its kind's number, or its own if it is an invention that was
+// applied to every mode (shared/inventions.js).
+export const valueOf = (s, effect) => STRUCTURES[s.type]?.[effect] || s.fx?.[effect] || 0;
+
 // The sum of one effect over everything within reach. Two of the same do not add up.
 export function help(structures, x, z, effect, range = HELP_RANGE) {
   const seen = new Set();
   let sum = 0;
   for (const s of structures) {
-    const v = STRUCTURES[s.type]?.[effect];
-    if (!v || seen.has(s.type) || Math.abs(s.x - x) > range || Math.abs(s.z - z) > range || Math.hypot(s.x - x, s.z - z) > range) continue;
-    seen.add(s.type);
+    const v = valueOf(s, effect), kind = s.idea || s.name || s.type;
+    if (!v || seen.has(kind) || Math.abs(s.x - x) > range || Math.abs(s.z - z) > range || Math.hypot(s.x - x, s.z - z) > range) continue;
+    seen.add(kind);
     sum += v;
   }
   return Math.min(sum, MOST[effect] ?? Infinity);

@@ -256,12 +256,22 @@ const MAKE = {
   drink(sim, h) {
     const spoken = (b) => sim.crew().reduce((n, o) => n + (o !== h && o.job?.barrel === b.id ? 2 : 0), 0);
     const b = sim.barrels().filter((x) => x.water >= (1 + spoken(x)) * BARREL.CUP).sort((p, q) => dist(p.x, p.z, h.x, h.z) - dist(q.x, q.z, h.x, h.z))[0];
+    const jar = !b && sim.jarWater >= 1 && sim.stock.nearestWith(sim.ideaItems('jar'), h.x, h.z);
+    if (jar) return { label: 'drinking from the stored water', steps: [{ go: [jar.x, jar.z], stop: 1.35 }, { work: 2 }, { do: 'jar' }] };
     if (!b && h.thirst < 45 && sim.stock.count('strawberry') + (h.cargo.strawberry || 0) >= 4) { // juicy, better than nothing
       const n = Math.min(8, sim.stock.count('strawberry') + (h.cargo.strawberry || 0));
       return { needs: { strawberry: n }, label: 'eating strawberries against the thirst', steps: [{ fetch: { strawberry: n } }, { work: 3 }, { do: 'eat', id: 'strawberry', n }] };
     }
     if (!b) return no(sim.barrels().length ? 'the rain barrels are empty' : 'there is no rain barrel');
     return { barrel: b.id, label: 'drinking', steps: [{ go: standBy(sim, b) || [b.x, b.z], stop: 0.9 }, { work: 2 }, { do: 'drink', id: b.id }] };
+  },
+
+  // A full barrel catches nothing more: what is in it goes into jars, for dry days.
+  filljars(sim, h) {
+    const room = sim.jarRoom() - (sim.jarWater || 0), b = sim.barrels().filter((x) => x.water >= BARREL.MAX * 0.8).sort((p, q) => q.water - p.water)[0];
+    if (room < 1) return no(sim.jarRoom() ? 'every jar is full' : 'there are no jars');
+    if (!b) return no('no barrel is full enough');
+    return { claims: [`fill:${b.id}`], label: 'filling jars with water', steps: [{ go: standBy(sim, b) || [b.x, b.z], stop: 0.9 }, { work: 5 }, { do: 'filljars', id: b.id }] };
   },
 
   // Sits down with a stool, a chair, whatever they thought of against tired legs.
@@ -316,7 +326,7 @@ const MAKE = {
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
-const ALIAS = { farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
+const ALIAS = { water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
 export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); return MAKE[s] ? s : ALIAS[s] || null; };
 
 // -> { job } or { no: reason }
@@ -424,7 +434,20 @@ const DO = {
     const most = (b?.water || 0) / BARREL.CUP >= sim.crew().length ? 3 : 1;
     while (b?.water >= BARREL.CUP && h.thirst < 100 - DRINK / 3 && cups < most) { b.water -= BARREL.CUP; h.thirst = Math.min(100, h.thirst + DRINK); cups++; }
     if (!cups) return 'the barrel is empty';
+    const take = Math.round(sim.worn(h, 'canteen')); // and some to go
+    while (take && (h.flask || 0) < take && b.water / BARREL.CUP >= sim.crew().length * 0.6) { b.water -= BARREL.CUP; h.flask = (h.flask || 0) + 1; }
     sim.world.dirty = true; sim.tally('drunk', cups);
+    return true;
+  },
+  jar(sim, h) {
+    let n = 0;
+    while (sim.jarWater >= 1 && h.thirst < 100 - DRINK / 3 && n < 2) { sim.jarWater--; h.thirst = Math.min(100, h.thirst + DRINK); n++; }
+    if (n) sim.tally('jarred', n);
+    return n ? true : 'the jars are empty';
+  },
+  filljars(sim, h, { id }) {
+    const b = sim.world.structures.get(id), n = Math.min(4, sim.jarRoom() - (sim.jarWater || 0), Math.floor((b?.water || 0) / BARREL.CUP) - 3);
+    if (n >= 1) { b.water -= n * BARREL.CUP; sim.jarWater = (sim.jarWater || 0) + n; sim.world.dirty = true; sim.log('farm', `${h.name} filled jars with ${n} cups of water`, h); }
     return true;
   },
   refresh(sim, h, { id }) { h.rest = Math.min(100, h.rest + (sim.idea(id)?.num || 10)); h.restedAt = sim.t; return true; }, // it goes back into the chest
@@ -474,7 +497,7 @@ export function runJob(sim, h, dt) {
 
   const walk = (x, z, stop) => {
     h.order.x = x; h.order.z = z;
-    const there = walkTo(sim.world, h, x, z, j.out ? 3.5 : 3, dt, stop);
+    const there = walkTo(sim.world, h, x, z, (j.out ? 3.5 : 3) * (1 + sim.worn(h, 'boots') / 100), dt, stop);
     if (there) { stopWalking(h); j.stuck = 0; return true; }
     // a tree or a chest is solid itself, so the way there always counts as blocked, and a
     // detour leads away first: what matters is whether they still get anywhere

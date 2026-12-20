@@ -3,6 +3,7 @@ import { makeStructure } from '../render/assets.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
 import { VOXEL } from '@shared/constants.js';
 import { floorFor } from '@shared/voxel.js';
+import { gameFx } from '@shared/inventions.js';
 
 // Build-mode placement: shows a ghost of the selected structure under the cursor,
 // tints it by validity (must sit on a safe building footprint), and places on click.
@@ -47,7 +48,7 @@ export class BuildPlacer {
     }
     if (this.ghostFor !== this.menu.selected) {
       this._clearGhost();
-      this.ghost = makeStructure(recipe.structure);
+      this.ghost = makeStructure(recipe.structure, recipe.def ? { look: recipe.def.look, name: recipe.def.name, fx: gameFx(recipe.def) } : null);
       this.ghost.traverse((o) => {
         if (o.material) {
           o.material = o.material.clone();

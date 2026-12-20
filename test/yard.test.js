@@ -99,3 +99,45 @@ test('cabinet and laundry line heal, slowly', () => {
 });
 
 test('a hand cart is crafted like everything else', () => assert.ok(getItem(CRAFT_RECIPES.handcart.output.item)));
+
+const { install, uninstall, installedDefs } = await import('../shared/inventions.js');
+const { shapeIdea } = await import('../server/longsim/ideas.js');
+const { FX } = await import('../shared/inventions.js');
+const cost = { wood: 3 };
+test('every kind of invention can be made in the normal game and does something', () => {
+  const defs = Object.keys(FX).map((effect) => shapeIdea({ name: `Test ${effect}`, effect, amount: 1e9, cost }));
+  install(defs);
+  const w = make(), h = player(w);
+  assert.equal(installedDefs().length, defs.length);
+  defs.filter((d) => d.kind === 'structure').forEach((d, i) => {
+    const s = build(w, h, d.id, 24 + (i % 4) * 3, 20 + Math.floor(i / 4) * 3);
+    assert.ok(s?.name === d.name, d.effect);
+    if (!['trap', 'barrier'].includes(d.effect)) assert.ok(Object.keys(s.fx).length, d.effect);
+  });
+  go(w, 2);
+  build(w, h, 'toolshed', 20, 22);
+  for (const d of defs.filter((x) => x.kind === 'item')) {
+    for (const [m, n] of Object.entries(CRAFT_RECIPES[d.id].cost)) w.globalInventory[m] = (w.globalInventory[m] || 0) + n;
+    h.belt.fill(null);
+    w.handleCraft(h, { recipeId: d.id });
+    const at = h.belt.findIndex((b) => b?.id === d.id), def = getItem(d.id);
+    assert.ok(at >= 0, d.effect);
+    if (def.category === 'consumable') { h.equipped = at; h.hp = 50; h.attackCd = 0; h.cups = { [d.id]: 1 }; w.handleConsume(h); assert.ok(h.hp > 50, `${d.effect} heals`); }
+  }
+  JSON.stringify(w.netWorld());
+  for (const d of defs) uninstall(d.id);
+  assert.ok(!Object.keys(BUILD_RECIPES).some((k) => k.startsWith('idea_')));
+});
+
+test('a jar is filled at the barrel, drunk elsewhere, and stays', () => {
+  const d = shapeIdea({ name: 'Glass Jar', effect: 'jar', amount: 2, cost }); install([d]);
+  const w = make(), h = player(w), b = build(w, h, 'rainbarrel', 21, 20);
+  addToBelt(h, d.id, 1, getItem(d.id)); h.equipped = 0; b.water = 50;
+  w.handleUse(h, { structureId: b.id });
+  assert.equal(h.cups[d.id], 2); assert.ok(b.water <= 30.1);
+  h.x = 40; h.hp = 50; h.attackCd = 0; w.handleConsume(h); h.attackCd = 0; w.handleConsume(h); h.attackCd = 0;
+  assert.equal(h.hp, 70);
+  w.handleConsume(h);
+  assert.equal(h.hp, 70); assert.ok(h.belt[0]?.id === d.id && w.events.some((e) => e.kind === 'flaskEmpty'));
+  uninstall(d.id);
+});

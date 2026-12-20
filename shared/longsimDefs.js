@@ -48,7 +48,7 @@ export const PER_BARREL = (BARREL.FILL * SIM.DAY) / BARREL.CUP / ((SIM.THIRST * 
 export const FOOD = { food: 35, strawberry: 14 }; // hunger points
 
 // Units of room one of each takes up in a chest or on a back.
-export const SIZE = { bullet: 0.1, arrow: 0.1, nails: 0.15, cloth: 0.5, seed: 0.1, bandage: 0.3, strawberry: 0.3, wood: 0.7 };
+export const SIZE = { bullet: 0.1, arrow: 0.1, nails: 0.15, cloth: 0.5, glass: 0.5, seed: 0.1, bandage: 0.3, strawberry: 0.3, wood: 0.7 };
 export const sizeOf = (id) => SIZE[id] ?? 1;
 export const CHEST_ROOM = 70;
 
@@ -57,12 +57,13 @@ export const GROUPS = {
   medicine: ['bandage', 'medkit'],
   arms: ['bullet', 'arrow', 'pistol', 'rifle', 'crossbow', 'bat', 'knife', 'knuckles'],
   building: ['wood', 'nails', 'metal', 'sapling'],
-  parts: ['cloth', 'plastic', 'electronics', 'torch'],
+  parts: ['cloth', 'plastic', 'glass', 'electronics', 'torch'],
 };
 export const groupOf = (id) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(id)) || 'parts';
 
 // What only exists here. The definitions join the item list so that they have a name.
 const NEW_ITEMS = {
+  glass: { name: 'Glass', category: 'material', stack: 99, color: 0xbfe3ea },
   bandage: { name: 'Bandage', category: 'consumable', stack: 10, color: 0xf2ece0 },
   seed: { name: 'Strawberry seeds', category: 'material', stack: 20, color: 0x9ccc65 },
   sapling: { name: 'Sapling', category: 'material', stack: 10, color: 0x558b2f },
@@ -95,8 +96,8 @@ export const BUILD = {
 
 // [item, min, max, weight]
 export const LOOT = {
-  cupboard: [['food', 2, 4, 4], ['cloth', 2, 4, 3], ['plastic', 1, 2, 1], ['seed', 1, 2, 1.4], ['bandage', 1, 2, 1.2], ['medkit', 1, 1, 0.5]],
-  fridge: [['food', 3, 6, 6], ['seed', 1, 3, 1.8], ['plastic', 1, 1, 0.5]],
+  cupboard: [['food', 2, 4, 4], ['cloth', 2, 4, 3], ['plastic', 1, 2, 1], ['glass', 1, 3, 1.6], ['seed', 1, 2, 1.4], ['bandage', 1, 2, 1.2], ['medkit', 1, 1, 0.5]],
+  fridge: [['food', 3, 6, 6], ['seed', 1, 3, 1.8], ['glass', 1, 3, 1.4], ['plastic', 1, 1, 0.5]],
   drawer: [['nails', 4, 9, 3], ['cloth', 2, 4, 3], ['electronics', 1, 2, 1], ['bullet', 6, 12, 1.4], ['seed', 1, 2, 1], ['bandage', 1, 2, 1], ['knife', 1, 1, 0.3]],
   locker: [['metal', 2, 5, 3], ['bullet', 10, 22, 3], ['cloth', 1, 3, 1.5], ['nails', 3, 8, 1.5], ['medkit', 1, 1, 0.7], ['pistol', 1, 1, 0.6], ['rifle', 1, 1, 0.3], ['bandage', 1, 2, 0.8]],
   crate: [['wood', 5, 10, 4], ['metal', 2, 4, 3], ['nails', 5, 10, 3], ['sapling', 1, 2, 1]],

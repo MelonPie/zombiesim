@@ -56,7 +56,7 @@ export function parseLeader(raw, names) {
   const who = (n) => names.find((x) => x.toLowerCase() === String(n || '').trim().toLowerCase());
   const jobs = (Array.isArray(o.jobs) ? o.jobs : []).slice(0, 12).map((j) => {
     const name = who(j?.who), kind = kindOf(j?.do);
-    if (!name || !kind || ['sleep', 'eat', 'drink', 'refresh', 'rest', 'store', 'gear'].includes(kind)) return null;
+    if (!name || !kind || ['sleep', 'eat', 'drink', 'refresh', 'filljars', 'rest', 'store', 'gear'].includes(kind)) return null;
     const what = j.what == null ? null : String(j.what).slice(0, 40), where = j.where == null ? null : String(j.where).toLowerCase().slice(0, 20);
     return { who: name, do: kind, what, where: SIDES.find((s) => where?.includes(s)) || where, count: Math.max(1, Math.min(6, Math.round(+j.count) || 1)), why: line(j.why, 10, 80) };
   }).filter(Boolean);
@@ -98,8 +98,24 @@ export function parseMember(raw, n, name = '') {
 export const FIRE_SYSTEM = [
   'You are a survivor in a small settlement among zombies, sitting with the others in the evening. Say what is on your mind, or propose ONE thing the group should make that is not in the lists.',
   'Answer with ONE JSON object and nothing else: {"say":"at most 20 words, in your own voice","wish":null or {"name":"","purpose":"","materials":["wood"]}}',
-  'A wish must be something people could knock together from scrap and that solves a problem you really have. If nothing is missing, wish is null.',
+  'Think of small ITEMS as well as of things to build: what one carries, wears, eats, drinks from, stores something in, works or fights with. Glass jars to keep water, a canteen, better shoes, a sling for the rifle.',
+  'A wish must be something people could knock together from scrap and that solves a problem you really have. The others will vote on it, and they only want what nothing else does yet. If nothing is missing, wish is null.',
 ].join('\n');
+
+// ---- the vote ----
+
+export const VOTE_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. Somebody proposes to make something new, and everybody votes. Three quarters have to be for it.',
+  'Vote yes if it would help you or the group with a problem you really have. Vote no if something you have does the same already, if it is not worth the material, or if it is a silly idea. Think for yourself, with your own trade and character.',
+  'Answer with ONE line and nothing else: YES|WHY or NO|WHY. WHY is at most 12 words in your own voice.',
+].join('\n');
+export function parseVote(raw, name = '') {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^\W*(yes|no)\b\W*(.*)$/i.exec(l.trim());
+    if (m) return { yes: m[1].toLowerCase() === 'yes', why: stripName(line(m[2], 16, 110), name) };
+  }
+  return null;
+}
 export function parseFire(raw, name) {
   const o = readJson(raw);
   return o ? { say: stripName(line(o.say), name), wish: parseWish(o.wish) } : null;

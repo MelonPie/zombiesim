@@ -73,6 +73,7 @@ export function propose(sim, h) {
   // ---- supplies ----
   if (!sim.benchFor(h)) add(77, { do: 'build', what: 'bench' }, 'we need a workbench');
   const berries = n('food') * 35 + n('strawberry') * 14, days = berries / (people * 67); // how long the food lasts
+  if (sim.jarRoom() - (sim.jarWater || 0) >= 1 && sim.barrels().some((b) => b.water >= 80) && !doing('filljars')) add(58, { do: 'filljars' }, 'the barrel is full, water for dry days');
   if (dry) add((barrels * PER_BARREL < people * 0.75 ? 77 : 62) - doing('build', 'rainbarrel') * 30, { do: 'build', what: 'rainbarrel' }, 'there is not enough water for everybody');
   const gardens = sim.gardens(), sown = gardens.filter((g) => g.sown).length;
   if (gardens.some((g) => g.sown && (g.crop || 0) >= 3)) add(days < 1 ? 77 : days > 6 ? 30 : 67, { do: 'harvest' }, 'the strawberries are ripe');
@@ -121,7 +122,7 @@ export function propose(sim, h) {
   if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');
   for (const d of sim.ideas.values()) {
     if (d.kind === 'structure') { if (sim.countOf(d.id) < Math.min(d.max, FX[d.effect].max, d.on === 'front' ? 4 : 2)) add(61, { do: 'build', what: d.id, count: 2 }, `we wanted a ${d.name.toLowerCase()}`); }
-    else if (n(d.id) + crew.filter((o) => o.worn?.[d.id]).length < Math.min(people, 4)) add(44, { do: 'craft', what: d.id }, `we wanted a ${d.name.toLowerCase()}`);
+    else if (n(d.id) + crew.filter((o) => o.worn?.[d.id]).length < (FX[d.effect].want || Math.min(people, FX[d.effect].wear ? 8 : 4))) add(46, { do: 'craft', what: d.id }, `we wanted a ${d.name.toLowerCase()}`);
   }
 
   // ---- out there ----

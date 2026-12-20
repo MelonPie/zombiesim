@@ -133,7 +133,7 @@ test('inventions: numbers are clamped, strong things are dear, nonsense is nothi
   assert.deepEqual(Object.keys(d.cost), ['wood']);
   assert.ok(Object.entries(d.cost).reduce((n, [id, q]) => n + q * VALUE[id], 0) >= 17);
   for (const bad of [null, 'x', {}, { name: 'a', effect: 'nuke' }, { name: '', effect: 'light' }, { name: 'x', effect: '__proto__' }, { name: 'x', effect: 'toString' }]) assert.equal(shapeIdea(bad), null);
-  assert.ok(sameIdea('rain collector', 'Rainwater Collector') && !sameIdea('rain collector', 'watch tower'));
+  assert.ok(sameIdea('rain collector', 'Rainwater Collector') && !sameIdea('rain collector', 'watch tower') && sameIdea('glass jars', 'Glass Jar'));
 });
 
 test('an invention is built, and gone when it is taken back', () => {
@@ -154,8 +154,8 @@ test('an invention is built, and gone when it is taken back', () => {
 
 test('minds: orders arrive, impossible ones come back, a dead endpoint changes nothing', async () => {
   const sim = new LongSim({ seed: 4, book: new IdeaBook() }), asked = [];
-  const answers = { 'longsim-leader': '{"say":"Go.","goal":"wood","focus":["wood"],"jobs":[{"who":"Otto","do":"chop","count":2},{"who":"Ilse","do":"build","what":"spaceship"}],"wish":{"name":"Rain collector","purpose":"water","materials":["plastic"]}}',
-    'longsim-judge': '{"verdict":"fits","reason":"simple","name":"Rain collector","effect":"water","amount":30,"look":"barrel","cost":{"plastic":2,"wood":3},"description":"Catches rain."}' };
+  const answers = { 'longsim-vote': 'YES|We are always thirsty.', 'longsim-leader': '{"say":"Go.","goal":"wood","focus":["wood"],"jobs":[{"who":"Otto","do":"chop","count":2},{"who":"Ilse","do":"build","what":"spaceship"}],"wish":{"name":"Wind chimes","purpose":"warning","materials":["plastic"]}}',
+    'longsim-judge': '{"verdict":"fits","reason":"simple","name":"Wind chimes","effect":"alarm","amount":10,"look":"bell","cost":{"metal":2,"wood":3},"description":"Rattles."}' };
   sim.minds = new Minds(sim, { readCfg: async () => ({ enabled: true }), ask: async (cfg, q) => { asked.push(q.tag); const raw = answers[q.tag]; return raw ? { ok: true, raw } : { ok: false, err: 'offline' }; } });
   sim.minds.lead = 0;
   for (let i = 0; i < 600; i++) { sim.step(1 / 15); sim.world.events.length = 0; if (i % 5 === 0) await null; }
@@ -163,7 +163,8 @@ test('minds: orders arrive, impossible ones come back, a dead endpoint changes n
   assert.ok(asked.includes('longsim-leader') && asked.includes('longsim-judge'));
   assert.equal(sim.goal, 'wood');
   assert.ok(sim.rows.some((r) => r.kind === 'decision' && r.more.jobs.some((j) => j.startsWith('Otto: chop')) && r.more.refused.some((x) => x.includes('spaceship'))));
-  assert.ok(sim.buildRecipe('rain collector'));
+  assert.ok(sim.buildRecipe('wind chimes'));
+  assert.deepEqual([sim.book.list[0].votes.yes, sim.book.list[0].votes.of], [4, 4]);
   assert.equal(sim.book.list[0].status, 'built-in');
   const busy = new Set(); // between two jobs there is a moment without one
   run(sim, 2 / 900, () => { for (const h of sim.crew()) if (h.job || h.foe) busy.add(h.name); });
@@ -288,4 +289,78 @@ test('stools are used now, and go back into the chest', () => {
   run(sim, 40 / 900);
   assert.ok(h.rest > 38, `${h.rest}`);
   assert.equal(sim.stock.count(def.id) + sim.crew().reduce((n, o) => n + (o.cargo[def.id] || 0), 0) >= 1, true);
+});
+
+const voting = async (yes, people = 4) => {
+  const sim = new LongSim({ seed: 4, book: new IdeaBook() });
+  for (let i = 4; i < people; i++) sim.newPerson({ name: `N${i}`, role: 'guard', trait: 'x', x: i - 4, z: 2 });
+  let n = 0;
+  sim.minds = new Minds(sim, { readCfg: async () => ({ enabled: true }), ask: async (cfg, q) => (q.tag === 'longsim-vote' ? { ok: true, raw: n++ < yes ? 'YES|good' : 'NO|we have that' } : { ok: true, raw: '{"verdict":"fits","reason":"","name":"Glass Jar","effect":"jar","amount":2,"cost":{"glass":3},"description":"Holds water."}' }) });
+  await sim.minds._vote(sim.crew()[0], { name: 'Glass Jar', purpose: 'keep water', materials: ['glass'] });
+  return sim;
+};
+test('three quarters have to want it: 3 of 4 is enough, 5 of 7 is not', async () => {
+  let sim = await voting(2); // and whoever proposed it
+  assert.equal(sim.book.list.length, 1);
+  assert.deepEqual([sim.book.list[0].votes.yes, sim.book.list[0].votes.of, sim.book.list[0].status], [3, 4, 'built-in']);
+  sim = await voting(1);
+  assert.equal(sim.book.list.length, 0, 'it does not even show up');
+  assert.ok(sim.rows.some((r) => r.kind === 'vote' && r.more?.votes.length === 4));
+  sim = await voting(4, 7);
+  assert.equal(sim.book.list.length, 0);
+  const rows = sim.seq;
+  sim.minds.wish(sim.crew()[1], { name: 'glass jars', purpose: '', materials: [] });
+  assert.equal(sim.seq, rows, 'and is not voted on again the next day');
+});
+
+test('everybody has a model of their own; one that fails is replaced', async () => {
+  const sim = new LongSim({ seed: 4, book: new IdeaBook() }), used = [];
+  const cfg = { enabled: true, zombieModel: 'common', simModels: ['a', 'b', 'c', 'broken'] };
+  sim.minds = new Minds(sim, { readCfg: async () => cfg, ask: async (c, q) => { used.push(q.model); return q.model === 'broken' ? { ok: false, err: 'HTTP 410' } : { ok: true, raw: 'YES|yes' }; } });
+  await sim.minds._handOut();
+  assert.deepEqual(sim.crew().map((h) => h.model).sort(), ['a', 'b', 'broken', 'c']);
+  const h = sim.crew().find((x) => x.model === 'broken');
+  for (let i = 0; i < 3; i++) assert.equal(await sim.minds._call('vote', '', '', { who: h }), 'YES|yes', 'the common one answers instead');
+  await sim.minds._call('vote', '', '', { who: h });
+  assert.notEqual(h.model, 'broken');
+  assert.equal(new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) }).crew().find((x) => x.name === h.name).model, h.model);
+});
+
+test('jars are filled when the barrel is full and drunk when it is empty; a canteen goes along', () => {
+  const sim = new LongSim({ seed: 7, book: new IdeaBook() }), jar = shapeIdea({ name: 'Glass Jar', effect: 'jar', amount: 2, cost: { glass: 3 } }), flask = shapeIdea({ name: 'Canteen', effect: 'canteen', amount: 2, cost: { metal: 2 } });
+  sim.next.t = Infinity; sim.adopt(jar); sim.adopt(flask);
+  sim.stock.put(sim.stock.chests()[0], jar.id, 3);
+  assert.equal(sim.jarRoom(), 6);
+  const h = sim.crew()[0], b = sim.barrels()[0]; b.water = 100;
+  sim.give(h, makeJob(sim, h, { do: 'filljars' }).job);
+  run(sim, 40 / 900);
+  assert.ok(sim.jarWater >= 4, `${sim.jarWater}`);
+  b.water = 0; h.thirst = 30; const had = sim.jarWater;
+  const r = makeJob(sim, h, { do: 'drink' });
+  assert.equal(r.job?.label, 'drinking from the stored water', r.no);
+  sim.give(h, r.job); run(sim, 25 / 900);
+  assert.ok(h.thirst > 60 && sim.jarWater < had);
+  h.worn[flask.id] = 2; h.flask = 1; h.thirst = 40; sim._needs(1);
+  assert.ok(h.thirst > 80 && h.flask === 0);
+});
+
+test('applied globally: noted at first, in every recipe list once the next run starts, gone when removed', async () => {
+  const { BUILD_RECIPES, CRAFT_RECIPES } = await import('../shared/recipes.js');
+  const m = new SimManager({ readCfg: async () => ({ enabled: false }), store: { readRun: async () => null, writeRun: async () => {}, readIdeas: async () => [], writeIdeas: async () => {}, readPast: async () => [], writePast: async () => {}, appendLog: async () => {} } });
+  await m.boot();
+  const votes = { yes: 4, of: 4, list: [] };
+  const jar = m.book.add({ name: 'Glass Jar', status: 'built-in', votes, def: shapeIdea({ name: 'Glass Jar', effect: 'jar', amount: 2, cost: { glass: 3, cloth: 1 } }) });
+  const nest = m.book.add({ name: 'Crow Nest', status: 'rejected', verdict: 'far-fetched', votes, wish: { name: 'Crow Nest', purpose: 'see' }, def: null });
+  m.book.add({ name: 'Old Shelf', status: 'rejected', verdict: 'fits' });
+  assert.deepEqual(m.slow().ideas.map((e) => e.name), ['Crow Nest', 'Glass Jar'], 'what nobody voted on is not shown');
+  await m.idea(jar.id, 'global'); await m.idea(nest.id, 'global');
+  assert.equal(jar.global, 'noted');
+  assert.ok(!CRAFT_RECIPES['idea_glass-jar']);
+  m.start(3);
+  assert.equal(jar.global, 'on');
+  assert.deepEqual(Object.keys(CRAFT_RECIPES['idea_glass-jar'].cost).sort(), ['cloth', 'plastic'], 'paid with what the normal game has');
+  assert.ok(BUILD_RECIPES['idea_crow-nest']);
+  assert.ok(!m.sim.ideas.has('idea_crow-nest'), 'the settlement itself still goes without');
+  await m.idea(jar.id, 'global'); await m.idea(nest.id, 'global');
+  assert.ok(!CRAFT_RECIPES['idea_glass-jar'] && !BUILD_RECIPES['idea_crow-nest']);
 });

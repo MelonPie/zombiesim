@@ -361,16 +361,23 @@ listed in `vite.config.js` `rollupOptions.input`).
 
   *Models decide, code carries out.* `minds.js`: the leader (`simModel` on /llm) sets goal,
   focus, roles and jobs about every two minutes; everybody else (`zombieModel`) picks their
-  next job from the five best and says why; the zombie leader picks side and tactic; a judge
+  next job from the five best and says why, with a model of their own drawn from
+  `simModels` (that is where different ideas come from; one that fails three times is
+  replaced, the common model answers meanwhile); the zombie leader picks side and tactic; a judge
   rules on wishes. No call is awaited in a tick, calls per hour are capped (`MIND`), and
   after four failures in a row they go by instinct for a while. `autopilot.js` scores
   everything worth doing; from `URGENT` up (blood, hunger, holes) no model is asked.
   `makeJob` in `jobs.js` answers why something cannot be done, and the leader reads that.
 
-  *Inventions* (`ideas.js`): a wish becomes one of the fixed effects in `FX` with a clamped
+  *Inventions*: whoever wishes for something, everybody votes (`_vote`); under 75% of all
+  alive it only appears in the log, above it goes to the judge and into Ideas.
+  (`ideas.js`, effects in `shared/inventions.js`): a wish becomes one of the fixed effects in `FX` with a clamped
   number and a price that matches it. Generated text never becomes code. "Take it back" on
   the page removes it from the running world as well, "Allow" brings a rejected one into
-  the next run. A new kind of effect needs an entry in `FX`, its use in `Sim.js`
+  the next run. "Apply globally" notes it, and when the next run starts `install` puts it
+  into `BUILD_RECIPES`/`CRAFT_RECIPES` of the running server and, through WELCOME, of every
+  client; `gameFx`, `itemOf` and `server/yard.js` say what an effect does for players.
+  A new kind of effect needs an entry in `FX` (both texts), its use in `Sim.js`
   (`best(effect)` / `worn`), and a look in `client/render/settlement.js`.
 
   Without browser or model: `node scripts/longsim.mjs 8 --seed 7 --log --why [--jump 35@4]`

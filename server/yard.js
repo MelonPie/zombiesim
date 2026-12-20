@@ -3,7 +3,7 @@
 // healing and alarm; only the rain barrels are the same everywhere.
 
 import { STRUCTURES, PLAYER, WEAPONS } from '../shared/constants.js';
-import { BARREL, HELP_RANGE, help } from '../shared/yard.js';
+import { BARREL, HELP_RANGE, help, valueOf } from '../shared/yard.js';
 import { getItem } from '../shared/items.js';
 import { dist, dist2 } from './combat.js';
 import { addToBelt, ammoCount } from './Survivor.js';
@@ -21,20 +21,47 @@ export function tick(world, dt) {
       const before = Math.floor((s.water ??= 0) / BARREL.CUP);
       s.water = Math.min(BARREL.MAX, s.water + BARREL.FILL * dt);
       if (Math.floor(s.water / BARREL.CUP) !== before) world.dirty = true;
-    } else if (!world.sim && STRUCTURES[s.type]?.hurts) trap(world, s, dt);
+    } else if (!world.sim && hurtsOf(s)) trap(world, s, dt);
   }
   if (world.sim || (world._yardT = (world._yardT || 0) + dt) < 1) return;
   const t = world._yardT; world._yardT = 0;
   heal(world, t);
   alarm(world);
   crew(world);
+  lure(world);
+}
+
+// A decoy: zombies close to it go for it first, unless somebody is closer.
+function lure(world) {
+  for (const s of world.structures.values()) {
+    if (!s.fx?.lure) continue;
+    for (const z of world.zombies.values()) {
+      if (!alive(z) || z.fooled || z.order || z.state === 'idle' || dist(z.x, z.z, s.x, s.z) > 14) continue;
+      if ([...world.humans.values()].some((h) => alive(h) && !h.spectator && dist(h.x, h.z, z.x, z.z) < 5)) continue;
+      const d = dist(z.x, z.z, s.x, s.z) || 1, ux = (z.x - s.x) / d, uz = (z.z - s.z) / d;
+      z.fooled = true;
+      z.order = { x: s.x + ux * 1.25, z: s.z + uz * 1.25, chew: { x: s.x, z: s.z }, through: { x: s.x - ux * 1.5, z: s.z - uz * 1.5 } };
+      z.orderDone = false; z.orderBest = Infinity; z.orderSince = undefined; z.orderUntil = world.time + 30;
+    }
+  }
+}
+
+const hurtsOf = (s) => STRUCTURES[s.type]?.hurts || s.hurts;
+const isCrate = (s) => s.type === 'ammocrate' || !!s.fx?.refill;
+
+// The most an invention somebody owns gives them: armour, boots, a better grip.
+export function owns(h, effect) {
+  let best = 0;
+  for (const s of h.belt || []) if (s) best = Math.max(best, getItem(s.id)?.fx?.[effect] || 0);
+  for (const [id, n] of Object.entries(h.inventory || {})) if (n > 0) best = Math.max(best, getItem(id)?.fx?.[effect] || 0);
+  return best;
 }
 
 function trap(world, s, dt) {
   const half = STRUCTURES[s.type].half + 0.25, y = world.baseOf(s);
   for (const z of world.zombies.values()) {
     if (!alive(z) || Math.abs(z.x - s.x) > half || Math.abs(z.z - s.z) > half || Math.abs((z.y ?? y) - y) > 1.2) continue;
-    z.hp -= STRUCTURES[s.type].hurts * dt;
+    z.hp -= hurtsOf(s) * dt;
     z.lastDamage = world.time;
     s.hp -= WEAR * dt;
   }
@@ -54,7 +81,7 @@ function heal(world, t) {
 // and once for each.
 function alarm(world) {
   for (const s of world.structures.values()) {
-    if (!STRUCTURES[s.type]?.alarm || world.time < (world._rang ?? -99) + RING_EVERY) continue;
+    if (!valueOf(s, 'alarm') || world.time < (world._rang ?? -99) + RING_EVERY) continue;
     const reach = SEES + help(world.structures.values(), s.x, s.z, 'alarm');
     const coming = [...world.zombies.values()].filter((z) => alive(z) && !z.rung && z.state !== 'idle' && dist2(z.x, z.z, s.x, s.z) < reach * reach);
     if (!coming.length) continue;
@@ -74,7 +101,7 @@ function fromStash(world, id, n) {
 // Survivors near a crate or a rack look after themselves, out of the shared stash.
 function crew(world) {
   for (const s of world.structures.values()) {
-    if (s.type !== 'ammocrate' && s.type !== 'weaponrack') continue;
+    if (!isCrate(s) && s.type !== 'weaponrack') continue;
     for (const h of world.humans.values()) {
       if (h.controller || !h.faction || !h.belt || !alive(h) || h.spectator || dist(h.x, h.z, s.x, s.z) > HELP_RANGE) continue;
       const armed = h.belt.find((b) => b && WEAPONS[b.id])?.id;
@@ -99,13 +126,15 @@ export function use(world, h, msg) {
   const tell = (kind, more = {}) => world.events.push({ kind, target: h.id, ...more });
   if (s.type === 'rainbarrel') {
     if ((s.water || 0) < BARREL.CUP) { tell('barrelEmpty'); return; }
+    const filled = fill(world, h, s);
+    if (filled) { world.dirty = true; h.attackCd = 0.4; tell('filled', { cups: filled }); return; }
     if (h.hp >= h.maxHp) { tell('eatFull'); return; }
     s.water -= BARREL.CUP;
     const got = Math.min(BARREL.HEAL, h.maxHp - h.hp);
     h.hp += got; h.attackCd = BARREL.TIME;
     world.dirty = true;
     tell('drink', { heal: Math.round(got) });
-  } else if (s.type === 'ammocrate') {
+  } else if (isCrate(s)) {
     const all = [...(h.belt || []).filter(Boolean).map((b) => b.id), ...Object.keys(h.inventory || {})], got = [];
     for (const a of new Set(all.map((id) => WEAPONS[id]?.ammo).filter((x) => x && x !== 'grenade'))) {
       const stack = getItem(a)?.stack || 60, n = fromStash(world, a, Math.max(0, stack - ammoCount(h, a)));
@@ -120,6 +149,17 @@ export function use(world, h, msg) {
     h.attackCd = 0.3;
     tell('refill', { got: id ? [[id, 1]] : [] });
   }
+}
+// Jars and canteens on somebody are filled first; a hurt person drinks at the barrel.
+function fill(world, h, s) {
+  if (h.hp < h.maxHp) return 0;
+  let n = 0;
+  h.cups ||= {};
+  for (const id of new Set([...(h.belt || []).filter(Boolean).map((b) => b.id), ...Object.keys(h.inventory || {})])) {
+    const most = getItem(id)?.cups || 0;
+    while ((h.cups[id] || 0) < most && s.water >= BARREL.CUP) { h.cups[id] = (h.cups[id] || 0) + 1; s.water -= BARREL.CUP; n++; }
+  }
+  return n;
 }
 function hand(world, h, id, n) {
   const left = addToBelt(h, id, n, getItem(id));

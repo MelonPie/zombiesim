@@ -68,6 +68,7 @@ import {
 import { updateSafety, tickMigration } from './safety.js';
 import * as yard from './yard.js';
 import { help, cheaper, BARREL } from '../shared/yard.js';
+import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
 import { startSearch, takeFromContainer, tickSearches, closeContainer, leaveContainers, containerState } from './search.js';
@@ -1179,7 +1180,7 @@ export class World {
     if (mlen >= 0.01) {
       // normal movement is a WALK; sprinting (Shift) is what outruns zombies
       const speed = (h.crouch ? PLAYER.CROUCH_SPEED
-        : h.sprint ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * dt;
+        : h.sprint ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * (1 + yard.owns(h, 'boots') / 100) * dt;
       const tx = h.x + (mv.x / mlen) * speed;
       const tz = h.z + (mv.z / mlen) * speed;
       this._moveHoriz(h, tx, h.z); // per-axis -> slide along walls
@@ -1317,7 +1318,7 @@ export class World {
         return;
       }
       h.mags[wId] -= 1;
-      this.spawnProjectile(h, w, msg.origin, msg.dir);
+      this.spawnProjectile(h, w, msg.origin, msg.dir).damage *= 1 + yard.owns(h, 'sight') / 200;
       h.attackCd = w.cooldown;
       h.lastAction = { kind: 'ranged', weapon: wId, result: `fired ${w.ammo}` };
       if (h.mags[wId] <= 0) this.startReload(h); // last round out -> chamber the next
@@ -1330,7 +1331,7 @@ export class World {
         return;
       }
       consumeAmmo(h, w.ammo, 1);
-      this.spawnProjectile(h, w, msg.origin, msg.dir);
+      this.spawnProjectile(h, w, msg.origin, msg.dir).damage *= 1 + yard.owns(h, 'sight') / 200;
       h.attackCd = w.cooldown;
       h.lastAction = { kind: 'ranged', weapon: wId, result: `fired ${w.ammo}` };
       this.pushBeltUpdate(h);
@@ -1356,12 +1357,12 @@ export class World {
       }
       // pickaxe (or any block-damaging tool): damage the aimed block / dig the ground
       if (w.dig && msg.origin && msg.dir) {
-        const res = this._damageAimedBlock(msg.origin, msg.dir, w.digReach || 4, w.blockDamage || 0);
+        const res = this._damageAimedBlock(msg.origin, msg.dir, w.digReach || 4, (w.blockDamage || 0) * (1 + yard.owns(h, 'tool') / 100));
         h.lastAction = { kind: 'dig', weapon: wId, result: res || 'miss' };
         if (res) { h.attackCd = w.cooldown; return; }
       }
       if (target) {
-        applyDamage(target, w.damage, pushFrom(target.x - h.x, target.z - h.z, w.damage));
+        applyDamage(target, w.damage * (1 + yard.owns(h, 'edge') / 100), pushFrom(target.x - h.x, target.z - h.z, w.damage));
         target.lastDamage = this.time;
         provoke(this, target, h.id);
         this.events.push({ kind: 'meleeHit', x: target.x, z: target.z, by: h.id, ...(target.hp <= 0 ? { kill: 1 } : {}) });
@@ -1654,6 +1655,7 @@ export class World {
       hp: def?.health || 100,
       buildingId: b ? b.id : null,
       ...(y !== undefined ? { y } : {}),
+      ...(recipe.def ? { ...recordOf(recipe.def), fx: gameFx(recipe.def) } : {}), // applied to every mode on /longsim
     });
     this.events.push({ kind: 'place', structure: recipe.structure, x, z });
     this.dirty = true;
@@ -1749,8 +1751,13 @@ export class World {
     const def = getItem(slot.id);
     if (!def || def.category !== 'consumable') return;
     const target = (def.assist && this.healTarget(h)) || h;
+    if (def.cups && !(h.cups?.[def.id] > 0)) { this.events.push({ kind: 'flaskEmpty', target: h.id }); return; }
     if (target.hp >= target.maxHp) { this.events.push({ kind: 'eatFull', target: h.id }); return; }
-    consumeAmmo(h, slot.id, 1);
+    if (def.cups) h.cups[def.id] -= 1; // the jar stays, the water goes
+    else if (def.keep) { // a stool does not wear out, but one cannot sit down all the time
+      if (this.time < (h.satAt ?? -99) + 60) { this.events.push({ kind: 'restedEnough', target: h.id }); return; }
+      h.satAt = this.time;
+    } else consumeAmmo(h, slot.id, 1);
     const more = def.id === 'strawberry' ? help(this.structures.values(), h.x, h.z, 'cook') : 0; // smoked
     const healed = Math.min((def.heal || 0) * (1 + more / 100), target.maxHp - target.hp);
     target.hp += healed;
@@ -2061,7 +2068,7 @@ export class World {
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),
         ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height
-        ...(s.name ? { name: s.name } : {}),
+        ...(s.name ? { name: s.name } : {}), ...(s.fx ? { fx: s.fx } : {}),
         ...(s.look || s.slim || s.tier || s.stage ? { look: s.look, slim: s.slim, tier: s.tier, stage: s.stage } : {}), // longsim
       });
     }

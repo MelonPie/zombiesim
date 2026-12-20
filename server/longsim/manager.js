@@ -9,6 +9,7 @@ import { Minds, MIND } from './minds.js';
 import { IdeaBook, FX, shapeIdea, slugOf } from './ideas.js';
 import { BUILD_RECIPES, CRAFT_RECIPES } from '../../shared/recipes.js';
 import { BARREL } from '../../shared/yard.js';
+import { install, uninstall } from '../../shared/inventions.js';
 import * as files from './store.js';
 
 const SAVE_EVERY = 20_000, LOG_EVERY = 2_000; // ms
@@ -35,6 +36,7 @@ export class SimManager {
         if (!this.sim.over) { this.sim.log('run', 'The server was restarted. The run goes on.'); console.log(`[longsim] resumed ${saved.id} on day ${dayOf(saved.t)}`); }
       } catch (e) { console.warn('[longsim] could not resume the saved run:', e); }
     }
+    install(this.book.everywhere()); // what was applied to every mode
     this.ready = true;
     return this;
   }
@@ -50,6 +52,7 @@ export class SimManager {
   start(seed) {
     if (!this.ready || this.running) return 'a run is going on already';
     this.book.forNewRun();
+    install(this.book.everywhere());
     this.pending = [];
     this._take(new LongSim({ ...(Number.isInteger(seed) ? { seed } : {}), book: this.book, onLog: (r) => this.pending.push(r) }));
     this.speed = 1;
@@ -71,19 +74,29 @@ export class SimManager {
   async idea(id, action) {
     const e = this.book.find(id);
     if (!e) return 'no such idea';
-    if (action === 'revert' && ['built-in', 'approved'].includes(e.status)) {
+    if (action === 'global') { // a note for the next run, or taken back
+      if (e.global === 'on') { uninstall(e.def?.id); delete e.global; }
+      else if (e.global === 'noted') delete e.global;
+      else { await this._define(e); e.global = 'noted'; }
+      e.changed = Date.now();
+    } else if (action === 'revert' && ['built-in', 'approved'].includes(e.status)) {
       this.book.set(id, e.verdict === 'fits' ? 'reverted' : 'rejected');
       if (e.def && this.running) this.sim.revoke(e.def.slug);
     } else if (action === 'approve' && ['rejected', 'reverted'].includes(e.status)) {
-      if (!e.def) { // the judge saw nothing the game could do: ask for the closest thing
-        const o = await this.sim?.minds?.judge({ ...e.wish, purpose: `${e.wish?.purpose || ''} (it was approved: find the closest version that can exist)` }).catch(() => null);
-        e.def = shapeIdea(o, e.name) || shapeIdea({ name: e.name, effect: 'comfort', amount: 15, look: 'crate', cost: { wood: 6, nails: 4 }, description: e.wish?.purpose });
-      }
+      await this._define(e);
       this.book.set(id, 'approved');
       this.sim?.log?.('idea', `"${e.name}" was approved by the watcher and will be in the next run`);
     } else return 'not possible';
     this._saveBook();
     return null;
+  }
+
+  // The judge saw nothing the game could do: ask for the closest thing.
+  async _define(e) {
+    if (e.def) return;
+    const wish = { name: e.name, materials: [], ...e.wish, purpose: `${e.wish?.purpose || ''} (it was approved: find the closest version that can exist)` };
+    const o = this.sim?.minds && !this.sim.over ? await this.sim.minds.judge(wish).catch(() => null) : null;
+    e.def = shapeIdea(o, e.name) || shapeIdea({ name: e.name, effect: 'comfort', amount: 15, look: 'crate', cost: { wood: 6, nails: 4 }, description: e.wish?.purpose });
   }
 
   // ---- time ----
@@ -136,13 +149,13 @@ export class SimManager {
         id: h.id, name: h.name, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), thirst: Math.round(h.thirst), rest: Math.round(h.rest), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
         doing: s.state !== 'calm' && h.order?.type === 'post' ? (h.order.post === 'shelter' ? 'sheltering' : `defending the ${h.order.post} side`) : h.job?.label || (h.mind === 'fight' ? 'fighting' : 'looking around'), why: h.job?.why || '', by: h.job?.by || '',
         todo: h.todo.map((j) => `${j.do} ${j.what || ''} ${j.where || ''}`.replace(/\s+/g, ' ').trim()), thought: h.thought, gun: s.gunOf(h), rounds: s.gunOf(h) ? (h.belt || []).reduce((n, b) => n + (b && (b.id === 'bullet' || b.id === 'arrow') ? b.qty : 0), 0) : 0,
-        load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
+        load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), model: h.model || '', flask: h.flask || 0, worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
       })),
-      stock: t, water: s.barrels().map((b) => Math.floor((b.water || 0) / BARREL.CUP)),
+      stock: t, water: s.barrels().map((b) => Math.floor((b.water || 0) / BARREL.CUP)), jars: s.jarRoom() ? [Math.floor(s.jarWater || 0), s.jarRoom()] : null,
     };
   }
   slow() {
-    const s = this.sim, out = { ideas: this.book.list.slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '', everywhere: kept(e) })), past: this.past.slice(-10).reverse() };
+    const s = this.sim, out = { ideas: this.book.list.filter((e) => !IdeaBook.stale(e)).slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '', inGame: e.def ? FX[e.def.effect].game : '', everywhere: kept(e) })), past: this.past.slice(-10).reverse() };
     if (!s) return out;
     const names = Object.fromEntries([...new Set([...Object.keys(s.stock.total()), ...s.ideas.keys()])].map((id) => [id, s.nameOf(id)]));
     return {

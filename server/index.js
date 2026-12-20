@@ -48,6 +48,7 @@ import { SurvivorSceneController } from './survivordebug.js';
 import { SCENES, SCENE_IDS } from './survivorScenes.js';
 import { BattleController } from './battle.js';
 import { SimManager } from './longsim/manager.js';
+import { installedDefs } from '../shared/inventions.js';
 import { readLog } from './longsim/store.js';
 import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.js';
 import { handleChat, handleCheat, chatHello } from './chat.js';
@@ -762,6 +763,7 @@ function sendWelcome(room, ws, human) {
     belt: human.belt,
     playerInv: human.inventory || {},
     mags: human.mags || {},
+    inventions: installedDefs(), // recipes somebody applied to every mode on /longsim
   });
   // Current leader plans + the lobby chat so far, so a joining (or reloading)
   // player doesn't stare at empty panels until the next wave.
@@ -891,7 +893,7 @@ wss.on('connection', async (ws, req) => {
         case C2S.CONSUME: w.handleConsume(h); break;
         case C2S.LONGSIM: {
           const no = msg.action === 'start' ? longsim.start() : msg.action === 'stop' ? longsim.stop() : msg.action === 'speed' ? longsim.setSpeed(msg.value)
-            : ['approve', 'revert'].includes(msg.action) ? longsim.idea(String(msg.id), msg.action) : 'unknown';
+            : ['approve', 'revert', 'global'].includes(msg.action) ? longsim.idea(String(msg.id), msg.action) : 'unknown';
           Promise.resolve(no).then((why) => { if (why) send(ws, S2C.LONGSIM, { notice: why }); });
           break;
         }

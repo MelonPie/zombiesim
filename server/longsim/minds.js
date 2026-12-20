@@ -10,20 +10,23 @@ import { ammoCount } from '../Survivor.js';
 import { leaderName } from '../../shared/zombieNames.js';
 import { chat } from '../llm.js';
 import { choices } from './autopilot.js';
-import { shapeIdea, sameIdea } from './ideas.js';
+import { shapeIdea, sameIdea, FX } from './ideas.js';
 import {
-  LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, DIARY_SYSTEM,
+  LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, VOTE_SYSTEM, parseVote, DIARY_SYSTEM,
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
 } from './prompts.js';
 
 export const MIND = {
-  PER_HOUR: 220, // calls, all together
+  PER_HOUR: 260, // calls, all together
   LEADER_EVERY: 120, LEADER_SOONEST: 35, // s of simulated time between two decisions
   MEMBER_GAP: 24, // s of real time between two survivors choosing
   ALONE: 2, // times slower they think while nobody watches: it runs all night
-  PER_EFFECT: 3, // inventions that do the same thing
+  PER_EFFECT: 2, // inventions that do the same thing
   BATTLE_EVERY: 28,
-  WISH_GAP: 240, WISHES_PER_DAY: 3, IDLE_IDEAS: 260, // s; at most this many new inventions are judged per day
+  WISH_GAP: 240, WISHES_PER_DAY: 2, IDLE_IDEAS: 260,
+  MAJORITY: 0.75, // of everybody alive; whoever does not answer is not for it
+  AGAIN: 6, // days until something voted down may be proposed again
+  BAD_MODEL: 1800_000, // ms a model that keeps failing is left alone // s; at most this many new inventions are judged per day
   PAUSE: 120, // s without calls after several failures in a row, doubling up to an hour
 };
 const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some' : n <= lots ? 'plenty' : 'a lot');
@@ -34,6 +37,7 @@ export class Minds {
     this.sim = sim; this.readCfg = readCfg; this.ask = ask;
     this.calls = []; this.fails = 0; this.pauseUntil = 0; this.pause = MIND.PAUSE;
     this.lead = 12; this.why = 'the settlement was just founded'; this.busy = false;
+    this.bad = new Map(); // model -> { n: failures in a row, until }
     this.waiting = new Set(); this.choosing = false; this.lastChoice = 0;
     this.battleT = 8; this.wishT = -999; this.wishDay = [0, 0]; this.tokens = 0; this.offline = false; this.total = 0;
   }
@@ -41,12 +45,28 @@ export class Minds {
   get perHour() { const from = Date.now() - 3600e3; while (this.calls[0] < from) this.calls.shift(); return this.calls.length; }
 
   // One question to a model. null when it may not, cannot or does not answer.
-  async _call(role, system, user, { big = false, tokens = 120, timeoutMs = 15000 } = {}) {
+  // `who`: somebody with a model of their own. If that one fails, the common one answers.
+  async _call(role, system, user, { big = false, tokens = 120, timeoutMs = 15000, who = null } = {}) {
     if (Date.now() < this.pauseUntil || this.perHour >= MIND.PER_HOUR) return null;
     const cfg = await this.readCfg();
     if (!cfg.enabled) { this.offline = true; return null; }
     this.calls.push(Date.now()); this.total++;
-    const r = await this.ask({ ...cfg, think: big ? 'off' : cfg.think, temperature: Math.min(cfg.temperature ?? 0.8, 0.9) }, { system, user, model: big ? cfg.simModel || cfg.leaderModel : cfg.zombieModel, numPredict: tokens, timeoutMs, tag: `longsim-${role}` });
+    const own = who && !big ? this._modelOf(who, cfg) : null, plain = big ? cfg.simModel || cfg.leaderModel : cfg.zombieModel;
+    if (big) this.bigModel = plain;
+    const ask = async (model) => {
+      const go = () => this.ask({ ...cfg, think: big || model !== cfg.zombieModel ? 'off' : cfg.think, temperature: Math.min(cfg.temperature ?? 0.8, 0.9) }, { system, user, model, numPredict: who ? Math.max(tokens, 160) : tokens, timeoutMs, tag: `longsim-${role}` });
+      const r = await go();
+      if (r.ok || !/concurrent|HTTP 429/i.test(r.err || '')) return r;
+      await new Promise((ok) => setTimeout(ok, 1500 + Math.random() * 1500)); // the endpoint is busy, not broken
+      return go();
+    };
+    let r = await ask(own || plain);
+    if (own && own !== plain) {
+      const b = this.bad.get(own) || { n: 0, until: 0 };
+      if (r.ok && r.raw) b.n = 0;
+      else { if (++b.n >= 3) { b.until = Date.now() + MIND.BAD_MODEL; b.n = 0; } this.calls.push(Date.now()); r = await ask(plain); }
+      this.bad.set(own, b);
+    }
     if (!r.ok) {
       if (++this.fails >= 4) {
         this.pauseUntil = Date.now() + this.pause * 1000;
@@ -59,6 +79,19 @@ export class Minds {
     return this.sim.over ? null : r.raw;
   }
 
+  // Everybody thinks with a model of their own, drawn by chance from the list on /llm, the
+  // rarest in the settlement first: that is where the different ideas come from.
+  _modelOf(h, cfg) {
+    const pool = (cfg.simModels || []).filter((m) => !((this.bad.get(m)?.until || 0) > Date.now()));
+    if (!pool.length) return null;
+    if (!pool.includes(h.model)) {
+      const used = (m) => this.sim.crew().filter((o) => o !== h && o.model === m).length, least = Math.min(...pool.map(used)), free = pool.filter((m) => used(m) === least);
+      h.model = free[Math.floor(Math.random() * free.length)];
+    }
+    return h.model;
+  }
+  async _handOut() { const cfg = await this.readCfg(); if (cfg.enabled) for (const h of this.sim.crew()) if (!h.model) this._modelOf(h, cfg); }
+
   urge(why) { this.why = why; this.lead = Math.min(this.lead, 4); }
   wantsToChoose(h) { this.waiting.add(h.id); }
 
@@ -66,6 +99,7 @@ export class Minds {
     const sim = this.sim;
     if (sim.over) return;
     this.lead -= dt;
+    if (sim.crew().some((h) => !h.model) && !((this.handT = (this.handT || 0) - dt) > 0)) { this.handT = 10; this._handOut().catch(oops); }
     if (sim.state === 'calm' && this.lead <= 0 && !this.busy && sim.boss()) {
       if (sim.boss().asleep && this.why === '') { this.lead = 20; return; }
       this.lead = MIND.LEADER_EVERY * (this.watched ? 1 : MIND.ALONE * 0.75); this.busy = true;
@@ -142,7 +176,7 @@ export class Minds {
     }
     sim.log('decision', o.say || o.goal, b, { thinking: o.thinking, goal: o.goal, focus: o.focus, jobs: done, refused: sim.refusals.slice(-6) });
     if (o.say) sim.world.events.push({ kind: 'say', id: b.id, text: o.say.slice(0, 70) });
-    if (o.wish) this.wish(b, o.wish);
+    if (o.wish) this.wish(b, o.wish, this.bigModel);
   }
 
   // ---- the others ----
@@ -151,7 +185,7 @@ export class Minds {
     const sim = this.sim, list = choices(sim, h, 5);
     if (list.length < 2) return;
     const name = (p) => `${p.spec.do}${p.spec.what ? ` ${sim.nameOf(p.spec.what)}` : ''}${p.spec.who ? ` ${p.spec.who}` : ''}${p.spec.where ? ` (${p.spec.where})` : ''}: ${p.spec.why}`;
-    const raw = await this._call('survivor', MEMBER_SYSTEM, memberPrompt({ name: h.name, trait: h.trait, role: h.role, state: this.state(h), goal: h.boss ? '' : sim.goal, now: this.outlook() }, list.map(name)), { tokens: 90 });
+    const raw = await this._call('survivor', MEMBER_SYSTEM, memberPrompt({ name: h.name, trait: h.trait, role: h.role, state: this.state(h), goal: h.boss ? '' : sim.goal, now: this.outlook() }, list.map(name)), { tokens: 90, who: h });
     const o = raw && parseMember(raw, list.length, h.name);
     if (!o || !sim.crew().includes(h)) return;
     h.next = { ...list[o.pick].spec, by: 'choice' };
@@ -161,14 +195,15 @@ export class Minds {
   // At dusk: two of them say what they miss, and the leader writes the diary.
   council() {
     const sim = this.sim, crew = sim.crew().filter((h) => !h.asleep);
-    for (const h of crew.sort(() => Math.random() - 0.5).slice(0, 2)) this._fire(h).catch(oops);
+    for (const h of crew.sort(() => Math.random() - 0.5).slice(0, 2)) this._fire(h).catch(oops); // two speak, at most one wish is voted on
     this._diary().catch(oops);
   }
   async _fire(h, idle = false) {
     const sim = this.sim, t = sim.waves.at(-1);
     const raw = await this._call('evening', FIRE_SYSTEM, [`You are ${h.name}, ${h.trait}. Your trade: ${h.role}.${this.state(h) ? ` You feel: ${this.state(h)}.` : ''}`, this.report(), t ? '' : 'You have not been here for long.',
       idle ? 'You have a quiet hour and look around: what would make life here safer, easier or better? Think of something nobody has made yet.' : '',
-      sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.slice(-25).map((e) => e.name).join(', ')}.` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 220 });
+      Math.random() < 0.65 ? 'If you propose something, make it an ITEM this time: to carry, wear, eat, drink from or keep something in.' : '',
+      sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e)).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
     const o = raw && parseFire(raw, h.name);
     if (!o) return;
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }
@@ -213,17 +248,42 @@ export class Minds {
 
   // ---- wishes ----
 
-  wish(h, w) {
+  wish(h, w, model = h.model) {
     const sim = this.sim, book = sim.book, day = dayOf(sim.t);
     const known = sim.buildRecipe(w.name) || sim.craftRecipe(w.name) || [...sim.ideas.values()].find((d) => sameIdea(d.name, w.name));
     if (known || !book) return;
+    if (this._turned().some((t) => sameIdea(t.name, w.name))) return;
     const old = book.like(w.name);
     if (old) { old.asked = (old.asked || 1) + 1; book.onChange(); return; } // judged before: that stands
     if (this.wishDay[0] !== day) this.wishDay = [day, 0];
     if (sim.t - this.wishT < MIND.WISH_GAP || this.wishDay[1] >= MIND.WISHES_PER_DAY) return;
     this.wishT = sim.t; this.wishDay[1]++;
-    sim.log('idea', `${h.name} wishes for: ${w.name}. ${w.purpose}`, h);
-    this._judge(h, w).catch(oops);
+    this._vote(h, w, model).catch(oops);
+  }
+
+  _turned() { const s = this.sim; return (s.turned ||= []).filter((t) => dayOf(s.t) - t.day < MIND.AGAIN); }
+
+  // Everybody is asked for themselves. Only with three quarters behind it a wish becomes an
+  // idea at all; the rest stays in the log.
+  async _vote(h, w, model = h.model) {
+    const sim = this.sim, day = dayOf(sim.t), others = sim.crew().filter((o) => o !== h);
+    sim.log('vote', `${h.name} proposes: ${w.name}. ${w.purpose} Everybody votes.`, h);
+    const have = [...Object.values(BUILD), ...Object.values(CRAFT)].map((r) => r.name).concat([...sim.ideas.values()].map((d) => `${d.name} (${FX[d.effect].what.split(/[:,(]/)[0]})`)).join(', ');
+    const t = sim.stock.total(), list = await Promise.all(others.map(async (o) => {
+      const raw = await this._call('vote', VOTE_SYSTEM, [`You are ${o.name}, ${o.trait}. Your trade: ${o.role}.${this.state(o) ? ` You feel: ${this.state(o)}.` : ''}`,
+        `${h.name} proposes: ${w.name}. What for: ${w.purpose || 'did not say'}. Material: ${w.materials.join(', ') || 'did not say'}.`,
+        `${this.outlook()} STORES: ${Object.entries(t).map(([id, n]) => `${sim.nameOf(id).toLowerCase()} ${n}`).join(', ')}. WATER: ${sim.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups for ${others.length + 1} people.`,
+        `YOU CAN MAKE ALREADY: ${have}.`, 'One line:'].join('\n'), { tokens: 70, who: o });
+      const v = raw && parseVote(raw, o.name);
+      return { who: o.name, model: o.model || null, yes: !!v?.yes, why: v ? v.why : 'said nothing', silent: !v };
+    }));
+    if (sim.over) return;
+    if (list.length && list.every((v) => v.silent)) { sim.log('vote', `No vote on ${w.name}: nobody could be asked.`); return; } // the models are away
+    const votes = { yes: 1 + list.filter((v) => v.yes).length, of: list.length + 1, list: [{ who: h.name, model: model || null, yes: true, why: 'my idea' }, ...list] };
+    const won = votes.yes / votes.of >= MIND.MAJORITY;
+    sim.log('vote', `${w.name}: ${votes.yes} of ${votes.of} are for it. ${won ? 'It will be looked into.' : 'Not enough, forget it.'}`, null, { votes: votes.list });
+    if (!won) { (sim.turned ||= []).push({ name: w.name, day, yes: votes.yes, of: votes.of }); if (sim.turned.length > 40) sim.turned.shift(); return; }
+    await this._judge(h, w, votes);
   }
 
   async judge(w) {
@@ -231,14 +291,14 @@ export class Minds {
     const raw = await this._call('judge', JUDGE_SYSTEM, judgePrompt(w, have), { big: true, tokens: 500, timeoutMs: 40000 });
     return raw ? parseJudge(raw) : null;
   }
-  async _judge(h, w) {
-    const sim = this.sim, o = await this.judge(w);
-    if (!o) return;
+  async _judge(h, w, votes = null) {
+    const sim = this.sim, o = (await this.judge(w)) || (await this.judge(w));
+    if (!o) { sim.log('trouble', `Nobody could work out how to make ${w.name}.`); return; }
     const def = shapeIdea(o, w.name), same = def ? [...sim.ideas.values()].filter((d) => d.effect === def.effect).length : 0, enough = same >= MIND.PER_EFFECT;
     if (enough && o.verdict === 'fits') o.reason = `it would do the same as ${same} things they have already`;
     const fits = o.verdict === 'fits' && !!def && !enough;
     if (sim.book.like(w.name)) return;
-    sim.book.add({ name: def?.name || w.name, wish: w, by: h.name, run: sim.id, day: dayOf(sim.t), status: fits ? 'built-in' : 'rejected', verdict: def || o.verdict !== 'fits' ? o.verdict : 'far-fetched', reason: o.reason || (def ? '' : 'nothing in this game it could do'), def });
+    sim.book.add({ name: def?.name || w.name, wish: w, by: h.name, model: votes?.list[0].model || h.model || null, votes, run: sim.id, day: dayOf(sim.t), status: fits ? 'built-in' : 'rejected', verdict: def || o.verdict !== 'fits' ? o.verdict : 'far-fetched', reason: o.reason || (def ? '' : 'nothing in this game it could do'), def });
     if (fits) { sim.adopt(def); sim.log('idea', `New: ${def.name}. ${def.about}`, h, { cost: def.cost, effect: def.effect, amount: def.num }); }
     else sim.log('idea', `Noted but not built: ${w.name} (${enough && o.verdict === 'fits' ? 'nothing new' : o.verdict}). ${o.reason}`, h);
   }

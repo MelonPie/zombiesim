@@ -111,9 +111,10 @@ function showPeople() {
   peopleKey = key;
   el('people').replaceChildren(...list.map((p) => {
     const d = node('div', `person${p.boss ? ' boss' : ''}${followed === p.id ? ' on' : ''}`);
-    d.title = `${p.trait}. ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow.`;
+    d.title = `${p.model ? `Thinks with ${p.model}. ` : ''}${p.trait}. ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow.`;
     d.append(
       node('div', 'row', null, node('b', '', `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}`), node('span', 'dim', `${p.role} · ${p.gun ? `${p.gun} ${p.rounds}` : 'no gun'}`)),
+      ...(p.model ? [node('div', 'dim model', `🧠 ${p.model}`)] : []),
       node('div', p.asleep ? 'dim' : '', p.asleep ? 'asleep 💤' : p.doing), ...(p.todo.length ? [node('div', 'dim', `next: ${p.todo.join(', ')}`)] : []),
       node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest)),
       ...(p.thought ? [node('div', 'say', `“${p.thought}”`)] : []));
@@ -129,8 +130,10 @@ function follow(id) {
 }
 
 // ---- right: the four tabs ----
-const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'diary'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
-const ICON = { decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
+const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary'],
+  votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
+const ICON = { decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
+const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent ? 'dim' : 'mid', `${v.yes ? '✓' : '✗'} ${v.who}${v.model ? ` (${v.model})` : ''}: ${v.why}`));
 function logLine(r) {
   const p = node('p', `k-${r.kind}`);
   p.append(node('time', '', `D${r.day} ${r.clock}`), `${ICON[r.kind] || '·'} `, ...(r.who && !r.text.includes(r.who) ? [node('b', '', `${r.who}: `)] : []), r.text);
@@ -138,7 +141,8 @@ function logLine(r) {
   if (m?.jobs?.length || m?.thinking || m?.refused?.length) {
     p.append(node('details', '', null, node('summary', '', m.jobs?.length ? `${m.jobs.length} order${m.jobs.length > 1 ? 's' : ''}` : 'why'),
       ...(m.thinking ? [node('div', '', m.thinking)] : []), ...(m.focus?.length ? [node('div', '', `Focus: ${m.focus.join(', ')}`)] : []), ...(m.jobs || []).map((j) => node('div', '', `→ ${j}`)), ...(m.refused || []).map((j) => node('div', 'mid', `✗ ${j}`))));
-  } else if (m?.cost) p.append(node('div', 'dim', `Costs ${Object.entries(m.cost).map(([k, n]) => `${n} ${k}`).join(', ')}`));
+  } else if (m?.votes) p.append(node('details', '', null, node('summary', '', 'who voted how'), ...voteRows(m.votes)));
+  else if (m?.cost) p.append(node('div', 'dim', `Costs ${Object.entries(m.cost).map(([k, n]) => `${n} ${k}`).join(', ')}`));
   return p;
 }
 const passes = (r) => !FILTERS[filter] || FILTERS[filter].includes(r.kind);
@@ -175,7 +179,7 @@ const nameOf = (id) => slow.names?.[id] || id;
 const items = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([id, n]) => node('span', 'item', null, node('span', '', nameOf(id)), node('b', '', String(n))));
 function showStores() {
   const all = now.stock || {}, left = new Set(Object.keys(all)), out = [node('h2', '', 'Everything they own', node('small', '', `${(slow.chests || []).length} chests`))];
-  if (now.water?.length) out.push(node('h3', '', 'water'), node('div', '', null, ...now.water.map((n, i) => node('span', 'item', null, node('span', '', `barrel ${i + 1}`), node('b', '', `${n}/10`)))));
+  if (now.water?.length) out.push(node('h3', '', 'water'), node('div', '', null, ...now.water.map((n, i) => node('span', 'item', null, node('span', '', `barrel ${i + 1}`), node('b', '', `${n}/10`))), ...(now.jars ? [node('span', 'item', null, node('span', '', 'in jars'), node('b', '', `${now.jars[0]}/${now.jars[1]}`))] : [])));
   for (const [g, ids] of Object.entries(GROUPS)) {
     const mine = Object.fromEntries(ids.filter((i) => all[i]).map((i) => [i, all[i]]));
     for (const i of ids) left.delete(i);
@@ -190,21 +194,29 @@ function showStores() {
 
 const WHAT = { 'built-in': 'in the simulation', approved: 'comes with the next run', rejected: 'not built', reverted: 'taken back' };
 function showIdeas() {
+  const send = (b, action, id) => { b.disabled = true; net.send(C2S.LONGSIM, { action, id }); };
+  const button = (text, action, e, cls = '', title = '') => { const b = node('button', cls, text); b.title = title; b.onclick = () => send(b, action, e.id); return b; };
   const card = (e) => {
-    const d = e.def, act = ['built-in', 'approved'].includes(e.status) ? ['revert', e.status === 'approved' ? 'Cancel' : 'Take it back'] : ['approve', 'Allow in the next run'];
-    const b = node('button', '', act[1]);
-    b.onclick = () => { b.disabled = true; net.send(C2S.LONGSIM, { action: act[0], id: e.id }); };
+    const d = e.def, inside = ['built-in', 'approved'].includes(e.status);
+    // the 17 that were taken over by hand are in the normal game anyway
+    const everywhere = e.everywhere ? node('span', 'tag built-in', 'in every mode')
+      : e.global === 'on' ? button('In every mode ✓ (remove)', 'global', e, 'on', 'Not offered in the other modes any more. What was built stays.')
+        : e.global === 'noted' ? button('Noted for the next run ✓ (undo)', 'global', e, 'on', 'Can be built or crafted in every mode as soon as the next run starts.')
+          : button('Apply globally', 'global', e, 'go', `From the next run on it can be ${d?.kind === 'item' ? 'crafted' : 'built'} in every mode${e.inGame ? `: ${e.inGame}` : ''}.`);
     return node('div', 'idea', null,
-      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.everywhere ? 'built-in' : e.status}`, e.everywhere ? (e.status === 'built-in' ? 'in every mode' : 'in the normal game only') : WHAT[e.status])),
+      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.status}`, WHAT[e.status])),
       node('div', '', d?.about || e.wish?.purpose || ''),
-      ...(d ? [node('div', 'dim', `${e.does} (${d.num}). Costs ${Object.entries(d.cost).map(([k, n]) => `${n} ${k}`).join(', ')}.${e.made ? ` Made ${e.made}×.` : ''}`)] : []),
-      node('div', e.verdict === 'fits' ? 'dim' : 'mid', `${e.verdict}: ${e.reason}`),
-      node('div', 'foot', null, node('span', 'dim', `wished for by ${e.by}, day ${e.day}${e.asked > 1 ? `, asked ${e.asked}×` : ''}`), b));
+      ...(d ? [node('div', 'dim', `${d.kind === 'item' ? 'Item' : 'Structure'}: ${e.does} (${d.num}). Costs ${Object.entries(d.cost).map(([k, n]) => `${n} ${k}`).join(', ')}.${e.made ? ` Made ${e.made}×.` : ''}`)] : []),
+      ...(d && e.inGame && (e.global || e.everywhere) ? [node('div', 'dim', `In the normal game: ${e.inGame}.`)] : []),
+      ...(e.verdict === 'fits' && e.status !== 'rejected' ? [] : [node('div', 'mid', `${e.verdict}: ${e.reason}`)]),
+      ...(e.votes ? [node('details', 'dim', null, node('summary', '', `${e.votes.yes} of ${e.votes.of} voted for it (${Math.round((100 * e.votes.yes) / e.votes.of)}%)`), ...voteRows(e.votes.list))] : []),
+      node('div', 'dim', `proposed by ${e.by}${e.model ? ` (${e.model})` : ''}, day ${e.day}${e.asked > 1 ? `, asked ${e.asked}×` : ''}`),
+      node('div', 'foot', null, inside ? button(e.status === 'approved' ? 'Cancel' : 'Take it back', 'revert', e) : button('Allow in the next run', 'approve', e), everywhere));
   };
   const l = slow.ideas || [], part = (t, f, none) => { const x = l.filter(f); return [node('h3', '', `${t} (${x.length})`), ...(x.length ? x.map(card) : [node('p', 'dim', none)])]; };
-  el('panel').replaceChildren(node('h2', '', 'What they wished for'),
+  el('panel').replaceChildren(node('h2', '', 'Ideas with a majority'), node('p', 'dim', 'Everybody votes on what somebody proposes. Below 75 percent it only appears in the log (filter "votes").'),
     ...part('Built in', (e) => e.status === 'built-in', 'Nothing yet.'), ...part('Coming with the next run', (e) => e.status === 'approved', 'Allow something below and it will be there when you start again.'),
-    ...part('Not built', (e) => e.status === 'rejected', 'Nothing was turned down yet.'), ...part('Taken back', (e) => e.status === 'reverted', 'Nothing.'));
+    ...part('Wanted, but not built', (e) => e.status === 'rejected', 'Nothing was turned down yet.'), ...part('Taken back', (e) => e.status === 'reverted', 'Nothing.'));
 }
 
 function showPlan() {

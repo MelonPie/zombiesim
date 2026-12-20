@@ -24,6 +24,8 @@ export const EMPTY_CONFIG = {
   leaderModel: 'gemma4:31b',
   zombieModel: 'gemma4:31b',
   simModel: 'glm-5.4', // the leader and the judge of inventions in /longsim: plans days ahead
+  // Who the survivors of /longsim are: everybody gets one of these by chance.
+  simModels: ['gemma4:31b', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'kimi-k2.6', 'hy4', 'mimo-v2.6-pro', 'nemotron-3-super', 'muse-spark-open', 'deepseek-v4-pro:0813', 'gpt-oss:20b'],
   temperature: 0.8,
   planLead: 20, // s before a wave starts that the leaders are asked to plan
   // Reasoning budget. 'off' suits models that don't reason (gemma4
@@ -61,6 +63,10 @@ export function validateConfig(cfg) {
     if (cfg[k] === undefined) continue;
     if (typeof cfg[k] !== 'string' || !cfg[k] || cfg[k].length > 100) return `bad ${k}`;
     if (!MODEL_RE.test(cfg[k])) return `bad ${k}`;
+  }
+  if (cfg.simModels !== undefined) {
+    if (!Array.isArray(cfg.simModels) || cfg.simModels.length > 20) return 'simModels must be a list of at most 20 models';
+    if (cfg.simModels.some((m) => typeof m !== 'string' || !m || m.length > 100 || !MODEL_RE.test(m))) return 'bad simModels';
   }
   if (cfg.temperature !== undefined) {
     const t = cfg.temperature;

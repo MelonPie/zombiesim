@@ -18,6 +18,7 @@ const fields = {
   leaderModel: el('f-leader'),
   zombieModel: el('f-zombie'),
   simModel: el('f-sim'),
+  simModels: el('f-simmodels'),
   think: el('f-think'),
   temperature: el('f-temp'),
   planLead: el('f-planlead'),
@@ -49,6 +50,7 @@ async function load() {
     fields.leaderModel.value = cfg.leaderModel || '';
     fields.zombieModel.value = cfg.zombieModel || '';
     fields.simModel.value = cfg.simModel || '';
+    fields.simModels.value = (cfg.simModels || []).join(', ');
     fields.think.value = cfg.think || 'off';
     fields.temperature.value = cfg.temperature ?? 0.8;
     fields.planLead.value = cfg.planLead ?? 20;
@@ -67,6 +69,7 @@ async function save() {
     leaderModel: fields.leaderModel.value.trim(),
     zombieModel: fields.zombieModel.value.trim(),
     simModel: fields.simModel.value.trim(),
+    simModels: fields.simModels.value.split(',').map((m) => m.trim()).filter(Boolean),
     think: fields.think.value,
     temperature: Number(fields.temperature.value),
     planLead: Number(fields.planLead.value),

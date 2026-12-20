@@ -340,7 +340,7 @@ function swing(world, h, z, w) {
   h.struckAt = world.time;
   h.shooting = false;
   if (world.losBlocked(h.x, (h.y ?? 0) + 1.2, h.z, z.x, (z.y ?? 0) + (z.crawl ? 0.4 : 1.2), z.z)) return;
-  applyDamage(z, w.damage, pushFrom(z.x - h.x, z.z - h.z, w.damage));
+  applyDamage(z, w.damage * (h.edge || 1), pushFrom(z.x - h.x, z.z - h.z, w.damage));
   z.lastDamage = world.time;
   world.events.push({ kind: 'meleeHit', x: z.x, z: z.z });
 }

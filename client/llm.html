@@ -55,7 +55,12 @@
           <label class="row">
             <span>Settlement leader</span>
             <input type="text" id="f-sim" list="modellist" />
-            <em>leads the long time simulation and judges inventions (about 35 calls an hour); the others use the zombie model</em>
+            <em>leads the long time simulation and judges inventions (about 35 calls an hour)</em>
+          </label>
+          <label class="row">
+            <span>Survivor models</span>
+            <input type="text" id="f-simmodels" />
+            <em>comma separated; every survivor of the long time simulation gets one of them by chance. Empty: all use the zombie model</em>
           </label>
           <datalist id="modellist"></datalist>
           <label class="row">

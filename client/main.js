@@ -1,3 +1,4 @@
+import { install } from '@shared/inventions.js';
 import { help } from '@shared/yard.js';
 import * as THREE from 'three';
 import { createScene, DAYNIGHT } from './render/scene.js';
@@ -170,6 +171,7 @@ flashlight.target.position.set(0, -0.25, -4);
 camera.add(flashlight.target); // viewModel already put the camera in the scene
 
 function hasFlashlight() {
+  if (Object.keys(inventory.player || {}).some((id) => getItem(id)?.fx?.lamp) || inventory.belt?.some((b) => b && getItem(b.id)?.fx?.lamp)) return true;
   if ((inventory.player?.flashlight || 0) > 0) return true;
   return !!inventory.belt?.some((s) => s && s.id === 'flashlight');
 }
@@ -198,6 +200,7 @@ function toggleFlashlight() {
 
 // ---- network handlers ----
 net.on(S2C.WELCOME, (m) => {
+  install(m.inventions); // before anything that looks up a recipe or an item
   game.localId = m.id;
   entityView.setLocalId(m.id);
   entityView.setSeed(m.seed);
@@ -396,6 +399,9 @@ function handleEvents(events) {
         break;
       }
       case 'drink': if (e.target === game.localId) { hud.toast(`+${e.heal} HP`, '#2ecc71'); sfx.drink(); } break;
+      case 'filled': if (e.target === game.localId) { hud.toast(`Filled ${e.cups} ${e.cups > 1 ? 'cups' : 'cup'} of water`, '#3498db'); sfx.drink(); } break;
+      case 'flaskEmpty': if (e.target === game.localId) { hud.toast('Empty: fill it at a rain barrel', '#999'); sfx.error(); } break;
+      case 'restedEnough': if (e.target === game.localId) { hud.toast('You just had a rest', '#999'); sfx.error(); } break;
       case 'barrelEmpty': if (e.target === game.localId) { hud.toast('The barrel is empty', '#999'); sfx.error(); } break;
       case 'refill':
         if (e.target !== game.localId) break;
@@ -827,9 +833,9 @@ function bestInteraction() {
       consider(mesh.position.x, mesh.position.y + 1, mesh.position.z, open ? '<b>E</b> Close gate' : '<b>E</b> Open gate', () => net.useDoor(id));
     } else if (mesh.userData.type === 'toolshed') {
       consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use tool shed', () => useWorkbench(), STRUCTURES.toolshed.craftRange);
-    } else if (USABLE[mesh.userData.type]) {
-      const id = mesh.userData.id, fill = worldView.structureData[id]?.fill || 0;
-      consider(mesh.position.x, mesh.position.y + 0.8, mesh.position.z, USABLE[mesh.userData.type](fill), () => net.use(id));
+    } else if (USABLE[mesh.userData.type] || worldView.structureData[mesh.userData.id]?.fx?.refill) {
+      const id = mesh.userData.id, kind = USABLE[mesh.userData.type] ? mesh.userData.type : 'ammocrate', fill = worldView.structureData[id]?.fill || 0;
+      consider(mesh.position.x, mesh.position.y + 0.8, mesh.position.z, USABLE[kind](fill), () => net.use(id));
     } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
       const id = mesh.userData.id;
       consider(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, '<b>E</b> Harvest strawberries', () => net.harvest(id), CROP.HARVEST_RANGE);

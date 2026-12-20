@@ -71,7 +71,7 @@ const MAKE = {
   idea: (s) => {
     const own = OWN[String(s?.name || '').toLowerCase()];
     if (own) return OWN_MAKE(own);
-    const look = LOOKS[s?.look] || LOOKS.crate, g = look(); if (['campfire', 'lantern', 'smoker', 'pot'].includes(s?.look)) g.userData.glows = true; return g; },
+    const look = LOOKS[s?.look] || LOOKS.crate, g = look(); if (['campfire', 'lantern', 'smoker', 'pot'].includes(s?.look) || s?.fx?.light) g.userData.glows = true; return g; },
 };
 // the pine's origin is the middle of its crown, not its foot
 function rootTree(g) { const b = new THREE.Box3().setFromObject(g); const y = (b.min.y - g.getWorldPosition(new THREE.Vector3()).y) / g.scale.y; for (const c of g.children) c.position.y -= y; }

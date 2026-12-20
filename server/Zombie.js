@@ -6,6 +6,7 @@ import { makeRng } from '../shared/worldgen.js';
 import { dist, dist2, applyDamage, pushFrom, moveToward, bodyOpenAt } from './combat.js';
 import { chaseMove, setCrawl } from './path.js';
 import { laneClear } from './humanNav.js';
+import { owns } from './yard.js';
 import { tickClimb } from './floors.js';
 
 // How close a chewing zombie must be to its stand-off spot to bite from it.
@@ -402,7 +403,7 @@ export function tickZombie(world, z, dt, humans) {
       if (!blocked) {
         setCrawl(world, z, false); // stand up to bite (unless still in a hole)
         if (z.attackCd <= 0) {
-          applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
+          applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1) * (world.sim ? 1 : 1 - owns(target, 'armor') / 100), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
           target.lastDamage = world.time;
           world.sim?.bite(target, z);
           z.bites = (z.bites || 0) + 1; // organized horde: what its faction achieved
