@@ -14,7 +14,7 @@ services:
       - default
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.zombiesim.rule=(Host(`kreppen.skripnik.de`) || HostRegexp(`^192\\.168\\..*`)) && PathPrefix(`/zombiesim`)"
+      - "traefik.http.routers.zombiesim.rule=(Host(`kreppen.skripnik.de`) || Host(`www.diddler.de`) || HostRegexp(`^192\\.168\\..*`)) && PathPrefix(`/zombiesim`)"
       - "traefik.http.routers.zombiesim.entrypoints=websecure"
       - "traefik.http.routers.zombiesim.tls.certresolver=letsencrypt"
       - "traefik.http.services.zombiesim.loadbalancer.server.port=8080"
