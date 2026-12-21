@@ -6,7 +6,7 @@ import { CONTAINER_TYPES } from './items.js';
 import { HOME } from './homeplan.js';
 import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.js';
 import { parkCars, carContainer, carFits, CAR } from './cars.js';
-import { generateTown } from './town.js';
+import { generateTown, yardOf } from './town.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
@@ -669,9 +669,11 @@ export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   };
   home.vox = computeBuildingVox(home, seed, terrain);
   home.baseY = home.vox.baseVy * VOXEL;
-  const town = generateTown(rng, seed, terrain), buildings = [home, ...town.buildings];
+  // the yard draws from numbers of its own, well mixed: the first draws of close seeds are alike
+  const yr = makeRng(Math.imul(seed ^ 0x5bd1e995, 2654435761) >>> 0); yr(); yr();
+  const yard = yardOf(yr), town = generateTown(rng, seed, terrain, yard), buildings = [home, ...town.buildings];
   return {
-    seed, mode: 'longsim', terrain, trees: town.trees, paint: town.paint, lamps: town.lamps, props: town.props,
+    seed, mode: 'longsim', terrain, trees: town.trees, paint: town.paint, lamps: town.lamps, props: town.props, yard, streets: town.streets,
     cities: [{ id: 'ls', name: 'Dorf', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
   };

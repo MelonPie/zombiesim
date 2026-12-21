@@ -40,6 +40,7 @@ export class Minds {
     this.lead = 12; this.why = 'the settlement was just founded'; this.busy = false;
     this.bad = new Map(); // model -> { n: failures in a row, until }
     this.waiting = new Set(); this.choosing = false; this.lastChoice = 0;
+    this.talks = new Map(); // person id -> the last calls made for them, to be read on the page
     this.battleT = 8; this.wishT = -999; this.wishDay = [0, 0]; this.tokens = 0; this.offline = false; this.total = 0;
   }
 
@@ -47,10 +48,14 @@ export class Minds {
 
   // One question to a model. null when it may not, cannot or does not answer.
   // `who`: somebody with a model of their own. If that one fails, the common one answers.
-  async _call(role, system, user, { big = false, tokens = 120, timeoutMs = 15000, who = null } = {}) {
+  async _call(role, system, user, { big = false, tokens = 120, timeoutMs = 15000, who = null, as = null } = {}) {
     if (Date.now() < this.pauseUntil || this.perHour >= MIND.PER_HOUR) return null;
     const cfg = await this.readCfg();
     if (!cfg.enabled) { this.offline = true; return null; }
+    // what was asked for whom, and what came back: the page shows it beside the person
+    const owner = as || who, rec = owner && { role, at: clockOf(this.sim.t), day: dayOf(this.sim.t), system, user, raw: null, model: null, ms: 0, err: null, came: null };
+    if (rec) { const l = this.talks.get(owner.id) || []; l.push(rec); if (l.length > 12) l.shift(); this.talks.set(owner.id, l); }
+    const t0 = Date.now();
     this.calls.push(Date.now()); this.total++;
     const own = who && !big ? this._modelOf(who, cfg) : null, plain = big ? cfg.simModel || cfg.leaderModel : cfg.zombieModel;
     if (big) this.bigModel = plain;
@@ -61,13 +66,14 @@ export class Minds {
       await new Promise((ok) => setTimeout(ok, 1500 + Math.random() * 1500)); // the endpoint is busy, not broken
       return go();
     };
-    let r = await ask(own || plain);
+    let r = { ...(await ask(own || plain)), model: own || plain };
     if (own && own !== plain) {
       const b = this.bad.get(own) || { n: 0, until: 0 };
       if (r.ok && r.raw) b.n = 0;
-      else { if (++b.n >= 3) { b.until = Date.now() + MIND.BAD_MODEL; b.n = 0; } this.calls.push(Date.now()); r = await ask(plain); }
+      else { if (++b.n >= 3) { b.until = Date.now() + MIND.BAD_MODEL; b.n = 0; } this.calls.push(Date.now()); r = { ...(await ask(plain)), model: plain }; }
       this.bad.set(own, b);
     }
+    if (rec) Object.assign(rec, { raw: r.raw || null, model: r.model, ms: Date.now() - t0, err: r.ok ? null : String(r.err || 'no answer').slice(0, 200) });
     if (!r.ok) {
       if (++this.fails >= 4) {
         this.pauseUntil = Date.now() + this.pause * 1000;
@@ -79,6 +85,10 @@ export class Minds {
     this.fails = 0; this.pause = MIND.PAUSE; this.offline = false;
     return this.sim.over ? null : r.raw;
   }
+
+  // What came of the last call of this kind for h (shown under the answer on the page).
+  _came(h, role, text) { const r = [...(this.talks.get(h.id) || [])].reverse().find((x) => x.role === role); if (r) r.came = text; }
+  talkOf(id) { return this.talks.get(id) || []; }
 
   // Everybody thinks with a model of their own, drawn by chance from the list on /llm, the
   // rarest in the settlement first: that is where the different ideas come from.
@@ -136,7 +146,7 @@ export class Minds {
   report() {
     const s = this.sim, t = s.stock.total(), g = s.gardens(), P = s.plans;
     // only what they know: houses as they found them the last time, things somebody saw
-    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const k = s.map.houses[b.number]; return `${b.number}${b.kind === 'supermarket' || b.kind === 'school' ? ` (the ${b.kind}: big, full of the dead, full of things)` : ''} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}${k?.dead ? `, ${k.dead} of the dead seen in it` : ''}`; });
+    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const k = s.map.houses[b.number]; return `${b.number}${b.kind !== 'house' ? ` (${b.name}${b.kind === 'supermarket' || b.kind === 'school' || b.kind === 'police' ? ': full of the dead, full of things' : ''})` : ''} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}${k?.dead ? `, ${k.dead} of the dead seen in it` : ''}`; });
     const last = s.waves.slice(-3).map((w) => `attack ${w.n} from ${w.sides.join('+')} (${w.tactic}, ${w.size} zombies): ${w.result || 'going on'}`);
     const harmed = [...s.world.structures.values()].filter((x) => x.maxHp && x.hp < x.maxHp * 0.7 && x.type !== 'sapling').length;
     return [
@@ -145,7 +155,7 @@ export class Minds {
       `STORES: ${Object.entries(t).sort().map(([id, n]) => `${s.nameOf(id).toLowerCase()} ${n}`).join(', ') || 'empty'}. Chests ${Math.round(s.stock.fullness() * 100)}% full.`,
       `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${P.closed() ? ` Outer ring of barricades: ${Math.round(P.outerShare() * 100)}% built.` : ''}${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
       `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
-      `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${Math.floor(PER_BARREL)} people; it waters the strawberries as well.`,
+      `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${PER_BARREL.toFixed(1)} people; it waters the strawberries as well.`,
       `HOUSES NEARBY: ${houses.join(', ')}.${s.map.drops.size ? ` Somebody saw ${words(s.map.drops.size, 3, 8, 20)} things lying around outside.` : ''}`,
       `HOUSE: ${Object.keys(s.plans.rooms()).join(', ')}; ${s.countOf('bed')} beds.${Object.keys(HOME.annexes).some((k) => !s.plans.annexDone(k)) ? ' It can get new rooms (do annex): plank walls in the yard, a doorway knocked through.' : ''} Anything can be torn down (do demolish, what) for half its material.`,
       `LIGHT AT NIGHT: ${s.countOf('torch')} torches${s.darkSides().length ? `; DARK at the ${s.darkSides().join(', ')} wall: at night they are only seen when they are already there.` : '.'}`,
@@ -160,7 +170,7 @@ export class Minds {
   async _lead() {
     const sim = this.sim, boss = sim.boss(), why = this.why, refused = sim.refusals.splice(0);
     this.why = '';
-    const raw = await this._call('leader', LEADER_SYSTEM, leaderPrompt(boss.name, this.report(), refused, why), { big: true, tokens: 900, timeoutMs: 40000 });
+    const raw = await this._call('leader', LEADER_SYSTEM, leaderPrompt(boss.name, this.report(), refused, why), { big: true, tokens: 900, timeoutMs: 40000, as: boss });
     const o = raw && parseLeader(raw, sim.crew().map((h) => h.name));
     if (!o || !sim.boss() || sim.state !== 'calm') { if (raw && !o) sim.log('trouble', 'The leader answered something nobody understood.'); return; }
     const b = sim.boss();
@@ -179,6 +189,7 @@ export class Minds {
       else done.push(`${j.who}: ${j.do} ${j.what || ''} ${j.where || ''}${j.count > 1 ? ` ×${j.count}` : ''}`.replace(/\s+/g, ' ').trim());
     }
     sim.log('decision', o.say || o.goal, b, { thinking: o.thinking, goal: o.goal, focus: o.focus, jobs: done, refused: sim.refusals.slice(-6) });
+    this._came(boss, 'leader', [o.goal && `goal: ${o.goal}`, done.length && `orders: ${done.join('; ')}`, sim.refusals.length && `could not: ${sim.refusals.slice(-6).join('; ')}`].filter(Boolean).join('\n'));
     if (o.say) sim.world.events.push({ kind: 'say', id: b.id, text: o.say.slice(0, 70) });
     if (o.wish) this.wish(b, o.wish, this.bigModel);
   }
@@ -193,6 +204,7 @@ export class Minds {
     const o = raw && parseMember(raw, list.length, h.name);
     if (!o || !sim.crew().includes(h)) return;
     h.next = { ...list[o.pick].spec, by: 'choice' };
+    this._came(h, 'survivor', `chose ${o.pick + 1}: ${name(list[o.pick])}`);
     if (o.text) { h.thought = o.text; sim.say(h, o.text, 'choice'); }
   }
 
@@ -210,6 +222,7 @@ export class Minds {
       sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e) && !e.banned).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}${sim.book.bannedNames().length ? ` NEVER AGAIN (taken back): ${sim.book.bannedNames().slice(-30).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
     const o = raw && parseFire(raw, h.name);
     if (!o) return;
+    this._came(h, 'evening', o.wish ? `wishes for ${o.wish.name}: ${o.wish.purpose || ''}` : 'no wish');
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }
     if (o.wish) this.wish(h, o.wish);
   }
@@ -218,7 +231,7 @@ export class Minds {
     const rows = sim.rows.filter((r) => t(r) && ['wave', 'damage', 'death', 'life', 'milestone', 'loot', 'idea', 'health', 'decision'].includes(r.kind)).slice(-45).map((r) => `${r.clock} ${r.who && !r.text.includes(r.who) ? `${r.who}: ` : ''}${r.text}`);
     function t(r) { return r.day >= day - 1; }
     if (!b) return;
-    const raw = await this._call('diary', DIARY_SYSTEM, `You are ${b.name}, ${b.trait}. Day ${day}.\nWHAT HAPPENED:\n${rows.join('\n')}`, { tokens: 180 });
+    const raw = await this._call('diary', DIARY_SYSTEM, `You are ${b.name}, ${b.trait}. Day ${day}.\nWHAT HAPPENED:\n${rows.join('\n')}`, { tokens: 180, as: b });
     if (raw) sim.log('diary', raw.replace(/\s+/g, ' ').replace(/[<>]/g, '').trim().slice(0, 500), b);
   }
 
@@ -230,11 +243,12 @@ export class Minds {
     const raw = await this._call('battle', BATTLE_SYSTEM, [`You are ${b.name}. The attack has been going on for ${Math.round(sim.t - f.t0)} seconds.`,
       `ZOMBIES: ${SIDES.filter((s) => near[s]).map((s) => `${s} ${near[s]}`).join(', ') || 'none in sight'}; ${sim.inside || 0} of them inside the wall.`,
       `WALL: ${SIDES.map((s) => { const d = sim.plans.side(s); return `${s} ${d.share >= 1 ? 'closed' : d.share > 0.7 ? 'has holes' : 'open'}`; }).join(', ')}.`,
-      `PEOPLE: ${sim.crew().map((h) => `${h.name} ${this.state(h) || 'fine'}`).join(', ')}.`].join('\n'), { tokens: 60, timeoutMs: 8000 });
+      `PEOPLE: ${sim.crew().map((h) => `${h.name} ${this.state(h) || 'fine'}`).join(', ')}.`].join('\n'), { tokens: 60, timeoutMs: 8000, as: b });
     const o = raw && parseBattle(raw, b.name);
     if (!o || !sim.fight || !sim.boss()) return;
     // falling back behind a closed wall would only give it up
     sim.stance = o.stance === 'house' && sim.plans.share() > 0.97 && !sim.inside ? null : o.stance;
+    this._came(b, 'battle', `stance: ${sim.stance || 'at the wall'}`);
     if (o.text) sim.say(sim.boss(), o.text, 'order');
   }
 
@@ -281,6 +295,7 @@ export class Minds {
         `${this.outlook()} STORES: ${Object.entries(t).map(([id, n]) => `${sim.nameOf(id).toLowerCase()} ${n}`).join(', ')}. WATER: ${sim.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups for ${others.length + 1} people.`,
         `YOU CAN MAKE ALREADY: ${have}.`, 'One line:'].join('\n'), { tokens: 70, who: o });
       const v = raw && parseVote(raw, o.name);
+      this._came(o, 'vote', v ? `${v.yes ? 'yes' : 'no'}: ${v.why}` : 'said nothing');
       return { who: o.name, model: o.model || null, yes: !!v?.yes, why: v ? v.why : 'said nothing', silent: !v };
     }));
     if (sim.over) return;

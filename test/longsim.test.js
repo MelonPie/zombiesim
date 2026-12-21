@@ -3,22 +3,27 @@ import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
 import { generateVillageWorld } from '../shared/worldgen.js';
 import { STRUCTURES } from '../shared/constants.js';
-import { Plans } from '../server/longsim/plans.js';
+import { Plans, gateAt } from '../server/longsim/plans.js';
 import { Stock } from '../server/longsim/stock.js';
 import { findHumanPath } from '../server/path.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
 import { Streets } from '../server/longsim/streets.js';
+const { LongSim } = await import('../server/longsim/Sim.js');
 
 export const village = (seed = 7) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
 export const put = (w, id, type, x, z, more = {}) => { w.structures.set(id, { id, type, x, z, rot: 0, hp: STRUCTURES[type].health, ...more }); return w.structures.get(id); };
 
-test('town: houses with rooms, a supermarket, a school; every container can be walked to', () => {
+test('town: a centre round the yard, shops, suburbs, a farm; every container can be walked to', () => {
   for (const seed of [1, 2, 3]) {
-    const w = village(seed), bs = Object.values(w.buildings), streets = new Streets();
-    assert.equal(bs.length, 17);
-    assert.ok(bs.some((b) => b.kind === 'supermarket') && bs.some((b) => b.kind === 'school'));
+    const w = village(seed), bs = Object.values(w.buildings), streets = new Streets(w.layout);
+    assert.ok(bs.length >= 25, `${bs.length} buildings`);
+    for (const k of ['supermarket', 'school', 'bakery', 'pharmacy', 'hardware', 'police', 'farm', 'barn']) assert.ok(bs.some((b) => b.kind === k), k);
     assert.ok(bs.filter((b) => b.kind === 'house').every((b) => b.rooms.length >= 4 && b.vox.inner.length >= 3), 'rooms in every house');
+    // the centre is right across the ring road from the yard; further out they stand apart
+    const centre = bs.filter((b) => b.area === 'centre'), y = w.layout.yard;
+    assert.ok(centre.length >= 10 && centre.every((b) => Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) < y.edge + 25), 'a centre round the home');
+    assert.ok(bs.some((b) => b.area === 'suburb' && Math.hypot(b.pos.x, b.pos.z) > 70), 'and houses far out');
     assert.ok(w.trees.length > 150 && w.cars.length > 10 && w.layout.lamps.length > 20, `${w.trees.length} trees ${w.cars.length} cars`);
     for (const b of bs) for (const c of b.containers) {
       const p = w._containerWorld(b, c);
@@ -31,6 +36,16 @@ test('town: houses with rooms, a supermarket, a school; every container can be w
     }
     // every stretch of street can be walked
     streets.edges.forEach((l, a) => l.forEach(([k]) => { if (k > a) assert.ok(findHumanPath(w, { ...streets.nodes[a], y: 3.5 }, streets.nodes[k].x, streets.nodes[k].z).done, `${seed} street ${JSON.stringify(streets.nodes[a])} -> ${JSON.stringify(streets.nodes[k])}`); }));
+  }
+});
+
+test('no two runs build the same yard: its size and its gates come from the seed', () => {
+  const yards = [1, 2, 3, 4, 5, 6].map((seed) => village(seed).layout.yard);
+  assert.ok(new Set(yards.map((y) => y.R)).size >= 2 && new Set(yards.map((y) => y.gates.map((g) => `${g.side}${g.i}`).join())).size >= 4, JSON.stringify(yards));
+  for (const seed of [1, 2]) {
+    const sim = new LongSim({ seed }), gates = sim.plans.slots.filter((s) => s.kind === 'gate');
+    assert.equal(gates.length, 2);
+    assert.deepEqual(gates.map((g) => g.side).sort(), sim.world.layout.yard.gates.map((g) => g.side).sort());
   }
 });
 
@@ -48,7 +63,7 @@ test('a palisade blocks sight and shots, a loophole lets both through', () => {
 
 test('a finished ring leaves no way in but the gates', () => {
   const w = village(), p = new Plans(w);
-  const inside = { x: 8, z: 11 }, outside = { x: 8, z: 17 };
+  const g = p.gates[0], inside = gateAt(g, p.R - 3), outside = gateAt(g, p.R + 3); // through one of the gates of this yard
   for (const s of p.slots) put(w, s.id, s.kind, s.x, s.z);
   assert.ok(p.closed());
   assert.equal(p.posts('east')[0].at, 'wall');
@@ -75,7 +90,7 @@ test('stores: nothing is lost, things go where they belong', () => {
   assert.equal(st.count('wood'), 10);
 });
 
-const { LongSim } = await import('../server/longsim/Sim.js');
+
 export const run = (sim, days, each = null) => { const end = sim.t + days * 900; while (!sim.over && sim.t < end) { sim.step(1 / 15); each?.(); sim.world.events.length = 0; } };
 
 test('a zombie nobody can kill does not keep them from eating', () => {
@@ -178,6 +193,10 @@ test('minds: orders arrive, impossible ones come back, a dead endpoint changes n
   assert.ok(sim.buildRecipe('wind chimes'));
   assert.deepEqual([sim.book.list[0].votes.yes, sim.book.list[0].votes.of], [4, 4]);
   assert.equal(sim.book.list[0].status, 'built-in');
+  // what the leader was asked and answered can be read beside the leader's card
+  const said = sim.minds.talkOf(sim.boss().id).find((c) => c.role === 'leader');
+  assert.ok(said && said.user.length > 100 && said.raw.includes('spaceship') && /Otto: chop/.test(said.came) && /could not/.test(said.came), JSON.stringify(said)?.slice(0, 300));
+  assert.ok(sim.crew().some((h) => sim.minds.talkOf(h.id).some((c) => c.role === 'vote' && /yes/.test(c.came))), 'the votes too');
   const busy = new Set(); // between two jobs there is a moment without one
   run(sim, 2 / 900, () => { for (const h of sim.crew()) if (h.job || h.foe) busy.add(h.name); });
   assert.equal(busy.size, sim.crew().length, 'everybody has something to do');
@@ -255,11 +274,11 @@ test('bleeding behind the closed wall, they bandage although something scratches
   sim.wave = 4; sim.next = { t: sim.t + 1, size: 3, plan: { side: 'east', tactic: 'breach', text: 'Go.' }, asked: true };
   run(sim, 8 / 900);
   const h = sim.crew()[0];
-  Object.assign(h, { x: SIM.RING - 0.95, z: -6, bleeding: true, hp: 24 });
-  const z = spawnZombie(sim.world, null, SIM.RING + 1.2, -6);
+  Object.assign(h, { x: sim.R - 0.95, z: -6, bleeding: true, hp: 24 });
+  const z = spawnZombie(sim.world, null, sim.R + 1.2, -6);
   Object.assign(z, { god: true });
   assert.ok(sim.wallBetween(h, z));
-  run(sim, 45 / 900, () => { z.x = SIM.RING + 1.2; z.z = -6; z.attackCd = 9; });
+  run(sim, 45 / 900, () => { z.x = sim.R + 1.2; z.z = -6; z.attackCd = 9; });
   assert.equal(h.bleeding, false);
 });
 
@@ -281,7 +300,7 @@ test('they drink; without water they suffer, with a barrel they recover', () => 
   for (const h of sim.crew()) h.thirst = 30;
   run(sim, 0.12);
   assert.ok(sim.crew().every((h) => h.thirst > 45), sim.crew().map((h) => Math.round(h.thirst)).join());
-  const b = sim.barrels()[0]; sim.world.structures.delete(b.id);
+  for (const b of sim.barrels()) sim.world.structures.delete(b.id); // a second one may be built by now: one is enough for one and a half
   const h = sim.crew()[0]; h.thirst = 0; h.hp = 60;
   const r = makeJob(sim, h, { do: 'drink' });
   assert.match(r.no, /no rain barrel/);
@@ -409,7 +428,7 @@ test('a piece of wall they did not see fall is not mended; once seen, it is', ()
   sim.world.structures.delete('ring:east:5');
   sim._damage(); sim._look();
   assert.ok(sim.map.unseen.has('ring:east:5') && !sim.lost.has('ring:east:5'));
-  const h = sim.crew()[0]; Object.assign(h, { x: SIM.RING - 3, z: 5, yaw: Math.PI / 2 });
+  const h = sim.crew()[0]; Object.assign(h, { x: sim.R - 3, z: 5, yaw: Math.PI / 2 });
   sim._look();
   assert.ok(sim.lost.has('ring:east:5'), 'Greta saw it');
 });
@@ -417,10 +436,11 @@ test('a piece of wall they did not see fall is not mended; once seen, it is', ()
 test('tearing down gives half the material back, and the misplaced is moved', () => {
   const sim = new LongSim({ seed: 7 });
   sim.next.t = Infinity;
+  for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z); // nobody is called away to a fight
   const s = sim.add('scarecrow', -11.6, 12.8), h = sim.crew()[0];
   const r = makeJob(sim, h, { do: 'demolish', what: 'scarecrow', why: 'test' });
   assert.ok(r.job, r.no);
-  sim.give(h, r.job); run(sim, 30 / 900);
+  sim.give(h, r.job); run(sim, 45 / 900);
   assert.ok(!sim.world.structures.has(s.id));
   assert.ok(sim.rows.some((x) => /tore down the scarecrow/.test(x.text)));
 });
@@ -455,4 +475,19 @@ test('an idea that was taken back is remembered: nothing like it comes again, in
   assert.ok(m.book.banned('Spike Pit'), 'and still in the next run');
   await m.idea(pit.id, 'approve');
   assert.ok(!pit.banned, 'allowed again by the watcher');
+});
+
+test('the last of them dies of the bites even in armour, and the run ends by itself', () => {
+  const sim = new LongSim({ seed: 7, book: new IdeaBook() }), cloak = shapeIdea({ name: 'Patrol Cloak', effect: 'armor', amount: 10, cost: { cloth: 4 } });
+  sim.next.t = Infinity; sim.adopt(cloak);
+  const [k, ...rest] = sim.crew();
+  for (const h of rest) h.hp = 0;
+  run(sim, 2 / 900);
+  assert.equal(sim.crew().length, 1);
+  Object.assign(k, { hp: 6, bleeding: true, hunger: 0 }); k.worn[cloak.id] = 10;
+  for (let i = 0; i < 9; i++) { const z = spawnZombie(sim.world, null, k.x + 0.9 * Math.sin(i * 0.7), k.z + 0.9 * Math.cos(i * 0.7)); sim.world.groundEntity(z); } // enough that no second passes without a bite
+  run(sim, 30 / 900);
+  assert.ok(sim.over, `still alive with ${k.hp} hp`);
+  assert.equal(sim.over.why, 'everybody is dead');
+  assert.ok(sim.rows.some((r) => r.kind === 'end' && /everybody is dead/.test(r.text)), 'and says so');
 });

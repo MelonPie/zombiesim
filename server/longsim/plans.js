@@ -10,45 +10,78 @@ import { STRUCTURES } from '../../shared/constants.js';
 import { HOME, inRoom } from '../../shared/homeplan.js';
 import { V } from '../../shared/voxel.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
+import { bodyOpenAt } from '../combat.js';
 
-const R = SIM.RING, HX = HOME.w / 2, HZ = HOME.d / 2;
+// The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
+// that can be added are knocked through. Nothing is put in front of one (report: a tool shed
+// in the doorway of the living room shut everybody out of the food, and four of them starved).
+const DOORWAYS = (() => {
+  const out = [[0, HOME.d / 2], [0, -HOME.d / 2]], has = new Set(HOME.inner.map(([x, z]) => `${x},${z}`));
+  for (const [x, z] of HOME.inner) for (const [dx, dz] of [[0, 1], [1, 0]]) {
+    // a gap is a stretch of missing boards between two of the same wall line
+    for (let k = 1; k <= 2; k++) if (has.has(`${x + dx * (k + 1)},${z + dz * (k + 1)}`) && ![...Array(k)].some((_, i) => has.has(`${x + dx * (i + 1)},${z + dz * (i + 1)}`))) out.push([x + (dx * (k + 1)) / 2, z + (dz * (k + 1)) / 2]);
+  }
+  for (const a of Object.values(HOME.annexes)) out.push([(a.door.x0 + a.door.x1) / 2, a.door.side * HOME.d / 2]);
+  return out;
+})();
+const byDoorway = (x, z, pad = 1.4) => DOORWAYS.some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < pad);
+
+const HX = HOME.w / 2, HZ = HOME.d / 2;
 export { sideVec };
 export const sideAt = (x, z) => sideOfPoint(0, 0, x, z);
-const GATES = { north: 0, south: 0 };
 const dist = (a, b, x, z) => Math.hypot(a - x, b - z);
+// the yard of a run (shared/town.js yardOf); a world without one has the first one there was
+export const DEFAULT_YARD = { R: SIM.RING, OUTER: SIM.OUTER, gates: [{ side: 'north', i: 0 }, { side: 'south', i: 0 }], edge: SIM.RING + 7 };
+export const yardOfWorld = (world) => world?.layout?.yard || DEFAULT_YARD;
+// Where a gate is: on the ring at r, or at r out along its way (r > R) or in (r < R).
+export function gateAt(g, r) { const v = sideVec(g.side), al = { x: -v.z, z: v.x }; return { x: v.x * r + al.x * g.i, z: v.z * r + al.z * g.i }; }
 
 // Every metre of a ring. A side owns its corner (i = -R), so none is there twice.
-export function ringSlots(r = R, name = 'ring') {
+export function ringSlots(r, name = 'ring', gates = []) {
   const out = [];
   for (const side of SIDES) {
     const v = sideVec(side), along = { x: -v.z, z: v.x };
     for (let i = -r; i < r; i++) {
-      const kind = name === 'outer' ? 'barricade' : GATES[side] === i ? 'gate' : (i + r) % 3 === 1 && Math.abs(i) < r - 1 ? 'loophole' : 'palisade';
+      const gate = name !== 'outer' && gates.some((g) => g.side === side && g.i === i);
+      const kind = name === 'outer' ? 'barricade' : gate ? 'gate' : (i + r) % 3 === 1 && Math.abs(i) < r - 1 ? 'loophole' : 'palisade';
       out.push({ id: `${name}:${side}:${i}`, side, i, kind, corner: i === -r, x: v.x * r + along.x * i, z: v.z * r + along.z * i, rot: Math.atan2(v.x, v.z) });
     }
   }
   return out;
 }
-const RING = ringSlots(), OUTER = ringSlots(SIM.OUTER, 'outer');
-const FRONT = SIDES.flatMap((side) => {
-  const v = sideVec(side), along = { x: -v.z, z: v.x };
-  return [1.6, 2.8].flatMap((off, row) => Array.from({ length: 2 * R - 2 }, (_, k) => k - R + 1).map((i) => ({
-    id: `front:${side}:${row}:${i}`, side, i, row, x: v.x * (R + off) + along.x * i, z: v.z * (R + off) + along.z * i, rot: Math.atan2(v.x, v.z),
-  }))).filter((s) => !(side in GATES) || Math.abs(s.i) > 1); // nobody builds a trap into their own way out
-});
-
-const GX = HX + 3; // the strawberry beds stand in a column on each side of the house
-const GZ = [-6.3, -2.1, 2.1, 6.3];
 const at = (x, z, rot = 0) => ({ x, z, rot });
-const YARD = {
-  garden: GZ.flatMap((z) => [-GX, GX].map((x) => at(x, z))),
-  // in the gaps between the beds and at both ends of a column: the helpers of a garden
-  beside: [-4.2, 0, 4.2, -8.6, 8.6].flatMap((z) => [-GX, GX].map((x) => at(x, z))),
-  // the rest of the yard, in rows before and behind the house, the gate lane kept free
-  small: [HZ + 2.6, HZ + 4.8, HZ + 6.8].flatMap((dz) => [-1, 1].flatMap((s) => [2, 3.6, 5.2, 6.8, 8.4, 10, 11.6].flatMap((x) => [-x, x]).map((x) => at(x, s * dz, s > 0 ? Math.PI : 0)))),
-  torch: [[R - 2.2, R - 2.2], [-(R - 2.2), -(R - 2.2)], [R - 2.2, -(R - 2.2)], [-(R - 2.2), R - 2.2], [1.6, R - 2], [-1.6, -(R - 2)], [R - 2, 3.2], [-(R - 2), -3.2], [1.4, HZ + 0.8], [-1.4, -(HZ + 0.8)], [-(R - 2), 3.2], [R - 2, -3.2]].map(([x, z]) => at(x, z)),
-  tower: [[7.5, R - 2.2], [-7.5, -(R - 2.2)], [-7.5, R - 2.2], [7.5, -(R - 2.2)], [R - 2.2, 10.2], [-(R - 2.2), -10.2]].map(([x, z]) => at(x, z)),
-};
+// Everything that depends on the size of the yard and where its gates are, once per yard.
+const geometry = new Map();
+function geometryOf(yard) {
+  const key = JSON.stringify(yard);
+  if (geometry.has(key)) return geometry.get(key);
+  const { R, OUTER, gates } = yard;
+  // nothing is put in the lane in front of a gate, inside or out
+  const lane = (p, pad = 1.6) => gates.some((g) => { const v = sideVec(g.side), al = { x: -v.z, z: v.x }, a = p.x * al.x + p.z * al.z, r = p.x * v.x + p.z * v.z; return Math.abs(a - g.i) < pad && r > R - 6 && r < R + 5; });
+  const FRONT = SIDES.flatMap((side) => {
+    const v = sideVec(side), along = { x: -v.z, z: v.x };
+    return [1.6, 2.8].flatMap((off, row) => Array.from({ length: 2 * R - 2 }, (_, k) => k - R + 1).map((i) => ({
+      id: `front:${side}:${row}:${i}`, side, i, row, x: v.x * (R + off) + along.x * i, z: v.z * (R + off) + along.z * i, rot: Math.atan2(v.x, v.z),
+    }))).filter((s) => !gates.some((g) => g.side === side && Math.abs(s.i - g.i) <= 1)); // nobody builds a trap into their own way out
+  });
+  const GX = HX + 3, GZ = [-6.3, -2.1, 2.1, 6.3]; // the strawberry beds stand in a column on each side of the house
+  const free = (l) => l.filter((p) => !lane(p));
+  const Y = {
+    garden: GZ.flatMap((z) => [-GX, GX].map((x) => at(x, z))).filter((p) => !lane(p, 2.6)),
+    // in the gaps between the beds and at both ends of a column: the helpers of a garden
+    beside: free([-4.2, 0, 4.2, -8.6, 8.6].flatMap((z) => [-GX, GX].map((x) => at(x, z)))),
+    // the rest of the yard, in rows before and behind the house, the gate lanes kept free; a big yard has more of it
+    small: free([HZ + 2.6, HZ + 4.8, HZ + 6.8, ...(R >= 16 ? [HZ + 8.8] : [])].filter((dz) => dz < R - 1.3).flatMap((dz) => [-1, 1].flatMap((s) => [2, 3.6, 5.2, 6.8, 8.4, 10, 11.6, ...(R >= 16 ? [13.2] : [])].filter((x) => x < R - 1.3).flatMap((x) => [-x, x]).map((x) => at(x, s * dz, s > 0 ? Math.PI : 0))))
+      .concat(R >= 16 ? [-1, 1].flatMap((s) => [-4.4, -2.2, 0, 2.2, 4.4].map((z) => at(s * (R - 1.6), z, s > 0 ? -Math.PI / 2 : Math.PI / 2))) : [])),
+    torch: free([[R - 2.2, R - 2.2], [-(R - 2.2), -(R - 2.2)], [R - 2.2, -(R - 2.2)], [-(R - 2.2), R - 2.2], [1.6, R - 2], [-1.6, -(R - 2)], [R - 2, 3.2], [-(R - 2), -3.2], [1.4, HZ + 0.8], [-1.4, -(HZ + 0.8)], [-(R - 2), 3.2], [R - 2, -3.2]].map(([x, z]) => at(x, z))),
+    tower: free([[7.5, R - 2.2], [-7.5, -(R - 2.2)], [-7.5, R - 2.2], [7.5, -(R - 2.2)], [R - 2.2, 10.2], [-(R - 2.2), -10.2]].map(([x, z]) => at(x, z))),
+  };
+  // the barricades further out leave the way out of a gate open
+  const outer = ringSlots(OUTER, 'outer').filter((s) => !gates.some((q) => q.side === s.side && Math.abs(s.i - q.i) <= 1));
+  const g = { R, RING: ringSlots(R, 'ring', gates), OUTER: outer, FRONT, Y, gates };
+  geometry.set(key, g);
+  return g;
+}
 const ROOM = {
   bed: HOME.beds.map(([x, z]) => at(x, z, x < -5 ? Math.PI / 2 : -Math.PI / 2)),
   chest: HOME.chests.map(([x, z, r]) => at(x, z, r)),
@@ -56,7 +89,10 @@ const ROOM = {
 };
 
 export class Plans {
-  constructor(world) { this.world = world; this.slots = RING; this.front = FRONT; this.outer = OUTER; this._windows = null; }
+  constructor(world) {
+    const g = geometryOf(yardOfWorld(world));
+    this.world = world; this.slots = g.RING; this.front = g.FRONT; this.outer = g.OUTER; this.Y = g.Y; this.R = g.R; this.gates = g.gates; this._windows = null;
+  }
 
   at(slot) { return this.world.structures.get(slot.id); }
   free(x, z, half = 0.5) {
@@ -76,8 +112,8 @@ export class Plans {
     return { side, total: mine.length, up: up.length, share: up.length / mine.length, hp, traps: traps.length, outer: this.outerShare(side) };
   }
 
-  openOuter(side) { return OUTER.filter((s) => (!side || s.side === side) && !this.at(s) && !this.world.treeAt(s.x, s.z)).sort((a, b) => Math.abs(a.i) - Math.abs(b.i)); }
-  outerShare(side = null) { const l = OUTER.filter((s) => !side || s.side === side); return l.filter((s) => this.at(s)).length / l.length; }
+  openOuter(side) { return this.outer.filter((s) => (!side || s.side === side) && !this.at(s) && !this.world.treeAt(s.x, s.z)).sort((a, b) => Math.abs(a.i) - Math.abs(b.i)); }
+  outerShare(side = null) { const l = this.outer.filter((s) => !side || s.side === side); return l.filter((s) => this.at(s)).length / l.length; }
   closed() { return this.slots.every((s) => this.at(s)); }
   share() { return this.slots.filter((s) => this.at(s)).length / this.slots.length; }
   openSlots(side, lost = new Set()) {
@@ -119,12 +155,14 @@ export class Plans {
   // { x, z, rot, why } or null. `effect` is what an invention does; plain things go by type.
   place(type, effect = null, sim = null) {
     const half = type === 'garden' ? 1.5 : type === 'bed' ? 0.5 : 0.45;
-    const ok = (p) => this.free(p.x, p.z, half) && !this._inAnnexToBe(p, type);
-    const first = (list, why) => { const p = list.find(ok); return p && { ...p, why }; };
-    const best = (list, score, why) => { let b = null, bs = -Infinity; for (const p of list) { if (!ok(p)) continue; const s = score(p); if (s > bs) { bs = s; b = p; } } return b && { ...b, why: typeof why === 'function' ? why(b) : why }; };
+    const ok = (p) => this.free(p.x, p.z, half) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(p.x, p.z, half + 0.95));
+    // the best few by their score, and of those the first that shuts nobody off from anything
+    const pick = (list) => list.find((p) => !this.cutsOff(p, half)) || null;
+    const first = (list, why) => { const p = pick(list.filter(ok)); return p && { ...p, why }; };
+    const best = (list, score, why) => { const b = pick(list.filter(ok).map((p) => [p, score(p)]).sort((x, y) => y[1] - x[1]).map(([p]) => p)); return b && { ...b, why: typeof why === 'function' ? why(b) : why }; };
     // 30 m: nothing of the kind anywhere near (Infinity would make every spot equally bad)
     const near = (types, p) => { let d = 30; for (const s of this.world.structures.values()) if (types.includes(s.type) || types.includes(s.effect)) d = Math.min(d, dist(s.x, s.z, p.x, p.z)); return d; };
-    const yard = [...YARD.small, ...YARD.beside];
+    const YARD = this.Y, yard = [...YARD.small, ...YARD.beside];
     const room = (name) => [...this._roomSpots()].filter((p) => !name || this.roomAt(p.x, p.z) === name);
     switch (effect || type) {
       case 'garden': return first(YARD.garden, 'in the column of beds beside the house');
@@ -151,12 +189,46 @@ export class Plans {
       if (name === 'hall') continue;
       for (let x = r.x0 + 0.6; x <= r.x1 - 0.5; x += 1.1) for (let z = r.z0 + 0.6; z <= r.z1 - 0.5; z += 1.1) {
         const edge = x < r.x0 + 1.2 || x > r.x1 - 1.2 || z < r.z0 + 1.2 || z > r.z1 - 1.2; // along the walls only
-        if (edge) out.push(at(+x.toFixed(2), +z.toFixed(2)));
+        if (edge && !byDoorway(x, z)) out.push(at(+x.toFixed(2), +z.toFixed(2)));
       }
     }
     return (this._spots = out);
   }
   forget() { this._spots = null; this._windows = null; }
+
+  // Would a thing of `half` at p cut part of the house and the yard off? The floor within the
+  // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
+  // a few cells less are what it stands on, more is a room nobody gets into any more.
+  cutsOff(p, half) {
+    const lim = this.R - 0.5, cells = Math.ceil((2 * lim) / V), key = (i, j) => i * cells + j;
+    const reach = (blocked) => {
+      const seen = new Uint8Array(cells * cells), q = [[Math.floor((0.25 + lim) / V), Math.floor((0.25 + lim) / V)]];
+      let n = 0;
+      seen[key(...q[0])] = 1;
+      while (q.length) {
+        const [i, j] = q.pop(); n++;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || b < 0 || a >= cells || b >= cells || seen[key(a, b)]) continue;
+          const x = -lim + (a + 0.5) * V, z = -lim + (b + 0.5) * V;
+          seen[key(a, b)] = 1;
+          if (!bodyOpenAt(this.world, x, z) || (blocked && Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35)) continue;
+          q.push([a, b]);
+        }
+      }
+      return { n, seen };
+    };
+    const sig = `${this.world.structures.size}:${this.world.destroyed.size}`;
+    if (this._reach?.sig !== sig) this._reach = { sig, ...reach(false) };
+    // what it stands on, of what could be walked to: the rest that is lost is cut off
+    let foot = 0;
+    for (let a = 0; a < cells; a++) for (let b = 0; b < cells; b++) {
+      const x = -lim + (a + 0.5) * V, z = -lim + (b + 0.5) * V;
+      if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && bodyOpenAt(this.world, x, z)) foot++;
+    }
+    this._last = reach(true).n;
+    return this._last < this._reach.n - foot - 2;
+  }
   _inAnnexToBe(p, type) { return type !== 'partition' && Object.values(HOME.annexes).some((a) => inRoom(a.room, p.x, p.z, 0.6)) && !Object.keys(HOME.annexes).some((k) => this.annexDone(k) && inRoom(HOME.annexes[k].room, p.x, p.z)); }
 
   // Places to stand and shoot from on a side, best first: behind the loopholes once the ring
@@ -195,7 +267,7 @@ export class Plans {
   weakest(side) {
     let best = null, bh = Infinity;
     for (const s of this.slots) {
-      if (s.side !== side || Math.abs(s.i) > R - 2) continue;
+      if (s.side !== side || Math.abs(s.i) > this.R - 2) continue;
       const t = this.at(s), hp = t ? t.hp : 0;
       if (hp + Math.abs(s.i) * 2 < bh) { bh = hp + Math.abs(s.i) * 2; best = s; }
     }

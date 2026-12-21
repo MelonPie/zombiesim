@@ -104,6 +104,32 @@ const BUILT = {
     g.add(door);
     return g;
   },
+  // a pharmacy's white cabinet, a glass door
+  medcab: () => {
+    const g = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.7, 0.4), mat(0xeef1f2, { roughness: 0.5 }));
+    body.position.y = 0.85; body.castShadow = true; g.add(body);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.01), mat(0x2e9e57)), cross2 = cross.clone(); cross.position.set(0, 1.45, 0.21); cross2.rotation.z = Math.PI / 2; cross2.position.copy(cross.position); g.add(cross, cross2);
+    const door = new THREE.Group(); door.position.set(-0.44, 0, 0.21);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.2, 0.02), mat(0xb9d6de, { transparent: true, opacity: 0.4 })); pane.position.set(0.43, 0.72, 0); door.add(pane);
+    door.userData.open = { kind: 'rotate', axis: 'y', amount: -1.5 }; g.add(door);
+    return g;
+  },
+  // the police station's gun locker: dark steel, a heavy door
+  gunlocker: () => {
+    const g = new THREE.Group(), steel = mat(0x3c4348, { metalness: 0.55, roughness: 0.45 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.85, 0.5), steel); body.position.y = 0.92; body.castShadow = true; g.add(body);
+    const door = new THREE.Group(); door.position.set(-0.4, 0, 0.26);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.8, 0.04), mat(0x2e3438, { metalness: 0.6 })); leaf.position.set(0.39, 0.92, 0); door.add(leaf);
+    const knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), mat(0xb0b4b8, { metalness: 0.8 })); knob.position.set(0.68, 1.0, 0.04); door.add(knob);
+    door.userData.open = { kind: 'rotate', axis: 'y', amount: -1.7 }; g.add(door);
+    return g;
+  },
+  // sacks of seed in the barn
+  sack: () => {
+    const g = new THREE.Group();
+    for (const [x, z, s] of [[-0.25, 0, 1], [0.25, 0.05, 0.9], [0, -0.1, 0.8]]) { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * s, 0.35 * s, 3, 8), mat(0xb59a6a, { roughness: 1 })); b.position.set(x, 0.4 * s, z); b.castShadow = true; g.add(b); }
+    return g;
+  },
   // a teacher's desk with a drawer
   desk: () => {
     const g = new THREE.Group(), wood = mat(0x9c7a52), steel = mat(0x5b6266, { metalness: 0.4 });

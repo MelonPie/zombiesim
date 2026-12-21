@@ -15,7 +15,7 @@ export function laneClear(world, h, tx, tz, ty = undefined) {
   if (d > LANE_MAX) return false;
   const n = Math.ceil(d / 0.4);
   if (!manyFloors(world)) { // one floor: only the walls matter
-    for (let i = 1; i < n; i++) if (!bodyOpenAt(world, h.x + (dx * i) / n, h.z + (dz * i) / n)) return false;
+    for (let i = 1; i < n; i++) { const x = h.x + (dx * i) / n, z = h.z + (dz * i) / n; if (!bodyOpenAt(world, x, z) || world.carAt?.(x, z, 0.45)) return false; }
     return true;
   }
   if (floorsApart(world, h, { x: tx, y: ty, z: tz })) return false;

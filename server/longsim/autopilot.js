@@ -62,7 +62,7 @@ export function propose(sim, h) {
   if (broken || sim.holes.length) add(80, { do: 'repair' }, broken ? 'a house door is gone' : 'there are holes in the house');
   const lost = [...sim.lost].filter((id) => !sim.world.structures.has(id));
   if (lost.length) for (const side of new Set(lost.map((id) => id.split(':')[1]))) add(80 - doing('build') * 2, { do: 'repair', where: side }, `the ${side} wall has holes`);
-  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (Math.max(Math.abs(s.x), Math.abs(s.z)) < SIM.RING + 0.6 || sim.safeOut())).length;
+  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (Math.max(Math.abs(s.x), Math.abs(s.z)) < sim.R + 0.6 || sim.safeOut())).length;
   if (hurt) add(Math.min(66, 46 + hurt * 3) - doing('repair') * 12, { do: 'repair' }, 'the walls took damage');
 
   // ---- what lies around ----

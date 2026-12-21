@@ -4,26 +4,28 @@
 // far is led from the corner nearest to the walker to the one nearest to the goal, and only
 // the last bit is searched.
 
-import { TOWN } from '../../shared/town.js';
-import { SIM } from '../../shared/longsimDefs.js';
+import { STEP } from '../../shared/town.js';
+import { yardOfWorld, gateAt } from './plans.js';
 
 const FAR = 30; // m: closer than this, straight on (the path search does the rest)
 const REACHED = 3.5; // m: a corner one is this close to is behind one
 
 export class Streets {
-  constructor() {
-    const { CROSS, END } = TOWN, nodes = [], edges = [];
-    const at = (x, z) => { let i = nodes.findIndex((n) => n.x === x && n.z === z); if (i < 0) { i = nodes.length; nodes.push({ x, z }); edges.push([]); } return i; };
-    const link = (a, b) => { const d = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z); edges[a].push([b, d]); edges[b].push([a, d]); };
-    const chain = (pts) => { for (let k = 1; k < pts.length; k++) link(at(...pts[k - 1]), at(...pts[k])); };
-    const R = 25, ring = [[0, -R], [24, -R], [24, 0], [24, R], [0, R], [-24, R], [-24, 0], [-24, -R], [0, -R]];
-    chain(ring); // round the walls of the home, outside the traps
-    for (const s of [-1, 1]) chain([[0, s * R], [0, s * 34], [0, s * CROSS], [0, s * 56], [0, s * 68], [0, s * 80], [0, s * (END - 4)]]); // the main street
-    for (const C of [-CROSS, CROSS]) { const xs = []; for (let x = -84; x <= 84; x += 12) xs.push([x, C]); chain(xs); } // the cross streets
-    for (const s of [-1, 1]) for (const C of [-CROSS, CROSS]) chain([[s * 24, Math.sign(C) * R], [s * 24, C]]);
-    chain([[-24, 0], [-55, 0]]); chain([[24, 0], [56, 0]]); // into the park, into the wood
+  // `layout`: the town's, with its `streets` ([x0, z0, x1, z1] meeting at their ends) and `yard`
+  constructor(layout = {}) {
+    const nodes = [], edges = [], index = new Map();
+    const at = (x, z) => { const k = `${x.toFixed(2)},${z.toFixed(2)}`; let i = index.get(k); if (i === undefined) { i = nodes.length; index.set(k, i); nodes.push({ x, z }); edges.push([]); } return i; };
+    const link = (a, b) => { if (a === b || edges[a].some(([k]) => k === b)) return; const d = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z); edges[a].push([b, d]); edges[b].push([a, d]); };
+    for (const [x0, z0, x1, z1] of layout.streets || []) {
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / STEP));
+      let prev = at(x0, z0);
+      for (let k = 1; k <= n; k++) { const i = at(+(x0 + ((x1 - x0) * k) / n).toFixed(2), +(z0 + ((z1 - z0) * k) / n).toFixed(2)); link(prev, i); prev = i; }
+    }
     this.nodes = nodes; this.edges = edges; this.cache = new Map();
-    this.gates = [at(0, -R), at(0, R)];
+    this.yard = yardOfWorld({ layout });
+    // the ring road where each gate comes out on it
+    const RC = this.yard.edge + 3;
+    this.gates = nodes.length ? this.yard.gates.map((g) => { const p = gateAt(g, RC); return this.nearest(p.x, p.z); }) : [];
   }
 
   nearest(x, z) {
@@ -32,9 +34,9 @@ export class Streets {
     return best;
   }
 
-  // The corners from a to b (Dijkstra; the graph has fifty of them).
+  // The corners from a to b (Dijkstra; the graph has a hundred or so of them).
   route(a, b) {
-    const key = a * 1000 + b;
+    const key = a * 10000 + b;
     let r = this.cache.get(key);
     if (r) return r;
     const dist = this.nodes.map(() => Infinity), prev = this.nodes.map(() => -1), done = new Set();
@@ -55,10 +57,10 @@ export class Streets {
   // Where somebody at h going to (tx, tz) heads for next, or null: close enough to go
   // straight, or still inside the walls (the gates come first: Sim.gateOnTheWay).
   via(h, tx, tz) {
-    if (Math.hypot(h.x - tx, h.z - tz) < FAR || Math.max(Math.abs(h.x), Math.abs(h.z)) < SIM.OUTER + 3) return null;
+    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < FAR || Math.max(Math.abs(h.x), Math.abs(h.z)) < this.yard.OUTER + 3) return null;
     const a = this.nearest(h.x, h.z);
     // home: by the gate that is on the way
-    const b = Math.max(Math.abs(tx), Math.abs(tz)) < TOWN.YARD ? this.gates.reduce((p, q) => (this.length(a, q) < this.length(a, p) ? q : p)) : this.nearest(tx, tz);
+    const b = Math.max(Math.abs(tx), Math.abs(tz)) < this.yard.edge ? this.gates.reduce((p, q) => (this.length(a, q) < this.length(a, p) ? q : p)) : this.nearest(tx, tz);
     if (a === b) return null;
     // a corner is behind one once one is close to it, or already on the way to the next:
     // without the second, they turned back to it at REACHED and forth again, for ever

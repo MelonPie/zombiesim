@@ -37,7 +37,7 @@ function drawBrick(ctx, x0, y0, variant) {
 // The covers of the ground in town: asphalt, paving stones, the white of road markings, gravel.
 function drawPaint(ctx, x0, y0, kind) {
   const r = rng(5000 + kind.length * 31);
-  const base = { asphalt: [58, 60, 62], paving: [150, 146, 138], line: [214, 212, 200], gravel: [128, 118, 102] }[kind];
+  const base = { asphalt: [58, 60, 62], paving: [150, 146, 138], line: [214, 212, 200], gravel: [128, 118, 102], soil: [92, 66, 44] }[kind];
   ctx.fillStyle = `rgb(${base.join(',')})`;
   ctx.fillRect(x0, y0, TILE, TILE);
   const speck = kind === 'gravel' ? 900 : 500;
@@ -50,6 +50,7 @@ function drawPaint(ctx, x0, y0, kind) {
     ctx.fillStyle = 'rgba(80,76,70,0.55)';
     for (let i = 0; i <= 4; i++) { ctx.fillRect(x0, y0 + i * TILE / 4, TILE, 2); ctx.fillRect(x0 + i * TILE / 4 + (i % 2) * 8, y0, 2, TILE); }
   }
+  if (kind === 'soil') { ctx.fillStyle = 'rgba(40,28,18,0.45)'; for (let i = 0; i < 4; i++) ctx.fillRect(x0, y0 + i * TILE / 4 + 6, TILE, 5); } // furrows
   if (kind === 'asphalt') { ctx.strokeStyle = 'rgba(20,20,20,0.5)'; ctx.beginPath(); ctx.moveTo(x0 + r() * TILE, y0); for (let k = 0; k < 5; k++) ctx.lineTo(x0 + r() * TILE, y0 + (k + 1) * TILE / 5); ctx.stroke(); }
 }
 

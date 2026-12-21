@@ -20,7 +20,8 @@ export const SIM = {
   DAY_ATTACK_FROM: 4,
   // attacks come from TOWN.SPAWN (shared/town.js), beyond the last houses
   SIZE: 7, PER_WAVE: 2.2, MAX: 170, ALIVE: 40, // first attack, more each time, at most, at once
-  LURK: { house: [2, 4], supermarket: [10, 14], school: [13, 18] }, // the dead in a building at the start
+  // the dead in a building at the start: fewer in the houses of the centre, many where there is much to find
+  LURK: { centre: [1, 3], house: [2, 4], supermarket: [10, 14], school: [13, 18], bakery: [1, 3], pharmacy: [2, 3], hardware: [2, 4], police: [4, 6], farm: [1, 3], barn: [2, 4] },
   RUNNERS: 8, BRUTES: 14, TOUGHER: 18, // attack from which they come, and from which all get tougher
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch
   LIMIT: 300, // s after which the last stragglers lose interest (the town is wide)
@@ -49,7 +50,7 @@ export const SIM = {
 
 export const DRINK = 45; // thirst points in one cup of a rain barrel (shared/yard.js)
 // How many people one barrel keeps going: cups it catches a day over cups a person needs.
-export const PER_BARREL = (BARREL.FILL * SIM.DAY) / BARREL.CUP / ((SIM.THIRST * SIM.DAY) / DRINK);
+export const PER_BARREL = (BARREL.SIM_FILL * SIM.DAY) / BARREL.CUP / ((SIM.THIRST * SIM.DAY) / DRINK);
 export const FOOD = { food: 35, strawberry: 14 }; // hunger points
 
 // Units of room one of each takes up in a chest or on a back.
@@ -96,7 +97,7 @@ export const BUILD = {
   garden: { name: 'Strawberry bed', cost: { wood: 5 }, time: 9, max: 8 },
   bench: built('bench', 9, { max: 2 }),
   torch: { name: 'Torch', cost: { wood: 1, cloth: 1 }, time: 3, max: 12 },
-  rainbarrel: built('rainbarrel', 9, { max: 6 }),
+  rainbarrel: built('rainbarrel', 9, { max: 10 }), // one is enough for one and a half (BARREL.SIM_FILL)
   tower: built('tower', 22, { max: 6 }),
 };
 
@@ -108,6 +109,14 @@ export const LOOT = {
   locker: [['metal', 2, 5, 3], ['bullet', 10, 22, 3], ['cloth', 1, 3, 1.5], ['nails', 3, 8, 1.5], ['medkit', 1, 1, 0.7], ['pistol', 1, 1, 0.6], ['rifle', 1, 1, 0.3], ['bandage', 1, 2, 0.8]],
   crate: [['wood', 5, 10, 4], ['metal', 2, 4, 3], ['nails', 5, 10, 3], ['sapling', 1, 2, 1]],
   toolbox: [['metal', 2, 6, 4], ['nails', 5, 12, 3], ['electronics', 1, 3, 2], ['bullet', 6, 14, 1.4]],
+  // in the streets and the shops of the town (shared/town.js)
+  car: [['cloth', 1, 3, 3], ['metal', 2, 4, 3], ['plastic', 1, 2, 2], ['food', 1, 3, 2], ['electronics', 1, 2, 1.5], ['bandage', 1, 2, 1], ['bullet', 4, 10, 1], ['glass', 1, 2, 1]],
+  shelf: [['food', 3, 6, 6], ['plastic', 1, 2, 2], ['glass', 1, 3, 1.5], ['seed', 1, 3, 1.5], ['cloth', 1, 2, 1]],
+  cooler: [['food', 4, 8, 6], ['glass', 1, 3, 2], ['plastic', 1, 2, 1]],
+  desk: [['cloth', 1, 3, 2], ['plastic', 1, 2, 2], ['electronics', 1, 2, 1.5], ['nails', 2, 5, 2], ['bandage', 1, 1, 0.8]],
+  medcab: [['bandage', 2, 4, 5], ['medkit', 1, 2, 3], ['cloth', 1, 2, 1], ['glass', 1, 2, 1]],
+  gunlocker: [['bullet', 14, 30, 5], ['pistol', 1, 1, 1.4], ['rifle', 1, 1, 0.8], ['metal', 1, 3, 1]],
+  sack: [['seed', 2, 5, 4], ['food', 2, 4, 3], ['sapling', 1, 3, 2], ['cloth', 1, 2, 1]],
 };
 export const DROPS = [
   ['cloth', 1, 2, 3.5], ['metal', 1, 2, 4], ['nails', 1, 4, 2], ['bullet', 4, 9, 3.2], ['food', 1, 2, 2],

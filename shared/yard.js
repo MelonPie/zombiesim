@@ -9,6 +9,7 @@ export const HELP_RANGE = 12; // m
 export const BARREL = {
   MAX: 100, CUP: 10, // water, and what one drink takes
   FILL: 10 / 90, // a second: there is no rain yet, so it simply fills, a cup in a minute and a half
+  SIM_FILL: 10 / 300, // the same in /longsim, where people get thirsty: three cups a day, enough for one and a half
   HEAL: 10, TIME: 1, // what a drink does where nobody gets thirsty, and how long it takes
 };
 export const CART_BONUS = 0.25; // a hand cart brings home this much more material

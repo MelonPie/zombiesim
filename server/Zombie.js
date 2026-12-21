@@ -363,6 +363,10 @@ function followOrder(world, z, dt, humans) {
   return true;
 }
 
+// The dead in the houses of /longsim: how far they notice somebody they see, and how far
+// from their house they follow.
+const NOTICE = 10, LEASH = 18;
+
 // Targets = living humans (players + faction survivors).
 export function tickZombie(world, z, dt, humans) {
   if (z.dead || z.hp <= 0) return;
@@ -381,13 +385,16 @@ export function tickZombie(world, z, dt, humans) {
   let bestD = z.relentless ? Infinity : ZOMBIE.AGGRO_RANGE * ZOMBIE.AGGRO_RANGE;
   // The dead in the houses of /longsim stay in their rooms until they see somebody, or hear
   // one close by: a whole house coming out at the first step through the door killed looters.
+  // And they do not go far from it: past LEASH they lose interest and wander back in.
+  const home = world.sim && !z.relentless && z.buildingId && world.buildings[z.buildingId];
+  const leashed = home && dist2(z.x, z.z, home.pos.x, home.pos.z) > LEASH * LEASH;
   const blind = world.sim && !z.relentless && !z.target;
   for (const h of humans) {
-    if (h.dead || h.hp <= 0) continue;
+    if (h.dead || h.hp <= 0 || leashed) continue;
     const dy = Math.abs((h.y ?? 0) - (z.y ?? 0)); // a floor up is a long way round
     const d = dist2(z.x, z.z, h.x, h.z) + (dy > 2 ? (dy * 2) ** 2 : 0);
     if (d < bestD) {
-      if (blind && d > 16 && world.losBlocked(z.x, (z.y ?? 0) + 1.5, z.z, h.x, (h.y ?? 0) + 1.5, h.z)) continue;
+      if (blind && d > 16 && (d > NOTICE * NOTICE || world.losBlocked(z.x, (z.y ?? 0) + 1.5, z.z, h.x, (h.y ?? 0) + 1.5, h.z))) continue;
       bestD = d;
       target = h;
     }
@@ -407,7 +414,7 @@ export function tickZombie(world, z, dt, humans) {
       if (!blocked) {
         setCrawl(world, z, false); // stand up to bite (unless still in a hole)
         if (z.attackCd <= 0) {
-          applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1) * (world.sim ? 1 : 1 - owns(target, 'armor') / 100), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
+          applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1) * (1 - (world.sim ? world.sim.armorOf(target) : owns(target, 'armor')) / 100), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
           target.lastDamage = world.time;
           world.sim?.bite(target, z);
           z.bites = (z.bites || 0) + 1; // organized horde: what its faction achieved
@@ -452,5 +459,8 @@ export function tickZombie(world, z, dt, humans) {
     z.wz = b.pos.z + (Math.random() - 0.5) * b.size.d * 0.6;
     z.wanderTimer = 2 + Math.random() * 3;
   }
+  // out in the street (it followed somebody): it stays there, walking straight at its rooms
+  // would only press it against the outside of the wall
+  if (world.sim && b && (Math.abs(z.x - b.pos.x) > b.size.w / 2 || Math.abs(z.z - b.pos.z) > b.size.d / 2)) return;
   moveToward(world, z, z.wx, z.wz, ZOMBIE.MOVE_SPEED * 0.5, dt);
 }

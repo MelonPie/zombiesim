@@ -11,7 +11,7 @@ export const BLOCK_MATERIALS = {
 
 // What the ground is covered with where it is not grass (layout.paint): only a look, the
 // voxel underneath stays earth. Tiles of the atlas, not materials.
-export const PAINTS = ['asphalt', 'paving', 'line', 'gravel'];
+export const PAINTS = ['asphalt', 'paving', 'line', 'gravel', 'soil'];
 
 export const CRACK_STAGES = 4; // 0 = none, CRACK_STAGES = about to break
 

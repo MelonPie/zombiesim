@@ -17,7 +17,7 @@ import { makeHuman, addToBelt, ammoCount, newBelt } from '../Survivor.js';
 import { dist, bodyOpenAt } from '../combat.js';
 import { stopWalking } from '../humanNav.js';
 import { Stock, sizeOfAll } from './stock.js';
-import { Plans, sideAt, sideVec } from './plans.js';
+import { Plans, sideAt, sideVec, gateAt, yardOfWorld } from './plans.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sees } from '../survivorAI.js';
 import { makeJob, runJob, cellFor } from './jobs.js';
@@ -45,7 +45,8 @@ export class LongSim {
     this.world.sim = this;
     this.stock = new Stock(this.world);
     this.plans = new Plans(this.world);
-    this.streets = new Streets();
+    this.R = this.plans.R; this.OUTER = yardOfWorld(this.world).OUTER; // the yard of this run (town.js yardOf)
+    this.streets = new Streets(this.world.layout);
     this.book = book;
     this.minds = null;
     this.onLog = onLog;
@@ -90,7 +91,10 @@ export class LongSim {
     const L = w.layout;
     (L.lamps || []).forEach((l, i) => this._fixture('streetlamp', l.x, l.z, { id: `town:lamp:${i}`, rot: l.rot, on: l.on }));
     (L.props || []).forEach((q, i) => this._fixture('prop', q.x, q.z, { id: `town:prop:${i}`, look: q.look, rot: q.rot }));
-    for (const b of Object.values(w.buildings)) if (b.number) for (let k = SIM.LURK[b.kind]?.[0] ?? 2, n = k + Math.floor(Math.random() * ((SIM.LURK[b.kind]?.[1] ?? 4) - k + 1)); n > 0; n--) this._lurker(b.number);
+    for (const b of Object.values(w.buildings)) {
+      const [lo, hi] = SIM.LURK[b.area === 'centre' ? 'centre' : b.kind] || [2, 4];
+      if (b.number) for (let n = lo + Math.floor(Math.random() * (hi - lo + 1)); n > 0; n--) this._lurker(b.number);
+    }
     this._schedule();
     this._snapStanding();
     this.log('life', `${this.crew().map((h) => h.name).join(', ')} settled in an abandoned house. ${this.crew()[0].name} leads them.`);
@@ -154,6 +158,7 @@ export class LongSim {
   }
   worn(h, effect) { let b = 0; for (const [id, v] of Object.entries(h.worn || {})) if (this.idea(id)?.effect === effect) b = Math.max(b, v); return b; }
   carryOf(h) { return SIM.CARRY + this.worn(h, 'carry'); }
+  armorOf(h) { return h.cargo ? this.worn(h, 'armor') : 0; }
   foodValue(id) { return (FOOD[id] ?? this.idea(id)?.num ?? 20) * (1 + this.best('cook') / 100); }
   workTime(h, s, skill) { return +(s / ((h.skill === skill ? 1.3 : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1))).toFixed(2); }
   craftTime(h, s) { return +(this.workTime(h, s, 'crafter') / (1 + this.best('workshop') / 100)).toFixed(2); }
@@ -178,27 +183,32 @@ export class LongSim {
     if (!h.job || dist(h.x, h.z, foe.x, foe.z) < 6) return false;
     return ['bandage', 'eat', 'drink', 'treat', 'gear', 'sleep'].includes(h.job.do) || h.hunger < 25 || h.thirst < 25 || h.bleeding;
   }
-  // With the rings closed the only ways through are the gates north and south, and that
-  // detour is longer than a path search may take. So: first to the next gate, then on.
+  // With the rings closed the only ways through are the gates (two, where they are differs
+  // from run to run: town.js yardOf), and that detour is longer than a path search may take.
+  // So: first to the gate on the way, then on.
   gateOnTheWay(h, tx, tz) {
     const inner = this._ringShut ??= this.plans.share() > 0.85, outer = this._outerShut ??= this.plans.outerShare() > 0.97; // while there are gaps the path search finds them
     if (!inner && !outer) return null;
-    const zone = (x, z) => { const m = Math.max(Math.abs(x), Math.abs(z)); return m < SIM.RING ? 0 : m < SIM.OUTER ? (inner || outer ? 1 : 2) : outer ? 2 : 1; };
+    const R = this.R, O = this.OUTER, zone = (x, z) => { const m = Math.max(Math.abs(x), Math.abs(z)); return m < R ? 0 : m < O ? (inner || outer ? 1 : 2) : outer ? 2 : 1; };
     const from = zone(h.x, h.z), to = zone(tx, tz);
     if (from === to) { h.gate = null; return null; }
     // whichever is the shorter way round, and no changing one's mind halfway
-    if (!h.gate || Math.hypot(h.gate.tx - tx, h.gate.tz - tz) > 8) { const d = (s) => dist(h.x, h.z, 0, s * 15) + dist(0, s * 15, tx, tz); h.gate = { s: d(1) < d(-1) ? 1 : -1, tx, tz }; }
-    const s = h.gate.s, out = to > from;
-    const spot = (r) => ({ x: 0, z: s * r });
-    if (out) return from === 0 ? spot(SIM.RING + 1.5) : spot(SIM.OUTER + 1.5);
+    const gates = this.plans.gates;
+    if (!h.gate || Math.hypot(h.gate.tx - tx, h.gate.tz - tz) > 8) {
+      const d = (g) => { const p = gateAt(g, R); return dist(h.x, h.z, p.x, p.z) + dist(p.x, p.z, tx, tz); };
+      h.gate = { g: gates.reduce((a, b) => (d(b) < d(a) ? b : a)), tx, tz };
+    }
+    const g = h.gate.g || gates[0], out = to > from, v = sideVec(g.side), al = { x: -v.z, z: v.x };
+    const spot = (r) => gateAt(g, r), side = h.x * al.x + h.z * al.z - g.i, r = h.x * v.x + h.z * v.z;
+    if (out) return from === 0 ? spot(R + 1.5) : spot(O + 1.5);
     // coming home: line up in front of the gate first
-    const front = from === 2 ? SIM.OUTER + 1.6 : SIM.RING + 1.5, through = from === 2 ? SIM.RING + 1.5 : SIM.RING - 1.5;
-    return Math.abs(h.x) < 0.9 && Math.abs(h.z * s - front) < 1.6 || (Math.abs(h.x) < 0.6 && h.z * s < front + 0.5 && h.z * s > through) ? spot(through) : spot(front);
+    const front = from === 2 ? O + 1.6 : R + 1.5, through = from === 2 ? R + 1.5 : R - 1.5;
+    return Math.abs(side) < 0.9 && Math.abs(r - front) < 1.6 || (Math.abs(side) < 0.6 && r < front + 0.5 && r > through) ? spot(through) : spot(front);
   }
   // On the other side of a closed wall is not close, however few steps it is: people bled to
   // death at their loopholes because something scratched at the outside.
   wallBetween(h, z) {
-    const inside = (e) => Math.max(Math.abs(e.x), Math.abs(e.z)) < SIM.RING;
+    const inside = (e) => Math.max(Math.abs(e.x), Math.abs(e.z)) < this.R;
     return (this._ringShut ??= this.plans.share() > 0.85) && inside(h) !== inside(z);
   }
   // Would the bullet end in a tower, a chest or somebody's strawberry bed?
@@ -233,7 +243,7 @@ export class LongSim {
   seen(a, x, z, up = 0.6) { const p = { x, z }; return !this.tooDark(a, p) && !this.world.losBlocked(a.x, (a.y ?? 0) + 1.5, a.z, x, (a.y ?? 0) + up, z); }
   // Sides of the wall where nothing burns: what the leader is told, what torches are for.
   darkSides() {
-    return SIDES.filter((side) => { const v = sideVec(side); return !this.lights().some((l) => dist(l.x, l.z, v.x * SIM.RING, v.z * SIM.RING) < l.r + 4); });
+    return SIDES.filter((side) => { const v = sideVec(side); return !this.lights().some((l) => dist(l.x, l.z, v.x * this.R, v.z * this.R) < l.r + 4); });
   }
   trafficAt(x, z) { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += this.traffic.get(`${Math.floor(x / 2) + i},${Math.floor(z / 2) + k}`) || 0; return n; }
 
@@ -241,7 +251,7 @@ export class LongSim {
   // is all they know. A wave nobody has seen yet is noticed here as well.
   _look() {
     const w = this.world, eyes = this.crew().filter((h) => !h.asleep);
-    for (const h of eyes) if (Math.max(Math.abs(h.x), Math.abs(h.z)) < SIM.RING) { const k = `${Math.floor(h.x / 2)},${Math.floor(h.z / 2)}`; this.traffic.set(k, (this.traffic.get(k) || 0) + 1); }
+    for (const h of eyes) if (Math.max(Math.abs(h.x), Math.abs(h.z)) < this.R) { const k = `${Math.floor(h.x / 2)},${Math.floor(h.z / 2)}`; this.traffic.set(k, (this.traffic.get(k) || 0) + 1); }
     for (const i of w.droppedItems.values()) if (!this.map.drops.has(i.id) && eyes.some((h) => this.seen(h, i.x, i.z, 0.3))) this.map.drops.add(i.id);
     for (const id of this.map.drops) if (!w.droppedItems.has(id)) this.map.drops.delete(id);
     for (const id of this.map.unseen) {
@@ -253,7 +263,7 @@ export class LongSim {
       if (this.state === 'calm') this.log('damage', `${who.name} saw that the ${s.name} on the ${id.split(':')[1]} side is gone`, who);
     }
     // the dead in the houses: how many somebody saw in there, for the next who goes
-    const out = eyes.filter((h) => Math.max(Math.abs(h.x), Math.abs(h.z)) > SIM.OUTER);
+    const out = eyes.filter((h) => Math.max(Math.abs(h.x), Math.abs(h.z)) > this.OUTER);
     if (out.length) {
       const seen = new Map();
       for (const z of w.zombies.values()) {
@@ -380,8 +390,9 @@ export class LongSim {
   bite(h, z) {
     if (!h.cargo) return;
     h.bitten = this.world.time;
-    const a = this.worn(h, 'armor');
-    if (a) h.hp = Math.min(h.maxHp, h.hp + (ZOMBIE.ATTACK_DAMAGE * a) / 100);
+    // armour makes a bite hurt less (armorOf, in Zombie.js). It used to give health back after
+    // the bite: a bite that killed left them at 1 hp, so the last of them could not die (report: Klaus)
+    const a = this.armorOf(h);
     if (h.asleep) this.wake(h);
     if (!h.bleeding && Math.random() < SIM.BITE_BLEEDS * (1 - a / 100)) { h.bleeding = true; this.log('health', `${h.name} was bitten and is bleeding`, h); }
   }
@@ -637,7 +648,7 @@ export class LongSim {
     let inside = 0;
     for (const z of w.zombies.values()) {
       if (!alive(z) || Math.max(Math.abs(z.x), Math.abs(z.z)) > 48) continue;
-      const deep = Math.max(Math.abs(z.x), Math.abs(z.z)) < SIM.RING - 0.6;
+      const deep = Math.max(Math.abs(z.x), Math.abs(z.z)) < this.R - 0.6;
       if (deep) inside++;
       count[sideAt(z.x, z.z)] += deep ? 2 : 1;
     }
@@ -676,7 +687,7 @@ export class LongSim {
     rest.forEach((h, i) => {
       const side = busiest[0], v = sideVec(side);
       if (house || !walled) { const p = this.plans.shelter(i); this._post(h, { ...p, face: { x: v.x * 40, z: v.z * 40 } }, side); return; }
-      this._post(h, { x: v.x * (SIM.RING - 3) + -v.z * (i * 2 - rest.length + 1), z: v.z * (SIM.RING - 3) + v.x * (i * 2 - rest.length + 1), face: { x: v.x * 40, z: v.z * 40 } }, side);
+      this._post(h, { x: v.x * (this.R - 3) + -v.z * (i * 2 - rest.length + 1), z: v.z * (this.R - 3) + v.x * (i * 2 - rest.length + 1), face: { x: v.x * 40, z: v.z * 40 } }, side);
     });
     this.inside = inside;
     // only a few left and they do not come: two of the armed ones go and get them
@@ -856,7 +867,7 @@ export class LongSim {
     this.world.structures.set(more.id, { type, x, z, rot: 0, hp, maxHp: hp, buildingId: null, town: true, ...more });
   }
   // How they call a building: house 4, the supermarket, the school.
-  houseName(b) { return b.kind === 'supermarket' || b.kind === 'school' ? `the ${b.kind} (${b.number})` : `house ${b.number}`; }
+  houseName(b) { return b.kind === 'house' ? `house ${b.number}` : `${b.name} (${b.number})`; }
   // Far through the town: the next street corner on the way (streets.js).
   streetOnTheWay(h, tx, tz) { return this.streets.via(h, tx, tz); }
   _dayTurns() {

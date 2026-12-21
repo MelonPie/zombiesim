@@ -21,7 +21,7 @@ export class StructMap extends Map {
     for (const s of this.values()) {
       if (s.type === 'gate') this._gates.push(s);
       if (STRUCTURES[s.type]?.opaque) this._opaque++;
-      const r = structHalf(s.type) + 0.01, seen = new Set();
+      const r = Math.max(structHalf(s.type), 0.65) + 0.01, seen = new Set(); // thin posts too: people keep a body's width off them (path.js THIN)
       for (const x of [s.x - r, s.x + r]) for (const z of [s.z - r, s.z + r]) seen.add(key(x, z));
       for (const k of seen) { const c = this._cells.get(k); if (c) c.push(s); else this._cells.set(k, [s]); }
     }

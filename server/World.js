@@ -2143,7 +2143,7 @@ export class World {
       terrain: this.layout.terrain,
       trees: this.layout.trees,
       mode: this.layout.mode,
-      ...(this.layout.paint ? { paint: this.layout.paint } : {}), // roads and paving (the town of /longsim)
+      ...(this.layout.paint ? { paint: this.layout.paint, yard: this.layout.yard } : {}), // roads and paving, the yard of the run (the town of /longsim)
     };
   }
 

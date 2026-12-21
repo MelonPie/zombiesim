@@ -455,22 +455,44 @@ listed in `vite.config.js` `rollupOptions.input`).
   beds, rain barrel where they walk most, alarm on the side the attacks come from, beds in
   the bedroom) and the log says why.
 
-  *The town* around it is `shared/town.js`: a main street from the gates, two cross streets
-  (`TOWN.CROSS`), 14 houses, a supermarket and a school (`kind`), the park in the west and
-  a wood in the east, street lamps (`streetlamp`, some still burn: `lights()`), cars, pines
-  all round. Its buildings are drawn in a frame of their own (i along the door wall, j into
-  the depth) and turned to where the door looks; their inner walls are voxels
-  (`vox.inner`, rectangles of columns, a `top` makes a low one such as a shop shelf), the
-  outer ones in the building's own `vox.wall` material (`brick`), the gaps doorways.
-  `b.spots` is where its dead stand (`SIM.LURK` per kind), `layout.props` its furniture and
-  the park, placed by `_fixture` as `town` structures nobody tears down or misses. Roads are
-  only a look: `layout.paint` rectangles the mesher draws over the grass (`paintAt`).
-  *Long ways go along the streets* (`server/longsim/streets.js`, `streetOnTheWay` in
-  `walkTo`): one search across ninety metres of town floods its budget. A corner counts as
-  passed once one is on the way to the next, or people turned back to it for ever. Path
-  searches reach 150 m in the town, with more nodes for attacks and people only
+  *The yard is a plan of the run* (`yardOf` in `shared/town.js`, `layout.yard`): how far the
+  wall stands (`R`, the barricades at `OUTER`) and where its two gates are, from the seed.
+  So nothing may assume a square of 15 m with gates north and south: ask `sim.R`,
+  `sim.OUTER`, `plans.gates`, `gateAt` (the slots, the trap strip and the yard spots are
+  worked out per yard in `plans.js`). Nothing is put in a doorway of the house or the lane of
+  a gate, and `Plans.cutsOff` floods the floor before anything goes into the house or yard:
+  a tool shed in the doorway of the living room once shut everybody out of the food and four
+  of them starved beside 120 food. Wall jobs take one stretch, walked from one end (`stretch`).
+
+  *The town* is round the yard (`generateTown`): a ring road right outside it, the centre
+  facing it house beside house with four shops (bakery, pharmacy, hardware store, police
+  station: `kind`, own loot in `LOOT`), four main streets out with houses further apart
+  the further out (`area: 'suburb'`), the supermarket and the school among them, and between
+  the main streets a park, a wood, a farm with fields and barn, a meadow, in another order
+  every seed. Buildings are drawn in a frame of their own (i along the door wall, j into the
+  depth) and turned to where the door looks; their inner walls are voxels (`vox.inner`,
+  rectangles of columns, a `top` makes a low one such as a shop shelf), the outer ones in the
+  building's own `vox.wall` material (`brick`), the gaps doorways. `b.spots` is where its
+  dead stand (`SIM.LURK` per kind and area), `layout.props` its furniture and the park,
+  placed by `_fixture` as `town` structures nobody tears down or misses. Roads are only a
+  look: `layout.paint` rectangles the mesher draws over the grass (`paintAt`).
+  *Long ways go along the streets* (`server/longsim/streets.js`, from `layout.streets`,
+  `streetOnTheWay` in `walkTo`): one search across ninety metres of town floods its budget.
+  A corner counts as passed once one is on the way to the next, or people turned back to it
+  for ever. Path searches reach 150 m in the town, with more nodes for attacks and people only
   (`farOf`/`nodesOf` in `path.js`). The dead of the houses sleep while nobody is within
-  40 m (`World.tick`): eighty of them made every tick six times as slow.
+  40 m (`World.tick`), only notice whom they see within `NOTICE` and follow no further than
+  `LEASH` from their house (`Zombie.js`): eighty of them made every tick six times as slow, a
+  whole house rushing the first looter killed them, and a wood-cutter walking past the centre
+  had five houses after him. People keep 0.45 m off cars and thin posts (`path.js`), and a
+  container keeps the floor in front of it free (`furnish`).
+
+  *Armour makes bites hurt less* (`armorOf`, applied in `Zombie.js`). It used to give health
+  back after the bite, so a killing bite left them at 1 hp and the last of them could not die.
+  A barrel fills at `BARREL.SIM_FILL` here, enough for one and a half people. Clicking a
+  person on the page shows what the models were asked for them and what they answered
+  (`minds.talks`, kept in memory only, `mindOf` in the manager). Speeds go up to 16x;
+  `TICK_BUDGET` lets the settlement fall behind rather than make the other rooms lag.
 
   `node scripts/longsim.mjs reset-ideas` empties Ideas for the next run (a copy is kept);
   what is part of the game already stays buildable (`base`), and what the watcher took back

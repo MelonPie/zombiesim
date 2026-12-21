@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { createScene } from '../render/scene.js';
 import { WorldView } from '../render/world.js';
+import { setYard } from '../render/settlement.js';
 import { EntityView } from '../render/entities.js';
 import { Net, S2C, C2S } from '../net.js';
 import { loadAssetConfig } from '../render/assetConfig.js';
@@ -73,7 +74,7 @@ function drawLabels() {
     if (g) label(p.id, g.position.x, g.position.y + (p.asleep ? 0.9 : -0.35), // at the feet: speech bubbles are above
       g.position.z, `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}${p.asleep ? ' 💤' : ''}${near && !p.asleep ? ` · ${p.doing}` : ''}`, p.hp < p.maxHp * 0.4 ? 'hurt' : p.boss ? 'boss' : '', seen);
   }
-  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `${h.kind === 'supermarket' ? 'Supermarket' : h.kind === 'school' ? 'School' : 'House'} ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
+  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `${h.kind && h.kind !== 'house' ? h.name.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase()) : 'House'} ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
   if (near) {
     for (const c of slow.chests || []) label(c.id, c.x, 4.4, c.z, `${c.label || c.name} ${c.fill}%`, 'place', seen);
     for (const s of Object.values(worldView.structures)) if (s.userData.type === 'idea') label(s.userData.id, s.position.x, s.position.y + 1.9, s.position.z, ideaName(s.userData.id), 'place', seen);
@@ -111,7 +112,7 @@ function showPeople() {
   peopleKey = key;
   el('people').replaceChildren(...list.map((p) => {
     const d = node('div', `person${p.boss ? ' boss' : ''}${followed === p.id ? ' on' : ''}`);
-    d.title = `${p.model ? `Thinks with ${p.model}. ` : ''}${p.trait}. ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow.`;
+    d.title = `${p.model ? `Thinks with ${p.model}. ` : ''}${p.trait}. ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow them and see what the models were asked for them.`;
     d.append(
       node('div', 'row', null, node('b', '', `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}`), node('span', 'dim', `${p.role} · ${p.gun ? `${p.gun} ${p.rounds}` : 'no gun'}`)),
       ...(p.model ? [node('div', 'dim model', `🧠 ${p.model}`)] : []),
@@ -127,6 +128,38 @@ function follow(id) {
   cam.follow = id ? () => entityView.humans.get(id)?.group.position || null : null;
   if (id) cam.dist = Math.min(cam.dist, 20);
   showPeople();
+  askMind();
+}
+
+// ---- beside the cards: what the models were asked for the one followed, and what they said ----
+let mindT = 0, mindKey = '';
+function askMind() {
+  clearTimeout(mindT);
+  el('mind').classList.toggle('open', !!followed);
+  if (!followed) return;
+  if (connected) net.send(C2S.LONGSIM, { action: 'mind', id: followed });
+  mindT = setTimeout(askMind, 4000);
+}
+const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight' };
+function showMind(m) {
+  if (m.id !== followed) return;
+  const key = JSON.stringify(m);
+  if (key === mindKey) return;
+  mindKey = key;
+  const y = el('mind').scrollTop;
+  const calls = m.calls.slice().reverse().map((c) => node('div', 'call', null,
+    node('div', 'row', null, node('b', '', ROLE[c.role] || c.role), node('span', 'dim', `day ${c.day} ${c.at}`)),
+    node('div', 'dim', `${c.model || 'no model'}${c.ms ? ` · ${(c.ms / 1000).toFixed(1)} s` : ''}`),
+    ...(c.err ? [node('div', 'err', `no answer: ${c.err}`)] : []),
+    ...(c.raw ? [node('div', 'dim', 'answer'), node('pre', 'answer', c.raw)] : c.err ? [] : [node('div', 'dim', 'waiting for the answer…')]),
+    ...(c.came ? [node('div', 'dim', 'what came of it'), node('pre', 'came', c.came)] : []),
+    node('details', '', null, node('summary', '', 'what it was asked'), node('pre', '', c.user)),
+    node('details', '', null, node('summary', '', 'the instructions (system prompt)'), node('pre', '', c.system))));
+  el('mind').replaceChildren(
+    node('h2', '', null, node('span', '', `🧠 ${m.name}`), node('small', '', m.model || '')),
+    node('p', 'dim', m.offline ? 'The models are offline: they go by instinct, nothing is asked.' : 'The last calls made for them, newest first. The answer is what the model wrote, below it what the simulation made of it.'),
+    ...(calls.length ? calls : [node('p', 'dim', 'Nothing asked for them yet. Most of what they do comes from instinct (autopilot); the model is asked when there is a real choice.')]));
+  el('mind').scrollTop = y;
 }
 
 // ---- right: the four tabs ----
@@ -254,6 +287,7 @@ net.on(S2C.WELCOME, (m) => {
   connected = true; seed = m.seed;
   entityView.setLocalId(m.id);
   entityView.setSeed(m.seed);
+  setYard(m.layout.yard); // before the walls are drawn: their corners depend on it
   if (!worldView.vctx) worldView.buildLayout(m.layout);
   for (const b of Object.values(worldView.buildings)) b.marker.removeFromParent();
   worldView.setDrawDistance(140); // the whole town, out to the woods round it
@@ -274,6 +308,7 @@ net.on(S2C.STATE, (m) => {
 net.on(S2C.WORLD, (m) => worldView.applyWorld(m));
 let noticeT = 0;
 net.on(S2C.LONGSIM, (m) => {
+  if (m.mind) { showMind(m.mind); return; }
   if (m.notice) { el('notice').textContent = m.notice; el('notice').style.display = 'block'; clearTimeout(noticeT); noticeT = setTimeout(() => { el('notice').style.display = 'none'; }, 3500); return; }
   if ('run' in m) { now = { people: [], stock: {}, ...m }; if (m.run) phase = m.run.phase; }
   if (m.ideas) slow = { names: {}, ...m };

@@ -13,7 +13,8 @@ import { install, uninstall } from '../../shared/inventions.js';
 import * as files from './store.js';
 
 const SAVE_EVERY = 20_000, LOG_EVERY = 2_000; // ms
-export const SPEEDS = [1, 2, 4];
+export const SPEEDS = [1, 2, 4, 8, 16];
+const TICK_BUDGET = 30; // ms a server tick may spend on the settlement: at 16x it falls behind instead of making the game lag
 const empty = () => new World(1, { layout: generateVillageWorld(1), wanderers: false, migration: false, water: false, populate: false });
 
 export class SimManager {
@@ -69,6 +70,11 @@ export class SimManager {
     return null;
   }
   setSpeed(v) { if (SPEEDS.includes(v)) this.speed = v; }
+  // The last model calls made for one of them: prompt, answer, what came of it.
+  mindOf(id) {
+    const h = this.sim?.world.humans.get(id);
+    return { id, name: h?.name || '', model: h?.model || null, offline: !this.sim?.minds || this.sim.minds.offline, calls: this.sim?.minds?.talkOf(id) || [] };
+  }
 
   // approve: in from the next run. revert: out of the game, here and now. reject: noted only.
   async idea(id, action) {
@@ -106,7 +112,8 @@ export class SimManager {
 
   step(dt) {
     if (this.running) {
-      for (let i = 0; i < this.speed && !this.sim.over; i++) this.sim.step(dt);
+      const t0 = performance.now();
+      for (let i = 0; i < this.speed && !this.sim.over && (i < 1 || performance.now() - t0 < TICK_BUDGET); i++) this.sim.step(dt);
       if (this.sim.over) this._ended();
     }
     const now = Date.now();

@@ -64,7 +64,7 @@ export function cellFor(world, x, z) {
   }
   return best || [x, z];
 }
-const outside = (s) => Math.max(Math.abs(s.x), Math.abs(s.z)) > SIM.RING + 0.6;
+const outside = (s, sim) => Math.max(Math.abs(s.x), Math.abs(s.z)) > (sim?.R ?? SIM.RING) + 0.6;
 
 // Enough in the stores, not counting what others are already on their way to fetch?
 export function shortOf(sim, h, cost) {
@@ -79,6 +79,23 @@ export function shortOf(sim, h, cost) {
 
 const kitIn = (sim) => ['medkit', ...sim.ideaItems('medicine')].find((id) => sim.stock.count(id) > 0);
 
+// n pieces of one stretch of wall, in the order they are walked: the most urgent piece (the
+// first of `open`), its neighbours on one side of it and then on the other, from the end the
+// builder is nearer to. Taken as they came, five pieces went 0, -1, 1, -2, 2: a walk to and fro
+// across the gate for every board.
+function stretch(open, n, h) {
+  if (!open.length) return [];
+  const first = open[0], same = open.filter((s) => s.side === first.side && s.row === first.row), at = new Map(same.map((s) => [s.i, s]));
+  const out = [first];
+  for (const dir of (at.has(first.i + 1) ? [1, -1] : [-1, 1])) for (let k = first.i + dir; out.length < n && at.has(k); k += dir) out.push(at.get(k));
+  // a short stretch: the next most urgent pieces elsewhere fill it up
+  for (const s of open) if (out.length < n && !out.includes(s)) out.push(s);
+  const run = out.filter((s) => s.side === first.side && s.row === first.row).sort((a, b) => a.i - b.i), rest = out.filter((s) => !run.includes(s));
+  const ends = [run[0], run.at(-1)];
+  if (dist(h.x, h.z, ends[1].x, ends[1].z) < dist(h.x, h.z, ends[0].x, ends[0].z)) run.reverse();
+  return [...run, ...rest];
+}
+
 const MAKE = {
   build(sim, h, { what, where, count = 1 }) {
     const r = sim.buildRecipe(what);
@@ -88,7 +105,7 @@ const MAKE = {
     let n = Math.max(1, Math.min(r.on === 'ring' || beyond ? 5 : 1, count || 1)), sites;
     if (r.on === 'ring') {
       const open = sim.plans.openSlots(side, sim.lost).filter((s) => !claimedBy(sim, h, s.id));
-      sites = (what === 'palisade' ? open.filter((s) => s.kind !== 'gate') : open.filter((s) => s.kind === what)).slice(0, n)
+      sites = stretch(what === 'palisade' ? open.filter((s) => s.kind !== 'gate') : open.filter((s) => s.kind === what), n, h)
         .map((s) => ({ ...s, type: s.kind }));
       if (!sites.length) return no(side ? `no place for a ${r.name.toLowerCase()} is open on the ${side} side` : `no place for a ${r.name.toLowerCase()} is open`);
     } else {
@@ -96,7 +113,7 @@ const MAKE = {
       if (have >= (r.max ?? 99)) return no(`there are ${have} already, that is enough`);
       n = Math.min(n, (r.max ?? 99) - have);
       if (beyond) {
-        sites = (r.on === 'outer' ? sim.plans.openOuter(side) : sim.plans.openFront(side || sim.worstSide())).filter((s) => !claimedBy(sim, h, s.id)).slice(0, n).map((s) => ({ ...s, type: r.on === 'outer' ? s.kind : what }));
+        sites = stretch((r.on === 'outer' ? sim.plans.openOuter(side) : sim.plans.openFront(side || sim.worstSide())).filter((s) => !claimedBy(sim, h, s.id)), n, h).map((s) => ({ ...s, type: r.on === 'outer' ? s.kind : what }));
       } else {
         const p = sim.plans.place(what, r.effect, sim);
         sites = p && !claimedBy(sim, h, `spot:${p.x}:${p.z}`) ? [{ ...p, id: null, claim: `spot:${p.x}:${p.z}`, type: what }] : [];
@@ -113,7 +130,7 @@ const MAKE = {
     for (const s of sites) {
       const inner = s.side ? sideVec(s.side) : { x: 0, z: 0 }, back = s.row === undefined ? 1.25 : -1.1;
       // at the corners that spot would be inside the next wall
-      const in1 = (v) => (r.on === 'ring' ? Math.max(1.3 - SIM.RING, Math.min(SIM.RING - 1.3, v)) : v);
+      const in1 = (v) => (r.on === 'ring' ? Math.max(1.3 - sim.R, Math.min(sim.R - 1.3, v)) : v);
       const free = beyond && standBy(sim, s);
       steps.push(free ? { go: free, stop: 0.5 } : { go: [in1(s.x - inner.x * back), in1(s.z - inner.z * back)], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
     }
@@ -141,11 +158,11 @@ const MAKE = {
       const gap = sim.plans.openSlots(side, sim.lost).find((s) => sim.lost.has(s.id) && !claimedBy(sim, h, s.id));
       if (gap) { const j = MAKE.build(sim, h, { what: gap.kind, where: gap.side, count: 4 }); if (j.steps) j.label = `closing holes in the ${gap.side} wall`; return j; }
     }
-    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
+    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s, sim) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
     if (!hurt.length) return no(side ? `nothing on the ${side} side is damaged` : 'nothing is damaged');
     // one trip stays on one side of the wall
-    const mine = hurt.filter((s) => outside(s) === outside(hurt[0]) && dist(s.x, s.z, hurt[0].x, hurt[0].z) < 7).slice(0, 5)
+    const mine = hurt.filter((s) => outside(s, sim) === outside(hurt[0], sim) && dist(s.x, s.z, hurt[0].x, hurt[0].z) < 7).slice(0, 5)
       .map((s) => ({ s, at: standBy(sim, s) })).filter((m) => m.at);
     if (!mine.length) { sim.avoid.set(`mend:${hurt[0].id}`, sim.t + 300); return no('nobody can get at the damaged part'); }
     const needs = { wood: Math.max(1, Math.ceil(mine.reduce((n, { s }) => n + (s.maxHp - s.hp) / 160, 0))) }, short = shortOf(sim, h, needs);
@@ -155,7 +172,7 @@ const MAKE = {
       steps.push({ go: at, stop: 0.45, soft: `mend:${s.id}`, skip: 2 }, { work: sim.workTime(h, 2.5, 'builder'), face: [s.x, s.z] }, { do: 'mend', id: s.id });
     }
     steps.push({ do: 'spend', cost: needs });
-    return { out: outside(mine[0].s), needs, claims: mine.map((m) => m.s.id), label: `repairing ${plural(mine.length, 'damaged part')} (${sideAt(mine[0].s.x, mine[0].s.z)})`, steps };
+    return { out: outside(mine[0].s, sim), needs, claims: mine.map((m) => m.s.id), label: `repairing ${plural(mine.length, 'damaged part')} (${sideAt(mine[0].s.x, mine[0].s.z)})`, steps };
   },
 
   reinforce(sim, h, { where }) {
@@ -260,7 +277,7 @@ const MAKE = {
       if (mine.length && dist(x, z, i.x, i.z) > 22) break;
       mine.push(i); x = i.x; z = i.z; room -= sizeOf(i.itemId) * i.qty;
     }
-    return { out: mine.some((i) => Math.max(Math.abs(i.x), Math.abs(i.z)) > SIM.RING), claims: mine.map((i) => i.id), label: 'collecting what the dead left behind', steps: [...mine.flatMap((i) => [{ go: [i.x, i.z], stop: 1.3, soft: i.id }, { do: 'pick', id: i.id }]), { store: 1 }] };
+    return { out: mine.some((i) => Math.max(Math.abs(i.x), Math.abs(i.z)) > sim.R), claims: mine.map((i) => i.id), label: 'collecting what the dead left behind', steps: [...mine.flatMap((i) => [{ go: [i.x, i.z], stop: 1.3, soft: i.id }, { do: 'pick', id: i.id }]), { store: 1 }] };
   },
 
   store(sim, h) {
@@ -314,7 +331,7 @@ const MAKE = {
     if (s.type === 'garden' && s.sown && (s.crop || 0) > 0) return no('there are strawberries growing in it');
     const at = standBy(sim, s, h);
     if (!at) return no('nobody can get at it');
-    return { out: outside(s), claims: [s.id], label: `tearing down the ${sim.labelOf(s)}${why ? ` (${why})` : ''}`, steps: [{ go: at, stop: 0.45 }, { work: sim.workTime(h, 6, 'builder'), face: [s.x, s.z] }, { do: 'demolish', id: s.id, why }, { store: 1 }] };
+    return { out: outside(s, sim), claims: [s.id], label: `tearing down the ${sim.labelOf(s)}${why ? ` (${why})` : ''}`, steps: [{ go: at, stop: 0.45 }, { work: sim.workTime(h, 6, 'builder'), face: [s.x, s.z] }, { do: 'demolish', id: s.id, why }, { store: 1 }] };
   },
 
   // A new room: plank walls in the yard against the house, then a doorway knocked into it.

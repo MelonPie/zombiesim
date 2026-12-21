@@ -19,7 +19,7 @@ export function tick(world, dt) {
   for (const s of world.structures.values()) {
     if (s.type === 'rainbarrel') {
       const before = Math.floor((s.water ??= 0) / BARREL.CUP);
-      s.water = Math.min(BARREL.MAX, s.water + BARREL.FILL * dt);
+      s.water = Math.min(BARREL.MAX, s.water + (world.sim ? BARREL.SIM_FILL : BARREL.FILL) * dt);
       if (Math.floor(s.water / BARREL.CUP) !== before) world.dirty = true;
     } else if (!world.sim && hurtsOf(s)) trap(world, s, dt);
   }

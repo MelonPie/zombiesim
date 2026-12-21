@@ -40,7 +40,11 @@
       #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
       #labels div { position: absolute; left: 0; top: 0; background: rgba(13,17,23,0.78); font-size: 11px; padding: 0 6px; border-radius: 4px; white-space: nowrap; } #labels .boss { color: #f1d77a; } #labels .place { background: rgba(13,17,23,0.5); color: #b8c2cc; } #labels .hurt { color: #ff9c8f; }
       #notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 30; background: #5a2a2a; border-radius: 6px; padding: 6px 14px; font-size: 13px; display: none; }
-      @media (max-width: 900px) { #left { width: 210px; } #right { width: 250px; } }
+      #mind { position: absolute; top: 48px; bottom: 58px; left: 306px; width: 460px; z-index: 11; display: none; box-sizing: border-box; font-size: 12px; line-height: 1.4; }
+      #mind.open { display: block; } #mind .call { border-top: 1px solid #30363d; padding: 6px 0 4px; } #mind .call:first-of-type { border-top: 0; }
+      #mind pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 3px 0; padding: 5px 7px; background: #0f141a; border-radius: 5px; font-size: 11px; max-height: 260px; overflow-y: auto; }
+      #mind .answer { color: #a5d6ff; } #mind .came { color: #7ee787; } #mind summary { cursor: pointer; color: #8b949e; } #mind .err { color: #ff7b72; }
+      @media (max-width: 900px) { #left { width: 210px; } #right { width: 250px; } #mind { left: 228px; width: 360px; } }
     </style>
   </head>
   <body data-mode="longsim">
@@ -53,12 +57,13 @@
       <div class="box" id="tabs"><button data-tab="log">Log</button><button data-tab="stores">Stores</button><button data-tab="ideas">Ideas</button><button data-tab="plan">Plan</button></div>
       <div class="box scroll" id="panel"></div>
     </div>
+    <div id="mind" class="box scroll"></div>
     <div id="labels"></div>
     <div id="notice"></div>
     <div id="start"><div class="box"><b>Long time simulation</b><br /><span id="startwhy"></span><br /><button class="go" data-act="start">Start a new run</button></div></div>
     <div id="controls">
       <button class="go" data-act="start">Start</button><button class="stop" data-act="stop">Stop run</button>
-      <span>Speed <button data-act="speed" data-v="1">1×</button><button data-act="speed" data-v="2">2×</button><button data-act="speed" data-v="4">4×</button></span>
+      <span>Speed <button data-act="speed" data-v="1">1×</button><button data-act="speed" data-v="2">2×</button><button data-act="speed" data-v="4">4×</button><button data-act="speed" data-v="8">8×</button><button data-act="speed" data-v="16">16×</button></span>
       <button data-act="home">Center</button><span class="dim">WASD move · wheel zoom · right drag turn</span>
     </div>
     <script type="module" src="./longsim/main.js"></script>

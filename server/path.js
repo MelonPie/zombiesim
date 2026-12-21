@@ -42,6 +42,7 @@ export function recalcPathCosts() {
 }
 const MAX_NODES = 3000; // A* expansion budget per search
 export const MAX_DIST = 70; // don't even try to path further than this (m)
+const THIN = new Set(['streetlamp', 'lanterns', 'mirror', 'scarecrow']); // posts narrower than a cell
 // The town of /longsim is wider than that, and its streets are open: further, with more room.
 // Only those who cross it need that: an attack coming in, people (who go street corner by
 // street corner, streets.js), not the dead in a house after somebody next door.
@@ -358,6 +359,10 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
   const cell = (gx, gz, fromY) => {
     const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
     if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
+    // a slanted car's corner, a thin post (a street lamp) poke out between the points a body
+    // is tested at, and between two cells of the path: keep off them
+    if (world.carAt?.(wx, wz, 0.45)) return { cost: Infinity };
+    if (world.sim && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
     if (y === null || fromY - y > SURVIVOR.MAX_DROP) return { cost: Infinity };
     let cost = WALK;
@@ -371,7 +376,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     const b = columnInfo(world.vctx, gx, gz).b;
     // The settlers of /longsim only lean in their own gates, which are as narrow as a body:
     // round the end of a row of barricades it left them hanging on the corner.
-    const lean = !world.sim || world.structures.gates.some((s) => Math.abs(s.x - wx) < 0.6 && Math.abs(s.z - wz) < 1.2);
+    const lean = !world.sim || !!inGate(world, wx, wz);
     const fits = bodyOpenAt(doorless, wx, wz, false, y)
       || (lean && !d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz, false, true, y)
         && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz, false, y)));
@@ -564,10 +569,25 @@ const NUDGE = [
   [0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3],
   [0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2],
 ];
+// Is (x, z) in the way through a gate, and how far off its middle (across the opening)?
+// A gate faces (sin rot, cos rot); it may be on any side of a yard (/longsim: town.js yardOf).
+export function inGate(world, x, z, deep = 1.2, wide = 0.6) {
+  for (const g of world.structures?.gates || []) {
+    const dx = x - g.x, dz = z - g.z;
+    if (Math.abs(dx) > 1.5 || Math.abs(dz) > 1.5) continue;
+    const vx = Math.sin(g.rot || 0), vz = Math.cos(g.rot || 0), across = dx * -vz + dz * vx, depth = dx * vx + dz * vz;
+    if (Math.abs(across) < wide && Math.abs(depth) < deep) return { g, across, al: { x: -vz, z: vx } };
+  }
+  return null;
+}
+
 export function waypointAim(world, wp) {
   if (wp.ax === undefined) {
     wp.ax = wp.x;
     wp.az = wp.z;
+    // through a gate: down the middle of it, the opening is hardly wider than a body
+    const gate = !wp.chew && inGate(world, wp.x, wp.z);
+    if (gate) { wp.ax = wp.x - gate.al.x * gate.across; wp.az = wp.z - gate.al.z * gate.across; return wp; }
     if (!wp.chew && !bodyOpenAt(world, wp.x, wp.z, wp.crawl, wp.y)) {
       for (const [ox, oz] of NUDGE) {
         if (bodyOpenAt(world, wp.x + ox, wp.z + oz, wp.crawl, wp.y)) {

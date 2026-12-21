@@ -9,7 +9,7 @@
 import { V, surfaceVyTerrain } from './voxel.js';
 import { generateTrees } from './trees.js';
 
-export const CAR = { L: 4.3, W: 1.85, H: 1.45, BOOT: 0.6, LOOKS: 8 };
+export const CAR = { L: 4.3, W: 1.85, H: 1.45, BOOT: 1, LOOKS: 8 }; // BOOT: where one stands to open it, behind the bumper (people keep 0.45 m off a car: path.js)
 
 // Corners of the footprint, with `pad` metres around it.
 export function carHit(car, x, z, pad = 0) {
@@ -45,7 +45,7 @@ export function carFits(x, z, rot, { buildings = [], cars = [], trees = [], bloc
       }
     }
   }
-  if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < CAR.L + 0.6)) return false;
+  if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < CAR.L + 2.4)) return false; // room behind the boot to stand and open it
   if (trees.some((t) => carHit(probe, t.x, t.z, 1.1))) return false;
   return !blocked?.(x, z);
 }
