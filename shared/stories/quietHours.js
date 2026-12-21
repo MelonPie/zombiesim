@@ -10,19 +10,20 @@ export const quietHours = {
   blurb: 'Eleven strangers, one old missile silo, the worst winter in memory. Something keeps calling the dead to the hatch, and you are the only one who can repair things.',
   length: 'about 45 minutes, three endings',
   you: 'Juna Brandt',
+  voices: { you: 'af_heart', narrator: 'bm_fable' }, // recorded voices (shared/voicelines.js)
   seed: 4107,
 
   cast: {
-    edda: { name: 'Dr. Edda Reimann', role: 'hearing specialist', look: 'survivor_female', gear: { bat: 1 } },
-    henning: { name: 'Henning Kroll', role: 'ran the silo museum', look: 'survivor_male', gear: { bat: 1 } },
-    miriam: { name: 'Miriam Osei', role: 'drove the bus', look: 'survivor_female', gear: { pistol: 1, bullet: 400 } },
-    pavel: { name: 'Pavel Novak', role: 'cook', look: 'survivor_male', gear: { knife: 1 } },
-    tilo: { name: 'Tilo Wirth', role: 'lookout', look: 'survivor_male', gear: { pistol: 1, bullet: 400 } },
-    ada: { name: 'Ada Wirth', role: 'lookout', look: 'survivor_female', gear: { crossbow: 1, arrow: 300 } },
-    mila: { name: 'Mila Novak', role: "Pavel's niece", look: 'survivor_female', gear: {}, home: 'families' },
-    oskar: { name: 'Oskar Thiel', role: 'retired postman', look: 'survivor_male', gear: {}, home: 'museum' },
-    lena: { name: 'Lena Fuchs', role: 'nurse in training', look: 'survivor_female', gear: {}, home: 'medbay' },
-    emre: { name: 'Emre Aydin', role: 'roofer', look: 'survivor_male', gear: { bat: 1 }, home: 'store' },
+    edda: { name: 'Dr. Edda Reimann', role: 'hearing specialist', look: 'survivor_female', voice: 'bf_emma', gear: { bat: 1 } },
+    henning: { name: 'Henning Kroll', role: 'ran the silo museum', look: 'survivor_male', voice: 'bm_george', gear: { bat: 1 } },
+    miriam: { name: 'Miriam Osei', role: 'drove the bus', look: 'survivor_female', voice: 'af_sarah', gear: { pistol: 1, bullet: 400 } },
+    pavel: { name: 'Pavel Novak', role: 'cook', look: 'survivor_male', voice: 'am_fenrir', gear: { knife: 1 } },
+    tilo: { name: 'Tilo Wirth', role: 'lookout', look: 'survivor_male', voice: 'am_puck', gear: { pistol: 1, bullet: 400 } },
+    ada: { name: 'Ada Wirth', role: 'lookout', look: 'survivor_female', voice: 'af_kore', gear: { crossbow: 1, arrow: 300 } },
+    mila: { name: 'Mila Novak', role: "Pavel's niece", look: 'survivor_female', voice: 'af_nicole', gear: {}, home: 'families' },
+    oskar: { name: 'Oskar Thiel', role: 'retired postman', look: 'survivor_male', voice: 'bm_lewis', gear: {}, home: 'museum' },
+    lena: { name: 'Lena Fuchs', role: 'nurse in training', look: 'survivor_female', voice: 'bf_isabella', gear: {}, home: 'medbay' },
+    emre: { name: 'Emre Aydin', role: 'roofer', look: 'survivor_male', voice: 'am_michael', gear: { bat: 1 }, home: 'store' },
   },
 
   // Where people go when nothing keeps them: now and then they walk over to one of these.

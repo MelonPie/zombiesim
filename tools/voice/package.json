@@ -1,0 +1,9 @@
+{
+  "name": "zombiesim-voice-tools",
+  "private": true,
+  "description": "Records the game's fixed lines with a local voice model (scripts/voice-lines.mjs). Kept apart so that the model never enters the game's own packages or its Docker image.",
+  "type": "module",
+  "dependencies": {
+    "kokoro-js": "1.2.1"
+  }
+}

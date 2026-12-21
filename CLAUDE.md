@@ -225,9 +225,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *The freight lock* (`lock.js`): horn, outer shutter, chamber, inner shutter, pen. The dead in
     it follow `z.lane` and are nobody's target. They come one every `GAP` seconds; the pen
     holds one, the rest breaks out. In a siege it takes up to `CALLS` of them out of the fight.
-  - *Spoken lines* are the browser's own speech synthesis (`client/story/voice.js`): a voice,
-    pitch and pace per person from a hash of the name, Juna for the answers, a narrator for
-    intros and endings, switch and volume in Settings. Brackets in a line are not spoken.
+  - *Spoken lines*: see Voices. Juna speaks the answers, a narrator the intros and endings;
+    each person's recorded voice is `voice` in the story's `cast`. Switch and volume in Settings.
   - The trials (`trials.js`) must stay solvable from their readings alone, the pitches differ
     per save. Lure and repeller live in `tools.js`, not in `ITEMS` or any loot table.
   - `world.story` is the only hook: `steer` in `tickZombie`, `essential` / `held` in
@@ -237,6 +236,18 @@ listed in `vite.config.js` `rollupOptions.input`).
   (seconds), `--llm --out file.md` with the one set on /llm. `pilot.js` uses the handlers of a
   real player and nothing else, so when it gets stuck, players do too: that is how three
   pathfinding bugs were found. All three endings are played in `test/story.play.test.js`.
+
+- **Voices** — every fixed line of the game is recorded in advance: `shared/voicelines.js`
+  lists them (story conversations, small talk, intros, endings, Juna's answers, the
+  survivors' calls in `BARKS`), `node scripts/voice-lines.mjs` records what is missing with
+  Kokoro-82M (Apache-2.0, runs locally on the CPU, ~1.4x real time) into
+  `client/public/voice/<id>.mp3` plus `manifest.json`, and `client/audio/voice.js` plays them;
+  lines without a recording fall back to the browser's own voices. The id is a hash of voice
+  and spoken text, so after changing a line run the script again (`--prune` drops what no
+  line needs). `test/voice.test.js` fails while a line is unrecorded or a new survivor call is
+  missing from `BARKS`. The model's package lives in `tools/voice/` with its own
+  `package.json` (`cd tools/voice && npm install`, ~740 MB) so that it never enters the
+  game's packages or its Docker image. Lines a model writes during play are not recorded.
 
 - **Organized horde** (`/llmzombie`) — each wave, three LLM-backed zombie leaders get a
   *limited* recon brief on the fortress (per-side door state, how many barricades the

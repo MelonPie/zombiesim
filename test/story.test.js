@@ -277,7 +277,7 @@ test('a full chamber empties again when the horn falls silent', () => {
 });
 
 // ---- voices ----
-import { pickVoice, spoken } from '../client/story/voice.js';
+import { pickVoice, spoken } from '../shared/voicelines.js';
 
 test('everybody keeps a voice of their own, of the right kind where there is one', () => {
   const v = (name, lang = 'en-GB') => ({ name, lang });

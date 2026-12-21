@@ -16,6 +16,9 @@ import { preloadAssets } from './render/preload.js';
 import { HUD } from './ui/hud.js';
 import { HordeLLM } from './ui/hordellm.js';
 import { StoryUI } from './story/ui.js';
+import { sayAt } from './audio/voice.js';
+import { BARK_VOICES } from '@shared/voicelines.js';
+import { modelFor } from './render/assetConfig.js';
 import { chooseStory } from './story/select.js';
 import { LootWindow } from './ui/loot.js';
 import { OrderWheel } from './ui/wheel.js';
@@ -372,7 +375,7 @@ function handleEvents(events) {
         sfx.meleeHit();
         if (e.by === game.localId) hud.hitMarker(e.kill);
         break;
-      case 'say': entityView.say(e.id, e.text); break;
+      case 'say': entityView.say(e.id, e.text); callOut(e); break;
       case 'npcShot': sfx.npcShot(nearness(e)); break;
       case 'towerFire': worldView.aimTower(e.from, e.to); sfx.tower(); break;
       case 'pickup': if (e.target === game.localId) { hud.toast('Picked up arrow', '#3498db'); sfx.pickup(); } break;
@@ -438,6 +441,15 @@ function handleEvents(events) {
   const me = entityView.getLocal();
   if (me && me.data.hp < lastHp) sfx.hurt();
   if (me) lastHp = me.data.hp;
+}
+
+// A survivor calls out ("Help!"): heard from where they stand, in a voice that fits the look.
+function callOut(e) {
+  const who = entityView.humans.get(e.id), me = entityView.getLocal();
+  if (!who || !me || typeof e.text !== 'string') return;
+  const p = who.group.position, d = Math.hypot(p.x - me.group.position.x, p.y - me.group.position.y, p.z - me.group.position.z);
+  const female = /female/.test(who.data.look || modelFor('survivor', e.id) || '');
+  sayAt(BARK_VOICES[female ? 'female' : 'male'], e.text, d, story?.voices.on === false ? 0 : 0.8);
 }
 
 // ---- input / mode toggles ----
