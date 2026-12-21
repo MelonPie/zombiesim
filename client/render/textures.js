@@ -15,6 +15,24 @@ const COLS = Math.max(
 );
 const ROWS = mats.length + 2; // materials + grass row + crack row
 
+// Shuttered concrete: the marks of the boards, stains, bolt holes.
+function drawConcrete(ctx, x0, y0, variant) {
+  const r = rng(3000 + variant), g = 124 + variant * 7;
+  ctx.fillStyle = `rgb(${g},${g + 2},${g})`;
+  ctx.fillRect(x0, y0, TILE, TILE);
+  for (let i = 0; i < 500; i++) {
+    ctx.fillStyle = r() > 0.5 ? 'rgba(70,72,70,0.16)' : 'rgba(190,192,186,0.14)';
+    ctx.fillRect(x0 + r() * TILE, y0 + r() * TILE, 1 + r() * 3, 1 + r() * 3);
+  }
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = 'rgba(58,52,44,0.10)';
+    ctx.fillRect(x0 + r() * TILE, y0, 4 + r() * 14, TILE * (0.4 + r() * 0.6));
+  }
+  ctx.fillStyle = 'rgba(48,50,50,0.5)';
+  ctx.fillRect(x0, y0 + TILE - 2, TILE, 2);
+  if (variant === 1) for (const [x, y] of [[0.2, 0.25], [0.8, 0.25]]) { ctx.beginPath(); ctx.arc(x0 + x * TILE, y0 + y * TILE, 3.5, 0, 7); ctx.fill(); }
+}
+
 // Real CC0 textures (ambientCG) drawn over the procedural tiles once loaded.
 const PHOTos = {
   wood: 'planks.jpg',
@@ -95,7 +113,7 @@ function build() {
     const variants = BLOCK_MATERIALS[mat].variants;
     for (let v = 0; v < variants; v++) {
       const x0 = v * TILE, y0 = row * TILE;
-      if (mat === 'wood') drawWood(ctx, x0, y0, v); else drawDirt(ctx, x0, y0, v);
+      ({ wood: drawWood, concrete: drawConcrete }[mat] || drawDirt)(ctx, x0, y0, v);
       rect(v, row, `${mat}:${v}`);
     }
   });

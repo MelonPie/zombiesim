@@ -1022,10 +1022,16 @@ export class World {
         // Inside a doorway the shove is projected onto the passage axis and
         // damped — cross-shoves are what wedge queued bodies into the frame
         // (report xmlu2: "zombies still get stuck in doorframes").
-        const applyPush = (e, sx, sz) => {
+        // Two PEOPLE meeting in a doorway are the exception: shoved only along the passage they
+        // stood nose to nose for good, one on the way in, one on the way out. They step aside
+        // instead, each to their own side, and squeeze past each other.
+        const people = a.kind === 'human' && b.kind === 'human';
+        const applyPush = (e, sx, sz, side) => {
           const dw = this._doorwayAt(e.x, e.z);
           let mag = push;
-          if (dw) {
+          if (dw && people) {
+            if (dw.axis === 'z') sx += side * 0.6; else sz += side * 0.6;
+          } else if (dw) {
             if (dw.axis === 'z') sx = 0; else sz = 0;
             mag *= 0.5;
           }
@@ -1034,8 +1040,8 @@ export class World {
             e.z += sz * mag;
           }
         };
-        applyPush(a, -nx, -nz);
-        applyPush(b, nx, nz);
+        applyPush(a, -nx, -nz, 1);
+        applyPush(b, nx, nz, -1);
       }
     }
   }

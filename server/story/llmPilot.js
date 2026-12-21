@@ -15,6 +15,12 @@ const SYSTEM = (story) => [
   'Example: 2|Tilo watches them all day, he will know more.',
 ].join('\n');
 
+const LEVERS = [
+  'You work the levers of a freight lock: a tunnel from the field, an outer shutter, a chamber, an inner shutter, a pen. Get exactly ONE of the dead into the pen and the inner shutter down behind it.',
+  'The horn calls them while the outer shutter is up. Never have both shutters up. With more than one in the chamber, silence the horn, raise the outer shutter and let them leave.',
+  'You get the situation and a numbered list. Answer with ONE line: the number, a vertical bar, and your reason in under 20 words. Example: 2|Nobody is here yet, so I call them.',
+].join('\n');
+
 const TRIAL = {
   'trial-threshold': 'Find the pitch that draws it. Closer pitches give stronger readings. When it walks to the bars, play the SAME pitch from another speaker. Loudness 2 is enough; louder makes it angry.',
   'trial-silence': 'Find out what still reaches it when it can neither see nor hear. Change lamp, pen and source, and compare.',
@@ -68,9 +74,9 @@ export async function modelDecider(story, { ask = chat, cfg = null, log = consol
       if (r) log(`      ${JSON.stringify(r.trial)} ${r.why}`);
       return r || { ...plain({ kind, situation, options }), why: '(no usable answer)' };
     }
-    const r = await call(SYSTEM(story), `${situation}\n\nWhat do you do?\n${options.map((o, i) => `${i + 1}. ${o}`).join('\n')}`, (t) => parsePick(t, options.length));
+    const r = await call(kind === 'lock' ? LEVERS : SYSTEM(story), `${situation}\n\nWhat do you do?\n${options.map((o, i) => `${i + 1}. ${o}`).join('\n')}`, (t) => parsePick(t, options.length));
     if (r) log(`      ${options[r.pick]}  -  ${r.why}`);
-    return r || { pick: 0, why: '(no usable answer)' };
+    return r || { ...(kind === 'lock' ? plain({ kind, situation, options }) : { pick: 0 }), why: '(no usable answer)' };
   };
   return { decide, calls: () => calls, failed: () => failed, name: model };
 }

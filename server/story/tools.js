@@ -1,14 +1,14 @@
-// What the experiments are good for: snares, lures and the repeller. `steer` is asked by every
+// What the experiments are good for: lures and the repeller. `steer` is asked by every
 // zombie each tick, before it looks for prey.
 
 import { moveToward, dist2 } from '../combat.js';
 import { chaseMove } from '../path.js';
 import { ZOMBIE } from '../../shared/constants.js';
 
-export const TOOL = { LURE_TIME: 20, LURE_RANGE: 45, REPEL_TIME: 8, REPEL_RANGE: 6, WEAR: 0.85, SNARE_R: 0.9, SNARES: 2 };
+export const TOOL = { LURE_TIME: 20, LURE_RANGE: 45, REPEL_TIME: 8, REPEL_RANGE: 6, WEAR: 0.85 };
 
 export class Tools {
-  constructor(world) { this.world = world; this.lures = []; this.snares = []; this.repel = null; }
+  constructor(world) { this.world = world; this.lures = []; this.repel = null; }
 
   // A spot on the floor a step ahead of the body.
   _ahead(h, d) {
@@ -18,12 +18,6 @@ export class Tools {
 
   use(h, kind, state) {
     const t = state.tools;
-    if (kind === 'snare') {
-      if (!t.snare) return 'You have no snare.';
-      this.snares.push(this._ahead(h, 1.2));
-      if (this.snares.length > TOOL.SNARES) this.snares.shift(); // the oldest one is taken up again
-      return null;
-    }
     if (kind === 'lure') {
       if (!t.lure) return 'No lures left.';
       t.lure--;
@@ -48,6 +42,7 @@ export class Tools {
 
   steer(z, dt) {
     if (z.held) return true;
+    if (this.world.story?.lock.steer(z, dt)) return true;
     const r = this.repel?.h;
     if (r && dist2(z.x, z.z, r.x, r.z) < TOOL.REPEL_RANGE ** 2 && Math.abs((z.y ?? 0) - r.y) < 2) {
       z.state = 'chase'; z.path = null;

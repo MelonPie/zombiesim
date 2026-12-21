@@ -11,14 +11,14 @@ export const SIM = {
   DUSK: 0.75, DAWN: 0.25, // phases
   CREW: 4,
   CREW_MAX: 14,
-  OUTER: 17, // m: the low outer ring, a project for when the wall stands
-  RING: 13, // m from the middle of the home to the perimeter wall
+  OUTER: 19, // m: the low outer ring, a project for when the wall stands
+  RING: 15, // m from the middle of the home to the perimeter wall
   // --- attacks ---
   FIRST: 0.82, // phase of the first attack, on day one
   NIGHT: [0.78, 0.97], // phases between which the nightly attack starts
   DAY_ATTACK: 0.3, // chance of one by daylight as well, from DAY_ATTACK_FROM on
   DAY_ATTACK_FROM: 4,
-  SPAWN_R: 62, // m
+  SPAWN_R: 66, // m
   SIZE: 4, PER_WAVE: 1.3, MAX: 110, ALIVE: 28,
   RUNNERS: 8, BRUTES: 14, TOUGHER: 18, // attack from which they come, and from which all get tougher
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch

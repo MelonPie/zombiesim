@@ -61,6 +61,7 @@ export class WorldView {
     this.doorData = {}; // id -> last server state (interaction scan)
     this.turningTowers = new Set(); // sentry guns swinging onto a target
     this.movingContainers = new Set(); // doors and lids mid-swing
+    this.lifting = new Set(); // shutters on their way up or down
     this.containerPositions = {};
     this.containerList = []; // same data as an array (hot path: interaction scan)
     this.buildingList = [];
@@ -155,6 +156,11 @@ export class WorldView {
     tickFlames(dt);
     this._turnTurrets(dt);
     for (const cm of this.movingContainers) if (!tickContainer(cm, dt)) this.movingContainers.delete(cm);
+    for (const l of this.lifting) {
+      const left = l.userData.to - l.position.y, go = dt * (left > 0 ? 1.8 : 4.5); // up by the winch, down by its weight
+      if (Math.abs(left) <= go) { l.position.y = l.userData.to; this.lifting.delete(l); } else l.position.y += Math.sign(left) * go;
+      l.visible = l.position.y < 2.65;
+    }
     // door swing animation toward the last server state
     for (const g of Object.values(this.doors)) {
       const target = g.userData.targetRot ?? g.userData.rot ?? 0;
@@ -427,6 +433,8 @@ export class WorldView {
           }
           gate.userData.isOpen = !!s.open;
         }
+        const lift = this.structures[s.id].userData.lift; // a shutter
+        if (lift) { if (lift.userData.to === undefined) lift.position.y = s.open ? 2.7 : 0; lift.userData.to = s.open ? 2.7 : 0; this.lifting.add(lift); }
         // gardens re-grow their crop in place (the mesh itself is not rebuilt)
         this.structures[s.id].userData.setCrop?.(s.crop || 0);
         this.structures[s.id].userData.setFill?.(s.fill || 0); // rain barrel

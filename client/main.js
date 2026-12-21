@@ -1149,4 +1149,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/verification handle (headless checks drive the real client through this)
-window.__dbg = { map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene };
+window.__dbg = { map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };

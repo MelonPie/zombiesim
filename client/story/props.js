@@ -24,7 +24,7 @@ const BUILD = {
   },
   pump: (g) => { g.add(tube(0.35, 1.1, mat(0x3c5f73, { metalness: 0.4 }), -0.3, 0.55), tube(0.25, 0.8, steel(), 0.4, 0.4), box(0.9, 0.1, 0.1, steel(), 0, 0.9)); },
   lure: (g) => { g.add(box(0.22, 0.14, 0.22, dark(), 0, 0.07), box(0.06, 0.06, 0.06, light(0xf1c45c), 0, 0.17)); },
-  snare: (g) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 8, 28), steel()); r.rotation.x = Math.PI / 2; r.position.y = 0.05; g.add(r); },
+  levers: (g) => { g.add(box(1.3, 0.8, 0.45, steel(), 0, 0.4)); for (const [i, c] of [0xe0a84a, 0xe0564a, 0xe0564a].entries()) { const l = box(0.06, 0.6, 0.06, dark(), -0.4 + i * 0.4, 1.02); l.rotation.x = -0.35; g.add(l, box(0.1, 0.1, 0.1, light(c), -0.4 + i * 0.4, 1.3, -0.1)); } },
 };
 
 export function makeProp(look) {

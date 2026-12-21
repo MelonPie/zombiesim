@@ -4,15 +4,16 @@
 import * as THREE from 'three';
 import { C2S } from '@shared/protocol.js';
 import { makeProp } from './props.js';
+import { Voices } from './voice.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const TOOLS = [['snare', 'Q', 'Snare'], ['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
+const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 
 export class StoryUI {
   // hooks: grab() frees the mouse for a panel, release() gives it back, setDay(phase),
   // me() and person(id) are positions
   constructor(net, scene, camera, hooks) {
-    Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, pitch: 100, loud: 2, speaker: 'left' });
+    Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, levers: false, pitch: 100, loud: 2, speaker: 'left' });
     const root = document.getElementById('uiroot');
     this.goal = root.appendChild(el('div', 'story-goal hidden'));
     this.marker = root.appendChild(el('div', 'story-marker hidden'));
@@ -24,15 +25,18 @@ export class StoryUI {
     this.box = root.appendChild(el('div', 'story-panel story-talk hidden'));
     this.book = root.appendChild(el('div', 'story-panel story-journal hidden'));
     this.bench = root.appendChild(el('div', 'story-panel story-desk hidden'));
+    this.lock = root.appendChild(el('div', 'story-panel story-lock hidden'));
     this.end = root.appendChild(el('div', 'story-panel story-end hidden'));
     this._buildDesk();
+    this.voices = new Voices();
+    this._voiceSettings();
     const loop = (t) => { requestAnimationFrame(loop); this._frame(t); };
     requestAnimationFrame(loop);
   }
 
   send(action, more = {}) { this.net.send(C2S.STORY, { action, ...more }); }
   // Is something open that needs the mouse and the keys?
-  get panel() { return !!(this.view?.talk || this.journal || (this.desk && this.view?.trial) || this.view?.ending); }
+  get panel() { return !!(this.view?.talk || this.journal || (this.desk && this.view?.trial) || (this.levers && this.view?.lock) || this.view?.ending); }
 
   apply(v) {
     const was = this.view, had = this.panel;
@@ -44,6 +48,8 @@ export class StoryUI {
     if (JSON.stringify(was?.talk) !== JSON.stringify(v.talk)) this._talk(v.talk);
     if (v.message && v.message.n !== was?.message?.n) this._say(v.message.text);
     if (v.using?.id !== was?.using?.id) this._using(v.using);
+    if (!v.lock) this.levers = false;
+    this._lock(v.lock);
     if (!v.trial) this.desk = false;
     this._desk(v.trial);
     if (this.journal) this._journal();
@@ -57,8 +63,8 @@ export class StoryUI {
     if (!v?.objects) return [];
     return v.objects.filter((o) => o.on).map((o) => ({
       x: o.x, y: o.y, z: o.z,
-      label: o.id === 'trialdesk' ? '<b>E</b> Sit down at the trial desk' : `${o.hold ? 'Hold ' : ''}<b>E</b> ${o.item ? `Take: ${o.item}` : o.id === 'tie' ? 'Tie it up' : o.name}`,
-      run: () => { if (o.id === 'trialdesk') { this.desk = true; this._desk(this.view.trial); this.hooks.grab(); } else this.send('use', { id: o.id }); },
+      label: o.id === 'levers' ? '<b>E</b> Work the freight lock' : o.id === 'trialdesk' ? '<b>E</b> Sit down at the trial desk' : `${o.hold ? 'Hold ' : ''}<b>E</b> ${o.item ? `Take: ${o.item}` : o.name}`,
+      run: () => { if (o.id === 'levers') { this.levers = true; this._lock(this.view.lock || { outer: false, inner: false, horn: false, tunnel: 0, chamber: 0, pen: 0 }); this.hooks.grab(); } else if (o.id === 'trialdesk') { this.desk = true; this._desk(this.view.trial); this.hooks.grab(); } else this.send('use', { id: o.id }); },
     }));
   }
   talkTo(humanId) { const p = this.view?.people?.[humanId]; if (p) this.send('talk', { id: p.id }); }
@@ -82,15 +88,20 @@ export class StoryUI {
     if (!v || v.ending) return !!v?.ending;
     const n = code.startsWith('Digit') ? +code.slice(5) - 1 : -1;
     if (v.talk) {
-      if (v.talk.answers[n] !== undefined) this.send('answer', { n });
-      else if (code === 'KeyE' && v.talk.answers.length === 1) this.send('answer', { n: 0 });
-      else if (code === 'Escape') this.send('leave');
+      if (v.talk.answers[n] !== undefined) this._answer(n);
+      else if (code === 'KeyE' && v.talk.answers.length === 1) this._answer(0);
+      else if (code === 'Escape') { this.voices.stop(); this.send('leave'); }
       return true;
     }
     if (code === 'KeyJ') { this.journal = !this.journal; this._journal(); if (this.journal) this.hooks.grab(); else this.hooks.release(); return true; }
     if (this.journal) { if (code === 'Escape') { this.journal = false; this._journal(); this.hooks.release(); } return true; }
     if (this.desk && v.trial) { if (code === 'Escape' || code === 'KeyE') this._leaveDesk(); else if (code === 'Enter') this._play(); return true; }
-    if (code === 'KeyQ') { this.send('tool', { tool: v.tools.snare ? 'snare' : 'lure' }); return true; }
+    if (this.levers && v.lock) {
+      const what = { Digit1: 'horn', Digit2: 'outer', Digit3: 'inner' }[code];
+      if (what) this.send('lock', { what }); else if (code === 'Escape' || code === 'KeyE') this._leaveLock();
+      return true;
+    }
+    if (code === 'KeyQ') { this.send('tool', { tool: 'lure' }); return true; }
     if (code === 'KeyX') { this.send('tool', { tool: 'repeller' }); return true; }
     return false;
   }
@@ -115,6 +126,7 @@ export class StoryUI {
   }
   _chapter(c) {
     this.card.replaceChildren(el('small', '', `Chapter ${c.n} of ${c.of}`), el('h2', '', c.title), el('p', '', c.intro));
+    this.voices.say(`${c.title}. ${c.intro}`, 'narrator', null, { now: true });
     this.card.classList.remove('hidden', 'go'); void this.card.offsetWidth; this.card.classList.add('go');
     clearTimeout(this.cardT); this.cardT = setTimeout(() => this.card.classList.add('hidden'), 9000);
   }
@@ -125,14 +137,24 @@ export class StoryUI {
   }
 
   // ---- conversation ----
+  // Juna says it, then the other one answers (their line is queued behind hers).
+  _answer(n) {
+    const a = this.view?.talk?.answers[n];
+    if (a === undefined) return;
+    this.voices.say(a, this.view.you || 'Juna', true, { now: true });
+    this.send('answer', { n });
+  }
+
   _talk(t) {
     this.box.classList.toggle('hidden', !t);
-    if (!t) return;
+    if (!t) { if (this._spoke) this.voices.stop(); this._spoke = null; return; }
+    const line = `${t.who}|${t.text}`;
+    if (line !== this._spoke) { this._spoke = line; this.voices.say(t.text, t.name, !!t.female); }
     const person = Object.values(this.view.people).find((p) => p.id === t.who);
     const head = el('h3', '', t.name); head.append(el('small', '', person?.role || ''));
     this.box.replaceChildren(head, el('p', '', t.text), ...t.answers.map((a, n) => {
       const b = el('button'); b.append(el('b', '', String(n + 1)), document.createTextNode(a));
-      b.addEventListener('click', () => this.send('answer', { n })); return b;
+      b.addEventListener('click', () => this._answer(n)); return b;
     }));
   }
 
@@ -185,13 +207,43 @@ export class StoryUI {
     this.readings.replaceChildren(...(t.log.length ? t.log : ['It stands in the middle of the pen and waits.']).map((l) => el('li', '', l)));
   }
 
+  // ---- freight lock ----  the panel is low: the window onto the chamber is above it
+  _leaveLock() { this.levers = false; this._lock(null); this.hooks.release(); }
+  _lock(l) {
+    const open = !!(this.levers && l);
+    this.lock.classList.toggle('hidden', !open);
+    if (!open) { this._lockSig = null; return; }
+    const sig = JSON.stringify(l);
+    if (sig === this._lockSig) return; // do not swap a button while it is being pressed
+    this._lockSig = sig;
+    const part = (name, n) => { const e = el('div', 'st-cell'); e.append(el('small', '', name), el('b', n ? 'some' : '', String(n))); return e; };
+    const gate = (up) => el('i', up ? 'st-gate up' : 'st-gate');
+    const map = el('div', 'st-lockmap'); map.append(part('Pen', l.pen), gate(l.inner), part('Chamber', l.chamber), gate(l.outer), part('Tunnel', l.tunnel));
+    const lever = (n, what, text, on) => { const b = el('button', on ? 'on' : ''); b.append(el('b', '', String(n)), document.createTextNode(text)); b.addEventListener('click', () => this.send('lock', { what })); return b; };
+    const row = el('div', 'st-levers'), leave = el('button', '', 'Step back');
+    leave.addEventListener('click', () => this._leaveLock());
+    row.append(lever(1, 'horn', l.horn ? 'Stop horn' : 'Horn', l.horn), lever(2, 'outer', l.outer ? 'Outer down' : 'Outer up', l.outer), lever(3, 'inner', l.inner ? 'Inner down' : 'Inner up', l.inner), leave);
+    this.lock.replaceChildren(map, row, el('p', 'st-dim', l.outer && l.inner ? 'Both shutters are up. Whatever is in the tunnel can walk through.' : 'The pen holds one. More than that, and the bars give.'));
+  }
+
   // ---- the end ----
   _ending(v) {
-    for (const e of [this.goal, this.marker, this.tools, this.box, this.book, this.bench, this.bar]) e.classList.add('hidden');
+    for (const e of [this.goal, this.marker, this.tools, this.box, this.book, this.bench, this.lock, this.bar]) e.classList.add('hidden');
     const again = el('button', 'st-main', 'Back to the stories');
     again.addEventListener('click', () => location.reload());
+    if (!this._told) { this._told = true; this.voices.say([v.ending.title, v.ending.text, ...v.ending.lines].join(' '), 'narrator', null, { now: true }); }
     this.end.replaceChildren(el('small', '', 'The end'), el('h2', '', v.ending.title), el('p', '', v.ending.text), ...v.ending.lines.map((l) => el('p', '', l)), again);
     this.end.classList.remove('hidden');
+  }
+
+  // ---- Settings: voices on or off, and how loud ----
+  _voiceSettings() {
+    const on = document.getElementById('set-voices'), vol = document.getElementById('set-voicevol'), out = document.getElementById('set-voicevol-val');
+    if (!on || !vol) return;
+    if (!this.voices.available) { on.disabled = vol.disabled = true; on.closest('label').title = 'This browser cannot speak'; return; }
+    on.checked = this.voices.on; vol.value = Math.round(this.voices.volume * 100); out.textContent = `${vol.value}%`;
+    on.addEventListener('change', () => this.voices.set(on.checked));
+    vol.addEventListener('input', () => { out.textContent = `${vol.value}%`; this.voices.set(this.voices.on, vol.value / 100); });
   }
 
   // ---- every frame: the marker over the goal, turning fans ----

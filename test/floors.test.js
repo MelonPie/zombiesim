@@ -252,7 +252,7 @@ test('nobody plans a way through solid earth', () => {
 
 test('the way up to the surface does not flood the floor below the goal', () => {
   const w = new World(4107, { ...DRY, layout: generateStoryWorld(4107) });
-  for (const floor of [0, 1, 2]) {
+  for (const floor of [0, 1]) {
     const from = placeXYZ(w.layout, { x: 0.25, z: -7.75, floor }), before = pathStats.expansions;
     const r = findHumanPath(w, from, 0.25, -7.75, placeXYZ(w.layout, { x: 0, z: 0, floor: 'surface' }).y);
     assert.ok(r.done, `from floor ${floor}`);

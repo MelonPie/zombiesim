@@ -27,7 +27,8 @@ import {
 } from '../shared/voxel.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { dist2, moveToward, bodyOpenAt } from './combat.js';
-import { STOREY, ladderLinks, queues, floorsApart, mount, standAt } from './floors.js';
+import { planGuess } from './planField.js';
+import { STOREY, ladderLinks, stairways, manyFloors, queues, floorsApart, mount, standAt } from './floors.js';
 
 let WALK = V / ZOMBIE.CHASE_SPEED; // seconds to cross one open cell
 let CRAWL_T = V / ZOMBIE.CRAWL_SPEED; // seconds to crawl across one cell
@@ -140,6 +141,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const key = `${gx},${gz}`;
   const s = structMap.get(key)?.findLast((one) => world.sameFloor(one, fromY));
   if (s) {
+    if (s.hp > 1e6) return { cost: Infinity }; // steel: the shutters and bars of story mode
     if (s.type === 'garden') return { cost: Infinity }; // too low to bite: walk round it
     base += chewSeconds(s.hp);
     baseChew = true;
@@ -171,7 +173,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
       if (!m) continue;
       const k = vkey(gx, gy, gz);
       if (world.destroyed.has(k)) continue;
-      if (gy <= BEDROCK_VY) return Infinity; // indestructible
+      if (gy <= BEDROCK_VY || m === 'concrete') return Infinity; // indestructible, or as good as
       c += chewSeconds(world.voxHealth.get(k) ?? durabilityOf(m));
     }
     return c;
@@ -383,7 +385,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
 function floorPlan(world, ent, tx, tz, ty, zombie) {
   const links = ladderLinks(world);
   // up on a floor whose ladders are gone there is still the hatch to fall through
-  if (!links.length && !(ent.y !== undefined && floorsApart(world, ent, { x: tx, y: ty, z: tz }) && ent.y > (ty ?? groundSupportY(world.vctx, tx, tz)))) return null;
+  if (!manyFloors(world) && !(ent.y !== undefined && floorsApart(world, ent, { x: tx, y: ty, z: tz }) && ent.y > (ty ?? groundSupportY(world.vctx, tx, tz)))) return null;
   const level = groundSupportY(world.vctx, tx, tz);
   const goalY = ty === undefined ? level : supportY(world.vctx, tx, tz, ty + 0.3);
   const startY = ent.y ?? groundSupportY(world.vctx, ent.x, ent.z);
@@ -393,8 +395,8 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
   const ends = [];
   for (const l of links) {
     const climb = ((l.y1 - l.y0) / speed) * (1 + (busy.get(l.id) || 0));
-    const a = { gx: Math.floor(l.x / V), gz: Math.floor(l.z / V), y: l.y0, link: l, climb, cells: l.feet };
-    const b = { ...a, y: l.y1, cells: l.landings };
+    const a = { gx: Math.floor(l.x / V), gz: Math.floor(l.z / V), y: l.y0, link: l, cost: climb, cells: l.feet };
+    const b = { ...a, y: l.y1, cells: l.landings, cost: zombie ? WALK : climb }; // the dead just fall down the hatch
     a.other = b; b.other = a;
     ends.push(a, b);
   }
@@ -403,12 +405,18 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
     for (const b of Object.values(world.buildings)) {
       const rows = floorRows(b);
       b.vox.levels.forEach((l, i) => l.hatches.forEach((h) => {
-        const at = { gx: (h.hx0 + h.hx1) >> 1, gz: (h.hz0 + h.hz1) >> 1, climb: Infinity, cells: [] };
-        const a = { ...at, y: (b.vox.baseVy + rows[i] + 1) * V }, t = { ...at, y: (b.vox.baseVy + l.k + 1) * V };
+        const at = { gx: (h.hx0 + h.hx1) >> 1, gz: (h.hz0 + h.hz1) >> 1, cost: Infinity, cells: [] };
+        const a = { ...at, y: (b.vox.baseVy + rows[i] + 1) * V }, t = { ...at, cost: WALK, y: (b.vox.baseVy + l.k + 1) * V };
         a.other = t; t.other = a;
         ends.push(a, t);
       }));
     }
+  }
+  for (const s of stairways(world)) {
+    const cost = (s.length / V) * WALK, end = (x, z, y) => ({ gx: Math.floor(x / V), gz: Math.floor(z / V), y, cost, cells: [] });
+    const a = end(s.x0, s.z0, s.y0), b = end(s.x1, s.z1, s.y1);
+    a.other = b; b.other = a;
+    ends.push(a, b);
   }
   // ends that stand on the ground: where a way in from outside begins, whatever the slope
   for (const e of ends) e.low = Math.abs(e.y - groundSupportY(world.vctx, (e.gx + 0.5) * V, (e.gz + 0.5) * V)) < STOREY;
@@ -418,7 +426,7 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
   for (let again = true; again;) {
     again = false;
     for (const e of ends) {
-      let left = (zombie && e.y > e.other.y ? WALK : e.climb) + e.other.left; // the dead just fall down the hatch
+      let left = e.cost + e.other.left;
       for (const o of ends) if (Math.abs(o.y - e.y) < STOREY) left = Math.min(left, flat(e, o) + o.left);
       if (left < e.left - 1e-6) { e.left = left; again = true; }
     }
@@ -430,20 +438,22 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
   for (const e of ends) {
     for (const from of e.cells) {
       const out = [];
-      for (const to of e.other.cells) out.push({ to, cost: e.climb + (from.d + to.d) / 2, climb: e.link.id });
+      for (const to of e.other.cells) out.push({ to, cost: ((e.link.y1 - e.link.y0) / speed) * (1 + (busy.get(e.link.id) || 0)) + (from.d + to.d) / 2, climb: e.link.id });
       const k = nodeKey(from.gx, from.gz, from.y);
       edges.set(k, [...(edges.get(k) || []), ...out]);
     }
   }
   const level0 = Math.abs(startY - groundSupportY(world.vctx, ent.x, ent.z)) < STOREY; // setting out from the ground
+  const rooms = planGuess(world, { x: ent.x, y: startY, z: ent.z }, { x: tx, y: goalY, z: tz });
   const guess = (gx, gz, y) => {
-    const direct = octile(gx, gz, tgx, tgz);
+    const direct = octile(gx, gz, tgx, tgz), known = rooms?.(gx, gz, y);
+    if (known != null) return Math.max(direct, known);
     // on the slope outside one is far below the goal and still on its floor
     if (!upstairs && level0 && y < goalY + STOREY) return direct;
     if (Math.abs(y - goalY) < STOREY) return direct;
     let best = Infinity;
     for (const e of ends) if (Math.abs(e.y - y) < STOREY) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
-    if (best === Infinity) for (const e of ends) if (e.low) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
+    if (best === Infinity) for (const e of ends) if (e.low || Math.abs(e.y - y) < 4) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
     return best === Infinity ? direct : Math.max(direct, best);
   };
   return { goalY, edges, guess };
@@ -649,7 +659,7 @@ export function chaseMove(world, z, target, dt) {
   // That only goes once it is in the same building. From outside the way in comes first, and
   // planning the stairs along with it, for a whole wave, over and over, cost five times as much.
   const cellB = (e) => buildingAtCell(world.vctx, Math.floor(e.x / V), Math.floor(e.z / V));
-  const other = ladderLinks(world).length > 0 && floorsApart(world, z, target);
+  const other = manyFloors(world) && floorsApart(world, z, target);
   const outside = other && cellB(target) !== cellB(z) && !cellB(z)?.vox.levels.length;
   const apart = other && !outside;
   if (apart && (!z.path || z.pathOutside)) wantRepath = true;

@@ -69,6 +69,7 @@ function rects() {
     _rects = {
       earth: byVariant('earth', BLOCK_MATERIALS.earth.variants),
       wood: byVariant('wood', BLOCK_MATERIALS.wood.variants),
+      concrete: byVariant('concrete', BLOCK_MATERIALS.concrete.variants),
       grass: byVariant('grass', GRASS_VARIANTS),
       // crack stage 0 (undamaged) has no tile — the undefined entry reads as "no overlay"
       crack: Array.from({ length: CRACK_STAGES + 1 }, (_, s) => uv[`crack:${s}`]),

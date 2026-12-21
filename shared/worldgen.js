@@ -3,6 +3,7 @@
 
 import { WORLD, VOXEL, STRUCTURES, LADDER } from './constants.js';
 import { CONTAINER_TYPES } from './items.js';
+import { HOME } from './homeplan.js';
 import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
@@ -643,7 +644,7 @@ export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
 // ---- The village of the long time simulation (/longsim) ----
 // A furnished home in the middle, six houses in a circle around it, pines in between. Flat
 // like the battle test, so that walls, sight lines and orders behave the same everywhere.
-export const VILLAGE = { HOUSES: 6, R: 37, YARD: 18, TREES: 95, TREE_R: 58 };
+export const VILLAGE = { HOUSES: 6, R: 38, YARD: 21, TREES: 95, TREE_R: 58 };
 
 export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   const rng = makeRng(seed ^ 0x7c15);
@@ -655,9 +656,9 @@ export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   };
   const home = shell({
     id: 'ls-home', cityId: 'ls', name: 'Home', street: 'Dorfplatz', number: 0,
-    pos: { x: 0, z: 0 }, size: { w: 12, d: 10 }, floors: 1, height: snap(3.5), rot: 0,
-    doors: [{ axis: 'z', side: 1 }, { axis: 'z', side: -1 }], door: { lx: 0, lz: 5 }, windows: true, safety: 'safe',
-    containers: [['fridge', 3, -4], ['cupboard', 4.4, -4], ['drawer', -2.2, -4]]
+    pos: { x: 0, z: 0 }, size: { w: HOME.w, d: HOME.d }, floors: 1, height: snap(3.5), rot: 0,
+    doors: [{ axis: 'z', side: 1 }, { axis: 'z', side: -1 }], door: { lx: 0, lz: HOME.d / 2 }, windows: true, safety: 'safe',
+    containers: HOME.containers
       .map(([type, lx, lz], i) => ({ id: `ls-home:c${i}`, type, lx, lz, searched: false })),
   });
   const houses = Array.from({ length: VILLAGE.HOUSES }, (_, i) => {
@@ -736,30 +737,68 @@ export function pointInBuilding(b, x, z) {
 }
 
 // ---- Story mode (/story) ----
-// The world of "Quiet Hours": a buried silo with three levels, a village in the east, a
-// clinic in the west and wood in between, all within one path search of the hatch.
-export const SILO = { HALF: 12, ROWS: 7, LEVELS: 3 };
+// The world of "Quiet Hours": a buried silo with two floors, a village in the east, a clinic in
+// the west and wood in between, all within one path search of the stairs.
+//
+// The silo is drawn room by room (metres, y goes by floor): hallways two metres wide, a ring
+// around the round missile shaft on both floors, stairs between them at either end, the way out
+// into the yard, and in the south the freight lock: ramp, outer shutter, chamber, inner shutter,
+// pen, and the laboratory behind its bars.
+export const SILO = { W: 44, D: 28, ROWS: 7, SHAFT: { x: 0, z: -1, r: 3.2 } };
+
+export function siloPlan() {
+  const { W, D, SHAFT } = SILO;
+  const floor = (rooms, inside) => {
+    const map = Array.from({ length: D }, () => Array(W).fill('#'));
+    const set = (x, z, c) => { const i = x + W / 2, j = z + D / 2; if (i > 0 && j > 0 && i < W - 1 && j < D - 1) map[j][i] = c; };
+    for (const [x0, z0, x1, z1] of rooms) for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) set(x, z, '.');
+    for (let x = -8; x < 8; x++) {
+      for (let z = -9; z < 8; z++) {
+        const d = Math.hypot(x + 0.5 - SHAFT.x, z + 0.5 - SHAFT.z);
+        if (d < SHAFT.r) set(x, z, inside); else if (d < 4.6) set(x, z, '#'); else if (d < 6.6) set(x, z, '.');
+      }
+    }
+    return map;
+  };
+  const low = floor([
+    [12, 7, 14, 11], [4, 8, 11, 13], [11, 8, 12, 10], // foot of the east stairs, generator hall
+    [15, 6, 21, 13], [14, 8, 15, 10], // workshop
+    [6, -2, 12, 0], [8, 0, 10, 8], [12, -2, 15, 0], [15, -10, 21, 1], // hallways east, store
+    [-20, -2, -6, 0], [-18, -13, -16, -2], [-18, -13, -11, -11], // hallways west, foot of the west stairs
+    [-10, -13, 2, -9], [-11, -13, -10, -11], [-2, -9, 0, -6], // old control room
+    [-14, 3, -6, 12], [-11, 0, -9, 3], // pumps
+  ], '.');
+  for (const x of [-1, 0]) for (let z = 1; z < 5; z++) low[z + D / 2][x + W / 2] = '.'; // the door into the shaft
+  const high = floor([
+    [-11, -13, -6, -9], [-11, -9, -9, 8], [-6, -12, 5, -10], // hall of the way out, west hallway
+    [-9, -2, -6, 0], [6, -2, 12, 0], [12, -13, 14, 0], // to the ring, east hallway
+    [-21, -4, -12, 3], [-12, -2, -11, 0], [-21, -13, -16, -5], [-20, -5, -18, -4], // mess, kitchen
+    [-21, 4, -13, 13], [-13, 5, -11, 7], [-19, 3, -17, 4], // bunks
+    [15, -13, 21, -6], [14, -10, 15, -8], [15, -5, 21, 4], [14, -2, 15, 0], // medbay, museum
+    [6, -13, 11, -8], [11, -11, 12, -9], // children and families
+    [-11, 8, -3, 13], [-3, 8, 2, 12], [2, 9, 3, 11], [3, 8, 7, 12], [7, 9, 8, 11], [8, 9, 21, 11], // laboratory, pen, chamber, ramp
+    [12, 0, 14, 6], [-14, -10, -12, -4], // wells of the two stairs
+  ], 'O');
+  for (const [x, z] of [[-1, -6], [0, -6], [-1, -5], [0, -5], [-1, 2], [0, 2], [-1, 3], [0, 3], [-4, -2], [-4, -1], [3, -2], [3, -1], [-5, -2], [-5, -1], [4, -2], [4, -1]]) if (high[z + D / 2][x + W / 2] === '#') high[z + D / 2][x + W / 2] = 'w';
+  return [low, high].map((m) => m.map((r) => r.join('')));
+}
 
 export function generateStoryWorld(seed = 4107) {
   const rng = makeRng(seed);
   const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
   const shell = (b) => { b.vox = computeBuildingVox(b, seed, terrain); b.baseY = b.vox.baseVy * VOXEL; return b; };
-  const rows = SILO.LEVELS * SILO.ROWS + 1;
+  const rows = 2 * SILO.ROWS + 1;
   const box = (type, lx, lz, level, i) => ({ id: `silo:c${i}`, type, lx, lz, level, searched: false });
   const silo = shell({
-    id: 'silo', cityId: 'st', name: 'Silo', street: 'Museum', number: 0, pos: { x: 0, z: 0 }, size: { w: 24, d: 24 }, rot: 0,
-    floors: SILO.LEVELS, height: rows * VOXEL, buried: true, baseVy: surfaceVyTerrain(0, 0, seed, terrain) - 3 - rows,
-    doors: [], door: { lx: 0, lz: 12 }, safety: 'safe',
-    levels: [
-      { k: SILO.ROWS, hatches: [{ x0: -11.5, x1: -10.5, z0: -6.5, z1: -5 }] },
-      { k: SILO.ROWS * 2, hatches: [{ x0: 10.5, x1: 11.5, z0: 5, z1: 6.5 }] },
+    id: 'silo', cityId: 'st', name: 'Silo', street: 'Museum', number: 0, pos: { x: 0, z: 0 }, size: { w: SILO.W, d: SILO.D }, rot: 0,
+    floors: 2, height: rows * VOXEL, buried: true, baseVy: surfaceVyTerrain(0, 0, seed, terrain) - 3 - rows,
+    doors: [], door: { lx: 0, lz: 12 }, safety: 'safe', levels: [{ k: SILO.ROWS, hatches: [] }], plan: siloPlan(),
+    stairs: [
+      { level: 0, x0: 12, x1: 14, z0: 0, z1: 7, up: 'n' }, { level: 0, x0: -14, x1: -12, z0: -11, z1: -4, up: 's' },
+      { level: 1, x0: -6, x1: 5, z0: -12, z1: -10, up: 'e' }, { level: 1, x0: 10, x1: 21, z0: 9, z1: 11, up: 'e' },
     ],
-    roofHatches: [{ x0: -1, x1: 0.5, z0: -11.5, z1: -10.5 }],
-    ladders: [
-      { lx: -11.25, lz: -5.75, rot: Math.PI / 2, level: 0 }, { lx: 11.25, lz: 5.75, rot: -Math.PI / 2, level: 1 },
-      { lx: -0.25, lz: -11.25, rot: 0, level: 2 },
-    ],
-    containers: [box('locker', -10.8, 9, 0, 0), box('crate', -8, 10.8, 0, 1), box('fridge', 10.8, -9, 1, 2), box('cupboard', 8, -10.8, 1, 3), box('drawer', -10.8, 4, 1, 4), box('toolbox', -8, 10.6, 2, 5)],
+    containers: [box('crate', 20, -9, 0, 0), box('locker', 20, -5, 0, 1), box('toolbox', 20, 12, 0, 2), box('fridge', -20, -12, 1, 3), box('cupboard', -17, -12, 1, 4),
+      box('drawer', -20, 12, 1, 5), box('locker', 20, -12, 1, 6), box('drawer', 20, 3, 1, 7), box('cupboard', -10, 12, 1, 8)],
   });
   const house = (id, name, x, z, w, d, door, types) => {
     const b = {
@@ -779,7 +818,7 @@ export function generateStoryWorld(seed = 4107) {
     house('pharmacy', 'Pharmacy', 55, -5, 10, 9, W, ['drawer', 'locker']), house('farm', 'Farmhouse', 32, 27, 12, 10, W, ['cupboard', 'drawer', 'crate']),
     house('clinic', 'Hearing clinic', -45, 11, 13, 11, E, ['locker', 'drawer']),
   ];
-  const trees = [], ways = [[0, -7, 44, -5], [0, -7, 30, 16], [0, -7, -43, 12], [0, -2, -6, 52], [0, -7, -50, -18], [0, -7, 4, -48]];
+  const trees = [], ways = [[21, 10, 32, 16], [0, -7, 44, -5], [0, -7, 30, 16], [0, -7, -43, 12], [0, -2, -6, 52], [0, -7, -50, -18], [0, -7, 4, -48]];
   const toWay = (x, z) => Math.min(...ways.map(([ax, az, bx, bz]) => {
     const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
     return Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t);

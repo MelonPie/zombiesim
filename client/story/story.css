@@ -60,6 +60,18 @@ body[data-mode='story'] #help { left: auto; right: 18px; top: 12px; transform: n
 .st-log { list-style: none; font-size: 13px; }
 .st-log li { margin-bottom: 6px; color: #8d969c; }
 .st-log li:last-child { color: #f3e6c8; }
+.story-lock { left: 50%; bottom: 72px; transform: translateX(-50%); width: min(620px, 94vw); padding: 10px 12px; }
+.story-lock p { text-align: center; }
+.st-lockmap { display: flex; align-items: stretch; margin-bottom: 8px; }
+.st-cell { flex: 1; display: flex; justify-content: space-between; align-items: center; padding: 4px 10px; background: #0f1214; }
+.st-cell small { color: #8d969c; }
+.st-cell b.some { color: #e0a84a; }
+.st-gate { width: 7px; background: #a9b3b8; transform-origin: top; transition: transform 0.5s; }
+.st-gate.up { transform: scaleY(0.12); background: #e0a84a; }
+.st-levers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 4px; }
+.story-panel.story-lock button { text-align: left; padding: 7px 10px; font-size: 13px; }
+.story-lock button b { color: #e0a84a; margin-right: 10px; }
+.story-lock button.on { border-color: #e0a84a; background: #3a2f17; }
 .story-end { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 94vw); max-height: 92vh; overflow: auto; padding: 30px 34px; }
 .story-end h2 { font-size: 32px; color: #f3e6c8; margin: 4px 0 16px; }
 .story-end small { color: #e0a84a; }

@@ -189,6 +189,12 @@ listed in `vite.config.js` `rollupOptions.input`).
   drop `SURVIVOR.MAX_DROP` at most. Buildings take `levels`, `roofHatches` and `buried` (then
   with a `baseVy` of their own); ladders name the `level` they start from.
 
+  A building can also be drawn: `plan` (a map per floor, a letter per metre) and `stairs`
+  (`voxel.js`, "buildings drawn from a plan"), in concrete, which nothing gnaws through. Stairs
+  are ordinary cells for the search; inside such a building it is led by real walking
+  distances over the plan (`server/planField.js`), worked out once per goal. A straight-line
+  estimate floods a maze of rooms. Structures with more than 1e6 hp count as walls in both.
+
   `/pathdebug` has a course for each case (`FLOOR_SCENARIOS`, walker zombie or survivor, floor
   selector), and `test/floors.test.js` runs the same ones headless. Easy to break again:
   - *Pass the height.* `isSolid`, `bodyOpenAt`, `walkTo`, `findPath` and `laneClear` mean the
@@ -213,15 +219,24 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Effects of a conversation count when it ends*; walking away halfway leaves the goal open.
   - *Never let a goal become impossible*: the caught one that gets shot is replaced, waves end
     after `STRAGGLERS`, a subject that broke out is followed by another, one find is enough.
+  - *The silo* is `siloPlan()` in `worldgen.js`: two floors, rooms off hallways around a round
+    shaft, four flights of stairs. Print the plan before moving a place; the tests walk to all
+    of them. People have `haunts` and wander (`_live`), whoever the goal needs stays near home.
+  - *The freight lock* (`lock.js`): horn, outer shutter, chamber, inner shutter, pen. The dead in
+    it follow `z.lane` and are nobody's target. They come one every `GAP` seconds; the pen
+    holds one, the rest breaks out. In a siege it takes up to `CALLS` of them out of the fight.
+  - *Spoken lines* are the browser's own speech synthesis (`client/story/voice.js`): a voice,
+    pitch and pace per person from a hash of the name, Juna for the answers, a narrator for
+    intros and endings, switch and volume in Settings. Brackets in a line are not spoken.
   - The trials (`trials.js`) must stay solvable from their readings alone, the pitches differ
-    per save. Lure, repeller and snare live in `tools.js`, not in `ITEMS` or any loot table.
+    per save. Lure and repeller live in `tools.js`, not in `ITEMS` or any loot table.
   - `world.story` is the only hook: `steer` in `tickZombie`, `essential` / `held` in
     `applyDamage`.
 
   `node scripts/story-play.mjs --ending off|loud|stay [--verbose]` plays it without a model
   (seconds), `--llm --out file.md` with the one set on /llm. `pilot.js` uses the handlers of a
   real player and nothing else, so when it gets stuck, players do too: that is how three
-  pathfinding bugs were found. All three endings are played in `test/story.test.js`.
+  pathfinding bugs were found. All three endings are played in `test/story.play.test.js`.
 
 - **Organized horde** (`/llmzombie`) — each wave, three LLM-backed zombie leaders get a
   *limited* recon brief on the fortress (per-side door state, how many barricades the

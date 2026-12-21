@@ -3,7 +3,7 @@
 
 import { dist2, moveToward, bodyOpenAt } from './combat.js';
 import { findHumanPath, waypointAim, climbNext } from './path.js';
-import { STOREY, ladderLinks, floorsApart, standAt } from './floors.js';
+import { STOREY, manyFloors, floorsApart, standAt } from './floors.js';
 
 const CHECK_EVERY = 0.5; // s between looks at whether the straight way is clear
 const LANE_MAX = 40; // m; further than this a path is planned regardless
@@ -14,7 +14,7 @@ export function laneClear(world, h, tx, tz, ty = undefined) {
   const dx = tx - h.x, dz = tz - h.z, d = Math.hypot(dx, dz);
   if (d > LANE_MAX) return false;
   const n = Math.ceil(d / 0.4);
-  if (!ladderLinks(world).length) { // one floor: only the walls matter
+  if (!manyFloors(world)) { // one floor: only the walls matter
     for (let i = 1; i < n; i++) if (!bodyOpenAt(world, h.x + (dx * i) / n, h.z + (dz * i) / n)) return false;
     return true;
   }
@@ -41,7 +41,7 @@ export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3, ty = undefined) 
 function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   const nav = h.nav || (h.nav = { check: 0, stuck: 0 });
   shutDoor(world, h, nav);
-  const apart = ladderLinks(world).length > 0 && floorsApart(world, h, { x: tx, y: ty, z: tz });
+  const apart = manyFloors(world) && floorsApart(world, h, { x: tx, y: ty, z: tz });
   if (!apart && dist2(h.x, h.z, tx, tz) <= stop * stop) { nav.path = null; nav.stuck = 0; nav.blocked = false; return true; }
 
   const moved = !nav.goal || dist2(nav.goal.x, nav.goal.z, tx, tz) > 1.5 * 1.5 || Math.abs((nav.goal.y ?? 0) - (ty ?? 0)) > STOREY;

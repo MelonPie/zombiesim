@@ -152,7 +152,7 @@ test('the trials can be solved from their readings alone', () => {
 });
 
 test('pushed too hard it breaks out, and the trial can be run again', () => {
-  const { r, w, step, put } = start(at(2, 2));
+  const { r, w, step, put } = start(at(2, 2, { flags: { subject: true } }));
   put(r.at('desk'));
   for (let i = 0; i < 12 && !r.trial.broke; i++) r.handle(r.player, { action: 'play', pitch: r.state.secret.draw, loud: 5, speaker: 'left' });
   assert.ok(r.trial.broke); step(0.2);
@@ -185,18 +185,8 @@ test('a lure calls zombies, the repeller keeps them off and wears out', () => {
   assert.ok(r.tools.repel.until - w.time < 8 * 0.86 && long);
 });
 
-// ---- played through, with a player's own means ----
-import { Pilot, scripted, play } from '../server/story/pilot.js';
-for (const [want, ending] of [['off', 'walkers'], ['loud', 'lighthouse'], ['stay', 'silence']]) {
-  test(`played to the end: ${ending}`, async () => {
-    const { r } = start();
-    const p = await play(r, new Pilot(r, scripted(want)), { limit: 3600 });
-    assert.equal(p.ending, ending, `stuck at "${r.goal?.text}"`);
-    assert.ok(r.view().ending.lines.length >= 2);
-  });
-}
-
-import { modelDecider, parsePick, parseTrial, MAX_CALLS } from '../server/story/llmPilot.js';
+// Played from beginning to end: story.play.test.js
+import { parsePick, parseTrial } from '../server/story/llmPilot.js';
 
 test('a model answer is read strictly, and nonsense is not an answer', () => {
   assert.deepEqual(parsePick('2|Because he knows.', 3), { pick: 1, why: 'Because he knows.' });
@@ -206,17 +196,100 @@ test('a model answer is read strictly, and nonsense is not an answer', () => {
   assert.equal(parseTrial('louder please', 'trial-counter'), null);
 });
 
-test('with a model that never makes sense the story still goes on, within the call limit', async () => {
-  const { r } = start();
-  const m = await modelDecider(story, { cfg: { leaderModel: 'x' }, ask: async () => ({ ok: true, raw: 'Brains.' }), log: () => {} });
-  const p = await play(r, new Pilot(r, m.decide), { limit: 3600 });
-  assert.ok(m.calls() <= MAX_CALLS && m.failed() > 0);
-  assert.ok(p.ending, `stuck at "${r.goal?.text}"`);
-});
-
 test('the second trial says which half is missing', () => {
   const t = new Trial('silence', freshState(story).secret);
   assert.match(t.play({ dark: true, hush: true, thumper: true, loud: 2 }), /Now the speaker/);
   assert.match(t.play({ dark: true, hush: true, loud: 2 }), /through the ground/);
   assert.ok(t.solved);
+});
+
+// ---- the silo, its lock and its people ----
+
+test('two floors, joined by stairs and nothing else', () => {
+  const b = generateStoryWorld(story.seed).buildings.silo;
+  assert.equal(b.vox.plan.length, 2); assert.equal(b.vox.stairs.length, 4);
+  const { w } = start();
+  assert.ok(![...w.structures.values()].some((s) => s.type === 'ladder'));
+});
+
+test('the lock lets one through, and only as far as the shutters allow', () => {
+  const { r, w, step, put } = start(at(2, 1));
+  put(r.at('levers')); r.player.god = true;
+  const pull = (what) => r.handle(r.player, { action: 'lock', what }), n = () => r.lock.count();
+  pull('outer'); pull('horn');
+  for (let i = 0; i < 60 && !n().chamber; i++) step(0.5);
+  assert.ok(n().chamber >= 1, JSON.stringify(n()));
+  assert.equal(n().pen, 0, 'the inner shutter holds');
+  for (let i = 0; i < 10 && r.lock.outer; i++) { pull('outer'); step(0.3); }
+  pull('horn');
+  assert.equal(r.lock.outer, false); step(6);
+  const inside = n().chamber;
+  assert.equal(inside, 1, 'they come one by one'); assert.equal(n().pen, 0);
+  pull('inner'); step(6);
+  assert.ok(n().pen >= 1, 'through to the pen');
+  for (let i = 0; i < 10 && r.lock.inner; i++) { pull('inner'); step(0.3); }
+  step(0.5);
+  assert.equal(r.goal.id, 'threshold'); assert.ok(r.subject?.held);
+});
+
+test('too many in the pen: the rest gets out, and the goal stays open until they are dealt with', () => {
+  const { r, w, step } = start(at(2, 1));
+  r.player.god = true;
+  const pen = r.at('pen');
+  for (const dz of [-0.6, 0.6]) Object.assign(spawnZombie(w, null, pen.x, pen.z + dz), { y: pen.y, lane: true });
+  step(0.2);
+  const free = [...w.zombies.values()].find((z) => z.freed);
+  assert.ok(free && r.goal.id === 'catch');
+  applyDamage(free, 1e6); step(0.4);
+  assert.equal(r.goal.id, 'threshold');
+});
+
+test('the levers are out of reach from anywhere else', () => {
+  const { r } = start(at(2, 1));
+  r.handle(r.player, { action: 'lock', what: 'outer' });
+  assert.equal(r.lock.outer, false);
+});
+
+test('people walk about, stay out of walls, and can be found when they are wanted', () => {
+  const { r, w, step } = start(at(0, 1));
+  const was = Object.fromEntries(Object.entries(r.people).map(([k, p]) => [k, { x: p.x, z: p.z, far: 0, way: 0 }]));
+  for (let t = 0; t < 90; t += 0.5) {
+    step(0.5);
+    for (const [k, p] of Object.entries(r.people)) {
+      const q = was[k]; q.way += Math.hypot(p.x - (q.lx ?? p.x), p.z - (q.lz ?? p.z)); q.lx = p.x; q.lz = p.z; q.far = Math.max(q.far, Math.hypot(p.x - q.x, p.z - q.z));
+      assert.ok(!w.isSolid(p.x, p.z, false, true, p.y), `${k} stands in a wall`);
+      if (k === 'henning') assert.ok(Math.hypot(p.x - p.home.x, p.z - p.home.z) < 4, 'the one who is wanted stays near his place');
+    }
+  }
+  const way = Object.values(was).map((q) => q.way);
+  assert.ok(way.every((d) => d > 1.5), `everybody moves: ${way.map((d) => d.toFixed(0))}`);
+  assert.ok(Object.values(was).filter((q) => q.far > 6).length >= 3, 'and some go for a longer walk');
+});
+
+test('a full chamber empties again when the horn falls silent', () => {
+  const { r, w, step, put } = start(at(2, 1));
+  put(r.at('levers')); r.player.god = true;
+  const c = r.lock.places.chamber;
+  for (const [dx, dz] of [[-1, -1], [1, 0], [0, 1]]) Object.assign(spawnZombie(w, null, c.x + dx, c.z + dz), { y: c.y, lane: true });
+  r.handle(r.player, { action: 'lock', what: 'outer' });
+  step(25);
+  assert.deepEqual([r.lock.count().chamber, r.lock.count().tunnel], [0, 0], JSON.stringify(r.lock.count()));
+});
+
+// ---- voices ----
+import { pickVoice, spoken } from '../client/story/voice.js';
+
+test('everybody keeps a voice of their own, of the right kind where there is one', () => {
+  const v = (name, lang = 'en-GB') => ({ name, lang });
+  const voices = [v('Daniel'), v('Samantha', 'en-US'), v('Karen', 'en-AU'), v('Thomas', 'fr-FR'), v('Google UK English Male'), v('Moira', 'en-IE')];
+  for (const id of Object.keys(story.cast)) {
+    const c = story.cast[id], female = /female/.test(c.look), a = pickVoice(voices, c.name, female);
+    assert.deepEqual(a, pickVoice(voices, c.name, female), 'the same every time');
+    assert.match(a.voice.name, female ? /Samantha|Karen|Moira/ : /Daniel|Male/, c.name);
+  }
+  assert.notEqual(pickVoice(voices, 'Tilo Wirth', false).pitch, pickVoice(voices, 'Henning Kroll', false).pitch);
+  const none = pickVoice([v('Only One')], 'Miriam Osei', true);
+  assert.ok(none.voice && none.pitch > 1.15, 'no woman among them: a higher pitch');
+  assert.equal(pickVoice([], 'Ada', true).voice, null);
+  assert.equal(spoken('Hm. (She looks away.) "Today."'), 'Hm. Today.');
 });

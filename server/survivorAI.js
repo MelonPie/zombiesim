@@ -167,7 +167,7 @@ function look(world, h) {
   h.seen = [];
   const near = [];
   for (const z of world.zombies.values()) {
-    if (alive(z) && !z.held && dist2(h.x, h.z, z.x, z.z) < SURVIVOR.ENGAGE_RANGE ** 2) near.push(z);
+    if (alive(z) && !z.held && !z.lane && dist2(h.x, h.z, z.x, z.z) < SURVIVOR.ENGAGE_RANGE ** 2) near.push(z);
   }
   near.sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z));
   for (const z of near.slice(0, 8)) if (sees(world, h, z)) h.seen.push(z.id);
@@ -490,7 +490,8 @@ function holdPost(world, h, threat, dt) {
   const d = threat ? dist(h.x, h.z, threat.x, threat.z) : Infinity;
   const away = dist(h.x, h.z, o.x, o.z);
   if (d < KEEP_AWAY && away < 5) { fight(world, h, threat, dt); return; }
-  if (away > 1) { walkTo(world, h, o.x, o.z, SURVIVOR.RUN_SPEED, dt, 0.6, o.y); return; }
+  // `calm`: going about their day (story mode), not running to a post
+  if (away > (o.calm ? 0.5 : 1)) { walkTo(world, h, o.x, o.z, o.calm ? 1.35 : SURVIVOR.RUN_SPEED, dt, o.calm ? 0.4 : 0.6, o.y); return; }
   stopWalking(h);
   if (threat && w.type === 'ranged' && d < GUN_REACH) { shootAt(world, h, threat, d, id, w, dt); return; }
   if (threat && d < 4.5 && dist(threat.x, threat.z, o.x, o.z) < 4.5) { fight(world, h, threat, dt); return; }

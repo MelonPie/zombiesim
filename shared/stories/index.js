@@ -6,7 +6,7 @@ import { quietHours } from './quietHours.js';
 export const STORIES = [quietHours];
 export const storyById = (id) => STORIES.find((s) => s.id === id) || null;
 
-const KINDS = ['go', 'talk', 'use', 'carry', 'capture', 'trial', 'hold', 'find'];
+const KINDS = ['go', 'talk', 'use', 'carry', 'lock', 'trial', 'hold', 'find'];
 
 // Everything in a story that leads nowhere, as readable lines. Empty for a sound one.
 export function check(s) {
@@ -16,12 +16,13 @@ export function check(s) {
   const effects = (list, at) => {
     for (const e of list || []) {
       if (e.set) sets.add(e.set);
-      if (e.move && !s.cast[e.move]) bad.push(`${at}: moves unknown "${e.move}"`);
       if (e.to) place(e.to, at);
     }
   };
   const cond = (c, at) => { for (const f of [].concat(c || [])) asks.push([f.replace(/^!/, ''), at]); };
   for (const [id, o] of Object.entries(s.objects)) { place(o.at, `object ${id}`); cond(o.if, `object ${id}`); effects(o.do, `object ${id}`); }
+  for (const [who, list] of Object.entries(s.haunts || {})) { if (!s.cast[who]) bad.push(`haunts: unknown "${who}"`); for (const p of list) place(p, `haunts of ${who}`); }
+  for (const [id, c] of Object.entries(s.cast)) if (c.home) place(c.home, id); else for (const ch of s.chapters) if (!ch.people[id]) bad.push(`${ch.id}: where is ${id}?`);
   for (const c of s.chapters) {
     for (const [who, p] of Object.entries(c.people || {})) { if (!s.cast[who]) bad.push(`${c.id}: unknown "${who}"`); place(p, c.id); }
     place(c.start, c.id);

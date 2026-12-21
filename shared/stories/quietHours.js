@@ -1,6 +1,6 @@
 // "Quiet Hours" - eleven people spend the winter in an old missile silo in the Eifel.
-// Heights: floor 0 is the bottom of the silo (machines), 1 the rooms they live in, 2 the
-// laboratory below the hatch; 'surface' is outside.
+// Heights: floor 0 is the lower one with the machines, 1 the one they live on, with the
+// laboratory and the freight lock; 'surface' is outside. siloPlan() in worldgen.js has the map.
 
 const p = (x, z, floor = 'surface') => ({ x, z, floor });
 
@@ -19,15 +19,27 @@ export const quietHours = {
     pavel: { name: 'Pavel Novak', role: 'cook', look: 'survivor_male', gear: { knife: 1 } },
     tilo: { name: 'Tilo Wirth', role: 'lookout', look: 'survivor_male', gear: { pistol: 1, bullet: 400 } },
     ada: { name: 'Ada Wirth', role: 'lookout', look: 'survivor_female', gear: { crossbow: 1, arrow: 300 } },
+    mila: { name: 'Mila Novak', role: "Pavel's niece", look: 'survivor_female', gear: {}, home: 'families' },
+    oskar: { name: 'Oskar Thiel', role: 'retired postman', look: 'survivor_male', gear: {}, home: 'museum' },
+    lena: { name: 'Lena Fuchs', role: 'nurse in training', look: 'survivor_female', gear: {}, home: 'medbay' },
+    emre: { name: 'Emre Aydin', role: 'roofer', look: 'survivor_male', gear: { bat: 1 }, home: 'store' },
+  },
+
+  // Where people go when nothing keeps them: now and then they walk over to one of these.
+  haunts: {
+    edda: ['lab', 'levers', 'hatch'], henning: ['engineside', 'pumps', 'fanside', 'control', 'tooldesk'], miriam: ['table', 'families', 'ringnorth', 'kitchen'],
+    pavel: ['kitchen', 'table', 'store'], tilo: ['hatch', 'table', 'hallwest'], ada: ['hatch', 'medbay', 'ringeast'],
+    mila: ['families', 'table', 'ringnorth', 'museum'], oskar: ['museum', 'table', 'halleast', 'control'], lena: ['medbay', 'families', 'bunk'], emre: ['store', 'hallbelow', 'table', 'tooldesk'],
   },
 
   places: {
-    bunk: p(-7, 7, 1), table: p(0, 1, 1), kitchen: p(7, -7, 1), corner: p(-6, -1, 1), medbay: p(6, 6, 1),
-    engine: p(5, 6, 0), engineside: p(3, 7.5, 0), store: p(-6, 7, 0), fans: p(7, -6, 0), fanside: p(5, -4, 0), pumps: p(-6, 1, 0), tooldesk: p(0, 9.5, 0),
-    lab: p(5, -5, 2), desk: p(2, -5, 2), pen: p(8, -5, 2), hatch: p(-0.25, -8.5, 2), labdoor: p(-5, 2, 2),
-    yard: p(0, -7), yardnorth: p(-3, -12), yardeast: p(5, -8), yardwest: p(-5, -8), yardsouth: p(1, -4), gate: p(0.25, -0.5),
+    bunk: p(-16.75, 8.25, 1), table: p(-15.75, -0.75, 1), kitchen: p(-18.25, -9.25, 1), corner: p(-19.25, 1.25, 1), medbay: p(17.75, -9.75, 1), museum: p(17.75, -0.75, 1), families: p(8.75, -10.25, 1),
+    ringnorth: p(0.25, -6.75, 1), ringeast: p(5.75, -0.75, 1), hallwest: p(-9.75, 2.25, 1), halleast: p(13.25, -5.25, 1),
+    engine: p(8.75, 10.75, 0), engineside: p(6.25, 9.25, 0), store: p(17.75, -5.25, 0), fans: p(0.25, -0.75, 0), fanside: p(0.25, 1.25, 0), pumps: p(-10.25, 7.75, 0), tooldesk: p(17.75, 10.25, 0), control: p(-4.25, -10.75, 0), hallbelow: p(-13.25, -0.75, 0),
+    lab: p(-7.75, 10.25, 1), desk: p(-5.25, 10.75, 1), levers: p(-3.75, 8.75, 1), pen: p(0.25, 10.25, 1), hatch: p(-8.75, -10.75, 1), labdoor: p(-9.75, 6.25, 1),
+    yard: p(0, -7), yardnorth: p(-2.25, -13.25), yardeast: p(5, -8), yardwest: p(-5, -8), yardsouth: p(1, -4), gate: p(0.25, -0.5),
     road: p(20, -4), village: p(36, -6), garage: p(44, -15), bakery: p(44, 5), farmyard: p(30, 16), pharmacy: p(54, -5),
-    fieldedge: p(24, 12), snare: p(22, 8), clinicroad: p(-24, 6), clinic: p(-43, 12), clinicroom: p(-46, 10),
+    fieldedge: p(24, 12), ramp: p(24.25, 10.25), clinicroad: p(-24, 6), clinic: p(-43, 12), clinicroom: p(-46, 10),
     north: p(4, -48), east: p(48, 0), west: p(-46, -6), south: p(2, 46), ridge: p(-6, 52), bend: p(-50, -18),
   },
 
@@ -53,6 +65,7 @@ export const quietHours = {
     bakerysack: { name: 'Sack of flour', look: 'sack', at: 'bakery', hold: 1, take: 'flour', supply: true },
     welder: { name: 'Welding set', look: 'engine', at: 'village', hold: 2, take: 'coil', supply: true, text: 'The copper coil comes out in one piece.' },
     panel: { name: 'Switch panel', look: 'panel', at: 'engineside', hold: 1.5, text: 'The new fuse clicks in. The lights stop flickering.' },
+    levers: { name: 'Levers of the freight lock', look: 'levers', at: 'levers', lock: true },
     trialdesk: { name: 'Trial desk', look: 'desk', at: 'desk', trial: true, if: 'subject' },
     booth: { name: 'Hearing booth', look: 'panel', at: 'clinicroom', hold: 2, take: 'amplifier', if: 'clinicrun', text: 'Four screws and it is yours.' },
     listengenerator: { name: 'Generator (listen)', look: 'mark', at: 'engineside', hold: 1, listen: 'generator', if: 'has_recorder' },
@@ -89,11 +102,11 @@ export const quietHours = {
     {
       id: 'bench', title: "Edda's Bench", start: 'table', time: 0.55,
       people: { miriam: 'table', pavel: 'kitchen', henning: 'pumps', edda: 'desk', tilo: 'yard', ada: 'yardeast' },
-      intro: 'Dr. Reimann has asked for you. She has drawn a circle on the laboratory floor and will not say what it is for.',
+      intro: 'Dr. Reimann has asked for you. She has oiled the levers of the old freight lock and will not say what for.',
       goals: [
         { id: 'edda', kind: 'talk', who: 'edda', node: 'bench1', text: 'See Edda in the laboratory' },
-        { id: 'catch', kind: 'capture', at: 'snare', text: 'Lay the snare (Q) at the edge of the field and tie up what walks into it', start: [{ snares: 2 }, { zombies: 1, at: 'fieldedge', lone: true }] },
-        { id: 'threshold', kind: 'trial', trial: 'threshold', text: 'Run the first trial at the desk: find the pitch it turns to', start: [{ set: 'subject' }, { note: 'Tilo and Ada hauled it down on a door. It is in the pen now.' }], do: [{ tool: 'lure', n: 3 }, { set: 'lure' }] },
+        { id: 'catch', kind: 'lock', text: 'At the levers, let one of the dead through the freight lock and into the pen', start: [{ zombies: 3, at: 'ramp', lone: true }], do: [{ note: 'Horn, outer shutter up, wait, down again, inner shutter up. One at a time.' }] },
+        { id: 'threshold', kind: 'trial', trial: 'threshold', text: 'Run the first trial at the desk: find the pitch it turns to', start: [{ set: 'subject' }, { note: 'One of them stands in the pen now, behind the bars.' }], do: [{ tool: 'lure', n: 3 }, { set: 'lure' }] },
         { id: 'talk', kind: 'talk', who: 'edda', node: 'bench4', text: 'Tell Edda what you saw' },
       ],
     },
@@ -139,8 +152,8 @@ export const quietHours = {
         { id: 'council', kind: 'talk', who: 'miriam', node: 'quiet1', text: 'Sit down with the others', do: [{ set: 'decided' }, { kit: { bullet: 120, medkit: 3, grenade: 3 } }, { tool: 'lure', n: 3 }] },
         { id: 'switch', kind: 'use', object: 'fanswitch', text: 'Go down to the fans and do it' },
         { id: 'siege', kind: 'hold', if: '!off', text: 'Hold the yard until it is done', waves: [{ n: 8, every: 1.2, from: ['north', 'west'] }, { n: 10, every: 1.1, from: ['east', 'south'], pause: 12 }, { n: 12, every: 1, from: ['north', 'east', 'west'], pause: 12 }] },
-        { id: 'walk', kind: 'go', to: 'ridge', r: 6, if: 'off', text: 'Lead them over the southern ridge', start: [{ move: 'miriam', follow: true }, { move: 'pavel', follow: true }, { move: 'edda', follow: true }, { move: 'henning', follow: true }, { move: 'tilo', follow: true }, { move: 'ada', follow: true }, { zombies: 7, at: 'south', lone: true }] },
-        { id: 'leave', kind: 'go', to: 'bend', r: 6, if: 'loud', text: 'Leave by the western road while they come to the hum', start: [{ move: 'miriam', follow: true }, { move: 'edda', follow: true }, { move: 'tilo', follow: true }, { move: 'ada', follow: true }, { move: 'pavel', follow: true }] },
+        { id: 'walk', kind: 'go', to: 'ridge', r: 6, if: 'off', text: 'Lead them over the southern ridge', start: [{ follow: 'all' }, { zombies: 7, at: 'south', lone: true }] },
+        { id: 'leave', kind: 'go', to: 'bend', r: 6, if: 'loud', text: 'Leave by the western road while they come to the hum', start: [{ follow: 'all' }] },
         { id: 'listenagain', kind: 'talk', who: 'edda', node: 'quiet9', if: 'stay', text: 'Find Edda. Listen' },
       ],
     },
@@ -155,7 +168,7 @@ export const quietHours = {
       { t: 'And the doctor?', to: 'night3' },
       { t: 'I will get the heat back.', end: true },
     ] },
-    night3: { who: 'miriam', text: 'Awake. Edda is always awake. She sits under the hatch and writes down when they scratch. She says they do it on a schedule.', answers: [
+    night3: { who: 'miriam', text: 'Awake. Edda is always awake. She sits at the foot of the stairs and writes down when they scratch. She says they do it on a schedule.', answers: [
       { t: 'The dead keep a schedule?', to: 'night2b' },
       { t: 'First the generator.', end: true },
     ] },
@@ -196,10 +209,10 @@ export const quietHours = {
       { t: 'Minutes of what?', to: 'bench2' },
       { t: 'What do you want from me?', to: 'bench3' },
     ] },
-    bench2: { who: 'edda', text: 'I do not know. That is the point. They rot, they do not see well, they do not plan. But something reaches them, and I think it is sound. I need one of them down here to ask.', answers: [
+    bench2: { who: 'edda', text: 'I do not know. That is the point. They rot, they do not see well, they do not plan. But something reaches them, and I think it is sound. I need one of them down here to ask, and this place has a door for it.', answers: [
       { t: 'You want one of them in here?', to: 'bench3' },
     ] },
-    bench3: { who: 'edda', text: 'In a pen, behind bars you welded yourself. Take the snare to the edge of the field; there is one that wanders alone. Lay it, step back, let it come to you. Then tie it, quickly.', answers: [
+    bench3: { who: 'edda', text: 'Not in here. In there, behind the bars. They used to bring the rocket parts in through that tunnel: two steel shutters, one room between them. Sound the horn, let one into the chamber, drop the shutter behind it. Then raise the inner one. Never both together.', answers: [
       { t: 'And if somebody gets hurt?', to: 'bench3b' },
       { t: 'I will bring you your patient.', end: true, do: [{ trust: 'edda', n: 1 }] },
     ] },
@@ -211,11 +224,11 @@ export const quietHours = {
     bench5: { who: 'edda', text: 'I built three little boxes out of the museum\'s audio guides. Put one down, and whoever can hear it will go there for twenty seconds. Please do not stand beside it.', answers: [{ t: 'Boxes that call the dead. Wonderful.', end: true }] },
     bench6: { who: 'edda', text: 'Perhaps it is the last thing that still fits through. Not words, not faces. One note. I find that either very sad or very useful.', answers: [{ t: 'Let us make it useful.', to: 'bench5' }] },
 
-    hatch1: { who: 'miriam', text: 'Twenty, maybe more. Tilo has the north, Ada the east, I am at the gate. There is wood if you want to close a gap, and your noise boxes, if you trust them.', answers: [
+    hatch1: { who: 'miriam', text: 'Twenty, maybe more. Tilo has the north, Ada the east, I am at the gate. There is wood if you want to close a gap, and your noise boxes, if you trust them. And if it gets too much: the freight lock swallows four of them, if somebody works the levers.', answers: [
       { t: 'Where do you want me?', to: 'hatch2' },
-      { t: 'Nobody gets down that ladder.', end: true },
+      { t: 'Nobody gets down those stairs.', end: true },
     ] },
-    hatch2: { who: 'miriam', text: 'Where it breaks. It always breaks somewhere. And Juna: if the yard falls, they climb down to the children. They can climb. Remember that.', answers: [{ t: 'Nobody gets down that ladder.', end: true }] },
+    hatch2: { who: 'miriam', text: 'Where it breaks. It always breaks somewhere. And Juna: if the yard falls, they walk straight down to the families. It is only stairs. They can do stairs.', answers: [{ t: 'Nobody gets down those stairs.', end: true }] },
     hatch3: { who: 'ada', text: 'I am fine. It is only the cough. Did you see them? They did not look at us, not at first. They looked at the ground. As if we were standing on something that belonged to them.', answers: [
       { t: 'Here. From the pharmacy.', if: 'has_medicine', end: true, do: [{ take: 'medicine' }, { set: 'adawell' }, { trust: 'tilo', n: 2 }] },
       { t: 'At the ground? Are you sure?', to: 'hatch4' },
@@ -230,7 +243,7 @@ export const quietHours = {
     ] },
     hear2: { who: 'edda', text: 'At the ground. Not at the hatch, not at people. Say that again, slowly, while I write it down. No. Go and get the amplifier. I need to think about the ground.', answers: [{ t: 'I will get it.', end: true, do: [{ trust: 'edda', n: 1 }] }] },
     hear2b: { who: 'edda', text: 'Eleven years. If you see a coat on the hook behind the door, leave it there, please.', answers: [{ t: 'I will get it.', end: true }] },
-    hear3: { who: 'pavel', text: 'No further. My sister\'s girl sleeps one floor below that thing. You feed it noise and it throws itself against the bars, and you call it science.', answers: [
+    hear3: { who: 'pavel', text: 'No further. My niece sleeps two hallways away from that thing. You feed it noise and it throws itself against the bars, and you call it science.', answers: [
       { t: 'You are right. It ends today.', to: 'hear5', do: [{ set: 'stopped' }, { trust: 'pavel', n: 2 }, { trust: 'edda', n: -2 }] },
       { t: 'Two more trials, then it is gone.', to: 'hear4' },
       { t: 'You ate because I went up there. Trust me once more.', if: 'fed', end: true, do: [{ trust: 'pavel', n: 1 }] },
@@ -278,6 +291,10 @@ export const quietHours = {
     miriam: [{ t: 'Last stop, everybody out. I dream that every night.' }, { t: 'They sleep better when you are down here.', if: 'power' }],
     pavel: [{ t: 'Soup. Do not ask what kind.' }, { t: 'Bread! Real bread. Take a piece and say nothing.', if: 'fed' }],
     tilo: [{ t: 'Nothing moves. That is what worries me.' }, { t: 'She slept through the night. I owe you.', if: 'adawell' }],
+    mila: [{ t: 'I drew a map of the hallways. It has eleven dead ends. Henning says nine.' }, { t: 'Uncle Pavel pretends he does not save me the crust.', if: 'fed' }, { t: 'I can hear it through the wall at night. The one in the pen.', if: 'subject' }],
+    oskar: [{ t: 'Forty years of other people\'s letters. Now I deliver soup.' }, { t: 'The museum says the rocket never flew. I find that comforting.', if: 'power' }],
+    lena: [{ t: 'Wash your hands. Yes, you too.' }, { t: 'We have medicine. I could kiss that pharmacy.', if: 'has_medicine' }, { t: 'Ada is better. I did that. Well, you did that.', if: 'adawell' }],
+    emre: [{ t: 'I fixed roofs. Down here the roof is somebody else\'s field.' }, { t: 'If they come down, they come down the stairs. I put my bed beside the stairs.', if: 'lure' }],
     ada: [{ t: 'I can hit a fence post from here. Most days.' }, { t: 'Better. Really better this time.', if: 'adawell' }],
   },
 

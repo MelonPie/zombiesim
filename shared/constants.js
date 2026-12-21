@@ -252,6 +252,8 @@ export const STRUCTURES = {
   barricade: { health: 170, half: 0.49, height: 0.9 }, // low: zombies chew, people shoot over it
   spikes: { health: 100, half: 0.49, walk: true },
   chest: { health: 120, half: 0.45, height: 0.8 },
+  partition: { health: 240, half: 0.49, height: 2.4, opaque: true }, // a plank wall inside, or of a room they added
+  prop: { health: 120, half: 0.45, height: 0.9 }, // what stands in a room: sink, sofa, bathtub
   bed: { health: 80, half: 0.5, walk: true },
   sapling: { health: 30, half: 0.3, walk: true },
   idea: { health: 100, half: 0.49, height: 1.1 }, // something they came up with themselves

@@ -133,7 +133,70 @@ export function computeBuildingVox(b, seed, terrainMod) {
     surfaceVy,
     buried: !!b.buried,
     windows,
+    ...(b.plan ? { plan: b.plan, stairs: stairCells(b, levels, baseVy, ny, b.buried ? surfaceVy - baseVy : ny - 1) } : {}),
   };
+}
+
+// ---- buildings drawn from a plan ----
+// b.plan: one map per floor, from the bottom up, a letter per metre and a string per row of z:
+//   '#' solid   '.' room   'w' solid with a window at eye level   'O' room without a floor, open
+//   to the one below
+// b.stairs: [{ level, x0, x1, z0, z1, up: 'e'|'w'|'s'|'n' }] in building-local metres, from the
+// floor `level` to the next one or, from the top one, out to the surface. Their length is
+// divided evenly among the steps, one voxel each. Walls beside them belong into the plan.
+function stairCells(b, levels, baseVy, ny, surface) {
+  const rows = [0, ...levels.map((l) => l.k)];
+  return (b.stairs || []).map((s) => {
+    const k0 = rows[s.level], k1 = rows[s.level + 1] ?? surface, steps = k1 - k0;
+    const gx0 = Math.round((b.pos.x + s.x0) / V), gx1 = Math.round((b.pos.x + s.x1) / V) - 1;
+    const gz0 = Math.round((b.pos.z + s.z0) / V), gz1 = Math.round((b.pos.z + s.z1) / V) - 1;
+    const along = s.up === 'e' || s.up === 'w' ? gx1 - gx0 + 1 : gz1 - gz0 + 1;
+    return { gx0, gx1, gz0, gz1, up: s.up, k0, k1, run: along / steps, out: rows[s.level + 1] === undefined };
+  });
+}
+
+// The plan resolved to columns, once per building: a letter per floor, and for the stairs how
+// high they are filled and up to where they are kept clear. Not part of `vox`, which is sent.
+const planCache = new WeakMap();
+function planOf(v) {
+  let p = planCache.get(v);
+  if (p) return p;
+  const n = v.nx * v.nz;
+  p = { rows: [0, ...v.levels.map((l) => l.k)], code: v.plan.map(() => new Uint8Array(n)), from: new Int16Array(n).fill(-1), top: new Int16Array(n), clear: new Int16Array(n) };
+  v.plan.forEach((map, l) => {
+    for (let j = 0; j < v.nz; j++) for (let i = 0; i < v.nx; i++) p.code[l][j * v.nx + i] = { '#': 1, w: 2, O: 3 }[map[j >> 1]?.[i >> 1]] ?? (map[j >> 1]?.[i >> 1] ? 0 : 1);
+  });
+  for (const s of v.stairs) {
+    for (let gx = s.gx0; gx <= s.gx1; gx++) for (let gz = s.gz0; gz <= s.gz1; gz++) {
+      const at = { e: gx - s.gx0, w: s.gx1 - gx, s: gz - s.gz0, n: s.gz1 - gz }[s.up];
+      const i = (gz - v.gz0) * v.nx + gx - v.gx0, step = Math.floor(at / s.run) + 1;
+      p.from[i] = s.k0; p.top[i] = s.k0 + step;
+      // head room above each step; those that come out into the open are open to the sky
+      p.clear[i] = s.out && step > 2 ? s.k1 : Math.min(s.k0 + step + 5, s.k1 + 5);
+    }
+  }
+  planCache.set(v, p);
+  return p;
+}
+
+// Solid (true), kept clear (false), or nothing to do with stairs (null).
+function stairAt(v, gx, gz, k) {
+  if (!v.plan) return null;
+  const p = planOf(v), i = (gz - v.gz0) * v.nx + gx - v.gx0;
+  if (p.from[i] < 0 || k <= p.from[i] || k > p.clear[i]) return null;
+  return k <= p.top[i];
+}
+
+function planned(v, gx, gz, k) {
+  const step = stairAt(v, gx, gz, k);
+  if (step !== null) return step ? 'concrete' : null;
+  if (k === 0 || k === v.ny - 1) return 'concrete';
+  const p = planOf(v), i = (gz - v.gz0) * v.nx + gx - v.gx0;
+  let l = p.rows.length - 1;
+  while (l > 0 && k < p.rows[l]) l--;
+  const c = p.code[l][i], up = k - p.rows[l];
+  if (up === 0) return c === 3 ? null : 'concrete';
+  return c === 1 || (c === 2 && up !== 3 && up !== 4) ? 'concrete' : null;
 }
 
 const inHatch = (hatches, gx, gz) => hatches.some((h) => gx >= h.hx0 && gx <= h.hx1 && gz >= h.hz0 && gz <= h.hz1);
@@ -149,6 +212,7 @@ export function buildingMaterialAt(b, gx, gy, gz) {
   if (gx < v.gx0 || gz < v.gz0 || gx >= v.gx0 + v.nx || gz >= v.gz0 + v.nz) return null;
   const k = gy - v.baseVy;
   if (k < 0 || k >= v.ny) return null;
+  if (v.plan) return planned(v, gx, gz, k);
   if (k === 0) return 'earth'; // floor slab
   if (k === v.ny - 1) return inHatch(v.roofHatches, gx, gz) ? null : 'wood'; // roof slab
   const perimeter = gx === v.gx0 || gx === v.gx0 + v.nx - 1 || gz === v.gz0 || gz === v.gz0 + v.nz - 1;
@@ -269,6 +333,10 @@ export function columnMaterialAt(ci, gx, gy, gz) {
     const v = ci.b.vox;
     if (gy < v.baseVy) return 'earth';
     // over a buried building the ground goes on, except for the shafts down to it
+    if (v.plan && v.buried && gy >= v.baseVy + v.ny) { // stairs out to the surface
+      const step = stairAt(v, gx, gz, gy - v.baseVy);
+      if (step !== null) return step ? 'concrete' : null;
+    }
     return v.buried && gy >= v.baseVy + v.ny && gy <= ci.tVy && !inHatch(v.roofHatches, gx, gz) ? 'earth' : null;
   }
   return gy <= ci.tVy ? 'earth' : null;
@@ -288,6 +356,22 @@ function columnSolid(vctx, ci, gx, gy, gz) {
   return !vctx.destroyed.has(vkey(gx, gy, gz));
 }
 
+// The same for a building with a plan, where the height is exact: its floors are level and its
+// stairs are climbed step by step. One voxel with clear air above is a step, not a wall. What
+// is buried does not stand in the way of anybody on the surface (no `y`).
+function planBlocked(vctx, v, gx, gz, bodyK, y) {
+  const feet = y === undefined ? (v.buried ? Infinity : 1) : Math.round(y / V) - v.baseVy;
+  if (feet > (v.buried ? v.surfaceVy - v.baseVy : v.ny - 1)) return false;
+  const ci = columnInfo(vctx, gx, gz);
+  let step = false;
+  for (let k = 0; k < bodyK; k++) {
+    if (!columnSolid(vctx, ci, gx, v.baseVy + feet + k, gz)) continue;
+    if (k) return true;
+    step = true;
+  }
+  return step && columnSolid(vctx, ci, gx, v.baseVy + feet + bodyK, gz);
+}
+
 // 2D wall-collision test (mirror of the old per-building semantics): only a
 // building's wall voxels at body height block horizontal movement — terrain
 // steps are handled by support-height glue, trees/structures by the caller.
@@ -299,6 +383,7 @@ export function buildingBlockedAt(vctx, x, z, bodyK = BODY_K, y = undefined) {
   const b = buildingAtCell(vctx, gx, gz);
   if (!b) return false;
   const v = b.vox;
+  if (v.plan) return planBlocked(vctx, v, gx, gz, bodyK, y);
   let from = 1;
   if (y !== undefined) {
     const feet = Math.round(y / V) - v.baseVy;
@@ -382,10 +467,12 @@ export function columnBlocked(vctx, x, z, yFeet, yHead) {
   const b = buildingAtCell(vctx, gx, gz);
   if (!b) return false;
   const v = b.vox;
+  // beside the stairs out of a buried building there is earth, as hard as a wall
+  const ci = v.plan && v.buried ? columnInfo(vctx, gx, gz) : null;
   const gyLo = Math.max(v.baseVy, Math.floor(yFeet / V));
-  const gyHi = Math.min(v.baseVy + v.ny - 1, Math.floor(yHead / V));
+  const gyHi = Math.min(ci ? v.surfaceVy : v.baseVy + v.ny - 1, Math.floor(yHead / V));
   for (let gy = gyLo; gy <= gyHi; gy++) {
-    if (!buildingMaterialAt(b, gx, gy, gz)) continue;
+    if (!(ci ? columnMaterialAt(ci, gx, gy, gz) : buildingMaterialAt(b, gx, gy, gz))) continue;
     if (vctx.destroyed.has(vkey(gx, gy, gz))) continue;
     const vb = gy * V, vt = (gy + 1) * V;
     if (vb < yHead && vt > yFeet) return true;

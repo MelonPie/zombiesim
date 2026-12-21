@@ -93,7 +93,7 @@ export class Pilot {
     const m = this.me, w = this.world;
     let best = null, bd = range * range;
     for (const z of w.zombies.values()) {
-      if (z.held || z.hp <= 0 || (this.runner.goal?.kind === 'capture' && z.lone)) continue;
+      if (z.held || z.hp <= 0 || z.lane || (this.runner.goal?.kind === 'lock' && !z.freed)) continue;
       const d = dist2(m.x, m.z, z.x, z.z);
       if (d < bd && Math.abs(z.y - m.y) < 4 && !w.losBlocked(m.x, m.y + EYE, m.z, z.x, z.y + 1.2, z.z)) { bd = d; best = z; }
     }
@@ -199,16 +199,26 @@ export class Pilot {
     if (this.useObject(this.plan.id, dt)) { (this.heard ||= new Set()).add(this.plan.id); this.plan = null; this.wait = 1.5; }
   }
 
-  capture(dt) {
-    const r = this.runner, m = this.me, c = r.caught;
-    if (c) { if (this.walk(c, 1.9, dt)) this.do({ action: 'use', id: 'tie' }); return; }
-    const at = r.at('snare'), s = r.tools.snares[0];
-    if (!s) { if (this.walk(at, 0.8, dt)) { const z = [...this.world.zombies.values()][0]; if (z) m.yaw = Math.atan2(z.x - m.x, z.z - m.z); this.do({ action: 'tool', tool: 'snare' }); } return; }
-    // keep the snare between me and it; when it loses interest, walk up and call it
-    const z = [...this.world.zombies.values()].filter((x) => !x.held).sort((a, b) => dist2(a.x, a.z, s.x, s.z) - dist2(b.x, b.z, s.x, s.z))[0];
-    if (!z) { this.stop(); return; }
-    const d = Math.hypot(z.x - s.x, z.z - s.z) || 1, far = Math.hypot(z.x - m.x, z.z - m.z) > 11 ? -d + 8 : 2.5;
-    this.walk({ x: s.x - ((z.x - s.x) / d) * far, y: at.y, z: s.z - ((z.z - s.z) / d) * far }, 0.4, dt);
+  // At the levers of the freight lock: look, pull one, see what it did.
+  lock(dt) {
+    const r = this.runner, l = r.lock;
+    if (!this.walk(r.at('levers'), 1.5, dt)) return;
+    const n = l.count(), now = `${l.outer}${l.inner}${l.horn}${n.tunnel}${n.chamber}${n.pen}`;
+    this.wait -= dt;
+    if (now === this.seen && this.wait > 0) return; // nothing has changed: keep watching for a while
+    this.seen = now;
+    const state = [this.situation(), `Horn: ${l.horn ? 'sounding, it calls the dead in the field' : 'silent'}. Outer shutter: ${l.outer ? 'UP' : 'down'}. Inner shutter: ${l.inner ? 'UP' : 'down'}.`,
+      `The dead: ${n.tunnel} in the tunnel outside the outer shutter, ${n.chamber} in the chamber between the shutters, ${n.pen} in the pen. The pen holds one.`,
+      ...(this.told ? [`Your last lever did nothing: ${this.told}`] : [])].join('\n');
+    this.ask('lock', state, [
+      { text: 'Wait and watch', what: null }, { text: l.horn ? 'Silence the horn' : 'Sound the horn', what: 'horn' },
+      { text: l.outer ? 'Lower the outer shutter' : 'Raise the outer shutter', what: 'outer' }, { text: l.inner ? 'Lower the inner shutter' : 'Raise the inner shutter', what: 'inner' },
+    ], (o) => {
+      // what a player reads on the screen when a lever refuses
+      const before = r.message?.n;
+      if (o.what) this.do({ action: 'lock', what: o.what });
+      this.told = o.what && r.message?.n !== before ? r.message.text : null;
+      this.wait = o.what ? 1 : 4; this.seen = null; if (!o.what) this.seen = now; });
   }
 
   trial(dt) {
@@ -230,7 +240,7 @@ export class Pilot {
   hold_(dt) {
     const r = this.runner, wave = r.waves.i;
     if (!this.plan || this.plan.wave !== wave) {
-      const opts = [['yardnorth', 'the north boards'], ['yardeast', 'the east boards'], ['yardsouth', 'the gate in the south'], ['yardwest', 'the west boards'], ['hatch', 'below, at the foot of the ladder']].map(([id, text]) => ({ text: `Defend ${text}`, id }));
+      const opts = [['yardnorth', 'the north boards'], ['yardeast', 'the east boards'], ['yardsouth', 'the gate in the south'], ['yardwest', 'the west boards'], ['hatch', 'below, at the foot of the stairs']].map(([id, text]) => ({ text: `Defend ${text}`, id }));
       this.ask('siege', this.situation(), opts, (o) => { this.plan = { ...o, wave }; });
       return;
     }
@@ -256,6 +266,16 @@ export function scripted(want) {
     if (kind === 'carry') return { pick: first(options, want === 'stay' ? /Copper coil/ : /Medicine/, /Main fuse/, /Sack of flour/) };
     if (kind === 'find') return { pick: first(options, /fans/) };
     if (kind === 'siege') return { pick: 2 };
+    if (kind === 'lock') { // one at a time: call, shut, let through, shut
+      const up = (w) => new RegExp(`${w} shutter: UP`).test(situation), n = (re) => +(situation.match(re) || [])[1];
+      const tunnel = n(/(\d+) in the tunnel/), chamber = n(/(\d+) in the chamber/), pen = n(/(\d+) in the pen/), horn = /Horn: sounding/.test(situation);
+      if (pen) return { pick: up('Inner') ? 3 : 0 };
+      if (up('Outer')) return { pick: chamber === 1 || (chamber && horn) ? 2 : chamber + tunnel || horn ? 0 : 1 };
+      if (chamber === 1) return { pick: up('Inner') ? 0 : 3 };
+      if (chamber && horn) return { pick: 1 };
+      if (up('Inner')) return { pick: 3 };
+      return { pick: 2 }; // nobody in there yet, or too many: open up (silent, they wander out again)
+    }
     if (kind.startsWith('trial')) {
       const last = situation.trim().split('\n').at(-1), hz = +(last.match(/(\d+) Hz/) || [])[1];
       if (kind === 'trial-silence') return { trial: { dark: true, hush: true, thumper: /nothing\. It stands/.test(situation), loud: 2 } };

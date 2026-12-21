@@ -49,6 +49,21 @@ export function ladderLinks(world) {
   return list;
 }
 
+// Stairs need no climbing, the search walks them like any floor. It only has to know where they
+// begin and end to look in the right direction: { x0,z0,y0 } at the foot, { x1,z1,y1 } on top.
+export function stairways(world) {
+  return world._stairs ||= Object.values(world.buildings).flatMap((b) => (b.vox.stairs || []).map((s) => {
+    const mx = ((s.gx0 + s.gx1 + 1) / 2) * V, mz = ((s.gz0 + s.gz1 + 1) / 2) * V, out = 0.75;
+    const [dx, dz] = { e: [1, 0], w: [-1, 0], s: [0, 1], n: [0, -1] }[s.up];
+    const half = ((dx ? s.gx1 - s.gx0 + 1 : s.gz1 - s.gz0 + 1) * V) / 2 + out;
+    const y = (k) => (b.vox.baseVy + k + 1) * V;
+    return { x0: mx - dx * half, z0: mz - dz * half, y0: y(s.k0), x1: mx + dx * half, z1: mz + dz * half, y1: y(s.k1), length: half * 2 };
+  }));
+}
+
+// Is there any way from one floor to another in this world?
+export const manyFloors = (world) => stairways(world).length > 0 || ladderLinks(world).length > 0;
+
 // How many are climbing or waiting at each ladder, without `self`.
 export function queues(world, self) {
   const out = new Map();
