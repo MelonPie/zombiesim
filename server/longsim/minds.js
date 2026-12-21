@@ -5,6 +5,7 @@
 // nobody watching; without an answer the autopilot goes on.
 
 import { BARREL } from '../../shared/yard.js';
+import { HOME } from '../../shared/homeplan.js';
 import { SIM, PER_BARREL, BUILD, CRAFT, SIDES, clockOf, dayOf, isNight } from '../../shared/longsimDefs.js';
 import { ammoCount } from '../Survivor.js';
 import { leaderName } from '../../shared/zombieNames.js';
@@ -134,7 +135,8 @@ export class Minds {
   }
   report() {
     const s = this.sim, t = s.stock.total(), g = s.gardens(), P = s.plans;
-    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const n = b.containers.filter((c) => !c.searched).length; return `${b.number} ${n === 0 ? 'empty' : n === b.containers.length ? 'untouched' : `${n} unopened`}`; });
+    // only what they know: houses as they found them the last time, things somebody saw
+    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const k = s.map.houses[b.number]; return `${b.number} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}`; });
     const last = s.waves.slice(-3).map((w) => `attack ${w.n} from ${w.sides.join('+')} (${w.tactic}, ${w.size} zombies): ${w.result || 'going on'}`);
     const harmed = [...s.world.structures.values()].filter((x) => x.maxHp && x.hp < x.maxHp * 0.7 && x.type !== 'sapling').length;
     return [
@@ -144,7 +146,9 @@ export class Minds {
       `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${P.closed() ? ` Outer ring of barricades: ${Math.round(P.outerShare() * 100)}% built.` : ''}${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
       `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
       `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${Math.floor(PER_BARREL)} people; it waters the strawberries as well.`,
-      `HOUSES NEARBY: ${houses.join(', ')}.${s.world.droppedItems.size ? ` ${words(s.world.droppedItems.size, 3, 8, 20)} things lie around outside.` : ''}`,
+      `HOUSES NEARBY: ${houses.join(', ')}.${s.map.drops.size ? ` Somebody saw ${words(s.map.drops.size, 3, 8, 20)} things lying around outside.` : ''}`,
+      `HOUSE: ${Object.keys(s.plans.rooms()).join(', ')}; ${s.countOf('bed')} beds.${Object.keys(HOME.annexes).some((k) => !s.plans.annexDone(k)) ? ' It can get new rooms (do annex): plank walls in the yard, a doorway knocked through.' : ''} Anything can be torn down (do demolish, what) for half its material.`,
+      `LIGHT AT NIGHT: ${s.countOf('torch')} torches${s.darkSides().length ? `; DARK at the ${s.darkSides().join(', ')} wall: at night they are only seen when they are already there.` : '.'}`,
       s.wave >= SIM.RUNNERS ? `They get worse with every attack: ${s.wave >= SIM.BRUTES ? 'runners, and brutes that tear a wooden wall down in seconds. Plates (reinforce), traps and towers stop them.' : 'some of them run now.'}` : '',
       last.length ? `LAST ATTACKS: ${last.join(' | ')}` : 'There has been no attack yet. The first one will come tonight.',
       catalogue([...s.ideas.values()]),

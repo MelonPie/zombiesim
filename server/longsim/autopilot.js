@@ -66,7 +66,7 @@ export function propose(sim, h) {
   if (hurt) add(Math.min(66, 46 + hurt * 3) - doing('repair') * 12, { do: 'repair' }, 'the walls took damage');
 
   // ---- what lies around ----
-  const drops = [...sim.world.droppedItems.values()].filter((i) => !(sim.avoid.get(i.id) > sim.t)).length;
+  const drops = [...sim.map.drops].filter((id) => !(sim.avoid.get(id) > sim.t)).length; // what somebody saw
   const safeOut = eta > 45 && !sim.danger();
   if (drops && safeOut) add((night ? 48 : 70) + Math.min(6, drops) - doing('collect') * 9, { do: 'collect' }, 'the dead left things behind');
 
@@ -117,7 +117,14 @@ export function propose(sim, h) {
   if (!night && safeOut) rankTraps(sim, add, closed, n, doing);
   if (!night && safeOut && closed >= 1 && sim.plans.outerShare() < 1) add(n('wood') > 20 ? 45 - doing('build', 'barricade') * 6 : 24, { do: 'build', what: 'barricade', where: [...SIDES].sort((a, b) => (sim.threatOf(b) - sim.threatOf(a)) * 0.2 + sim.plans.outerShare(b) - sim.plans.outerShare(a))[0], count: 5 }, 'a second ring keeps them away from the wall');
   if (!night) add(26 - (h.drill || 0), { do: 'train' }, 'a steady hand saves bullets');
-  if (sim.countOf('torch') < Math.min(12, 2 + people)) add(closed > 0.5 ? 40 : 32, { do: 'build', what: 'torch' }, 'we are blind at night');
+  const dark = sim.darkSides().length;
+  if (sim.countOf('torch') < Math.min(16, 3 + people)) add(Math.min(66, (closed > 0.5 ? 42 : 34) + dark * 6) - doing('build', 'torch') * 10, { do: 'build', what: 'torch' }, dark ? `it is dark at the ${sim.darkSides().join(' and ')} wall at night` : 'more light, so that we see them coming');
+  // the house: more rooms when the bedroom is full
+  if (closed >= 0.9 && sim.countOf('bed') >= 6 && (people >= 6 || sim.stock.fullness() > 0.9) && n('wood') > 20) add(50 - doing('annex') * 20, { do: 'annex' }, 'the house is too small for all of us');
+  // something that stands in the wrong place is moved: torn down, built again where it belongs
+  for (const s of sim.world.structures.values()) {
+    if ((s.effect === 'water' || ['compostbin', 'scarecrow'].includes(s.type)) && sim.gardens().length && !sim.gardens().some((g) => Math.hypot(g.x - s.x, g.z - s.z) < 6)) { add(42, { do: 'demolish', what: s.id, why: 'it stood too far from the strawberry beds' }, 'it does nothing so far from the beds'); break; }
+  }
   if (closed >= 1 && n('metal') > (sim.wave >= SIM.BRUTES - 2 ? 5 : 14) && n('nails') > 10) add(sim.wave >= SIM.BRUTES - 2 ? 56 : 36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
   if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');
   for (const d of sim.ideas.values()) {

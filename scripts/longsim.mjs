@@ -8,6 +8,18 @@ import { SIM, dayOf } from '../shared/longsimDefs.js';
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
 const kinds = arg('kinds', '')?.split(',').filter(Boolean);
 const show = (r) => (!kinds.length || kinds.includes(r.kind)) && console.log(`D${r.day} ${r.clock} ${r.kind.padEnd(9)} ${r.who ? `[${r.who}] ` : ''}${r.text}`);
+// Start over with the ideas: what became part of the game stays (marked `base`), the rest
+// goes. The old file is kept beside it.
+if (process.argv[2] === 'reset-ideas') {
+  const st = await import('../server/longsim/store.js'), { copyFile } = await import('fs/promises'), { join } = await import('path');
+  const { BUILD_RECIPES, CRAFT_RECIPES } = await import('../shared/recipes.js'), { slugOf } = await import('../server/longsim/ideas.js');
+  const inGame = new Set([...Object.values(BUILD_RECIPES), ...Object.values(CRAFT_RECIPES)].map((r) => slugOf(r.label)));
+  const list = await st.readIdeas(), keep = list.filter((e) => e.def && (e.global === 'on' || (e.status === 'built-in' && inGame.has(slugOf(e.def.name || e.name)))));
+  await copyFile(join(st.DIR, 'ideas.json'), join(st.DIR, `ideas-before-reset-${new Date().toISOString().slice(0, 10)}.json`));
+  await st.writeIdeas(keep.map((e) => ({ ...e, base: true, status: 'built-in' })));
+  console.log(`kept ${keep.length} as part of the game: ${keep.map((e) => e.name).join(', ')}; removed ${list.length - keep.length}`);
+  process.exit(0);
+}
 if (process.argv[2] === 'log') {
   const { readLog, readRun } = await import('../server/longsim/store.js');
   const run = await readRun();

@@ -8,6 +8,7 @@ import { modelGroup } from './models.js';
 import { makeFlame } from './flame.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
+import { SIM } from '@shared/longsimDefs.js';
 
 const mats = {};
 const flat = (color, more = {}) => (mats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more }));
@@ -54,9 +55,11 @@ function stakes(cut) {
 const plates = () => mergeGeometries([[0.4, 0.5, -0.25, 0.62], [0.44, 0.4, 0.22, 0.72], [0.38, 0.36, -0.05, 1.95]].map(([w, h, x, y]) => new THREE.BoxGeometry(w, h, 0.04).translate(x, y, 0.11)));
 
 const MAKE = {
-  palisade: (s) => withPlates(mesh(geo('pal', () => stakes(false)), wood()), s),
-  loophole: (s) => withPlates(mesh(geo('loop', () => stakes(true)), wood()), s),
-  barricade: () => mesh(geo('barricade', () => boards([[1.02, 0.16, 0.12, 0, 0.74, 0], [1.02, 0.16, 0.12, 0, 0.34, 0.02], ...[-0.34, 0.34].flatMap((x) => [[0.12, 1.05, 0.1, x, 0.43, 0.12, 0, 0.5], [0.12, 1.05, 0.1, x, 0.43, -0.12, 0, -0.5]])])), wood()),
+  palisade: (s) => corner(withPlates(mesh(geo('pal', () => stakes(false)), wood()), s), s, () => mesh(geo('pal', () => stakes(false)), wood())),
+  loophole: (s) => corner(withPlates(mesh(geo('loop', () => stakes(true)), wood()), s), s, () => mesh(geo('pal', () => stakes(false)), wood())),
+  partition: () => mesh(geo('plankwall', () => boards([...[0, 1, 2, 3].map((i) => [0.25, 2.35, 0.1, -0.375 + i * 0.25, 1.17, 0]), [1, 0.12, 0.06, 0, 0.5, 0.07], [1, 0.12, 0.06, 0, 1.9, 0.07]])), wood()),
+  prop: (s) => (PROPS[s?.look] || PROPS.table)(),
+  barricade: (s) => corner(mesh(geo('barricade', () => boards([[1.02, 0.16, 0.12, 0, 0.74, 0], [1.02, 0.16, 0.12, 0, 0.34, 0.02], ...[-0.34, 0.34].flatMap((x) => [[0.12, 1.05, 0.1, x, 0.43, 0.12, 0, 0.5], [0.12, 1.05, 0.1, x, 0.43, -0.12, 0, -0.5]])])), wood()), s, () => mesh(geo('barricade'), wood())),
   spikes: () => mesh(geo('spikes', () => boards([
     [1, 0.1, 0.1, 0, 0.16, 0], ...[-0.38, -0.13, 0.13, 0.38].flatMap((x, i) => [[0.07, 1.05, 0.07, x, 0.42, 0.18, 0, 0.75], ...(i % 2 ? [[0.07, 0.8, 0.07, x + 0.06, 0.3, -0.16, 0, -0.8]] : [])]),
   ])), wood()),
@@ -75,6 +78,31 @@ const MAKE = {
 };
 // the pine's origin is the middle of its crown, not its foot
 function rootTree(g) { const b = new THREE.Box3().setFromObject(g); const y = (b.min.y - g.getWorldPosition(new THREE.Vector3()).y) / g.scale.y; for (const c of g.children) c.position.y -= y; }
+
+// The corner piece of a ring belongs to one side; boards in only that direction left a gap
+// at every corner you could see through. It gets them crosswise as well.
+function corner(g, s, again) {
+  const m = /^(ring|outer):\w+:(-?\d+)$/.exec(s?.id || ''), r = m && (m[1] === 'ring' ? SIM.RING : SIM.OUTER);
+  if (!m || +m[2] !== -r) return g;
+  const cross = again(); cross.rotation.y = Math.PI / 2;
+  const out = group(g, cross); return out;
+}
+
+// What stands in the rooms of the house (shared/homeplan.js).
+const metal = (c) => flat(c, { metalness: 0.4, roughness: 0.45 });
+const box = (w, h, d, x, y, z, color, m = flat) => { const o = mesh(new THREE.BoxGeometry(w, h, d), m(color)); o.position.set(x, y, z); return o; };
+const PROPS = {
+  counter: () => group(box(0.95, 0.88, 0.6, 0, 0.44, 0, 0x8a6a4a), box(1, 0.05, 0.64, 0, 0.9, 0, 0xc9c3b5), box(0.85, 0.02, 0.02, 0, 0.7, 0.31, 0x5a4636)),
+  sink: () => group(PROPS.counter(), box(0.5, 0.06, 0.38, 0, 0.92, 0, 0x9fb3bc, metal), cyl(0.02, 0.28, 1.05, 0x7d878c).translateZ(-0.2)),
+  stove: () => group(box(0.7, 0.9, 0.62, 0, 0.45, 0, 0xe0ddd5), ...[[-0.17, -0.15], [0.17, -0.15], [-0.17, 0.15], [0.17, 0.15]].map(([x, z]) => box(0.18, 0.02, 0.18, x, 0.91, z, 0x2c2c2c)), box(0.6, 0.35, 0.02, 0, 0.45, 0.32, 0x3a3a3a)),
+  table: () => frame('ptable', [[1.1, 0.06, 0.8, 0, 0.75, 0], ...[-0.48, 0.48].flatMap((x) => [[0.07, 0.74, 0.07, x, 0.37, -0.33], [0.07, 0.74, 0.07, x, 0.37, 0.33]])]),
+  lowtable: () => frame('plow', [[0.8, 0.05, 0.5, 0, 0.42, 0], ...[-0.34, 0.34].flatMap((x) => [[0.05, 0.4, 0.05, x, 0.2, -0.2], [0.05, 0.4, 0.05, x, 0.2, 0.2]])]),
+  sofa: () => group(box(1, 0.42, 0.85, 0, 0.21, 0, 0x5c6b4f), box(1, 0.5, 0.18, 0, 0.62, -0.34, 0x51603f), box(0.94, 0.12, 0.62, 0, 0.47, 0.08, 0x6f7f5c)),
+  toilet: () => group(box(0.42, 0.42, 0.5, 0, 0.21, 0.05, 0xeeeeea), box(0.4, 0.4, 0.16, 0, 0.62, -0.2, 0xeeeeea), box(0.4, 0.04, 0.46, 0, 0.44, 0.05, 0xd7d4cc)),
+  basin: () => group(box(0.12, 0.75, 0.12, 0, 0.38, 0, 0xeeeeea), box(0.55, 0.16, 0.42, 0, 0.82, 0, 0xeeeeea), box(0.4, 0.5, 0.03, 0, 1.4, -0.22, 0xb9cbd2, metal)),
+  bathtub: () => group(box(1.7, 0.55, 0.8, 0, 0.28, 0, 0xf0efea), box(1.55, 0.05, 0.62, 0, 0.53, 0, 0xc4d6dc)),
+  wardrobe: () => frame('pward', [[1, 1.95, 0.55, 0, 0.98, 0], [0.02, 1.8, 0.02, 0, 1, 0.28]]),
+};
 
 function withPlates(m, s) { return s?.tier ? group(m, mesh(geo('plates', plates), flat(0x6f777c, { metalness: 0.45, roughness: 0.55 }))) : group(m); }
 const cyl = (r, h, y, color, r2 = r) => mesh(new THREE.CylinderGeometry(r2, r, h, 12).translate(0, y, 0), flat(color));

@@ -96,7 +96,7 @@ function showStatus() {
   if (!r) { el('clock').textContent = connected ? 'No run yet' : 'connecting…'; el('status').replaceChildren(); el('goal').replaceChildren(); return; }
   el('clock').textContent = `${r.night ? '🌙' : '☀️'} Day ${r.day}, ${r.clock}`;
   el('status').replaceChildren(
-    node('div', r.state === 'calm' ? 'dim' : 'bad', r.over ? 'over' : r.state === 'fight' ? `ATTACK ${r.wave} from the ${r.sides.join(' + ')} · ${r.left} zombies left` : r.state === 'alarm' ? 'ALARM: they are coming' : `quiet · attack ${r.wave + 1} in about ${span(r.next / r.speed)}`),
+    node('div', r.state === 'calm' ? 'dim' : r.state === 'unseen' ? 'mid' : 'bad', r.over ? 'over' : r.state === 'unseen' ? `zombies are coming from the ${r.sides.join(' + ')} · nobody has noticed yet` : r.state === 'fight' ? `ATTACK ${r.wave} from the ${r.sides.join(' + ')} · ${r.left} zombies left` : r.state === 'alarm' ? 'ALARM: they are coming' : `quiet · attack ${r.wave + 1} in about ${span(r.next / r.speed)}`),
     node('div', 'dim', `${now.people.length} people · ${r.kills} zombies killed · running for ${span(r.t)}`),
     node('div', r.offline ? 'mid' : 'dim', r.offline ? 'models offline: they go by instinct' : `${r.thinking ? 'the leader is thinking… · ' : ''}${r.calls}/${r.cap} model calls in the last hour`),
   );
@@ -215,6 +215,7 @@ function showIdeas() {
   };
   const l = slow.ideas || [], part = (t, f, none) => { const x = l.filter(f); return [node('h3', '', `${t} (${x.length})`), ...(x.length ? x.map(card) : [node('p', 'dim', none)])]; };
   el('panel').replaceChildren(node('h2', '', 'Ideas with a majority'), node('p', 'dim', 'Everybody votes on what somebody proposes. Below 75 percent it only appears in the log (filter "votes").'),
+    ...(slow.base?.length ? [node('p', 'dim', `Part of the game already, and built by them too: ${slow.base.join(', ')}.`)] : []),
     ...part('Built in', (e) => e.status === 'built-in', 'Nothing yet.'), ...part('Coming with the next run', (e) => e.status === 'approved', 'Allow something below and it will be there when you start again.'),
     ...part('Wanted, but not built', (e) => e.status === 'rejected', 'Nothing was turned down yet.'), ...part('Taken back', (e) => e.status === 'reverted', 'Nothing.'));
 }

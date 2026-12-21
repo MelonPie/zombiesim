@@ -141,7 +141,7 @@ export class SimManager {
     const r = (n) => Math.round(n * 10) / 10, t = s.stock.total();
     return {
       run: {
-        id: s.id, over: s.over, speed: this.speed, t: Math.round(s.t), day: dayOf(s.t), clock: clockOf(s.t), phase: +phaseOf(s.t).toFixed(4), night: isNight(s.t), state: s.state, wave: s.wave,
+        id: s.id, over: s.over, speed: this.speed, t: Math.round(s.t), day: dayOf(s.t), clock: clockOf(s.t), phase: +phaseOf(s.t).toFixed(4), night: isNight(s.t), state: s.fight && s.state === 'calm' ? 'unseen' : s.state, wave: s.wave,
         next: Math.max(0, Math.round(s.next.t - s.t)), left: s.fight ? s.fight.left + [...s.world.zombies.values()].filter((z) => z.relentless && z.hp > 0).length : 0, sides: s.fight?.sides || null,
         goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
       },
@@ -155,7 +155,7 @@ export class SimManager {
     };
   }
   slow() {
-    const s = this.sim, out = { ideas: this.book.list.filter((e) => !IdeaBook.stale(e)).slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '', inGame: e.def ? FX[e.def.effect].game : '', everywhere: kept(e) })), past: this.past.slice(-10).reverse() };
+    const s = this.sim, out = { base: this.book.list.filter((e) => e.base).map((e) => e.name), ideas: this.book.list.filter((e) => !IdeaBook.stale(e)).slice(-120).reverse().map((e) => ({ ...e, does: e.def ? FX[e.def.effect].what : '', inGame: e.def ? FX[e.def.effect].game : '', everywhere: kept(e) })), past: this.past.slice(-10).reverse() };
     if (!s) return out;
     const names = Object.fromEntries([...new Set([...Object.keys(s.stock.total()), ...s.ideas.keys()])].map((id) => [id, s.nameOf(id)]));
     return {

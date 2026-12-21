@@ -12,6 +12,8 @@ import { startSearch } from '../search.js';
 import { ammoCount, consumeAmmo } from '../Survivor.js';
 import { giveGear, takeGear } from '../survivorGear.js';
 import { sizeOfAll } from './stock.js';
+import { HOME } from '../../shared/homeplan.js';
+import { sameIdea as sameName } from './ideas.js';
 import { sideAt, sideVec } from './plans.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
@@ -19,21 +21,48 @@ const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
 const no = (why) => ({ no: why });
 const times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([id, q]) => [id, q * n]));
 export const roomLeft = (sim, h) => sim.carryOf(h) - sizeOfAll(h.cargo);
+// In through the front door: straight at a cupboard, the search ends at the back wall.
+function doorOf(sim, b) {
+  const d = [...sim.world.doors.values()].find((x) => x.buildingId === b.id && !x.broken) || [...sim.world.doors.values()].find((x) => x.buildingId === b.id);
+  if (!d || !b.number) return [];
+  const n = d.axis === 'z' ? { x: 0, z: d.side } : { x: d.side, z: 0 };
+  return [{ go: [d.x + n.x * 1.6, d.z + n.z * 1.6], stop: 0.8 }, { go: [d.x - n.x * 1.3, d.z - n.z * 1.3], stop: 0.7 }];
+}
 const houseNo = (sim, n) => Object.values(sim.world.buildings).find((b) => b.number === n);
 const claimedBy = (sim, h, key) => sim.crew().some((o) => o !== h && o.job?.claims?.includes(key));
 
 // Where somebody can stand to work on a thing: beside it, where a body really fits, as far
 // in as possible. Straight "behind it" put people inside the wall whenever a trap in the
 // first row needed mending.
-export function standBy(sim, s) {
+// `from`: rather on the side of whoever comes. A solid thing itself is a goal no path search
+// ever reaches: aimed at, it searched the whole yard every two seconds.
+export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6]) {
   let best = null, bs = Infinity;
-  for (const r of [1.05, 1.3, 1.6]) for (let k = 0; k < 16; k++) {
-    const x = s.x + Math.sin((k * Math.PI) / 8) * r, z = s.z + Math.cos((k * Math.PI) / 8) * r;
-    if (!bodyOpenAt(sim.world, x, z) || sim.world.treeAt(x, z, 0.45)) continue;
-    const score = Math.max(Math.abs(x), Math.abs(z)) + r * 0.5;
+  for (const r of radii) for (let k = 0; k < 16; k++) {
+    const cc = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5, x = cc(s.x + Math.sin((k * Math.PI) / 8) * r), z = cc(s.z + Math.cos((k * Math.PI) / 8) * r);
+    if (!bodyOpenAt(sim.world, x, z) || (!s.scale && sim.world.treeAt(x, z, 0.45))) continue;
+    // a spot behind the wall of the room is free as well, but the way there goes round
+    // the house: chests in the living room were served from the yard outside. Looked at
+    // below the windows, which start at one metre
+    const y = sim.world.baseOf(s) + 0.5, behind = sim.world.losBlocked(s.x, y, s.z, x, y, z) ? 50 : 0;
+    const score = behind + (from ? dist(x, z, from.x, from.z) * 0.3 + r : Math.max(Math.abs(x), Math.abs(z)) + r * 0.5);
     if (score < bs) { bs = score; best = [x, z]; }
   }
   return best;
+}
+// The path search goes from cell to cell (half a metre) and only arrives in a cell a body
+// fits in. A spot beside a wall may have room while its cell does not, and a goal that can
+// never be reached makes the search flood everything it may: this is where they used to
+// hang. So every destination is moved to the nearest cell that takes a body.
+const cc = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5;
+export function cellFor(world, x, z) {
+  const c = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5, cx = c(x), cz = c(z), y = world.baseOf({ x, z }) + 0.5;
+  let best = null, bd = Infinity;
+  for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) {
+    const px = cx + i * 0.5, pz = cz + k * 0.5, d = Math.hypot(px - x, pz - z) + (world.losBlocked(x, y, z, px, y, pz) ? 50 : 0);
+    if (d < bd && bodyOpenAt(world, px, pz)) { bd = d; best = [px, pz]; }
+  }
+  return best || [x, z];
 }
 const outside = (s) => Math.max(Math.abs(s.x), Math.abs(s.z)) > SIM.RING + 0.6;
 
@@ -69,7 +98,7 @@ const MAKE = {
       if (beyond) {
         sites = (r.on === 'outer' ? sim.plans.openOuter(side) : sim.plans.openFront(side || sim.worstSide())).filter((s) => !claimedBy(sim, h, s.id)).slice(0, n).map((s) => ({ ...s, type: r.on === 'outer' ? s.kind : what }));
       } else {
-        const p = sim.plans.spotFor(r.like || (what === 'chest' ? 'chest' : what));
+        const p = sim.plans.place(what, r.effect, sim);
         sites = p && !claimedBy(sim, h, `spot:${p.x}:${p.z}`) ? [{ ...p, id: null, claim: `spot:${p.x}:${p.z}`, type: what }] : [];
       }
       if (!sites.length) return no('there is no room for it');
@@ -151,7 +180,7 @@ const MAKE = {
     const needs = times(r.cost, n), short = shortOf(sim, h, needs);
     if (short) return no(short);
     const at = bench || { x: 0, z: 0.5 };
-    return { needs, label: `making ${r.name.toLowerCase()}${n > 1 ? ` ×${n}` : ''}`, steps: [{ fetch: needs }, { go: [at.x, at.z], stop: 1.35 }, { work: sim.craftTime(h, r.time * n), face: [at.x, at.z] }, { do: 'make', what, n }, { store: 1 }] };
+    return { needs, label: `making ${r.name.toLowerCase()}${n > 1 ? ` ×${n}` : ''}`, steps: [{ fetch: needs }, { go: standBy(sim, at) || [at.x, at.z], stop: 0.5 }, { work: sim.craftTime(h, r.time * n), face: [at.x, at.z] }, { do: 'make', what, n }, { store: 1 }] };
   },
 
   chop(sim, h, { count = 3 }) {
@@ -159,14 +188,14 @@ const MAKE = {
       .sort((a, b) => Math.hypot(a.x, a.z) + dist(h.x, h.z, a.x, a.z) * 0.4 - Math.hypot(b.x, b.z) - dist(h.x, h.z, b.x, b.z) * 0.4);
     if (!trees.length) return no('there are no trees left');
     const mine = [trees[0], ...trees.slice(1).filter((t) => dist(t.x, t.z, trees[0].x, trees[0].z) < 12)].slice(0, Math.max(1, Math.min(4, count || 3)));
-    return { out: true, claims: mine.map((t) => t.id), label: 'cutting wood', steps: [...mine.flatMap((t) => [{ go: [t.x, t.z], stop: 1.15 }, { work: sim.workTime(h, 7 * t.scale + 1, 'builder'), face: [t.x, t.z], noise: 'chop' }, { do: 'fell', id: t.id }]), { store: 1 }] };
+    return { out: true, claims: mine.map((t) => t.id), label: 'cutting wood', steps: [...mine.flatMap((t) => [{ go: standBy(sim, t, h, [0.95, 1.2]) || [t.x, t.z], stop: 0.45 }, { work: sim.workTime(h, 7 * t.scale + 1, 'builder'), face: [t.x, t.z], noise: 'chop' }, { do: 'fell', id: t.id }]), { store: 1 }] };
   },
 
   planttree(sim, h, { count = 2 }) {
     const spots = [], n = Math.max(1, Math.min(4, count || 2, sim.stock.count('sapling')));
     for (let i = 0; i < 60 && spots.length < n; i++) {
       const a = Math.random() * Math.PI * 2, r = 19 + Math.random() * 12, x = Math.round(Math.sin(a) * r), z = Math.round(Math.cos(a) * r);
-      if (Math.max(Math.abs(x), Math.abs(z)) < 17.5 || sim.world.isSolid(x, z)) continue;
+      if (Math.max(Math.abs(x), Math.abs(z)) < 17.5 || !bodyOpenAt(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
       if (sim.world.trees.some((t) => !sim.world.destroyedTrees.has(t.id) && dist(t.x, t.z, x, z) < 2.6)) continue;
       if ([...sim.world.structures.values(), ...spots].some((s) => dist(s.x, s.z, x, z) < 2.6)) continue;
       if (Object.values(sim.world.buildings).some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 2 && Math.abs(z - b.pos.z) < b.size.d / 2 + 2)) continue;
@@ -175,7 +204,7 @@ const MAKE = {
     const needs = { sapling: spots.length }, short = shortOf(sim, h, { sapling: Math.max(1, spots.length) });
     if (short) return no(short);
     if (!spots.length) return no('no good place for a tree');
-    return { out: true, needs, label: `planting ${plural(spots.length, 'tree')}`, steps: [{ fetch: needs }, ...spots.flatMap((s) => [{ go: [s.x, s.z], stop: 0.9 }, { work: 4, face: [s.x, s.z] }, { do: 'sapling', x: s.x, z: s.z }])] };
+    return { out: true, needs, label: `planting ${plural(spots.length, 'tree')}`, steps: [{ fetch: needs }, ...spots.flatMap((s) => [{ go: [s.x, s.z], stop: 0.9, soft: `tree:${s.x}:${s.z}`, skip: 2 }, { work: 4, face: [s.x, s.z] }, { do: 'sapling', x: s.x, z: s.z }])] };
   },
 
   plant(sim, h) {
@@ -198,9 +227,13 @@ const MAKE = {
     const left = (b) => b.containers.filter((c) => (!c.searched || sim.world.containerItems.get(c.id)?.length) && !claimedBy(sim, h, c.id));
     const houses = Object.values(sim.world.buildings);
     let b = houseNo(sim, parseInt(String(where).match(/\d+/)?.[0] ?? '', 10)) || (/home|here/i.test(where || '') ? houseNo(sim, 0) : null);
-    if (b && !left(b).length) return no(`${b.number ? `house ${b.number}` : 'our own house'} is empty`);
-    b ||= houses.filter((x) => left(x).length).sort((p, q) => Math.hypot(p.pos.x - h.x, p.pos.z - h.z) - Math.hypot(q.pos.x - h.x, q.pos.z - h.z) - left(p).length * 4 + left(q).length * 4)[0];
-    if (!b) return no('every house is empty for now');
+    // what they know: a house nobody has been to, one with things left in it, or one not seen
+    // for a while (people pass through at night and leave things behind)
+    const worth = (x) => { const k = sim.map.houses[x.number]; return !x.number ? left(x).length > 0 : !k || k.left > 0 || sim.t - k.at > SIM.DAY * 1.2; };
+    if (b && !worth(b)) return no(`${b.number ? `house ${b.number}` : 'our own house'} was empty`);
+    b ||= houses.filter(worth).sort((p, q) => Math.hypot(p.pos.x - h.x, p.pos.z - h.z) - Math.hypot(q.pos.x - h.x, q.pos.z - h.z) - left(p).length * 4 + left(q).length * 4)[0];
+    if (!b) return no('every house was empty when they last looked');
+    if (!left(b).length) return { out: true, house: b.number, label: `having a look into house ${b.number}`, steps: [...doorOf(sim, b), { work: 3 }, { do: 'looted', n: b.number }] };
     let x = h.x, z = h.z;
     const mine = [], rest = left(b).map((c) => ({ c, p: sim.world._containerWorld(b, c) }));
     const share = sim.crew().some((o) => o !== h && o.job?.house === b.number) ? Math.ceil(rest.length / 2) : rest.length;
@@ -209,12 +242,12 @@ const MAKE = {
       const n = rest.shift(); mine.push(n); x = n.p.x; z = n.p.z;
     }
     return { out: b.number > 0, house: b.number, claims: mine.map((m) => m.c.id), label: b.number ? `searching house ${b.number}` : 'searching our own house',
-      steps: [...mine.flatMap((m) => [{ go: [m.p.x, m.p.z], stop: 1.2 }, { search: [b.id, m.c.id] }]), { do: 'looted', n: b.number }, { store: 1 }] };
+      steps: [...doorOf(sim, b), ...mine.flatMap((m) => [{ go: [m.p.x, m.p.z], stop: 1.2 }, { search: [b.id, m.c.id] }]), { do: 'looted', n: b.number }, ...doorOf(sim, b).reverse(), { store: 1 }] };
   },
 
   collect(sim, h) {
-    const items = [...sim.world.droppedItems.values()].filter((i) => !claimedBy(sim, h, i.id) && !(sim.avoid.get(i.id) > sim.t) && Math.hypot(i.x, i.z) < 70);
-    if (!items.length) return no('nothing is lying around');
+    const items = [...sim.world.droppedItems.values()].filter((i) => sim.map.drops.has(i.id) && !claimedBy(sim, h, i.id) && !(sim.avoid.get(i.id) > sim.t) && Math.hypot(i.x, i.z) < 70);
+    if (!items.length) return no('nobody saw anything lying around');
     let x = h.x, z = h.z, room = roomLeft(sim, h);
     const mine = [];
     while (items.length && mine.length < 10 && room > 0) {
@@ -264,6 +297,37 @@ const MAKE = {
     }
     if (!b) return no(sim.barrels().length ? 'the rain barrels are empty' : 'there is no rain barrel');
     return { barrel: b.id, label: 'drinking', steps: [{ go: standBy(sim, b) || [b.x, b.z], stop: 0.9 }, { work: 2 }, { do: 'drink', id: b.id }] };
+  },
+
+  // Tear something down: half the material comes back, what was in it goes into the stores.
+  // `what`: an id, or a name/kind, the nearest one of it.
+  demolish(sim, h, { what, why = '' }) {
+    const w = sim.world, all = [...w.structures.values()].filter((s) => !s.id.startsWith('prop:') || /prop|sink|sofa|counter|table/.test(String(what)));
+    const k = String(what || '').toLowerCase();
+    const s = w.structures.get(what) || all.filter((x) => x.type === k || x.look === k || sim.labelOf(x) === k || sameName(sim.labelOf(x), k)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+    if (!s) return no(`there is no ${what} to tear down`);
+    if (claimedBy(sim, h, s.id)) return no('somebody is at it already');
+    if (s.type === 'garden' && s.sown && (s.crop || 0) > 0) return no('there are strawberries growing in it');
+    const at = standBy(sim, s, h);
+    if (!at) return no('nobody can get at it');
+    return { out: outside(s), claims: [s.id], label: `tearing down the ${sim.labelOf(s)}${why ? ` (${why})` : ''}`, steps: [{ go: at, stop: 0.45 }, { work: sim.workTime(h, 6, 'builder'), face: [s.x, s.z] }, { do: 'demolish', id: s.id, why }, { store: 1 }] };
+  },
+
+  // A new room: plank walls in the yard against the house, then a doorway knocked into it.
+  annex(sim, h, { where }) {
+    const P = sim.plans, keys = Object.keys(HOME.annexes).filter((k) => !P.annexDone(k));
+    const k = keys.find((x) => x === where || String(where || '').includes(x)) || keys.sort((a, b) => P.annexBlockers(a).length - P.annexBlockers(b).length || sim.annexStarted(b) - sim.annexStarted(a))[0];
+    if (!k) return no('the house has all the rooms it can have');
+    const blocker = P.annexBlockers(k)[0];
+    if (blocker) { const r = MAKE.demolish(sim, h, { what: blocker.id, why: `in the way of the new room` }); if (r.steps) return { ...r, annex: k }; return r; }
+    const walls = P.annexWalls(k).filter((s) => !P.at(s) && !claimedBy(sim, h, s.id)).slice(0, 4);
+    if (walls.length) {
+      const cost = sim.buildRecipe('partition').cost, needs = times(cost, walls.length), short = shortOf(sim, h, needs);
+      if (short) return no(short);
+      return { needs, annex: k, claims: walls.map((s) => s.id), label: `building the walls of a new room (${k})`, steps: [{ fetch: needs }, ...walls.flatMap((s) => [{ go: standBy(sim, s, h) || [s.x, s.z], stop: 0.5 }, { work: sim.workTime(h, 4, 'builder'), face: [s.x, s.z] }, { do: 'place', site: { ...s, why: '' } }])] };
+    }
+    const a = HOME.annexes[k], inside = { x: (a.door.x0 + a.door.x1) / 2, z: a.door.side * (HOME.d / 2 - 1.1) };
+    return { annex: k, claims: [`knock:${k}`], label: `knocking a doorway into the house for the new room (${k})`, steps: [{ go: [inside.x, inside.z], stop: 0.6 }, { work: sim.workTime(h, 12, 'builder'), face: [inside.x, a.door.side * 9] }, { do: 'knock', k }] };
   },
 
   // A full barrel catches nothing more: what is in it goes into jars, for dry days.
@@ -326,7 +390,7 @@ const MAKE = {
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
-const ALIAS = { water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
+const ALIAS = { destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
 export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); return MAKE[s] ? s : ALIAS[s] || null; };
 
 // -> { job } or { no: reason }
@@ -349,7 +413,7 @@ const DO = {
     if (site.id && sim.world.structures.has(site.id)) return true; // somebody was quicker
     if (!sim.plans.free(site.x, site.z, STRUCTURES[site.type]?.half ?? 0.49) && !site.side) return 'something is in the way';
     const solid = !STRUCTURES[site.type]?.walk && r.effect !== 'trap';
-    if (solid && sim.bodyAt(site.x, site.z)) return (h.job.wait = (h.job.wait || 0) + 1) > 60 ? 'somebody is standing in the way' : null;
+    if (solid && sim.bodyAt(site.x, site.z, 0.8, h)) return (h.job.wait = (h.job.wait || 0) + 1) > 60 ? 'somebody is standing in the way' : null;
     if (!pay(h, r.cost)) return 'the material is gone';
     sim.place(site, h);
     return true;
@@ -403,7 +467,11 @@ const DO = {
     return true;
   },
   drill(sim, h) { h.drill = (h.drill || 0) + 1; return true; },
-  looted(sim, h, { n }) { sim.looted(h, n); return true; },
+  looted(sim, h, { n }) {
+    const b = houseNo(sim, n);
+    if (b && n) sim.map.houses[n] = { at: sim.t, left: b.containers.filter((c) => !c.searched || sim.world.containerItems.get(c.id)?.length).length };
+    sim.looted(h, n); return true;
+  },
   pick(sim, h, { id }) {
     const i = sim.world.droppedItems.get(id);
     if (!i) return true;
@@ -425,6 +493,24 @@ const DO = {
     h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id));
     if (id === 'strawberry') h.thirst = Math.min(100, h.thirst + m * BERRY_JUICE);
     sim.tally('eaten', m);
+    return true;
+  },
+  demolish(sim, h, { id, why }) {
+    const s = sim.world.structures.get(id);
+    if (!s) return true;
+    const r = sim.buildRecipe(s.idea || s.type) || (s.type === 'partition' ? sim.buildRecipe('partition') : null);
+    for (const [m, n] of Object.entries(r?.cost || {})) { const q = Math.floor(n / 2); if (q) h.cargo[m] = (h.cargo[m] || 0) + q; }
+    for (const [m, n] of Object.entries(s.items || {})) h.cargo[m] = (h.cargo[m] || 0) + n;
+    sim.remove(s.id);
+    sim.log('build', `${h.name} tore down the ${sim.labelOf(s)}${why ? `: ${why}` : ''}`, h);
+    sim.tally('demolished');
+    return true;
+  },
+  knock(sim, h, { k }) {
+    const cells = sim.plans.doorCells(k);
+    for (const c of cells) { sim.world.destroyed.add(c); sim.world.voxHealth.delete(c); sim.openings.add(c); }
+    sim.world.dirty = true; sim.plans.forget();
+    sim.log('milestone', `${h.name} knocked a doorway through the house wall: there is a new room (${k})`, h);
     return true;
   },
   drink(sim, h, { id }) {
@@ -487,6 +573,12 @@ export function pay(h, cost) {
   return true;
 }
 
+// Where to stand at a chest: worked out once per chest and step.
+function spotBy(sim, j, h, c) {
+  if (j.at?.id !== c.id || j.at.i !== j.i) { const p = standBy(sim, c, h); j.at = { id: c.id, i: j.i, p: p || [c.x, c.z], stop: p ? 0.5 : 1.35 }; }
+  return [j.at.p[0], j.at.p[1], j.at.stop];
+}
+
 // One tick of somebody's job. Ends in sim.jobDone(h) or sim.jobFailed(h, why).
 export function runJob(sim, h, dt) {
   const j = h.job, s = j.steps[j.i];
@@ -495,13 +587,21 @@ export function runJob(sim, h, dt) {
   h.mind = 'work';
   j.t += dt;
 
-  const walk = (x, z, stop) => {
+  const walk = (x0, z0, stop) => {
+    if (!j.cell || j.cell.k !== `${j.i}:${x0}:${z0}`) j.cell = { k: `${j.i}:${x0}:${z0}`, p: cellFor(sim.world, x0, z0) };
+    const [x, z] = j.cell.p;
     h.order.x = x; h.order.z = z;
     const there = walkTo(sim.world, h, x, z, (j.out ? 3.5 : 3) * (1 + sim.worn(h, 'boots') / 100), dt, stop);
     if (there) { stopWalking(h); j.stuck = 0; return true; }
     // a tree or a chest is solid itself, so the way there always counts as blocked, and a
     // detour leads away first: what matters is whether they still get anywhere
     if (j.goal !== j.i || !j.from || dist(h.x, h.z, j.from[0], j.from[1]) > 1.5) { j.goal = j.i; j.from = [h.x, h.z]; j.stuck = 0; } else j.stuck += dt;
+    // Pushed against a table or a chest, somebody may stand where a body does not fit, and
+    // no search leaves such a cell: first a short step to the nearest one it fits in
+    if (j.stuck > 1.5 && !bodyOpenAt(sim.world, cc(h.x), cc(h.z)) && !sim.world.structures.gates.some((g) => dist(g.x, g.z, h.x, h.z) < 1.2)) {
+      const [fx, fz] = cellFor(sim.world, h.x, h.z), d = dist(h.x, h.z, fx, fz);
+      if (d > 0.02 && d < 1.2) { const k = Math.min(1, (1.5 * dt) / d); h.x += (fx - h.x) * k; h.z += (fz - h.z) * k; if (h.nav) h.nav.path = null; }
+    }
     if (j.stuck > 6 || j.t > 80) {
       if (h.nav) h.nav.blocked = false;
       if (s.soft) { sim.avoid.set(s.soft, sim.t + 200); next(); j.i += s.skip || 0; return false; } // that one not, the others yet
@@ -530,7 +630,7 @@ export function runJob(sim, h, dt) {
     if (!missing.length) { next(); return; }
     const c = sim.stock.nearestWith(missing.map(([id]) => id), h.x, h.z);
     if (!c) { if (s.soft) next(); else sim.jobFailed(h, `no ${sim.nameOf(missing[0][0]).toLowerCase()} left in the stores`); return; }
-    if (!walk(c.x, c.z, 1.35)) return;
+    if (!walk(...spotBy(sim, j, h, c))) return;
     h.yaw = Math.atan2(c.x - h.x, c.z - h.z);
     if ((j.hand = (j.hand || 0) + dt) < 0.5) return;
     j.hand = 0; j.t = 0;
@@ -551,7 +651,7 @@ export function runJob(sim, h, dt) {
     if (!id) { next(); return; }
     const c = sim.stock.chestFor(id, h.x, h.z);
     if (!c) { next(); return; }
-    if (!walk(c.x, c.z, 1.35)) return;
+    if (!walk(...spotBy(sim, j, h, c))) return;
     if ((j.hand = (j.hand || 0) + dt) < 0.4) return;
     j.hand = 0; j.t = 0;
     for (const k of Object.keys(h.cargo)) if (sim.stock.chestFor(k, h.x, h.z) === c) { sim.stock.put(c, k, h.cargo[k]); delete h.cargo[k]; }

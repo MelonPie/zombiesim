@@ -74,7 +74,7 @@ export class IdeaBook {
   find(id) { return this.list.find((e) => e.id === id) || null; }
   // Nobody voted on it and it was turned down: from before there were votes. Not shown, and
   // it may be wished for again.
-  static stale(e) { return e.status === 'rejected' && !e.votes && !e.global; }
+  static stale(e) { return (e.status === 'rejected' && !e.votes && !e.global) || e.base; }
   like(name) { return this.list.find((e) => !IdeaBook.stale(e) && (sameIdea(e.name, name) || sameIdea(e.wish?.name || '', name))) || null; }
   // What a new run starts with.
   forNewRun() {
@@ -86,7 +86,9 @@ export class IdeaBook {
     return this.active();
   }
   everywhere() { return this.list.filter((e) => e.global === 'on' && e.def).map((e) => e.def); }
-  active() { return this.list.filter((e) => e.status === 'built-in' && e.def).map((e) => e.def); }
+  // Part of the game for good: not an idea to vote on or take back any more.
+  base() { return this.list.filter((e) => e.base && e.def).map((e) => e.def); }
+  active() { return this.list.filter((e) => e.status === 'built-in' && e.def && !e.base).map((e) => e.def); }
   add(entry) {
     let id = slugOf(entry.name) || 'idea', n = 2;
     while (this.find(id)) id = `${slugOf(entry.name)}-${n++}`;

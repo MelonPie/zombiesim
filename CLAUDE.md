@@ -421,6 +421,30 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *A zombie outside the wall is not "close"* (`wallBetween`): they bled to death at their
     loopholes with bandages in the chest. Work outside the wall finds its place with
     `standBy`; a fixed offset puts people inside the wall.
+  - *Every destination is a cell a body fits in* (`cellFor`), on the same side of the wall as
+    what they go to (`losBlocked` from the floor up, below the windows). A goal no body fits
+    in floods the search; one behind the room's wall served the living room chests from the
+    yard. Somebody pushed onto such a cell steps off it first, no search leaves one.
+  - *Two people in one doorway step aside* (`separateEntities` in `World.js`); pushed only
+    along the door they stood nose to nose forever.
+
+  *They only know what they have seen* (`_look`, `tooDark`): a field of view, `SIGHT` by day,
+  much less at night unless a torch or lamp lights the place, `HEAR` for what is close behind
+  them, never through a wall. What they saw goes into `map` (looted houses, things the dead
+  left, walls that fell) and is shared by all of them; the leader's report is written from
+  it. An attack starts unnoticed until somebody sees or hears it (`_alarm`). Dark sides of
+  the yard make them want light.
+
+  *The house* is `shared/homeplan.js`: rooms off a hallway, inner walls of planks on whole
+  metres (so they can be torn down), props without use (counter, sink, toilet...) and the
+  furniture that does something. Four rooms can be added (`annex`): walls in the yard, then
+  the house wall knocked through. `demolish` tears down anything they built for half its
+  price back. Where a thing goes is reasoned per effect in `Plans.place` (garden beside the
+  beds, rain barrel where they walk most, alarm on the side the attacks come from, beds in
+  the bedroom) and the log says why.
+
+  `node scripts/longsim.mjs reset-ideas` empties Ideas for the next run (a copy is kept);
+  what is part of the game already stays buildable (`base`), without showing up again.
 
   Attacks get worse in kind, not only in number (`_kind`: runners, brutes, all of them
   tougher). A run saved before those existed meets them gradually (`grimFrom`). Before

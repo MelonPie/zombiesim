@@ -33,6 +33,10 @@ export const SIM = {
   BITE_BLEEDS: 0.22,
   CARRY: 26, // units
   DARK_SIGHT: 13, // m seen at night where nothing burns
+  SIGHT: 38, // m seen by day
+  VIEW: 0.17, // cosine of half the field of view: about 160 degrees in all
+  HEAR: 5, // m: closer than that one notices whatever it is, behind or not
+  HEAR_HORDE: 14, // m at which a horde is heard coming (an alarm bell adds to it)
   // --- nature ---
   GROW: 420, // s from seed to ripe
   BERRIES: [6, 9], SEED_BACK: [1, 2],
@@ -81,6 +85,7 @@ const built = (id, time, more = {}) => ({ name: BUILD_RECIPES[id].label, cost: B
 // `on`: 'ring' slots of the perimeter, 'front' the strip outside it, otherwise the yard.
 export const BUILD = {
   palisade: { name: 'Palisade', cost: { wood: 2 }, time: 3.5, on: 'ring' },
+  partition: { name: 'Plank wall', cost: { wood: 2, nails: 1 }, time: 4, on: 'annex' },
   loophole: { name: 'Loophole wall', cost: { wood: 2, nails: 1 }, time: 4.5, on: 'ring' },
   gate: { name: 'Gate', cost: { wood: 4, nails: 2 }, time: 7, on: 'ring' },
   barricade: { name: 'Barricade', cost: { wood: 3 }, time: 4, on: 'outer' },
