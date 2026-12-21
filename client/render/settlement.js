@@ -59,6 +59,16 @@ const MAKE = {
   loophole: (s) => corner(withPlates(mesh(geo('loop', () => stakes(true)), wood()), s), s, () => mesh(geo('pal', () => stakes(false)), wood())),
   partition: () => mesh(geo('plankwall', () => boards([...[0, 1, 2, 3].map((i) => [0.25, 2.35, 0.1, -0.375 + i * 0.25, 1.17, 0]), [1, 0.12, 0.06, 0, 0.5, 0.07], [1, 0.12, 0.06, 0, 1.9, 0.07]])), wood()),
   prop: (s) => (PROPS[s?.look] || PROPS.table)(),
+  // a street lamp of the town: a mast, an arm over the street, the lamp at its end
+  streetlamp: (s) => {
+    const steel = flat(0x4b5257, { metalness: 0.5, roughness: 0.5 });
+    const g = group(cyl(0.1, 4.4, 2.2, 0x4b5257, 0.07), mesh(geo('lamparm', () => new THREE.BoxGeometry(0.06, 0.06, 1.1).translate(0, 4.35, 0.5)), steel),
+      mesh(geo('lamphead', () => new THREE.BoxGeometry(0.34, 0.12, 0.5).translate(0, 4.3, 1.05)), steel));
+    const glass = mesh(geo('lampglass', () => new THREE.BoxGeometry(0.28, 0.03, 0.42).translate(0, 4.23, 1.05)), new THREE.MeshStandardMaterial({ color: s?.on ? 0xfff1c8 : 0x55585a, emissive: s?.on ? 0xffd98a : 0x000000, emissiveIntensity: s?.on ? 1.6 : 0 }));
+    g.add(glass);
+    if (s?.on) g.userData.streetlight = { y: 4.15, out: 1.05 };
+    return g;
+  },
   barricade: (s) => corner(mesh(geo('barricade', () => boards([[1.02, 0.16, 0.12, 0, 0.74, 0], [1.02, 0.16, 0.12, 0, 0.34, 0.02], ...[-0.34, 0.34].flatMap((x) => [[0.12, 1.05, 0.1, x, 0.43, 0.12, 0, 0.5], [0.12, 1.05, 0.1, x, 0.43, -0.12, 0, -0.5]])])), wood()), s, () => mesh(geo('barricade'), wood())),
   spikes: () => mesh(geo('spikes', () => boards([
     [1, 0.1, 0.1, 0, 0.16, 0], ...[-0.38, -0.13, 0.13, 0.38].flatMap((x, i) => [[0.07, 1.05, 0.07, x, 0.42, 0.18, 0, 0.75], ...(i % 2 ? [[0.07, 0.8, 0.07, x + 0.06, 0.3, -0.16, 0, -0.8]] : [])]),
@@ -102,6 +112,13 @@ const PROPS = {
   basin: () => group(box(0.12, 0.75, 0.12, 0, 0.38, 0, 0xeeeeea), box(0.55, 0.16, 0.42, 0, 0.82, 0, 0xeeeeea), box(0.4, 0.5, 0.03, 0, 1.4, -0.22, 0xb9cbd2, metal)),
   bathtub: () => group(box(1.7, 0.55, 0.8, 0, 0.28, 0, 0xf0efea), box(1.55, 0.05, 0.62, 0, 0.53, 0, 0xc4d6dc)),
   wardrobe: () => frame('pward', [[1, 1.95, 0.55, 0, 0.98, 0], [0.02, 1.8, 0.02, 0, 1, 0.28]]),
+  // the town outside: park benches, the fountain, bins, bus stops, hydrants
+  parkbench: () => group(frame('pbench', [[1.6, 0.05, 0.42, 0, 0.45, 0], [1.6, 0.36, 0.05, 0, 0.72, -0.2, 0, -0.15]]), ...[-0.68, 0.68].map((x) => box(0.06, 0.45, 0.42, x, 0.22, 0, 0x3b3f42, metal))),
+  fountain: () => group(cyl(0.95, 0.45, 0.22, 0x8d8a83, 1.0), cyl(0.85, 0.05, 0.42, 0x4a6f82), cyl(0.16, 0.9, 0.85, 0x8d8a83), cyl(0.38, 0.12, 1.28, 0x8d8a83, 0.32)),
+  bin: () => group(cyl(0.22, 0.85, 0.43, 0x2f5d3a, 0.25), cyl(0.27, 0.04, 0.87, 0x2a2d2f)),
+  busstop: () => group(box(0.08, 2.3, 0.08, -0.85, 1.15, -0.4, 0x5a6066, metal), box(0.08, 2.3, 0.08, 0.85, 1.15, -0.4, 0x5a6066, metal), box(1.9, 0.06, 1.0, 0, 2.3, -0.05, 0x5a6066, metal),
+    box(1.8, 1.6, 0.03, 0, 1.2, -0.42, 0x9fc3d1, (c) => flat(c, { transparent: true, opacity: 0.35 })), box(1.5, 0.06, 0.36, 0, 0.48, -0.2, 0x8a6a4a), box(0.06, 2.6, 0.06, 1.15, 1.3, 0.3, 0x5a6066, metal), box(0.5, 0.5, 0.03, 1.15, 2.6, 0.3, 0xd9b31f)),
+  hydrant: () => group(cyl(0.12, 0.6, 0.3, 0xa8322a), cyl(0.15, 0.08, 0.62, 0xa8322a), box(0.36, 0.08, 0.08, 0, 0.4, 0, 0xa8322a)),
 };
 
 function withPlates(m, s) { return s?.tier ? group(m, mesh(geo('plates', plates), flat(0x6f777c, { metalness: 0.45, roughness: 0.55 }))) : group(m); }

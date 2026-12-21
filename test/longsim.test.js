@@ -8,24 +8,29 @@ import { Stock } from '../server/longsim/stock.js';
 import { findHumanPath } from '../server/path.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
+import { Streets } from '../server/longsim/streets.js';
 
 export const village = (seed = 7) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
 export const put = (w, id, type, x, z, more = {}) => { w.structures.set(id, { id, type, x, z, rot: 0, hp: STRUCTURES[type].health, ...more }); return w.structures.get(id); };
 
-test('village: seven houses, every container can be walked to from home', () => {
+test('town: houses with rooms, a supermarket, a school; every container can be walked to', () => {
   for (const seed of [1, 2, 3]) {
-    const w = village(seed);
-    assert.equal(Object.keys(w.buildings).length, 7);
-    assert.ok(w.trees.length > 70);
-    for (const b of Object.values(w.buildings)) for (const c of b.containers) {
+    const w = village(seed), bs = Object.values(w.buildings), streets = new Streets();
+    assert.equal(bs.length, 17);
+    assert.ok(bs.some((b) => b.kind === 'supermarket') && bs.some((b) => b.kind === 'school'));
+    assert.ok(bs.filter((b) => b.kind === 'house').every((b) => b.rooms.length >= 4 && b.vox.inner.length >= 3), 'rooms in every house');
+    assert.ok(w.trees.length > 150 && w.cars.length > 10 && w.layout.lamps.length > 20, `${w.trees.length} trees ${w.cars.length} cars`);
+    for (const b of bs) for (const c of b.containers) {
       const p = w._containerWorld(b, c);
       const d = [...w.doors.values()].find((x) => x.buildingId === b.id), n = d.axis === 'z' ? { x: 0, z: d.side } : { x: d.side, z: 0 };
-      const from = b.number ? { x: d.x + n.x * 1.6, z: d.z + n.z * 1.6, y: 3 } : { x: 0, z: 0, y: 3 }; // they go in through the front door
-      assert.ok(!b.number || findHumanPath(w, { x: 0, z: 0, y: 3 }, from.x, from.z).path, `${b.id} door`);
+      const from = b.number ? { x: d.x + n.x * 1.6, z: d.z + n.z * 1.6, y: 3.5 } : { x: 0, z: 0, y: 3.5 }; // they go in through the front door
+      if (b.number) { const s0 = streets.nodes[streets.nearest(from.x, from.z)]; assert.ok(findHumanPath(w, { ...s0, y: 3.5 }, from.x, from.z).done, `${b.id} door from the street`); }
       const r = findHumanPath(w, from, p.x, p.z);
       const end = r.path?.at(-1) || from;
       assert.ok(Math.hypot(end.x - p.x, end.z - p.z) < 1.6, `${seed} ${c.id} ends ${Math.hypot(end.x - p.x, end.z - p.z)} m away`);
     }
+    // every stretch of street can be walked
+    streets.edges.forEach((l, a) => l.forEach(([k]) => { if (k > a) assert.ok(findHumanPath(w, { ...streets.nodes[a], y: 3.5 }, streets.nodes[k].x, streets.nodes[k].z).done, `${seed} street ${JSON.stringify(streets.nodes[a])} -> ${JSON.stringify(streets.nodes[k])}`); }));
   }
 });
 
@@ -76,6 +81,7 @@ export const run = (sim, days, each = null) => { const end = sim.t + days * 900;
 test('a zombie nobody can kill does not keep them from eating', () => {
   const sim = new LongSim({ seed: 21 });
   sim.next.t = Infinity; // no attacks: only that one
+  sim.world.zombies.clear(); // the dead in the houses of the town are not what this is about
   const z = spawnZombie(sim.world, null, 8.4, 9.6);
   Object.assign(z, { god: true, frozen: true, relentless: false });
   let least = 100;
@@ -342,6 +348,7 @@ test('jars are filled when the barrel is full and drunk when it is empty; a cant
   run(sim, 40 / 900);
   assert.ok(sim.jarWater >= 4, `${sim.jarWater}`);
   b.water = 0; h.thirst = 30; const had = sim.jarWater;
+  Object.assign(h, { x: 3, z: 2.5 }); sim.world.groundEntity(h); // back from the wood next door: drinking is what counts here
   const r = makeJob(sim, h, { do: 'drink' });
   assert.equal(r.job?.label, 'drinking from the stored water', r.no);
   sim.give(h, r.job); run(sim, 25 / 900);
@@ -430,4 +437,22 @@ test('the house grows: walls in the yard, a doorway knocked through, a room more
   const [x, z] = cellFor(sim.world, 5, -8.5);
   assert.ok(findHumanPath(sim.world, { x: 0.25, z: 0.25, y: h.y }, x, z).done, 'and it can be walked into');
   assert.equal(sim.plans.roomAt(5, -8.5), 'northeast');
+});
+
+test('an idea that was taken back is remembered: nothing like it comes again, in no later run', async () => {
+  const m = new SimManager({ readCfg: async () => ({ enabled: false }), store: { readRun: async () => null, writeRun: async () => {}, readIdeas: async () => [], writeIdeas: async () => {}, readPast: async () => [], writePast: async () => {}, appendLog: async () => {} } });
+  await m.boot();
+  const votes = { yes: 4, of: 4, list: [] };
+  const def = shapeIdea({ name: 'Spike Pit', effect: 'trap', amount: 20, look: 'stakes', cost: { wood: 6 } });
+  const pit = m.book.add({ name: 'Spike Pit', status: 'built-in', verdict: 'fits', votes, def });
+  await m.idea(pit.id, 'revert');
+  assert.ok(pit.banned && pit.status === 'reverted');
+  assert.ok(m.book.banned('spike pits'), 'the same name');
+  assert.ok(m.book.banned('Punji Trench', shapeIdea({ name: 'Punji Trench', effect: 'trap', amount: 30, look: 'stakes' })), 'the same thing under another name');
+  assert.ok(!m.book.banned('Rain Collector', shapeIdea({ name: 'Rain Collector', effect: 'water', amount: 30 })));
+  assert.ok(m.slow().ideas.some((e) => e.id === pit.id), 'still shown, as taken back');
+  m.book.forNewRun();
+  assert.ok(m.book.banned('Spike Pit'), 'and still in the next run');
+  await m.idea(pit.id, 'approve');
+  assert.ok(!pit.banned, 'allowed again by the watcher');
 });

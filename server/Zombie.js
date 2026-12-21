@@ -379,11 +379,15 @@ export function tickZombie(world, z, dt, humans) {
   // nearest human across the whole map instead of the short aggro radius.
   let target = null;
   let bestD = z.relentless ? Infinity : ZOMBIE.AGGRO_RANGE * ZOMBIE.AGGRO_RANGE;
+  // The dead in the houses of /longsim stay in their rooms until they see somebody, or hear
+  // one close by: a whole house coming out at the first step through the door killed looters.
+  const blind = world.sim && !z.relentless && !z.target;
   for (const h of humans) {
     if (h.dead || h.hp <= 0) continue;
     const dy = Math.abs((h.y ?? 0) - (z.y ?? 0)); // a floor up is a long way round
     const d = dist2(z.x, z.z, h.x, h.z) + (dy > 2 ? (dy * 2) ** 2 : 0);
     if (d < bestD) {
+      if (blind && d > 16 && world.losBlocked(z.x, (z.y ?? 0) + 1.5, z.z, h.x, (h.y ?? 0) + 1.5, h.z)) continue;
       bestD = d;
       target = h;
     }

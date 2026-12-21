@@ -70,7 +70,8 @@ test('generateHordeWorld is deterministic and shaped as expected', () => {
   const f = a.cities[0].buildings[0];
   assert.equal(f.size.w, 22);
   assert.equal(f.doors.length, 4);
-  assert.equal(f.containers.length, 8);
+  assert.equal(f.containers.filter((c) => !c.car).length, 8);
+  assert.ok(f.containers.some((c) => c.car), 'wrecked cars on the slope');
   assert.ok(a.spawnRing.r > f.size.w, 'spawn ring outside the fortress');
 });
 

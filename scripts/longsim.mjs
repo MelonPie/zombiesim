@@ -15,9 +15,28 @@ if (process.argv[2] === 'reset-ideas') {
   const { BUILD_RECIPES, CRAFT_RECIPES } = await import('../shared/recipes.js'), { slugOf } = await import('../server/longsim/ideas.js');
   const inGame = new Set([...Object.values(BUILD_RECIPES), ...Object.values(CRAFT_RECIPES)].map((r) => slugOf(r.label)));
   const list = await st.readIdeas(), keep = list.filter((e) => e.def && (e.global === 'on' || (e.status === 'built-in' && inGame.has(slugOf(e.def.name || e.name)))));
+  // what the watcher took back stays, so that it does not come again (IdeaBook.banned); an older
+  // book has no `banned` yet: there it is every idea that was taken back
+  const gone = list.filter((e) => !keep.includes(e) && (e.banned || e.status === 'reverted'));
   await copyFile(join(st.DIR, 'ideas.json'), join(st.DIR, `ideas-before-reset-${new Date().toISOString().slice(0, 10)}.json`));
-  await st.writeIdeas(keep.map((e) => ({ ...e, base: true, status: 'built-in' })));
-  console.log(`kept ${keep.length} as part of the game: ${keep.map((e) => e.name).join(', ')}; removed ${list.length - keep.length}`);
+  await st.writeIdeas([...keep.map((e) => ({ ...e, base: true, status: 'built-in' })), ...gone.map((e) => ({ ...e, banned: true, status: 'reverted' }))]);
+  console.log(`kept ${keep.length} as part of the game: ${keep.map((e) => e.name).join(', ')}; never again: ${gone.map((e) => e.name).join(', ') || 'nothing'}; removed ${list.length - keep.length - gone.length}`);
+  process.exit(0);
+}
+// Everything ever taken back, also what an earlier reset-ideas threw away (its copies), is
+// remembered as banned. Run it with the server stopped, like reset-ideas.
+if (process.argv[2] === 'remember-taken-back') {
+  const st = await import('../server/longsim/store.js'), { readdir, readFile } = await import('fs/promises'), { join } = await import('path');
+  const list = await st.readIdeas(), have = new Set(list.map((e) => e.id)), out = [];
+  for (const e of list) if (e.status === 'reverted' && !e.banned) { e.banned = true; out.push(e.name); }
+  for (const f of (await readdir(st.DIR)).filter((x) => x.startsWith('ideas-before-reset-'))) {
+    for (const e of JSON.parse(await readFile(join(st.DIR, f), 'utf8'))) {
+      if (e.status !== 'reverted' || have.has(e.id)) continue;
+      list.push({ ...e, banned: true, base: false }); have.add(e.id); out.push(e.name);
+    }
+  }
+  await st.writeIdeas(list);
+  console.log(`never again: ${out.join(', ') || 'nothing new'}`);
   process.exit(0);
 }
 if (process.argv[2] === 'log') {

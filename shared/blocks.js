@@ -6,7 +6,12 @@ export const BLOCK_MATERIALS = {
   wood: { durability: 100, variants: 3, tint: 0x8a6a3a },
   earth: { durability: 60, variants: 3, tint: 0x6b5a3a },
   concrete: { durability: 2500, variants: 3, tint: 0x8c9092 }, // nobody gnaws through it (path.js)
+  brick: { durability: 220, variants: 3, tint: 0x9a5a44 }, // the walls of the town's houses (b.wall)
 };
+
+// What the ground is covered with where it is not grass (layout.paint): only a look, the
+// voxel underneath stays earth. Tiles of the atlas, not materials.
+export const PAINTS = ['asphalt', 'paving', 'line', 'gravel'];
 
 export const CRACK_STAGES = 4; // 0 = none, CRACK_STAGES = about to break
 

@@ -219,6 +219,7 @@ export function buildingMaterialAt(b, gx, gy, gz) {
   if (!perimeter) {
     // the floors of the upper levels, minus the ladder hatches
     for (const l of v.levels) if (k === l.k && !inHatch(l.hatches, gx, gz)) return 'wood';
+    if (v.inner && innerWall(v, gx, gz, k)) return 'wood'; // the walls between the rooms
     return null; // hollow interior
   }
   // window bands: a run of open cells every WIN_PITCH, corners kept solid.
@@ -242,7 +243,20 @@ export function buildingMaterialAt(b, gx, gy, gz) {
       if (c >= d.c0 && c <= d.c1) return null;
     }
   }
-  return 'wood';
+  return v.wall || 'wood';
+}
+
+// Inner walls (b.vox.inner): rectangles of whole columns, [gx0, gz0, gx1, gz1, top?] inclusive,
+// from the floor to the ceiling or up to row `top` (a shop shelf); a doorway is where none is. Resolved to a mask once per building.
+const innerCache = new WeakMap();
+function innerWall(v, gx, gz, k) {
+  let m = innerCache.get(v);
+  if (!m) {
+    m = new Uint8Array(v.nx * v.nz); // the highest row of the wall in each column, 0 for none
+    for (const [x0, z0, x1, z1, top = 254] of v.inner) for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) m[(z - v.gz0) * v.nx + x - v.gx0] = top;
+    innerCache.set(v, m);
+  }
+  return k <= m[(gz - v.gz0) * v.nx + gx - v.gx0];
 }
 
 // Is (gx,gz) one of the shell's WALL columns — the ring the building's walls
@@ -284,7 +298,18 @@ export function windowWallColumn(b, gx, gz, row = 0) {
 
 const BUCKET = 32; // cells per bucket side (16 m)
 
-export function makeVoxContext({ buildings, seed, destroyed, terrain }) {
+// What covers the ground where it is not grass (layout.paint: [x0, z0, x1, z1, kind] in metres,
+// later ones over earlier ones), resolved to columns. Only the renderer asks.
+export function paintCells(list) {
+  const m = new Map();
+  for (const [x0, z0, x1, z1, kind] of list || []) {
+    for (let gx = Math.floor(x0 / V); gx < Math.ceil(x1 / V); gx++) for (let gz = Math.floor(z0 / V); gz < Math.ceil(z1 / V); gz++) m.set(gx * 131071 + gz, kind);
+  }
+  return m;
+}
+export const paintAt = (vctx, gx, gz) => vctx.paint?.get(gx * 131071 + gz) || null;
+
+export function makeVoxContext({ buildings, seed, destroyed, terrain, paint }) {
   const list = Array.isArray(buildings) ? buildings : Object.values(buildings);
   const buckets = new Map();
   for (const b of list) {
@@ -300,7 +325,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain }) {
       }
     }
   }
-  return { buildings: list, seed, destroyed, terrain, buckets };
+  return { buildings: list, seed, destroyed, terrain, buckets, ...(paint ? { paint: paintCells(paint) } : {}) };
 }
 
 // The building whose footprint claims column (gx,gz), or null.

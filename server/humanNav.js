@@ -33,6 +33,8 @@ export function laneClear(world, h, tx, tz, ty = undefined) {
 // while the goal is known to be out of reach.
 export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3, ty = undefined) {
   if (h.climb) return false; // busy on a ladder (floors.js)
+  const corner = world.sim?.streetOnTheWay(h, tx, tz, ty); // far through the town: along the streets
+  if (corner) { step(world, h, corner.x, corner.z, speed, dt, 1.2); return false; }
   const gate = world.sim?.gateOnTheWay(h, tx, tz); // the settlers of /longsim live behind walls
   if (gate) { step(world, h, gate.x, gate.z, speed, dt, 0.5); return false; }
   return step(world, h, tx, tz, speed, dt, stop, ty);
@@ -50,7 +52,9 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   nav.check -= dt;
   if (nav.check <= 0) {
     nav.check = CHECK_EVERY + Math.random() * 0.2;
-    if (laneClear(world, h, tx, tz, ty)) { nav.path = null; nav.blocked = false; }
+    // the lane is sampled every 0.4 m: a corner between two samples (a car) stops the body all
+    // the same, so after being stuck it is the path search for a while
+    if (!(nav.noLane > world.time) && laneClear(world, h, tx, tz, ty)) { nav.path = null; nav.blocked = false; }
     else if (!nav.cooldown && world.humanPathBudget > 0
       && (!nav.path?.length || nav.stuck > 0.6 || dist2(nav.pathGoal.x, nav.pathGoal.z, tx, tz) > 4 || Math.abs((nav.pathGoal.y ?? 0) - (ty ?? 0)) > STOREY)) {
       world.humanPathBudget--;
@@ -84,7 +88,7 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   if (nav.stuck > 1.5) { // wedged against something the grid does not know about
     const a = Math.random() * Math.PI * 2;
     moveToward(world, h, h.x + Math.sin(a), h.z + Math.cos(a), speed, dt * 4);
-    nav.path = null; nav.check = 0;
+    nav.path = null; nav.check = 0; nav.noLane = world.time + 4;
   }
   return false;
 }

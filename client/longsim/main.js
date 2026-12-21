@@ -73,7 +73,7 @@ function drawLabels() {
     if (g) label(p.id, g.position.x, g.position.y + (p.asleep ? 0.9 : -0.35), // at the feet: speech bubbles are above
       g.position.z, `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}${p.asleep ? ' 💤' : ''}${near && !p.asleep ? ` · ${p.doing}` : ''}`, p.hp < p.maxHp * 0.4 ? 'hurt' : p.boss ? 'boss' : '', seen);
   }
-  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `House ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
+  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `${h.kind === 'supermarket' ? 'Supermarket' : h.kind === 'school' ? 'School' : 'House'} ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
   if (near) {
     for (const c of slow.chests || []) label(c.id, c.x, 4.4, c.z, `${c.label || c.name} ${c.fill}%`, 'place', seen);
     for (const s of Object.values(worldView.structures)) if (s.userData.type === 'idea') label(s.userData.id, s.position.x, s.position.y + 1.9, s.position.z, ideaName(s.userData.id), 'place', seen);
@@ -204,7 +204,7 @@ function showIdeas() {
         : e.global === 'noted' ? button('Noted for the next run ✓ (undo)', 'global', e, 'on', 'Can be built or crafted in every mode as soon as the next run starts.')
           : button('Apply globally', 'global', e, 'go', `From the next run on it can be ${d?.kind === 'item' ? 'crafted' : 'built'} in every mode${e.inGame ? `: ${e.inGame}` : ''}.`);
     return node('div', 'idea', null,
-      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.status}`, WHAT[e.status])),
+      node('div', 'row', null, node('b', '', e.name), node('span', `tag ${e.status}`, e.banned ? 'taken back: never again' : WHAT[e.status])),
       node('div', '', d?.about || e.wish?.purpose || ''),
       ...(d ? [node('div', 'dim', `${d.kind === 'item' ? 'Item' : 'Structure'}: ${e.does} (${d.num}). Costs ${Object.entries(d.cost).map(([k, n]) => `${n} ${k}`).join(', ')}.${e.made ? ` Made ${e.made}×.` : ''}`)] : []),
       ...(d && e.inGame && (e.global || e.everywhere) ? [node('div', 'dim', `In the normal game: ${e.inGame}.`)] : []),
@@ -217,7 +217,8 @@ function showIdeas() {
   el('panel').replaceChildren(node('h2', '', 'Ideas with a majority'), node('p', 'dim', 'Everybody votes on what somebody proposes. Below 75 percent it only appears in the log (filter "votes").'),
     ...(slow.base?.length ? [node('p', 'dim', `Part of the game already, and built by them too: ${slow.base.join(', ')}.`)] : []),
     ...part('Built in', (e) => e.status === 'built-in', 'Nothing yet.'), ...part('Coming with the next run', (e) => e.status === 'approved', 'Allow something below and it will be there when you start again.'),
-    ...part('Wanted, but not built', (e) => e.status === 'rejected', 'Nothing was turned down yet.'), ...part('Taken back', (e) => e.status === 'reverted', 'Nothing.'));
+    ...part('Wanted, but not built', (e) => e.status === 'rejected' && !e.banned, 'Nothing was turned down yet.'),
+    ...part('Taken back (never again, in no run)', (e) => e.status === 'reverted' || e.banned, 'Nothing.'));
 }
 
 function showPlan() {
@@ -255,8 +256,8 @@ net.on(S2C.WELCOME, (m) => {
   entityView.setSeed(m.seed);
   if (!worldView.vctx) worldView.buildLayout(m.layout);
   for (const b of Object.values(worldView.buildings)) b.marker.removeFromParent();
-  worldView.setDrawDistance(95);
-  entityView.setCullDistance(95);
+  worldView.setDrawDistance(140); // the whole town, out to the woods round it
+  entityView.setCullDistance(140);
   scene.fog.near = 170; scene.fog.far = 420;
   worldView.applyWorld(m.world);
 });
@@ -304,7 +305,7 @@ function frame(t) {
   entityView.interpolate(dt, focus);
   worldView.update(focus, dt);
   if (now.run && !now.run.over) phase = (phase + (dt * now.run.speed) / 900) % 1;
-  daylight({ scene, sun, hemi }, phase, focus);
+  daylight({ scene, sun, hemi }, window.__phase ?? phase, focus); // __phase: a fixed time of day, for screenshots
   if (++frameNo % 3 === 0) renderer.shadowMap.needsUpdate = true;
   drawRings();
   drawLabels();

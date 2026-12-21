@@ -18,11 +18,12 @@ export const SIM = {
   NIGHT: [0.78, 0.97], // phases between which the nightly attack starts
   DAY_ATTACK: 0.3, // chance of one by daylight as well, from DAY_ATTACK_FROM on
   DAY_ATTACK_FROM: 4,
-  SPAWN_R: 66, // m
-  SIZE: 4, PER_WAVE: 1.3, MAX: 110, ALIVE: 28,
+  // attacks come from TOWN.SPAWN (shared/town.js), beyond the last houses
+  SIZE: 7, PER_WAVE: 2.2, MAX: 170, ALIVE: 40, // first attack, more each time, at most, at once
+  LURK: { house: [2, 4], supermarket: [10, 14], school: [13, 18] }, // the dead in a building at the start
   RUNNERS: 8, BRUTES: 14, TOUGHER: 18, // attack from which they come, and from which all get tougher
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch
-  LIMIT: 210, // s after which the last stragglers lose interest
+  LIMIT: 300, // s after which the last stragglers lose interest (the town is wide)
   NEWCOMER: 10, NEWCOMER_SHORT: 5, // waves between newcomers; the second when people died
   // --- people ---
   HUNGER: 100 / 1350, // points a second: a day and a half from full to empty

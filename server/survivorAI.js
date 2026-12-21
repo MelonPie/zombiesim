@@ -273,6 +273,12 @@ export function tickHuman(world, h, dt) {
   else if (h.fleeing && (h.hp > h.maxHp * 0.5 || !threat)) h.fleeing = false;
 
   if (h.fleeing && !(threat && world.sim?.wallBetween(h, threat))) { h.mind = 'flee'; flee(world, h, threat, dt); return; }
+  // In the town of /longsim a house holds several of the dead: three at arm's length is no
+  // fight, it is a grave. Back off and shoot (or swing) at whoever follows first.
+  if (world.sim && threat && dist(h.x, h.z, threat.x, threat.z) < 4.5 && !world.sim.wallBetween(h, threat)
+    && (h.seen || []).filter((id) => { const z = world.zombies.get(id); return alive(z) && dist(h.x, h.z, z.x, z.z) < 4.5; }).length >= 3) {
+    h.mind = 'flee'; interrupt(world, h); flee(world, h, threat, dt); return;
+  }
   if (h.order?.type === 'post') { holdPost(world, h, threat, dt); return; }
   if (foe && !world.sim?.hasToWork(h, foe)) {
     h.mind = h.helping ? 'help' : 'fight';

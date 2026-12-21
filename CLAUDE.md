@@ -133,6 +133,18 @@ listed in `vite.config.js` `rollupOptions.input`).
   `containerState`, report pnr2s). It never refills. Contents live in `world.containerItems`, NOT on the container record: the
   layout goes to every client, the loot must only reach players with that container open.
 
+- **Cars** — in every mode (normal towns, the horde hill, story mode, the town of /longsim),
+  `shared/cars.js`. A car is a container (`type: 'car'`, loot `LOOT_TABLES.car`) of the
+  building it stands nearest to, so searching, saving and every loot job work unchanged; the
+  record carries its body (`car: { x, z, rot, y, look }`) and where its boot is opened
+  (`wx/wz/wy`, which `_containerWorld` and `containerY` prefer). The body is solid like a
+  tree (`World.carAt`, in `isSolid`, `solidPointAt` up to `CAR.H`, and `cellEval`), cover
+  but not a wall to see over. Placed with random numbers of their own (`seed ^ 0xca75`):
+  the rest of a world must not change because cars came. `CONTAINER_TYPES` is a fixed list
+  now: what is in `LOOT_TABLES` besides it (car, shelf, cooler, desk) only stands where it
+  is put on purpose. Looks: `client/render/car.js`, the boot lid swings like any container
+  door; on a slope it leans with the ground.
+
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
   clips, shrinks textures, bakes a scale + axis rotation so each is a dimensional drop-in
@@ -443,8 +455,28 @@ listed in `vite.config.js` `rollupOptions.input`).
   beds, rain barrel where they walk most, alarm on the side the attacks come from, beds in
   the bedroom) and the log says why.
 
+  *The town* around it is `shared/town.js`: a main street from the gates, two cross streets
+  (`TOWN.CROSS`), 14 houses, a supermarket and a school (`kind`), the park in the west and
+  a wood in the east, street lamps (`streetlamp`, some still burn: `lights()`), cars, pines
+  all round. Its buildings are drawn in a frame of their own (i along the door wall, j into
+  the depth) and turned to where the door looks; their inner walls are voxels
+  (`vox.inner`, rectangles of columns, a `top` makes a low one such as a shop shelf), the
+  outer ones in the building's own `vox.wall` material (`brick`), the gaps doorways.
+  `b.spots` is where its dead stand (`SIM.LURK` per kind), `layout.props` its furniture and
+  the park, placed by `_fixture` as `town` structures nobody tears down or misses. Roads are
+  only a look: `layout.paint` rectangles the mesher draws over the grass (`paintAt`).
+  *Long ways go along the streets* (`server/longsim/streets.js`, `streetOnTheWay` in
+  `walkTo`): one search across ninety metres of town floods its budget. A corner counts as
+  passed once one is on the way to the next, or people turned back to it for ever. Path
+  searches reach 150 m in the town, with more nodes for attacks and people only
+  (`farOf`/`nodesOf` in `path.js`). The dead of the houses sleep while nobody is within
+  40 m (`World.tick`): eighty of them made every tick six times as slow.
+
   `node scripts/longsim.mjs reset-ideas` empties Ideas for the next run (a copy is kept);
-  what is part of the game already stays buildable (`base`), without showing up again. Run it
+  what is part of the game already stays buildable (`base`), and what the watcher took back
+  stays as `banned`: `IdeaBook.banned` turns down anything with the same name, or the same
+  effect and look, in every later run, and the minds are told (`remember-taken-back` marks
+  what was taken back before there was `banned`, the copies of earlier resets included). Run it
   with the server stopped (`docker compose stop`, then `docker compose run --rm --no-deps
   zombiesim node scripts/longsim.mjs reset-ideas`): a running server writes its list back.
 

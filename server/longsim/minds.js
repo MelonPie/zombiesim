@@ -136,7 +136,7 @@ export class Minds {
   report() {
     const s = this.sim, t = s.stock.total(), g = s.gardens(), P = s.plans;
     // only what they know: houses as they found them the last time, things somebody saw
-    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const k = s.map.houses[b.number]; return `${b.number} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}`; });
+    const houses = Object.values(s.world.buildings).filter((b) => b.number).map((b) => { const k = s.map.houses[b.number]; return `${b.number}${b.kind === 'supermarket' || b.kind === 'school' ? ` (the ${b.kind}: big, full of the dead, full of things)` : ''} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}${k?.dead ? `, ${k.dead} of the dead seen in it` : ''}`; });
     const last = s.waves.slice(-3).map((w) => `attack ${w.n} from ${w.sides.join('+')} (${w.tactic}, ${w.size} zombies): ${w.result || 'going on'}`);
     const harmed = [...s.world.structures.values()].filter((x) => x.maxHp && x.hp < x.maxHp * 0.7 && x.type !== 'sapling').length;
     return [
@@ -207,7 +207,7 @@ export class Minds {
     const raw = await this._call('evening', FIRE_SYSTEM, [`You are ${h.name}, ${h.trait}. Your trade: ${h.role}.${this.state(h) ? ` You feel: ${this.state(h)}.` : ''}`, this.report(), t ? '' : 'You have not been here for long.',
       idle ? 'You have a quiet hour and look around: what would make life here safer, easier or better? Think of something nobody has made yet.' : '',
       Math.random() < 0.65 ? 'If you propose something, make it an ITEM this time: to carry, wear, eat, drink from or keep something in.' : '',
-      sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e)).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
+      sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e) && !e.banned).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}${sim.book.bannedNames().length ? ` NEVER AGAIN (taken back): ${sim.book.bannedNames().slice(-30).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
     const o = raw && parseFire(raw, h.name);
     if (!o) return;
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }
@@ -257,6 +257,8 @@ export class Minds {
     const known = sim.buildRecipe(w.name) || sim.craftRecipe(w.name) || [...sim.ideas.values()].find((d) => sameIdea(d.name, w.name));
     if (known || !book) return;
     if (this._turned().some((t) => sameIdea(t.name, w.name))) return;
+    const gone = book.banned(w.name);
+    if (gone) { gone.asked = (gone.asked || 1) + 1; book.onChange(); return; } // taken back: never again
     const old = book.like(w.name);
     if (old) { old.asked = (old.asked || 1) + 1; book.onChange(); return; } // judged before: that stands
     if (this.wishDay[0] !== day) this.wishDay = [day, 0];
@@ -300,6 +302,8 @@ export class Minds {
     if (!o) { sim.log('trouble', `Nobody could work out how to make ${w.name}.`); return; }
     const def = shapeIdea(o, w.name), same = def ? [...sim.ideas.values()].filter((d) => d.effect === def.effect).length : 0, enough = same >= MIND.PER_EFFECT;
     if (enough && o.verdict === 'fits') o.reason = `it would do the same as ${same} things they have already`;
+    const gone = def && sim.book.banned(def.name, def);
+    if (gone) { sim.log('idea', `${w.name} would be ${gone.name} again, and the watcher took that back. Not made.`, h); return; }
     const fits = o.verdict === 'fits' && !!def && !enough;
     if (sim.book.like(w.name)) return;
     sim.book.add({ name: def?.name || w.name, wish: w, by: h.name, model: votes?.list[0].model || h.model || null, votes, run: sim.id, day: dayOf(sim.t), status: fits ? 'built-in' : 'rejected', verdict: def || o.verdict !== 'fits' ? o.verdict : 'far-fetched', reason: o.reason || (def ? '' : 'nothing in this game it could do'), def });

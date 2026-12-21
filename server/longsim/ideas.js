@@ -69,13 +69,21 @@ export function enlist(def) {
 //   status: 'built-in' (in the settlement), 'rejected', 'approved' (in from the next run), 'reverted'
 //   votes: { yes, of, list: [{ who, yes, why, model }] } since they vote
 //   global: 'noted' (in every mode from the next run), 'on' (there)
+//   banned: taken back by the watcher; stays in the book for good, nothing like it comes in again
 export class IdeaBook {
   constructor(list = [], onChange = () => {}) { this.list = list; this.onChange = onChange; }
   find(id) { return this.list.find((e) => e.id === id) || null; }
   // Nobody voted on it and it was turned down: from before there were votes. Not shown, and
   // it may be wished for again.
-  static stale(e) { return (e.status === 'rejected' && !e.votes && !e.global) || e.base; }
+  static stale(e) { return !e.banned && ((e.status === 'rejected' && !e.votes && !e.global) || e.base); }
   like(name) { return this.list.find((e) => !IdeaBook.stale(e) && (sameIdea(e.name, name) || sameIdea(e.wish?.name || '', name))) || null; }
+  // Taken back by the watcher: never again, in no later run, under whatever name. A new one is
+  // the same if the name says so, or if it does the same thing and looks the same.
+  banned(name, def = null) {
+    return this.list.find((e) => e.banned && (sameIdea(e.name, name) || sameIdea(e.wish?.name || '', name) || (def && e.def && sameIdea(e.def.name || '', name))
+      || (def && e.def && e.def.effect === def.effect && e.def.look === def.look && e.def.kind === def.kind))) || null;
+  }
+  bannedNames() { return this.list.filter((e) => e.banned).map((e) => e.name); }
   // What a new run starts with.
   forNewRun() {
     for (const e of this.list) {
@@ -95,7 +103,7 @@ export class IdeaBook {
     this.list = this.list.filter((x) => !(IdeaBook.stale(x) && sameIdea(x.name, entry.name)));
     const e = { id, made: 0, at: Date.now(), ...entry };
     this.list.push(e);
-    if (this.list.length > 300) this.list.splice(this.list.findIndex((x) => x.status === 'rejected'), 1);
+    if (this.list.length > 300) this.list.splice(this.list.findIndex((x) => x.status === 'rejected' && !x.banned), 1);
     this.onChange();
     return e;
   }

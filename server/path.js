@@ -42,6 +42,11 @@ export function recalcPathCosts() {
 }
 const MAX_NODES = 3000; // A* expansion budget per search
 export const MAX_DIST = 70; // don't even try to path further than this (m)
+// The town of /longsim is wider than that, and its streets are open: further, with more room.
+// Only those who cross it need that: an attack coming in, people (who go street corner by
+// street corner, streets.js), not the dead in a house after somebody next door.
+const farOf = (world, ent) => (world.sim && (ent.relentless || ent.kind === 'human') ? 150 : MAX_DIST);
+const nodesOf = (world, ent, n) => (world.sim && ent.relentless ? n * 2.5 : world.sim && ent.kind === 'human' ? n * 1.5 : n);
 const REPATH_AGE = 2.5; // s before an en-route path refresh is requested
 const RETARGET_DIST2 = 9; // refresh when the target moved > 3 m from the path goal
 const QUEUE2 = 5 * 5; // m²: this close to its ladder a zombie that cannot move is in the queue
@@ -136,6 +141,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
   // look free one by one, and zombies got stuck on them for whole nights.
   if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
+  if (world.carAt?.(wx, wz, 0.3)) return { cost: Infinity }; // nor cars: round them
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;
@@ -313,14 +319,14 @@ function reconstruct(node) {
 // blind wall-gnawing. Behavior therefore degrades door -> wall -> old blind
 // chew, never to freezing.
 export function findPath(world, ent, tx, tz, ty = undefined) {
-  if (dist2(ent.x, ent.z, tx, tz) > MAX_DIST * MAX_DIST) return null;
+  if (dist2(ent.x, ent.z, tx, tz) > farOf(world, ent) ** 2) return null;
   const structMap = structureCells(world);
   const doorMap = doorCells(world);
   const doorwaySet = doorwayCells(world);
   pathStats.searches++;
   const cell = (gx, gz, y) => cellEval(world, structMap, doorMap, doorwaySet, gx, gz, y);
   const floors = floorPlan(world, ent, tx, tz, ty, true);
-  const primary = searchPath(world, cell, ent, tx, tz, 1, MAX_NODES, floors);
+  const primary = searchPath(world, cell, ent, tx, tz, 1, nodesOf(world, ent, MAX_NODES), floors);
   // exhausted only ever means the budget tripped — an emptied open set means
   // no route exists at all, and the retry could not do better
   if (primary.done || !primary.exhausted) return primary.path;
@@ -339,7 +345,7 @@ export function findPath(world, ent, tx, tz, ty = undefined) {
 // (humanNav.js). Returns { path, done }: `done` false means the goal cannot be
 // reached and the path only leads as close as possible.
 export function findHumanPath(world, ent, tx, tz, ty = undefined) {
-  if (dist2(ent.x, ent.z, tx, tz) > MAX_DIST * MAX_DIST) return { path: null, done: false };
+  if (dist2(ent.x, ent.z, tx, tz) > farOf(world, { kind: 'human' }) ** 2) return { path: null, done: false };
   const lanes = new Map(); // doorway cell -> door
   for (const d of world.doors?.values() ?? []) {
     const along = d.axis === 'z' ? [DOOR.HALF_ALONG, 0.01] : [0.01, DOOR.HALF_ALONG];
@@ -371,7 +377,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
         && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz, false, y)));
     return fits ? { cost, chew: false, crawl: false, standY: y } : { cost: Infinity };
   };
-  const r = searchPath(world, cell, ent, tx, tz, 1, MAX_NODES, floorPlan(world, ent, tx, tz, ty, false));
+  const r = searchPath(world, cell, ent, tx, tz, 1, nodesOf(world, { kind: 'human' }, MAX_NODES), floorPlan(world, ent, tx, tz, ty, false));
   return { path: r.path, done: r.done };
 }
 

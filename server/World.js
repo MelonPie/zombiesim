@@ -45,6 +45,7 @@ import {
   forEachVoxelInSphere,
 } from '../shared/voxel.js';
 import { generateTrees, TREE } from '../shared/trees.js';
+import { CAR, carHit } from '../shared/cars.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
@@ -154,6 +155,14 @@ export class World {
     this.destroyedTrees = new Set();
     this.treeBuckets = new Map();
     for (const t of this.trees) this._indexTree(t);
+    // cars in the streets (shared/cars.js): solid like the trees, in the same kind of buckets
+    this.cars = Object.values(this.buildings).flatMap((b) => b.containers.filter((c) => c.car).map((c) => c.car));
+    this.carBuckets = new Map();
+    for (const c of this.cars) {
+      const r = CAR.L / 2 + 0.6, seen = new Set();
+      for (let x = Math.floor((c.x - r) / 4); x <= Math.floor((c.x + r) / 4); x++) for (let z = Math.floor((c.z - r) / 4); z <= Math.floor((c.z + r) / 4); z++) seen.add(treeCell(x * 4, z * 4));
+      for (const k of seen) { const l = this.carBuckets.get(k); if (l) l.push(c); else this.carBuckets.set(k, [c]); }
+    }
     this.story = null; // the story played in this world (story/StoryRunner.js), if any
     this.sim = null; // the settlement this world belongs to (longsim/Sim.js), if any
 
@@ -368,7 +377,11 @@ export class World {
     const targets = this.prey();
 
     // zombies (AI moves in 2D, then snap to the surface beneath them)
-    for (const z of this.zombies.values()) { tickZombie(this, z, dt, targets); this.groundEntity(z); }
+    for (const z of this.zombies.values()) {
+      // the town of /longsim is full of the dead in their houses: nobody near, nothing to do
+      if (this.sim && !z.relentless && !z.order && !z.climb && z.hp > 0 && (z.state === 'idle' || !z.state) && !targets.some((h) => (h.x - z.x) ** 2 + (h.z - z.z) ** 2 < 1600)) continue;
+      tickZombie(this, z, dt, targets); this.groundEntity(z);
+    }
 
     this._tickRisers();
 
@@ -717,6 +730,13 @@ export class World {
     return null;
   }
 
+  // The car whose body covers (x, z), with `pad` around it, or null.
+  carAt(x, z, pad = 0) {
+    const near = this.carBuckets.get(treeCell(x, z));
+    if (near) for (const c of near) if (carHit(c, x, z, pad)) return c;
+    return null;
+  }
+
   // ---- doors ----
   // One door entity per doorway gap: building doors from the voxel descriptor
   // (b.vox.doors carries the wall + cell span), standalone doors from a
@@ -785,7 +805,18 @@ export class World {
   // (a handful per map) so a linear scan matches the structure loops.
   // `y`: the feet of whoever wants through; doors on other floors are none of its business.
   doorBlockingAt(x, z, y = undefined) {
-    for (const d of this.doors.values()) {
+    // doors never move: a bucket of 4 m cells each, rebuilt if their number changes
+    if (this._doorCellsOf !== this.doors.size) {
+      this._doorCellsOf = this.doors.size; this._doorCells = new Map();
+      for (const d of this.doors.values()) {
+        const { hx, hz } = this.doorAABB(d);
+        for (let cx = Math.floor((d.x - hx) / 4); cx <= Math.floor((d.x + hx) / 4); cx++) for (let cz = Math.floor((d.z - hz) / 4); cz <= Math.floor((d.z + hz) / 4); cz++) {
+          const k = cx * 100003 + cz, l = this._doorCells.get(k);
+          if (l) l.push(d); else this._doorCells.set(k, [d]);
+        }
+      }
+    }
+    for (const d of this._doorCells.get(Math.floor(x / 4) * 100003 + Math.floor(z / 4)) || []) {
       if (d.open || d.broken) continue;
       if (y !== undefined && (y > d.y + DOOR.HEIGHT - 0.1 || y + PLAYER.HEIGHT + 1 < d.y)) continue;
       const { hx, hz } = this.doorAABB(d);
@@ -877,6 +908,8 @@ export class World {
     if (!ignoreDoors && this.doorBlockingAt(x, z, y)) return true;
     if (buildingBlockedAt(this.vctx, x, z, crawl ? CRAWL_BODY_K : BODY_K, y)) return true;
     if (this.treeAt(x, z) && !this.underground(x, z, y)) return true;
+    const car = this.carAt(x, z);
+    if (car && (y === undefined || Math.abs(y - car.y) < 2)) return true;
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s) || (ignoreDoors && s.type === 'gate')) continue; // walkable
       const half = structHalf(s.type);
@@ -913,6 +946,8 @@ export class World {
       const base = surfaceY(this.vctx, t.x, t.z);
       if (y >= base && y <= base + TREE.HEIGHT * t.scale) return true;
     }
+    const car = this.carAt(x, z);
+    if (car && y >= car.y && y <= car.y + CAR.H) return true; // cover, below the roof
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s)) continue;
       const half = structHalf(s.type);
@@ -1004,9 +1039,11 @@ export class World {
     for (const h of this.humans.values()) if (!h.dead && !h.climb) ents.push(h);
     const minDist = PLAYER.RADIUS * 2; // ~0.8 m
     const min2 = minDist * minDist;
+    ents.sort((p, q) => p.x - q.x); // then only neighbours along x can touch
     for (let i = 0; i < ents.length; i++) {
       for (let j = i + 1; j < ents.length; j++) {
         const a = ents[i], b = ents[j];
+        if (b.x - a.x >= minDist) break;
         let dx = b.x - a.x, dz = b.z - a.z;
         let d2 = dx * dx + dz * dz;
         if (d2 >= min2) continue;
@@ -1923,6 +1960,7 @@ export class World {
 
   // ---- private utils ----
   _containerWorld(b, c) {
+    if (c.wx !== undefined) return { x: c.wx, y: c.wy, z: c.wz }; // the boot of a car
     const cos = Math.cos(b.rot);
     const sin = Math.sin(b.rot);
     return {
@@ -2071,6 +2109,7 @@ export class World {
         ...(s.open ? { open: true } : {}), // gate
         ...(s.water !== undefined ? { fill: Math.floor(s.water / BARREL.CUP) } : {}), // rain barrel: cups in it
         ...(s.post ? { post: true } : {}),
+        ...(s.on ? { on: true } : {}), // a street lamp that still burns
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),
         ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height
@@ -2104,6 +2143,7 @@ export class World {
       terrain: this.layout.terrain,
       trees: this.layout.trees,
       mode: this.layout.mode,
+      ...(this.layout.paint ? { paint: this.layout.paint } : {}), // roads and paving (the town of /longsim)
     };
   }
 

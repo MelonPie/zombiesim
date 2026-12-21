@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { makeContainer, makeStructure, makeDoor } from './assets.js';
+import { makeCar } from './car.js';
+import { initContainer } from './container.js';
+import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
 import { TreeView } from './trees.js';
 import {
@@ -93,6 +96,7 @@ export class WorldView {
 
   buildLayout(layout) {
     this.seed = layout.seed;
+    this._cars = [];
     for (const city of layout.cities) {
       for (const b of city.buildings) {
         this.buildingList.push(b);
@@ -106,11 +110,17 @@ export class WorldView {
 
         const containers = {};
         for (const c of b.containers) {
-          const cm = makeContainer(c.type);
-          const wp = localToWorld(b, c.lx, c.lz);
+          const cm = c.car ? initContainer(makeCar(c.car.look)) : makeContainer(c.type);
+          const wp = c.wx !== undefined ? { x: c.wx, z: c.wz } : localToWorld(b, c.lx, c.lz);
           const cy = containerY(b, c); // the top of the floor it stands on
-          cm.position.set(wp.x, cy, wp.z);
-          cm.rotation.y = containerYaw(b, c);
+          if (c.car) { // the body stands in the street, the boot is where it is searched
+            cm.position.set(c.car.x, c.car.y, c.car.z);
+            cm.rotation.y = c.car.rot;
+            this._cars.push(cm);
+          } else {
+            cm.position.set(wp.x, cy, wp.z);
+            cm.rotation.y = c.rot ?? containerYaw(b, c);
+          }
           Object.assign(cm.userData, { containerId: c.id, buildingId: b.id, type: c.type });
           this.scene.add(cm);
           containers[c.id] = cm;
@@ -122,8 +132,18 @@ export class WorldView {
     }
     // one global voxel context shared with all collision/raycast helpers
     // (layout.terrain = optional per-map terrain modifier, e.g. the horde hill)
-    this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain });
+    this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint });
     this.voxelWorld = new ChunkedVoxelWorld(this.scene, this.vctx, this.water);
+    // a car on a slope leans with it
+    for (const cm of this._cars) {
+      const { x, z } = cm.position, s = Math.sin(cm.rotation.y), c = Math.cos(cm.rotation.y);
+      const h = (a, b) => this.groundY(x + s * a + c * b, z + c * a - s * b);
+      const front = h(CAR.L * 0.35, 0), back = h(-CAR.L * 0.35, 0), left = h(0, CAR.W * 0.4), right = h(0, -CAR.W * 0.4);
+      cm.position.y = (front + back + left + right) / 4;
+      cm.rotation.order = 'YXZ';
+      cm.rotation.x = -Math.atan2(front - back, CAR.L * 0.7);
+      cm.rotation.z = Math.atan2(left - right, CAR.W * 0.8);
+    }
     if (this._roofless) this.voxelWorld.setRoofless(true);
     // solid, destructible trees (deterministic, shared with the server);
     // treeless maps (horde arena) skip the whole view
@@ -286,6 +306,11 @@ export class WorldView {
           points.push({ mesh, torch: true, d: dx * dx + dz * dz });
           continue;
         }
+        if (mesh.userData.streetlight) { // a street lamp of the town of /longsim that still burns
+          const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
+          points.push({ mesh, street: mesh.userData.streetlight, d: dx * dx + dz * dz });
+          continue;
+        }
         if (t !== 'torch' && t !== 'lamp' && t !== 'floodlight') continue;
         // powered fixtures go dark the moment their generator does
         const lit = t === 'torch' || isPowered(records, mesh.position.x, mesh.position.z);
@@ -313,7 +338,13 @@ export class WorldView {
       const e = this._nearPoints[i];
       if (e) {
         const p = e.mesh.position;
-        if (e.torch) {
+        if (e.street) { // the lamp hangs at the end of its arm, over the street
+          const r = e.mesh.rotation.y;
+          light.position.set(p.x + Math.sin(r) * e.street.out, p.y + e.street.y, p.z + Math.cos(r) * e.street.out);
+          light.color.setHex(0xffdca0);
+          light.distance = 17;
+          light.intensity = 26;
+        } else if (e.torch) {
           const f = e.mesh.userData.flameAt; // on a wall: out in front of it
           if (f) light.position.copy(f).applyQuaternion(e.mesh.quaternion).add(p);
           else light.position.set(p.x, p.y + 1.25, p.z); // flame height

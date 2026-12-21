@@ -102,9 +102,40 @@ export const LOOT_TABLES = {
     ['electronics', 1, 2, 2],
     ['bullet', 2, 6, 1],
   ],
+  // the boot of a car left in the street (shared/cars.js)
+  car: [
+    ['cloth', 1, 3, 3],
+    ['plastic', 1, 2, 2],
+    ['metal', 1, 3, 3],
+    ['food', 1, 2, 2],
+    ['electronics', 1, 1, 1.2],
+    ['medkit', 1, 1, 0.8],
+    ['bullet', 2, 6, 0.8],
+    ['flashlight', 1, 1, 0.3],
+  ],
+  // the big buildings of the town of /longsim: a supermarket and a school
+  shelf: [
+    ['food', 2, 5, 6],
+    ['plastic', 1, 2, 2],
+    ['cloth', 1, 2, 1.5],
+    ['medkit', 1, 1, 0.5],
+  ],
+  cooler: [
+    ['food', 3, 6, 6],
+    ['plastic', 1, 1, 1],
+  ],
+  desk: [
+    ['cloth', 1, 2, 3],
+    ['plastic', 1, 2, 3],
+    ['electronics', 1, 1, 1.5],
+    ['nails', 1, 4, 2],
+    ['medkit', 1, 1, 0.4],
+  ],
 };
 
-export const CONTAINER_TYPES = Object.keys(LOOT_TABLES);
+// What may stand in an ordinary building. The rest of LOOT_TABLES only exists where it is
+// put on purpose (cars in the street, the shelves of a supermarket).
+export const CONTAINER_TYPES = ['cupboard', 'fridge', 'drawer', 'locker', 'crate', 'toolbox'];
 
 // What a dying zombie may drop (same [id, min, max, weight] format as the
 // container tables — deliberately NOT inside LOOT_TABLES, whose keys define

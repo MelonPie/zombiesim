@@ -73,8 +73,49 @@ export function makeBuilding(b) {
 
 // Searchable container inside a building; container.js swings it open.
 export function makeContainer(type) {
+  if (BUILT[type]) { const g = new THREE.Group(); g.add(BUILT[type]()); return initContainer(g); }
   return initContainer(modelGroup(modelFor(type) || type, containerFallback(type)));
 }
+
+// Containers of the big buildings of /longsim that have no model: built from boxes. Doors
+// carry `open` like the ones of the models (container.js).
+const BUILT = {
+  // a shop shelf, three boards, goods on them
+  shelf: () => {
+    const g = new THREE.Group(), m = mat(0x8f9aa0, { metalness: 0.4, roughness: 0.5 });
+    const part = (w, h, d, x, y, z, mm = m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mm); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    part(1.4, 1.7, 0.04, 0, 0.85, -0.22);
+    for (const x of [-0.69, 0.69]) part(0.03, 1.7, 0.48, x, 0.85, 0);
+    for (const y of [0.12, 0.6, 1.08, 1.56]) part(1.38, 0.03, 0.46, 0, y, 0);
+    const goods = [0xc0392b, 0xe6b422, 0x2e86c1, 0x27ae60, 0xd35400, 0xecf0f1];
+    for (const [i, y] of [0.14, 0.62, 1.1].entries()) for (let k = 0; k < 5; k++) part(0.18, 0.22 + ((i + k) % 3) * 0.06, 0.2, -0.52 + k * 0.26, y + 0.14, 0.02, mat(goods[(i * 2 + k) % goods.length]));
+    return g;
+  },
+  // a glass door fridge of a supermarket
+  cooler: () => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.9, 0.7), mat(0xe8ecee, { roughness: 0.4 }));
+    body.position.y = 0.95; body.castShadow = true; g.add(body);
+    const door = new THREE.Group();
+    door.position.set(-0.58, 0, 0.36);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(1.14, 1.75, 0.03), mat(0x9fc3d1, { transparent: true, opacity: 0.45, roughness: 0.1 }));
+    pane.position.set(0.57, 0.97, 0); door.add(pane);
+    door.userData.open = { kind: 'rotate', axis: 'y', amount: -1.6 };
+    g.add(door);
+    return g;
+  },
+  // a teacher's desk with a drawer
+  desk: () => {
+    const g = new THREE.Group(), wood = mat(0x9c7a52), steel = mat(0x5b6266, { metalness: 0.4 });
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.65), wood); top.position.y = 0.75; top.castShadow = true; g.add(top);
+    for (const [x, z] of [[-0.6, -0.28], [0.6, -0.28], [-0.6, 0.28], [0.6, 0.28]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.73, 0.05), steel); l.position.set(x, 0.37, z); g.add(l); }
+    const drawer = new THREE.Group(); drawer.position.set(0.3, 0.62, 0.02);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.6), wood); drawer.add(d);
+    drawer.userData.open = { kind: 'slide', axis: 'z', amount: 0.4 };
+    g.add(drawer);
+    return g;
+  },
+};
 
 // Stand-in while the GLB loads.
 function containerFallback(type) {

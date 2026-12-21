@@ -5,6 +5,8 @@ import { WORLD, VOXEL, STRUCTURES, LADDER } from './constants.js';
 import { CONTAINER_TYPES } from './items.js';
 import { HOME } from './homeplan.js';
 import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.js';
+import { parkCars, carContainer, carFits, CAR } from './cars.js';
+import { generateTown } from './town.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
@@ -125,6 +127,7 @@ export function generateWorld(seed = WORLD.SEED_DEFAULT) {
   for (const city of cities) {
     for (const b of city.buildings) buildings[b.id] = b;
   }
+  parkCars(makeRng((seed ^ 0xca75) >>> 0), buildings, seed, undefined);
 
   return { seed, cities, buildings };
 }
@@ -226,6 +229,15 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
   // slope (16..34 m, 6 m drop) stays well under the auto-step height per cell
   const terrain = { hill: { x: 0, z: 0, r: 34, h: 6, flat: 16 }, sea: false };
   const fortress = genFortress(rng, seed, terrain);
+  // wrecks on the slope, across it, between the doors: cover for whoever comes up the hill
+  const crng = makeRng((seed ^ 0xca75) >>> 0);
+  for (let i = 0; i < 8; i++) {
+    if (crng() < 0.3) continue; // never in front of a door: they stand on the diagonals
+    const a = Math.PI / 4 + Math.floor(i / 2) * (Math.PI / 2) + (i % 2 ? 0.33 : -0.33) + (crng() - 0.5) * 0.12, r = 21 + crng() * 7;
+    const x = Math.sin(a) * r, z = Math.cos(a) * r, rot = a + Math.PI / 2 + (crng() - 0.5) * 0.5;
+    if (!carFits(x, z, rot, { buildings: [fortress], cars: fortress.containers.filter((c) => c.car).map((c) => c.car) })) continue;
+    fortress.containers.push(carContainer(fortress, i, x, z, rot, Math.floor(crng() * CAR.LOOKS), seed, terrain));
+  }
   const cities = [
     { id: 'arena', name: 'Die Festung', center: { x: 0, z: 0 }, buildings: [fortress] },
   ];
@@ -641,59 +653,25 @@ export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
   };
 }
 
-// ---- The village of the long time simulation (/longsim) ----
-// A furnished home in the middle, six houses in a circle around it, pines in between. Flat
-// like the battle test, so that walls, sight lines and orders behave the same everywhere.
-export const VILLAGE = { HOUSES: 6, R: 38, YARD: 21, TREES: 95, TREE_R: 58 };
-
+// ---- The town of the long time simulation (/longsim) ----
+// The furnished home in the middle, the town round it (shared/town.js): streets, houses with
+// rooms, a supermarket, a school, a park, cars, lamps, pines. Flat like the battle test, so
+// that walls, sight lines and orders behave the same everywhere.
 export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   const rng = makeRng(seed ^ 0x7c15);
   const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
-  const shell = (b) => {
-    b.vox = computeBuildingVox(b, seed, terrain);
-    b.baseY = b.vox.baseVy * VOXEL;
-    return b;
-  };
-  const home = shell({
-    id: 'ls-home', cityId: 'ls', name: 'Home', street: 'Dorfplatz', number: 0,
+  const home = {
+    id: 'ls-home', cityId: 'ls', name: 'Home', kind: 'home', street: 'Dorfplatz', number: 0,
     pos: { x: 0, z: 0 }, size: { w: HOME.w, d: HOME.d }, floors: 1, height: snap(3.5), rot: 0,
     doors: [{ axis: 'z', side: 1 }, { axis: 'z', side: -1 }], door: { lx: 0, lz: HOME.d / 2 }, windows: true, safety: 'safe',
     containers: HOME.containers
       .map(([type, lx, lz], i) => ({ id: `ls-home:c${i}`, type, lx, lz, searched: false })),
-  });
-  const houses = Array.from({ length: VILLAGE.HOUSES }, (_, i) => {
-    const a = ((i + 0.5) / VILLAGE.HOUSES) * Math.PI * 2 + range(rng, -0.12, 0.12), r = VILLAGE.R + range(rng, -2, 4);
-    const x = snap(Math.sin(a) * r), z = snap(-Math.cos(a) * r);
-    const w = snap(range(rng, 9, 13)), d = snap(range(rng, 8, 11));
-    // the door looks at the home, so an expedition does not have to walk round the back
-    const side = Math.abs(z) >= Math.abs(x) ? { axis: 'z', side: z < 0 ? 1 : -1 } : { axis: 'x', side: x < 0 ? 1 : -1 };
-    const b = {
-      id: `ls-h${i + 1}`, cityId: 'ls', name: BUILDING_NAMES[(i * 5 + (seed % 12)) % BUILDING_NAMES.length], street: 'Dorfplatz', number: i + 1,
-      pos: { x, z }, size: { w, d }, floors: 1, height: snap(3.5), rot: 0, doors: [side], door: { lx: 0, lz: d / 2 }, safety: 'safe', containers: [],
-    };
-    // along the walls, where furniture stands, clear of the doorway
-    const n = rangeInt(rng, 4, 6);
-    for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
-      const along = rng() < 0.5, s = rng() < 0.5 ? -1 : 1;
-      const lx = along ? range(rng, -w / 2 + 1.2, w / 2 - 1.2) : s * (w / 2 - 1), lz = along ? s * (d / 2 - 1) : range(rng, -d / 2 + 1.2, d / 2 - 1.2);
-      const dx = side.axis === 'x' ? (side.side * w) / 2 : 0, dz = side.axis === 'z' ? (side.side * d) / 2 : 0;
-      if (Math.hypot(lx - dx, lz - dz) < 2 || b.containers.some((c) => Math.hypot(c.lx - lx, c.lz - lz) < 1.5)) continue;
-      b.containers.push({ id: `${b.id}:c${k}`, type: pick(rng, CONTAINER_TYPES), lx, lz, searched: false });
-      k++;
-    }
-    return shell(b);
-  });
-  const buildings = [home, ...houses], trees = [];
-  for (let tries = 0; trees.length < VILLAGE.TREES && tries < 4000; tries++) {
-    const a = rng() * Math.PI * 2, r = VILLAGE.YARD + 1 + Math.sqrt(rng()) * (VILLAGE.TREE_R - VILLAGE.YARD);
-    const x = Math.sin(a) * r, z = Math.cos(a) * r;
-    if (Math.max(Math.abs(x), Math.abs(z)) < VILLAGE.YARD) continue; // the yard and the strip before its wall
-    if (buildings.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 2.5 && Math.abs(z - b.pos.z) < b.size.d / 2 + 2.5)) continue;
-    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 2.6)) continue;
-    trees.push({ id: `t${trees.length}`, x: +x.toFixed(2), z: +z.toFixed(2), scale: +range(rng, 0.65, 1.15).toFixed(2) });
-  }
+  };
+  home.vox = computeBuildingVox(home, seed, terrain);
+  home.baseY = home.vox.baseVy * VOXEL;
+  const town = generateTown(rng, seed, terrain), buildings = [home, ...town.buildings];
   return {
-    seed, mode: 'longsim', terrain, trees,
+    seed, mode: 'longsim', terrain, trees: town.trees, paint: town.paint, lamps: town.lamps, props: town.props,
     cities: [{ id: 'ls', name: 'Dorf', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
   };
@@ -724,7 +702,7 @@ export function localToWorld(b, lx, lz) {
 
 // Helper: is a world point inside a building footprint (axis-aligned in local space)?
 // Height of the floor a container stands on; `level` counts from the building's own floor.
-export const containerY = (b, c) => (b.vox.baseVy + floorRows(b)[c.level || 0] + 1) * VOXEL;
+export const containerY = (b, c) => c.wy ?? (b.vox.baseVy + floorRows(b)[c.level || 0] + 1) * VOXEL;
 
 export function pointInBuilding(b, x, z) {
   const cos = Math.cos(-b.rot);
@@ -823,9 +801,12 @@ export function generateStoryWorld(seed = 4107) {
     const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
     return Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t);
   }));
+  // cars beside the houses of the village, off the ways that the story walks
+  const cars = parkCars(makeRng((seed ^ 0xca75) >>> 0), buildings.filter((b) => b !== silo), seed, terrain, { share: 1, trees: false, blocked: (x, z) => toWay(x, z) < 4.5 }).map((c) => c.car);
   for (let tries = 0; trees.length < 110 && tries < 5000; tries++) {
     const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 48, x = Math.sin(a) * r, z = Math.cos(a) * r;
     if (toWay(x, z) < 5 || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 2.8)) continue;
+    if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 3.6)) continue;
     if (buildings.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 3 && Math.abs(z - b.pos.z) < b.size.d / 2 + 3)) continue;
     trees.push({ id: `t${trees.length}`, x: +x.toFixed(2), z: +z.toFixed(2), scale: +range(rng, 0.7, 1.2).toFixed(2) });
   }

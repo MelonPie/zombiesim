@@ -184,7 +184,7 @@ const MAKE = {
   },
 
   chop(sim, h, { count = 3 }) {
-    const trees = sim.world.trees.filter((t) => !sim.world.destroyedTrees.has(t.id) && !claimedBy(sim, h, t.id) && Math.hypot(t.x, t.z) < 60)
+    const trees = sim.world.trees.filter((t) => !sim.world.destroyedTrees.has(t.id) && !claimedBy(sim, h, t.id) && Math.hypot(t.x, t.z) < 95)
       .sort((a, b) => Math.hypot(a.x, a.z) + dist(h.x, h.z, a.x, a.z) * 0.4 - Math.hypot(b.x, b.z) - dist(h.x, h.z, b.x, b.z) * 0.4);
     if (!trees.length) return no('there are no trees left');
     const mine = [trees[0], ...trees.slice(1).filter((t) => dist(t.x, t.z, trees[0].x, trees[0].z) < 12)].slice(0, Math.max(1, Math.min(4, count || 3)));
@@ -231,9 +231,11 @@ const MAKE = {
     // for a while (people pass through at night and leave things behind)
     const worth = (x) => { const k = sim.map.houses[x.number]; return !x.number ? left(x).length > 0 : !k || k.left > 0 || sim.t - k.at > SIM.DAY * 1.2; };
     if (b && !worth(b)) return no(`${b.number ? `house ${b.number}` : 'our own house'} was empty`);
-    b ||= houses.filter(worth).sort((p, q) => Math.hypot(p.pos.x - h.x, p.pos.z - h.z) - Math.hypot(q.pos.x - h.x, q.pos.z - h.z) - left(p).length * 4 + left(q).length * 4)[0];
+    // near, much in it, and none of the dead seen there; the big buildings only with company
+    const few = sim.crew().length < 4, cost = (x) => Math.hypot(x.pos.x - h.x, x.pos.z - h.z) - Math.min(left(x).length, 8) * 4 + (sim.map.houses[x.number]?.dead || 0) * 9 + (few && (x.kind === 'supermarket' || x.kind === 'school') ? 45 : 0);
+    b ||= houses.filter(worth).sort((p, q) => cost(p) - cost(q))[0];
     if (!b) return no('every house was empty when they last looked');
-    if (!left(b).length) return { out: true, house: b.number, label: `having a look into house ${b.number}`, steps: [...doorOf(sim, b), { work: 3 }, { do: 'looted', n: b.number }] };
+    if (!left(b).length) return { out: true, house: b.number, label: `having a look into ${sim.houseName(b)}`, steps: [...doorOf(sim, b), { work: 3 }, { do: 'looted', n: b.number }] };
     let x = h.x, z = h.z;
     const mine = [], rest = left(b).map((c) => ({ c, p: sim.world._containerWorld(b, c) }));
     const share = sim.crew().some((o) => o !== h && o.job?.house === b.number) ? Math.ceil(rest.length / 2) : rest.length;
@@ -241,12 +243,14 @@ const MAKE = {
       rest.sort((p, q) => dist(x, z, p.p.x, p.p.z) - dist(x, z, q.p.x, q.p.z));
       const n = rest.shift(); mine.push(n); x = n.p.x; z = n.p.z;
     }
-    return { out: b.number > 0, house: b.number, claims: mine.map((m) => m.c.id), label: b.number ? `searching house ${b.number}` : 'searching our own house',
-      steps: [...doorOf(sim, b), ...mine.flatMap((m) => [{ go: [m.p.x, m.p.z], stop: 1.2 }, { search: [b.id, m.c.id] }]), { do: 'looted', n: b.number }, ...doorOf(sim, b).reverse(), { store: 1 }] };
+    // the cars in front of it first, then in through the door
+    const visit = (l) => l.flatMap((m) => [{ go: [m.p.x, m.p.z], stop: 1.2 }, { search: [b.id, m.c.id] }]), cars = mine.filter((m) => m.c.car), rooms = mine.filter((m) => !m.c.car);
+    return { out: b.number > 0, house: b.number, claims: mine.map((m) => m.c.id), label: b.number ? `searching ${sim.houseName(b)}` : 'searching our own house',
+      steps: [...visit(cars), ...(rooms.length ? [...doorOf(sim, b), ...visit(rooms), ...doorOf(sim, b).reverse()] : []), { do: 'looted', n: b.number }, { store: 1 }] };
   },
 
   collect(sim, h) {
-    const items = [...sim.world.droppedItems.values()].filter((i) => sim.map.drops.has(i.id) && !claimedBy(sim, h, i.id) && !(sim.avoid.get(i.id) > sim.t) && Math.hypot(i.x, i.z) < 70);
+    const items = [...sim.world.droppedItems.values()].filter((i) => sim.map.drops.has(i.id) && !claimedBy(sim, h, i.id) && !(sim.avoid.get(i.id) > sim.t) && Math.hypot(i.x, i.z) < 110);
     if (!items.length) return no('nobody saw anything lying around');
     let x = h.x, z = h.z, room = roomLeft(sim, h);
     const mine = [];
@@ -302,9 +306,9 @@ const MAKE = {
   // Tear something down: half the material comes back, what was in it goes into the stores.
   // `what`: an id, or a name/kind, the nearest one of it.
   demolish(sim, h, { what, why = '' }) {
-    const w = sim.world, all = [...w.structures.values()].filter((s) => !s.id.startsWith('prop:') || /prop|sink|sofa|counter|table/.test(String(what)));
+    const w = sim.world, all = [...w.structures.values()].filter((s) => !s.town && (!s.id.startsWith('prop:') || /prop|sink|sofa|counter|table/.test(String(what)))); // not the town's
     const k = String(what || '').toLowerCase();
-    const s = w.structures.get(what) || all.filter((x) => x.type === k || x.look === k || sim.labelOf(x) === k || sameName(sim.labelOf(x), k)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+    const s = (w.structures.get(what)?.town ? null : w.structures.get(what)) || all.filter((x) => x.type === k || x.look === k || sim.labelOf(x) === k || sameName(sim.labelOf(x), k)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
     if (!s) return no(`there is no ${what} to tear down`);
     if (claimedBy(sim, h, s.id)) return no('somebody is at it already');
     if (s.type === 'garden' && s.sown && (s.crop || 0) > 0) return no('there are strawberries growing in it');
@@ -469,7 +473,7 @@ const DO = {
   drill(sim, h) { h.drill = (h.drill || 0) + 1; return true; },
   looted(sim, h, { n }) {
     const b = houseNo(sim, n);
-    if (b && n) sim.map.houses[n] = { at: sim.t, left: b.containers.filter((c) => !c.searched || sim.world.containerItems.get(c.id)?.length).length };
+    if (b && n) sim.map.houses[n] = { ...sim.map.houses[n], at: sim.t, left: b.containers.filter((c) => !c.searched || sim.world.containerItems.get(c.id)?.length).length };
     sim.looted(h, n); return true;
   },
   pick(sim, h, { id }) {

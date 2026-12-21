@@ -80,10 +80,13 @@ export class SimManager {
       else { await this._define(e); e.global = 'noted'; }
       e.changed = Date.now();
     } else if (action === 'revert' && ['built-in', 'approved'].includes(e.status)) {
+      e.banned = true; // remembered for every later run (IdeaBook.banned)
       this.book.set(id, e.verdict === 'fits' ? 'reverted' : 'rejected');
       if (e.def && this.running) this.sim.revoke(e.def.slug);
+      this.sim?.log?.('idea', `"${e.name}" was taken back by the watcher: nothing like it will be made again`);
     } else if (action === 'approve' && ['rejected', 'reverted'].includes(e.status)) {
       await this._define(e);
+      delete e.banned;
       this.book.set(id, 'approved');
       this.sim?.log?.('idea', `"${e.name}" was approved by the watcher and will be in the next run`);
     } else return 'not possible';
@@ -163,7 +166,7 @@ export class SimManager {
       chests: s.stock.chests().map((c) => ({ id: c.id, name: c.name || 'Chest', label: c.label || '', fill: Math.round((100 * sizeOfAll(c.items)) / (c.room || CHEST_ROOM)), items: c.items, x: c.x, z: c.z })),
       sides: SIDES.map((x) => { const d = s.plans.side(x); return { side: x, share: Math.round(d.share * 100), hp: Math.round(d.hp * 100), traps: d.traps, outer: Math.round(d.outer * 100) }; }),
       built: Object.fromEntries([...Object.keys(BUILD), ...s.ideas.keys()].map((k) => [s.ideas.get(k)?.name || BUILD[k].name, s.countOf(k)]).filter((e) => e[1])),
-      houses: Object.values(s.world.buildings).filter((b) => b.number).map((b) => ({ n: b.number, name: b.name, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
+      houses: Object.values(s.world.buildings).filter((b) => b.number).map((b) => ({ n: b.number, name: b.name, kind: b.kind, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
     };
   }
   rows(after = 0) { return this.sim ? this.sim.rows.filter((r) => r.i > after) : []; }

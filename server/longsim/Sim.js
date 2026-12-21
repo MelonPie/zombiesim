@@ -24,11 +24,13 @@ import { makeJob, runJob, cellFor } from './jobs.js';
 import { pickJob, choices, propose, URGENT } from './autopilot.js';
 import { enlist, sameIdea, FX } from './ideas.js';
 import { recordOf } from '../../shared/inventions.js';
+import { Streets } from './streets.js';
+import { TOWN } from '../../shared/town.js';
 
 const LOG_KEEP = 500;
 const GUNS = ['pistol', 'rifle', 'crossbow'];
 const KIT = [{ pistol: 1, bullet: 48, bat: 1 }, { bat: 1 }, { pistol: 1, bullet: 36 }, { bat: 1 }];
-const START = { wood: 24, nails: 14, cloth: 8, metal: 8, food: 12, seed: 3, bandage: 2, bullet: 30, sapling: 1 };
+const START = { wood: 24, nails: 14, cloth: 8, metal: 8, food: 12, seed: 3, bandage: 4, bullet: 30, sapling: 1 };
 const alive = (e) => e && !e.dead && e.hp > 0;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -43,6 +45,7 @@ export class LongSim {
     this.world.sim = this;
     this.stock = new Stock(this.world);
     this.plans = new Plans(this.world);
+    this.streets = new Streets();
     this.book = book;
     this.minds = null;
     this.onLog = onLog;
@@ -83,7 +86,11 @@ export class LongSim {
       this.newPerson({ name, role, trait, x: i % 2 ? 0.6 : -0.6, z: -2 + i, kit: KIT[i] });
     }
     this.crew()[0].boss = true;
-    for (let i = 1; i <= 6; i++) for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) this._lurker(i); // one to three in every house
+    // the town as it was left: street lamps (some still burn), benches, the furniture of the houses
+    const L = w.layout;
+    (L.lamps || []).forEach((l, i) => this._fixture('streetlamp', l.x, l.z, { id: `town:lamp:${i}`, rot: l.rot, on: l.on }));
+    (L.props || []).forEach((q, i) => this._fixture('prop', q.x, q.z, { id: `town:prop:${i}`, look: q.look, rot: q.rot }));
+    for (const b of Object.values(w.buildings)) if (b.number) for (let k = SIM.LURK[b.kind]?.[0] ?? 2, n = k + Math.floor(Math.random() * ((SIM.LURK[b.kind]?.[1] ?? 4) - k + 1)); n > 0; n--) this._lurker(b.number);
     this._schedule();
     this._snapStanding();
     this.log('life', `${this.crew().map((h) => h.name).join(', ')} settled in an abandoned house. ${this.crew()[0].name} leads them.`);
@@ -245,6 +252,18 @@ export class LongSim {
       this.map.unseen.delete(id); this.lost.add(id);
       if (this.state === 'calm') this.log('damage', `${who.name} saw that the ${s.name} on the ${id.split(':')[1]} side is gone`, who);
     }
+    // the dead in the houses: how many somebody saw in there, for the next who goes
+    const out = eyes.filter((h) => Math.max(Math.abs(h.x), Math.abs(h.z)) > SIM.OUTER);
+    if (out.length) {
+      const seen = new Map();
+      for (const z of w.zombies.values()) {
+        if (z.relentless || !alive(z) || !z.buildingId || !out.some((h) => dist(h.x, h.z, z.x, z.z) < SIM.SIGHT && sees(w, h, z))) continue;
+        const n = w.buildings[z.buildingId]?.number;
+        if (n) seen.set(n, (seen.get(n) || 0) + 1);
+      }
+      for (const [n, k] of seen) this.map.houses[n] = { ...this.map.houses[n], dead: Math.max(k, this.map.houses[n]?.deadAt > this.t - 60 ? this.map.houses[n].dead : 0), deadAt: this.t };
+      for (const k of Object.values(this.map.houses)) if (k.dead && this.t - k.deadAt > SIM.DAY) k.dead = 0; // old news
+    }
     const f = this.fight;
     if (f && this.state === 'calm') {
       const mine = [...w.zombies.values()].filter((z) => z.relentless && alive(z));
@@ -252,13 +271,13 @@ export class LongSim {
         const z = mine.find((m) => sees(w, h, m)), heard = !z && mine.find((m) => dist(m.x, m.z, h.x, h.z) < SIM.HEAR_HORDE + this.best('alarm'));
         if (z || heard) { this._alarm(h, z ? 'saw' : 'heard', z || heard); return; }
       }
-      if (this.t - f.t0 > 90) this._alarm(null, 'heard'); // at the latest when they scratch at the walls
+      if (this.t - f.t0 > 130) this._alarm(null, 'heard'); // at the latest when they scratch at the walls
     }
   }
   lights() {
     if (!this._lights || this._lightsAt !== this.world.structures.size) {
       this._lightsAt = this.world.structures.size;
-      this._lights = [...this.world.structures.values()].filter((s) => s.type === 'torch' || s.effect === 'light').map((s) => ({ x: s.x, z: s.z, r: s.type === 'torch' ? 9 : s.num }));
+      this._lights = [...this.world.structures.values()].filter((s) => s.type === 'torch' || s.effect === 'light' || (s.type === 'streetlamp' && s.on)).map((s) => ({ x: s.x, z: s.z, r: s.type === 'torch' ? 9 : s.type === 'streetlamp' ? 11 : s.num }));
     }
     return this._lights;
   }
@@ -414,7 +433,7 @@ export class LongSim {
       const a = WEAPONS[gun].ammo, gunners = this.crew().filter((o) => WEAPONS[this.gunOf(o)]?.ammo === a).length || 1, fair = Math.min(60, Math.floor(st.count(a) / gunners) + has(a));
       if (has(a) < Math.min(26, fair)) { const n = Math.min(st.count(a), fair - has(a)); if (n >= 4) want.push([a, n]); }
     }
-    if (has('bandage') < 1 && st.count('bandage') > 1) want.push(['bandage', 1]);
+    if (has('bandage') < 1 && st.count('bandage') > 0) want.push(['bandage', 1]); // the houses are far and full of the dead: one each
     for (const d of this.ideas.values()) if (FX[d.effect].wear && !h.worn[d.id] && st.count(d.id) > 0) want.push([d.id, 1]);
     return want;
   }
@@ -549,7 +568,7 @@ export class LongSim {
   _spawn() {
     const f = this.fight, side = f.sides[(f.n - f.left) % f.sides.length], v = sideVec(side), w = this.world;
     for (let i = 0; i < 12; i++) {
-      const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = SIM.SPAWN_R + Math.random() * 5, x = Math.sin(a) * r, z = Math.cos(a) * r;
+      const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = TOWN.SPAWN + Math.random() * 6, x = Math.sin(a) * r, z = Math.cos(a) * r;
       if (!bodyOpenAt(w, x, z) || w.treeAt(x, z, 0.5)) continue;
       const m = spawnZombie(w, null, x, z);
       const kind = this._kind(this.wave);
@@ -580,7 +599,7 @@ export class LongSim {
       z.order = { x: s.x + s.v.x * 1.25, z: s.z + s.v.z * 1.25, chew: { x: s.x, z: s.z }, through: { x: s.x - s.v.x * 1.6, z: s.z - s.v.z * 1.6 } };
     }
     z.orderDone = false; z.orderBest = Infinity; z.orderSince = undefined;
-    z.orderUntil = w.time + 60;
+    z.orderUntil = w.time + 150; // the town is wide: a hundred metres to walk first
     z.obey = 0.8 + Math.random() * 0.2;
   }
 
@@ -588,7 +607,7 @@ export class LongSim {
     const f = this.fight, w = this.world;
     const mine = [...w.zombies.values()].filter((z) => z.relentless && alive(z));
     for (const z of mine) if (z.order?.chew && bodyOpenAt(w, z.order.chew.x, z.order.chew.z)) z.order.chew = null; // bitten through: now walk
-    if (f.left > 0 && mine.length < Math.min(36, SIM.ALIVE + Math.max(0, this.wave - 20) * 0.2) && (f.spawnT -= dt) <= 0) { f.spawnT = Math.max(0.35, 0.7 - this.wave * 0.006); this._spawn(); }
+    if (f.left > 0 && mine.length < Math.min(55, SIM.ALIVE + Math.max(0, this.wave - 20) * 0.3) && (f.spawnT -= dt) <= 0) { f.spawnT = Math.max(0.35, 0.7 - this.wave * 0.006); this._spawn(); }
     if (f.plan.tactic === 'swarm' && !f.gone) {
       const there = mine.filter((z) => z.order?.hold && dist(z.x, z.z, z.order.x, z.order.z) < 7).length;
       if ((f.left <= 0 && there >= mine.length * 0.7) || this.t - f.t0 > 55) { f.gone = true; for (const z of mine) if (z.order?.hold || !z.order) this._order(z); }
@@ -822,11 +841,24 @@ export class LongSim {
     }
   }
 
+  // One of the dead in house n, standing in one of its rooms.
   _lurker(n) {
-    const b = Object.values(this.world.buildings).find((x) => x.number === n), a = Math.random() * Math.PI * 2, r = Math.random() * 2;
-    const z = spawnZombie(this.world, b.id, b.pos.x + Math.sin(a) * r, b.pos.z + Math.cos(a) * r);
-    this.world.groundEntity(z);
+    const b = Object.values(this.world.buildings).find((x) => x.number === n);
+    if (!b) return;
+    const free = (b.spots || []).filter(([x, z]) => bodyOpenAt(this.world, x, z)), a = Math.random() * Math.PI * 2, r = Math.random() * 2;
+    const [x, z] = free.length ? free[Math.floor(Math.random() * free.length)] : [b.pos.x + Math.sin(a) * r, b.pos.z + Math.cos(a) * r];
+    const m = spawnZombie(this.world, b.id, x, z);
+    this.world.groundEntity(m);
   }
+  // What stands in the town from the start: not theirs, never in the list of what they lost.
+  _fixture(type, x, z, more) {
+    const hp = STRUCTURES[type]?.health || 100;
+    this.world.structures.set(more.id, { type, x, z, rot: 0, hp, maxHp: hp, buildingId: null, town: true, ...more });
+  }
+  // How they call a building: house 4, the supermarket, the school.
+  houseName(b) { return b.kind === 'supermarket' || b.kind === 'school' ? `the ${b.kind} (${b.number})` : `house ${b.number}`; }
+  // Far through the town: the next street corner on the way (streets.js).
+  streetOnTheWay(h, tx, tz) { return this.streets.via(h, tx, tz); }
   _dayTurns() {
     const d = dayOf(this.t), p = phaseOf(this.t);
     if (p > SIM.DAWN && this._morning !== d) {
@@ -838,7 +870,7 @@ export class LongSim {
         const empty = Object.values(this.world.buildings).filter((b) => b.number).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
         const houses = new Set();
         for (let i = 0; i < SIM.REFILL + Math.floor(this.crew().length / 4) && empty.length; i++) { const [b, c] = empty.splice(Math.floor(Math.random() * empty.length), 1)[0]; c.searched = false; this.world.containerItems.delete(c.id); houses.add(b.number); }
-        for (const n of houses) if (Math.random() < 0.6) for (let k = 1 + Math.floor(Math.random() * 2); k > 0; k--) this._lurker(n);
+        for (const n of houses) if (Math.random() < 0.7) for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) this._lurker(n);
         this.world.dirty = true;
         const t = this.stock.total();
         this.log('day', `Day ${d} begins. ${many(this.crew().length, 'survivor')}, ${t.food || 0} food, ${t.strawberry || 0} strawberries, ${this._rounds()} bullets, wall ${Math.round(this.plans.share() * 100)}%.${houses.size ? ` Somebody passed through house ${[...houses].join(' and ')} at night and left things behind.` : ''}`);
@@ -892,7 +924,8 @@ export class LongSim {
   _interrupt() {
     for (const h of this.crew()) {
       if (!h.job || h.asleep || ['bandage', 'eat', 'drink', 'treat'].includes(h.job.do)) continue;
-      if (h.bleeding && h.job.label !== 'making a bandage in a hurry') { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); continue; } }
+      const close = h.bleeding && [...this.world.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 5 && !this.wallBetween(h, z)); // first the one biting
+      if (h.bleeding && !close && h.job.label !== 'making a bandage in a hurry') { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); continue; } }
       if (h.job.out && this.expected() < 25 && !this._foughtTonight()) this.drop(h); // time to go home
     }
   }
