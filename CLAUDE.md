@@ -444,7 +444,9 @@ listed in `vite.config.js` `rollupOptions.input`).
   the bedroom) and the log says why.
 
   `node scripts/longsim.mjs reset-ideas` empties Ideas for the next run (a copy is kept);
-  what is part of the game already stays buildable (`base`), without showing up again.
+  what is part of the game already stays buildable (`base`), without showing up again. Run it
+  with the server stopped (`docker compose stop`, then `docker compose run --rm --no-deps
+  zombiesim node scripts/longsim.mjs reset-ideas`): a running server writes its list back.
 
   Attacks get worse in kind, not only in number (`_kind`: runners, brutes, all of them
   tougher). A run saved before those existed meets them gradually (`grimFrom`). Before
