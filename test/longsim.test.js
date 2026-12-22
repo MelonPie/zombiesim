@@ -11,7 +11,7 @@ import { SIM } from '../shared/longsimDefs.js';
 import { Streets } from '../server/longsim/streets.js';
 import { squarePlan, checkPlan } from '../server/longsim/defence.js';
 import { clearTown, closeRing, square, squareRaw, leaderCamp, stockFood, pageManager } from './longsimHelpers.js';
-import { propose } from '../server/longsim/autopilot.js';
+import { propose, planStep } from '../server/longsim/autopilot.js';
 import { makeJob as makeJobNow } from '../server/longsim/jobs.js';
 const { LongSim } = await import('../server/longsim/Sim.js');
 
@@ -700,4 +700,33 @@ test('the page shows per side what is walled', async () => {
   assert.equal(slow.sides.find((x) => x.side === 'south').walled, false);
   assert.equal(slow.sides.find((x) => x.side === 'north').walled, true);
   assert.ok(slow.defence.edges.some((e) => !e.walled) && slow.defence.edges.some((e) => e.walled));
+});
+
+// ---- final review of walls per side ----
+const posted = (sim) => sim.crew().filter((h) => h.order).map((h) => ({ name: h.name, x: h.order.x, z: h.order.z }));
+test('the house stance with a closed wall sends the gunners to the windows, not the loopholes', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim); stockFood(sim, 6); sim.plans.refresh();
+  sim.stance = 'house'; sim._defence();
+  const l = posted(sim);
+  assert.ok(l.length >= 2);
+  for (const p of l) assert.ok(Math.abs(p.x) < 9 && Math.abs(p.z) < 7, `${p.name} at ${p.x},${p.z}: not in the house`);
+});
+test('half a wall is manned where it stands: the walled side from its loopholes', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); stockFood(sim, 6);
+  sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north'] } }).plan, 'test', 'voted'); closeRing(sim); sim.plans.refresh();
+  for (let i = 0; i < 6; i++) spawnZombie(sim.world, null, i * 2 - 5, -32);
+  sim._defence();
+  assert.ok(posted(sim).some((p) => p.z < -13.5), `nobody at the north wall: ${JSON.stringify(posted(sim))}`);
+});
+test('the standing wall encloses right up to its inner face on every side', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim); sim.plans.refresh();
+  const E = sim.plans.enclosed();
+  for (const [x, z] of [[0, -14.05], [0, 14.05], [-14.05, 0], [14.05, 0]]) assert.ok(E.inside(x, z), `${x},${z} is inside`);
+  for (const [x, z] of [[0, -15.9], [0, 15.9], [-15.9, 0], [15.9, 0]]) assert.equal(E.inside(x, z), false, `${x},${z} is outside`);
+});
+test('a plan without gates does not flip between steps', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: ['all'], rows: 1 }, outer: null, order: ['wall', 'gates', 'traps', 'gardens'] }).plan, 't', 'voted');
+  const steps = [1, 2, 3, 4].map(() => planStep(sim).step?.step);
+  assert.deepEqual(steps, Array(4).fill('traps'));
 });

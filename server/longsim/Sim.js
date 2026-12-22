@@ -724,7 +724,9 @@ export class LongSim {
     }
     if (!SIDES.some((s) => count[s])) for (const s of this.fight?.sides || [this.worstSide()]) count[s] = 1;
     const crew = this.crew(), walled = !!this.ring(), guns = [], rest = [];
-    const house = this.stance === 'house' || (!this.stance && (!walled || inside > crew.length * 1.2));
+    // into the house when they are overrun or the leader says so; else each side from where it can be held
+    // (Plans.posts: the loopholes where a wall stands there, the windows where none does)
+    const house = this.stance === 'house' || (!this.stance && inside > crew.length * 1.2);
     const busiest = [...SIDES].sort((a, b) => count[b] - count[a]);
     const load = Object.fromEntries(SIDES.map((s) => [s, 0])), taken = new Set();
     crew.forEach((h, i) => {
@@ -745,8 +747,7 @@ export class LongSim {
     });
     const share = (side) => (count[side] + 0.01) / (load[side] + 1);
     // whoever is on a side that still needs them stays there
-    const places = (side) => this.plans.posts(side).filter((p) => (house ? p.at === 'house' : true));
-    const windows = (side) => { const was = this.plans.closed; if (!house) return places(side); const keep = this.plans.side; this.plans.closed = () => false; this.plans.side = () => ({ share: 0 }); const l = this.plans.posts(side); this.plans.closed = was; this.plans.side = keep; return l; };
+    const windows = (side) => this.plans.posts(side, { house });
     for (const h of guns.sort((a, b) => (b.postSide ? 1 : 0) - (a.postSide ? 1 : 0))) {
       let side = SIDES.reduce((b, s) => (share(s) * (s === h.postSide ? 1.5 : 1) > share(b) * (b === h.postSide ? 1.5 : 1) ? s : b), busiest[0]);
       load[side]++;

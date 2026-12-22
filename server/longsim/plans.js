@@ -110,8 +110,8 @@ export class Plans {
     const pieces = [...this.world.structures.values()].filter((s) => s.id.startsWith('ring:') && (s.type === 'palisade' || s.type === 'loophole' || s.type === 'gate'));
     const N = Math.ceil((AREA + 6) * 2 / CELL) + 1, O = (AREA + 6), grid = new Int32Array(N * N).fill(-1);
     const cell = (x, z) => { const i = Math.floor((x + O) / CELL), j = Math.floor((z + O) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? -1 : i * N + j; };
-    // every piece blocks the square metre it stands on
-    pieces.forEach((p, k) => { for (let a = -0.5; a <= 0.5; a += 0.25) for (let b = -0.5; b <= 0.5; b += 0.25) { const c = cell(p.x + a, p.z + b); if (c >= 0) grid[c] = k; } });
+    // every piece blocks the square metre centred on it (four cells; a reach past it would take the inner strip of the north and west walls from the yard)
+    pieces.forEach((p, k) => { for (const a of [-0.25, 0.25]) for (const b of [-0.25, 0.25]) { const c = cell(p.x + a, p.z + b); if (c >= 0) grid[c] = k; } });
     // stretches: pieces a metre apart (or round a corner) belong together; how far each is from an end of its stretch
     const at = new Map(pieces.map((p, k) => [`${Math.round(p.x * 2)},${Math.round(p.z * 2)}`, k])), next = pieces.map((p) => {
       const out = [];
@@ -269,11 +269,12 @@ export class Plans {
 
   // Places to stand and shoot from on a side, best first: behind the loopholes once the ring
   // is closed, the windows of the house before that.
-  posts(side) {
+  // `house`: the windows whatever stands (the house stance, Sim._defence)
+  posts(side, { house = false } = {}) {
     const v = sideVec(side), face = { x: v.x * 60, z: v.z * 60 }, d = this.side(side);
     // the loopholes that stand on this side, of this plan or an older one, once the wall there holds
     const holes = this._standing().pieces.filter((p) => p.type === 'loophole' && p.id.split(':')[1] === side); // ring:side:x_z
-    if (holes.length && (this.enclosed() || (d.walled && d.share > 0.9))) {
+    if (!house && holes.length && (this.enclosed() || (d.walled && d.share > 0.9))) {
       const mid = this.sideAnchor(side), along = (p) => Math.abs((p.x - mid.x) * mid.along.x + (p.z - mid.z) * mid.along.z);
       return holes.sort((a, b) => along(a) - along(b))
         .map((s) => ({ x: s.x - v.x * 0.95, z: s.z - v.z * 0.95, face: { x: s.x + v.x * 40, z: s.z + v.z * 40 }, at: 'wall' }))

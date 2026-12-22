@@ -205,7 +205,7 @@ export function planStep(sim) {
       case 'wall': return (side ? P.side(side).share : P.share()) < 0.8;
       case 'traps': return built(P.front.filter((s) => !side || s.side === side)) < 0.5;
       case 'outer': return built(P.outer.filter((s) => !side || s.side === side)) < 0.5;
-      case 'gates': return !P.gates.some((g) => P.at(g.slot));
+      case 'gates': return P.gates.length > 0 && !P.gates.some((g) => P.at(g.slot)); // no gates planned: nothing to fall back from
       default: return !isDone({ step, side });
     }
   };
