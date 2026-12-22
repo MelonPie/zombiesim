@@ -667,6 +667,7 @@ https://github.com/users/MelonPie/projects/6. The repo and its issues are public
 
 | Column | Whose turn |
 |---|---|
+| on-hold | waits for other issues (GitHub's "blocked by", `board.mjs hold <n> <blocker>...`); `board.mjs` moves it back to Todo once they are all Done |
 | Todo | an idea; `/discuss-issue <n>` settles it with Alex, up to spec and plan |
 | Reviewed with meat | ready, top first; `/implement-next-issue` takes one |
 | WIP | being built, findings go on the issue |

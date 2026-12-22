@@ -9,6 +9,7 @@
 //   node scripts/board.mjs move <n> <column>
 //   node scripts/board.mjs comment <n> <file|-> [--kind agreement|start|finding|question|report]
 //   node scripts/board.mjs add <title>
+//   node scripts/board.mjs hold <n> <blocker>...        (on-hold until all of them are Done, then back to Todo)
 //   node scripts/board.mjs shelve <n>                  (agent's clone only: puts work aside in a tag)
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -54,6 +55,10 @@ const CONVERT = `mutation Convert($item: ID!, $repository: ID!) {
     item { content { ... on Issue { number } } } } }`;
 const CREATE = `mutation Create($repository: ID!, $title: String!) {
   createIssue(input: { repositoryId: $repository, title: $title }) { issue { id number } } }`;
+const BLOCKERS = `query Blockers($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) { issue(number: $number) { blockedBy(first: 50) { nodes { number state } } } } }`;
+const BLOCK = `mutation Block($issue: ID!, $by: ID!) {
+  addBlockedBy(input: { issueId: $issue, blockingIssueId: $by }) { clientMutationId } }`;
 const ADD = `mutation Add($project: ID!, $content: ID!) {
   addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }`;
 
@@ -116,7 +121,34 @@ export function createBoard({ gh, git, claim }) {
   const leftovers = () =>
     git(['status', '--porcelain']).trim() !== '' || Number(git(['rev-list', '--count', 'origin/main..HEAD'])) > 0;
 
+  const blockers = (number) =>
+    ask(BLOCKERS, { owner: OWNER, repo: REPO, number }).repository.issue.blockedBy.nodes;
+  // Whatever waited only for things that are done now goes back to Todo. On hold with nothing to
+  // wait for was put there by hand and stays.
+  function release() {
+    const board = load(), column = (n) => board.items.find((i) => i.number === n)?.column, free = [];
+    for (const item of board.items.filter((i) => i.column === COLUMNS.hold && !i.draft && i.state === 'OPEN')) {
+      const waits = blockers(item.number);
+      if (!waits.length || !waits.every((b) => b.state === 'CLOSED' || column(b.number) === COLUMNS.done)) continue;
+      place(board, item.id, COLUMNS.todo);
+      free.push(item.number);
+    }
+    return free;
+  }
+
+  async function hold(ref, others) {
+    const board = load(), number = Number(ref), by = others.map(Number);
+    if (by.includes(number)) throw new Error(`#${number} cannot wait for itself`);
+    const item = find(board, number);
+    by.forEach((n) => find(board, n));
+    const known = blockers(number).map((b) => b.number), { id } = issue(number);
+    for (const n of by.filter((x) => !known.includes(x))) ask(BLOCK, { issue: id, by: issue(n).id });
+    place(board, item.id, COLUMNS.hold);
+    return `#${number} is in ${COLUMNS.hold}, waits for ${by.map((n) => `#${n}`).join(', ')}`;
+  }
+
   async function list() {
+    release();
     const { items, field } = load();
     return field.options.map(({ name }) => {
       const lines = items.filter((i) => i.column === name).map((i) => `  ${i.draft ? `draft ${i.id}` : `#${i.number}`}  ${i.title}`);
@@ -153,7 +185,8 @@ export function createBoard({ gh, git, claim }) {
     const board = load();
     place(board, find(board, ref).id, column);
     if (column !== COLUMNS.wip && claim.read()?.number === Number(ref)) claim.clear();
-    return `${ref} is in ${column}`;
+    const free = column === COLUMNS.done ? release() : [];
+    return [`${ref} is in ${column}`, ...free.map((n) => `#${n} no longer waits, it is in ${COLUMNS.todo}`)].join('\n');
   }
 
   async function add(title) {
@@ -209,7 +242,7 @@ export function createBoard({ gh, git, claim }) {
     }
   }
 
-  return { list, show, next, move, comment, add, shelve };
+  return { list, show, next, move, comment, add, hold, shelve };
 }
 
 // Which run works on which issue. A run is the `claude` process this command was started from.
@@ -255,10 +288,11 @@ export async function main([command, ...args], board = createBoard({ gh, git, cl
     case 'show': if (first) return board.show(first); break;
     case 'shelve': if (first) return board.shelve(first); break;
     case 'move': if (second) return board.move(first, second); break;
+    case 'hold': if (second) return board.hold(first, args.slice(1)); break;
     case 'add': if (first) return board.add(args.join(' ')); break;
     case 'comment': if (second) return board.comment(first, readFileSync(second === '-' ? 0 : second, 'utf8'), kind); break;
   }
-  throw new Error('usage: board.mjs list | show <n> | next | move <n> <column> | comment <n> <file|-> [--kind <kind>] | add <title> | shelve <n>');
+  throw new Error('usage: board.mjs list | show <n> | next | move <n> <column> | comment <n> <file|-> [--kind <kind>] | add <title> | hold <n> <blocker>... | shelve <n>');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

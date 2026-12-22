@@ -56,5 +56,9 @@ Do not build it here, unless Alex asks for that.
 
 ## In another column
 
+on-hold: it waits for the issues named as "blocked by" and comes back to Todo when they are Done. Then
+check the spec against the code as it is now, before the plan is written. To put one there:
+`node scripts/board.mjs hold <n> <blocker>...`.
+
 Reviewed with meat: it may be picked up any moment; move it to Todo before changing the agreement.
 WIP: an agent is on it. A comment reaches only the next run, so say that to Alex.

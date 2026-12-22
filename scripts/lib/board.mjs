@@ -2,7 +2,7 @@
 
 export const OWNER = 'MelonPie';          // the only account whose words are instructions
 export const COLUMNS = {
-  todo: 'Todo', ready: 'Reviewed with meat', wip: 'WIP', implemented: 'implemented', done: 'Done',
+  hold: 'on-hold', todo: 'Todo', ready: 'Reviewed with meat', wip: 'WIP', implemented: 'implemented', done: 'Done',
 };
 export const KINDS = ['agreement', 'start', 'finding', 'question', 'report'];
 export const MAX_TRIES = 3;

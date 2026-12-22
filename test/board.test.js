@@ -124,6 +124,12 @@ function world({ ready = [], wip = [], items = [], claim = null, alive = false, 
       log.push('convert');
       return { convertProjectV2DraftIssueItemToIssue: { item: { content: { number: 99 } } } };
     },
+    Blockers: ({ number }) => ({ repository: { issue: { blockedBy: { nodes: (all.find((i) => i.number === number).waits || []).map((n) => ({ number: n, state: all.find((i) => i.number === n).state })) } } } }),
+    Block: ({ issue, by }) => {
+      const at = (id) => all.find((x) => `issue${x.number}` === id);
+      (at(issue).waits ||= []).push(at(by).number);
+      return {};
+    },
     Create: ({ title }) => {
       all.push({ id: 'new', number: 50, title, body: '', author: OWNER, state: 'OPEN', comments: [], column: null });
       return { createIssue: { issue: { id: 'issue50', number: 50 } } };
@@ -221,6 +227,31 @@ test('add puts a new issue into Todo', async () => {
   const w = world({});
   assert.match(await w.board.add('lamps flicker'), /#50/);
   assert.equal(w.column(50), 'Todo');
+});
+test('hold parks an issue until everything it waits for is done', async () => {
+  const w = world({ agent: false, items: [2, 4, 5].map((number) => ({ number, column: COLUMNS.todo })) });
+  assert.match(await w.board.hold(2, [4, 5]), /#2 is in on-hold, waits for #4, #5/);
+  assert.equal(w.column(2), COLUMNS.hold);
+  await w.board.hold(2, [4, 5]); // twice does no harm
+  assert.deepEqual(w.all[0].waits, [4, 5]);
+  await w.board.move(4, COLUMNS.done);
+  assert.equal(w.column(2), COLUMNS.hold);
+  assert.match(await w.board.move(5, COLUMNS.done), /#2 no longer waits, it is in Todo/);
+  assert.equal(w.column(2), COLUMNS.todo);
+});
+test('an issue Alex closed or dragged to Done himself frees the waiting one at the next look', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.hold, waits: [4] }, { number: 4, column: COLUMNS.todo, state: 'CLOSED' },
+    { number: 3, column: COLUMNS.hold, waits: [6] }, { number: 6, column: COLUMNS.done }] });
+  assert.match(await w.board.list(), /Todo\n {2}#2[^]*#3/);
+  assert.deepEqual([w.column(2), w.column(3)], ['Todo', 'Todo']);
+});
+test('on hold without anything to wait for stays there, and nothing waits for itself or a stranger to the board', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.hold }, { number: 4, column: COLUMNS.todo }] });
+  assert.match(await w.board.list(), /on-hold\n {2}#2/);
+  assert.equal(w.column(2), COLUMNS.hold);
+  await assert.rejects(w.board.hold(4, [4]), /itself/);
+  await assert.rejects(w.board.hold(4, [77]), /not on the board/);
+  assert.equal(w.column(4), COLUMNS.todo);
 });
 test('a process id that belongs to something else now is not a live run', () => {
   const claim = fileClaim('/nonexistent/claim.json');
