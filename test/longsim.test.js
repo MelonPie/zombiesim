@@ -193,7 +193,8 @@ test('an invention is built, and gone when it is taken back', () => {
   const def = shapeIdea({ name: 'Cooking fire', effect: 'cook', amount: 30, look: 'campfire', cost: { wood: 4 } });
   book.add({ name: def.name, status: 'built-in', def });
   sim.adopt(def);
-  clearTown(sim); square(sim); closeRing(sim); sim.stock.put(sim.stock.chests()[0], 'wood', 40); // the plan's wall comes first, and takes the wood
+  clearTown(sim); sim.setPlan(checkPlan({ ...squareRaw(), traps: { sides: [], rows: 0 }, outer: null }).plan, 'test', 'voted'); closeRing(sim);
+  sim.stock.put(sim.stock.chests()[0], 'wood', 40); // the plan's wall, traps and barricades come first, and take the wood: here there is nothing left of them
   const before = sim.foodValue('food');
   run(sim, 0.35);
   assert.equal(sim.countOf(def.id), 1, 'somebody built it');
