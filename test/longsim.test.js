@@ -516,3 +516,16 @@ test('the last of them dies of the bites even in armour, and the run ends by its
   assert.equal(sim.over.why, 'everybody is dead');
   assert.ok(sim.rows.some((r) => r.kind === 'end' && /everybody is dead/.test(r.text)), 'and says so');
 });
+
+test('the plan\'s order decides what is built first, but never at the cost of water', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const h = sim.crew()[0], top = (l) => l.find((o) => o.spec.do === 'build' && ['garden', 'palisade'].includes(o.spec.what));
+  sim.setPlan(checkPlan({ ...squareRaw(), order: ['gardens', 'wall'] }).plan, 'test', 'voted');
+  assert.equal(top(propose(sim, h)).spec.what, 'garden', 'gardens first');
+  sim.setPlan(checkPlan({ ...squareRaw(), order: ['wall', 'gardens'] }).plan, 'test', 'voted');
+  assert.equal(top(propose(sim, h)).spec.what, 'palisade', 'the wall first');
+  sim.setPlan(checkPlan({ ...squareRaw(), order: ['wall', 'traps', 'outer', 'barrels'] }).plan, 'test', 'voted');
+  for (const b of sim.barrels()) sim.world.structures.delete(b.id); // dry
+  const l = propose(sim, h), barrel = l.find((o) => o.spec.what === 'rainbarrel'), wall = l.find((o) => o.spec.what === 'palisade');
+  assert.ok(barrel && barrel.score >= wall.score - 3, `a dry camp still builds barrels: ${barrel?.score} vs ${wall?.score}`);
+});
