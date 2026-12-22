@@ -123,3 +123,9 @@ test('a rewrite that talks about the discussion instead of being a rule is not t
   assert.equal(parseRewrite('Whoever refuses any order keeps one night of watch.', ['Greta', 'Otto']), 'Whoever refuses any order keeps one night of watch.');
   assert.equal(parseRewrite('We choose our leader again every four days.', ['Greta']), 'We choose our leader again every four days.');
 });
+
+test('an answer that only repeats the format ("AGREE|WHY") counts, without the placeholder as words', async () => {
+  const { parseRuleAnswer } = await import('../server/longsim/prompts.js');
+  assert.deepEqual(parseRuleAnswer('AGREE|WHY', 'Klaus'), { agree: true, text: 'fine' });
+  assert.deepEqual(parseRuleAnswer('CHANGE|WHAT YOU WOULD CHANGE', 'Klaus'), { agree: false, text: 'not like this' });
+});

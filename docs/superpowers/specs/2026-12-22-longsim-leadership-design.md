@@ -327,3 +327,19 @@ the square wall and a leader from day one.
 
 The exact numbers above are first guesses to be tuned with headless runs; the wording of
 prompts; how the plan is drawn on the ground; what goes into the log line of each event.
+
+## Tuned (headless villages, seeds 801-804, 6 days; 12 days of 801 and 802)
+
+- Their own plans draw `WALL_A_HEAD` = 30 m of wall a head (108-120 m for four), shared between
+  width and depth by each person's draw; how careful each one is moves ±0.25 per run. With
+  "careful = a wide wall" every founding plan was 140 m and four people could not hold it.
+- A step of the order, once done, stays done until it falls well back (wall under 80%, traps or
+  barricades under half): at 97% a wall damaged every night held the traps back for good.
+- Beds go in front of and behind the house where the yard beside it is too narrow.
+- Outside the wall, the way to its far side runs round its corners, 3.4 m out (one gate).
+- A street corner once passed stays passed for that job (they shuttled at the ring road).
+- Result, new against the code before this change on the same seeds: failed jobs 10-44 against
+  15-47, traps on day 6 47-74 against 17-39, deaths in 3 of 10 runs against 2 of 9. The code
+  before lost people on seed 803 in 4 of 5 runs, so "at most one death in four villages" was never
+  met; it is read against that. An election in every run on day 2, a rule by instinct in both
+  12-day runs, founding plans that differ by seed.

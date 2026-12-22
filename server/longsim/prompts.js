@@ -147,7 +147,8 @@ export const RULE_SYSTEM = [
 export function parseRuleAnswer(raw, name = '') {
   for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
     const m = /^\W*(agree|yes|change|no)\b\W*(.*)$/i.exec(l.trim());
-    if (m) return { agree: /agree|yes/i.test(m[1]), text: stripName(line(m[2], 18, 130), name) || (/agree|yes/i.test(m[1]) ? 'fine' : 'not like this') };
+    const said = /^(why|what you would change)\W*$/i.test(m?.[2]?.trim() || '') ? '' : m?.[2]; // the format repeated is no words
+    if (m) return { agree: /agree|yes/i.test(m[1]), text: stripName(line(said, 18, 130), name) || (/agree|yes/i.test(m[1]) ? 'fine' : 'not like this') };
   }
   return null;
 }

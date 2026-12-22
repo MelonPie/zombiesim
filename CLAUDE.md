@@ -455,11 +455,20 @@ listed in `vite.config.js` `rollupOptions.input`).
   beds, rain barrel where they walk most, alarm on the side the attacks come from, beds in
   the bedroom) and the log says why.
 
-  *The yard is a plan of the run* (`yardOf` in `shared/town.js`, `layout.yard`): how far the
-  wall stands (`R`, the barricades at `OUTER`) and where its two gates are, from the seed.
-  So nothing may assume a square of 15 m with gates north and south: ask `sim.R`,
-  `sim.OUTER`, `plans.gates`, `gateAt` (the slots, the trap strip and the yard spots are
-  worked out per yard in `plans.js`). Nothing is put in a doorway of the house or the lane of
+  *The yard is the leader's defence plan* (`server/longsim/defence.js`): wall corners (a
+  rectilinear polygon round the house, no corner past `AREA` = 22 m, at most `MAX_WALL` m),
+  gates, loopholes, trap rows per side, an outer ring of barricades, spots for beds, barrels
+  and towers, and the ORDER in which it is built (`autopilot.js` `planStep`: the current step
+  scores higher, later ones lower unless needed). `checkPlan` turns whatever a model drew into
+  something buildable or says why not; `perimeterOf` works out the slots (`ring:side:x_z`,
+  `front:…`, `outer:…`), gates and spots. Before anybody leads, each says how they would do it
+  by character and the one most agree with is built (`planOf` in `politics.js`); that is why no
+  two runs look alike. Their instinct draws `WALL_A_HEAD` = 30 m of wall a head: four people
+  behind 140 m of wall lost whole settlements in the headless runs, the 120 m of the old square
+  they held. A new plan replaces pieces of the wrong kind in place and leaves the
+  rest standing as `obsolete`, salvaged later for wood. So nothing may assume a square with
+  gates north and south: ask `sim.R`, `plans.openGates()`, `gateAt`, `plans.inside/beyond`.
+  Nothing is put in a doorway of the house or the lane of
   a gate, and `Plans.cutsOff` floods the floor before anything goes into the house or yard:
   a tool shed in the doorway of the living room once shut everybody out of the food and four
   of them starved beside 120 food. Wall jobs take one stretch, walked from one end (`stretch`).
@@ -486,6 +495,34 @@ listed in `vite.config.js` `rollupOptions.input`).
   whole house rushing the first looter killed them, and a wood-cutter walking past the centre
   had five houses after him. People keep 0.45 m off cars and thin posts (`path.js`), and a
   container keeps the floor in front of it free (`furnish`).
+
+  *Who leads is theirs to decide* (`server/longsim/politics.js`). Nobody leads at first; at
+  dusk of day `ELECT_DAY` they elect (a model per voter, or `instinctVote`: deeds, liking,
+  likeness, ambition). Everybody has a character (`persona`: loyalty, boldness, strictness,
+  ambition), a short `memory` and `bonds` to the others (`RELATE`: helped, worked beside, voted
+  alike, harmed, punished...), and trust in the leader. With little trust an order is refused
+  (`obeys`, rolled at most every `ROLL`) and the one who refused sulks for an hour, doing only
+  what keeps them alive. The leader may punish (`PUNISH`, warning to banishment) within brakes:
+  only after two refusals, no banishment under five people, no half rations when food is short,
+  and too hard a punishment costs the trust of everybody else. Who refused the same decision
+  stands together (`sim.groups`, at most two): they demand, draw a plan of their own or, with
+  half the camp, call a vote of no confidence; the leader may give in (`concede`). Below
+  `RECALL` trust of the majority they elect again, never during a crisis. A new defence plan
+  is voted on (`propose`); outvoted, the leader waits before trying again. The banished leave
+  the last gun and medkit behind and may come back after three days, with a grudge.
+
+  *Rules* (`server/longsim/rules.js`, the Rules tab): at most `MAX_RULES` = 5, each agreed by
+  EVERYBODY, talked over round by round (`ROUNDS` = 4): who objects says what they would change,
+  the proposer rewrites it ("three times, not twice"), then all are asked again; no agreement
+  and the same words may not come back for two days. Every prompt carries them (`outlook`).
+  Where a rule says something the game can make true, `readRule` reads it as one of
+  `RULE_KINDS` (curfew, buddies, watch N, punishment cap or ladder, election term, plan vote
+  share, shared rations) and the code holds them to it; nothing can forbid eating, drinking,
+  bandaging or defending. Without a model they propose by character after trouble. Politics,
+  groups and rules only ask a model while `Minds.spare()` (under 70% of the hourly cap): the
+  everyday choices and the leader come first, character answers otherwise; an answer for
+  somebody who died or was banished meanwhile is dropped. A run saved before the plans
+  (`TOWN_V`) is ended at boot with a note.
 
   *Armour makes bites hurt less* (`armorOf`, applied in `Zombie.js`). It used to give health
   back after the bite, so a killing bite left them at 1 hp and the last of them could not die.
