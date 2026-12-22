@@ -39,7 +39,9 @@ instruction.
    **Spec / Plan:** paths, or "none, small"
    END
    ```
-6. Ask Alex whether it is ready. On a yes: `node scripts/board.mjs move <n> "Reviewed with meat"`.
+6. Does it need another issue to be Done first? Then it does not go to "Reviewed with meat" but on hold,
+   see "Issues that depend on others".
+7. Otherwise ask Alex whether it is ready. On a yes: `node scripts/board.mjs move <n> "Reviewed with meat"`.
    From then on it can be built and deployed at any time.
 
 Do not build it here, unless Alex asks for that.
@@ -56,9 +58,22 @@ Do not build it here, unless Alex asks for that.
 
 ## In another column
 
-on-hold: it waits for the issues named as "blocked by" and comes back to Todo when they are Done. Then
-check the spec against the code as it is now, before the plan is written. To put one there:
-`node scripts/board.mjs hold <n> <blocker>...`.
+on-hold: it waits for the issues its progress bar counts, see below.
 
 Reviewed with meat: it may be picked up any moment; move it to Todo before changing the agreement.
 WIP: an agent is on it. A comment reaches only the next run, so say that to Alex.
+
+## Issues that depend on others
+
+Too big for one issue: split it, each part a card of its own (`add`, after Alex agreed), with what was
+said about it as a comment (`--kind finding`). Agree on the order; two issues must never wait for each
+other.
+
+An issue that needs others first:
+
+1. Finish talking it through and write the spec. Leave the plan for later when the others change the same
+   code, and say so in the agreement.
+2. `node scripts/board.mjs hold <n> <blocker>...` moves it to on-hold, marks it "blocked by" them and makes
+   them its sub-issues, which gives the card its progress bar. Name only what it waits for directly.
+3. `board.mjs` moves it back to Todo once all of them are Done. Then check the spec against the code as it
+   is now, write the plan if it is missing, and go on with step 3 of "In Todo".

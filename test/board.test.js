@@ -124,7 +124,15 @@ function world({ ready = [], wip = [], items = [], claim = null, alive = false, 
       log.push('convert');
       return { convertProjectV2DraftIssueItemToIssue: { item: { content: { number: 99 } } } };
     },
-    Blockers: ({ number }) => ({ repository: { issue: { blockedBy: { nodes: (all.find((i) => i.number === number).waits || []).map((n) => ({ number: n, state: all.find((i) => i.number === n).state })) } } } }),
+    Blockers: ({ number }) => ({ repository: { issue: { blockedBy: { nodes: (all.find((i) => i.number === number).waits || []).map((n) => ({ number: n, state: all.find((i) => i.number === n).state })) },
+      subIssues: { nodes: all.filter((i) => i.parent === number).map((i) => ({ number: i.number })) } } } }),
+    Parent: ({ number }) => { const { parent } = all.find((i) => i.number === number); return { repository: { issue: { parent: parent ? { number: parent } : null } } }; },
+    Sub: ({ issue, sub }) => {
+      const at = (id) => all.find((x) => `issue${x.number}` === id);
+      assert.ok(!at(sub).parent, 'GitHub refuses a second parent');
+      at(sub).parent = at(issue).number;
+      return {};
+    },
     Block: ({ issue, by }) => {
       const at = (id) => all.find((x) => `issue${x.number}` === id);
       (at(issue).waits ||= []).push(at(by).number);
@@ -234,10 +242,16 @@ test('hold parks an issue until everything it waits for is done', async () => {
   assert.equal(w.column(2), COLUMNS.hold);
   await w.board.hold(2, [4, 5]); // twice does no harm
   assert.deepEqual(w.all[0].waits, [4, 5]);
+  assert.deepEqual(w.all.map((i) => i.parent), [undefined, 2, 2]); // the progress bar
   await w.board.move(4, COLUMNS.done);
   assert.equal(w.column(2), COLUMNS.hold);
   assert.match(await w.board.move(5, COLUMNS.done), /#2 no longer waits, it is in Todo/);
   assert.equal(w.column(2), COLUMNS.todo);
+});
+test('an issue that belongs to another one already is waited for all the same', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.todo }, { number: 4, column: COLUMNS.todo, parent: 9 }] });
+  assert.match(await w.board.hold(2, [4]), /not in its progress bar.*#4/);
+  assert.deepEqual([w.all[0].waits, w.all[1].parent, w.column(2)], [[4], 9, COLUMNS.hold]);
 });
 test('an issue Alex closed or dragged to Done himself frees the waiting one at the next look', async () => {
   const w = world({ items: [{ number: 2, column: COLUMNS.hold, waits: [4] }, { number: 4, column: COLUMNS.todo, state: 'CLOSED' },

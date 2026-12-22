@@ -56,7 +56,12 @@ const CONVERT = `mutation Convert($item: ID!, $repository: ID!) {
 const CREATE = `mutation Create($repository: ID!, $title: String!) {
   createIssue(input: { repositoryId: $repository, title: $title }) { issue { id number } } }`;
 const BLOCKERS = `query Blockers($owner: String!, $repo: String!, $number: Int!) {
-  repository(owner: $owner, name: $repo) { issue(number: $number) { blockedBy(first: 50) { nodes { number state } } } } }`;
+  repository(owner: $owner, name: $repo) { issue(number: $number) { blockedBy(first: 50) { nodes { number state } }
+    subIssues(first: 100) { nodes { number } } } } }`;
+const PARENT = `query Parent($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) { issue(number: $number) { parent { number } } } }`;
+const SUB = `mutation Sub($issue: ID!, $sub: ID!) {
+  addSubIssue(input: { issueId: $issue, subIssueId: $sub }) { clientMutationId } }`;
 const BLOCK = `mutation Block($issue: ID!, $by: ID!) {
   addBlockedBy(input: { issueId: $issue, blockingIssueId: $by }) { clientMutationId } }`;
 const ADD = `mutation Add($project: ID!, $content: ID!) {
@@ -121,8 +126,8 @@ export function createBoard({ gh, git, claim }) {
   const leftovers = () =>
     git(['status', '--porcelain']).trim() !== '' || Number(git(['rev-list', '--count', 'origin/main..HEAD'])) > 0;
 
-  const blockers = (number) =>
-    ask(BLOCKERS, { owner: OWNER, repo: REPO, number }).repository.issue.blockedBy.nodes;
+  const links = (number) => ask(BLOCKERS, { owner: OWNER, repo: REPO, number }).repository.issue;
+  const blockers = (number) => links(number).blockedBy.nodes;
   // Whatever waited only for things that are done now goes back to Todo. On hold with nothing to
   // wait for was put there by hand and stays.
   function release() {
@@ -141,10 +146,19 @@ export function createBoard({ gh, git, claim }) {
     if (by.includes(number)) throw new Error(`#${number} cannot wait for itself`);
     const item = find(board, number);
     by.forEach((n) => find(board, n));
-    const known = blockers(number).map((b) => b.number), { id } = issue(number);
-    for (const n of by.filter((x) => !known.includes(x))) ask(BLOCK, { issue: id, by: issue(n).id });
+    const old = links(number), { id } = issue(number), has = (list, n) => list.nodes.some((x) => x.number === n);
+    const elsewhere = [];
+    for (const n of by) {
+      const other = issue(n).id;
+      if (!has(old.blockedBy, n)) ask(BLOCK, { issue: id, by: other });
+      // Only sub-issues give the card its progress bar, and an issue can have one parent only.
+      if (has(old.subIssues, n)) continue;
+      if (ask(PARENT, { owner: OWNER, repo: REPO, number: n }).repository.issue.parent) elsewhere.push(n);
+      else ask(SUB, { issue: id, sub: other });
+    }
     place(board, item.id, COLUMNS.hold);
-    return `#${number} is in ${COLUMNS.hold}, waits for ${by.map((n) => `#${n}`).join(', ')}`;
+    return `#${number} is in ${COLUMNS.hold}, waits for ${by.map((n) => `#${n}`).join(', ')}`
+      + (elsewhere.length ? ` (not in its progress bar, they belong to another issue: ${elsewhere.map((n) => `#${n}`).join(', ')})` : '');
   }
 
   async function list() {
