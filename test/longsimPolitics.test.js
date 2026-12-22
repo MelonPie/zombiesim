@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LongSim } from '../server/longsim/Sim.js';
 import { propose, SELF_CARE } from '../server/longsim/autopilot.js';
 import { personaWords, POLITICS } from '../server/longsim/politics.js';
-import { clearTown, leaderCamp, run, square, closeRing, stockFood, squareRaw } from './longsimHelpers.js';
+import { clearTown, leaderCamp, run, square, closeRing, stockFood, squareRaw, pageManager } from './longsimHelpers.js';
 import { takeGear, giveGear } from '../server/survivorGear.js';
 import { addToBelt } from '../server/Survivor.js';
 import { getItem } from '../shared/items.js';
@@ -413,7 +413,7 @@ test('a whole run of a leader nobody trusts: orders refused, sulking, punishment
 });
 
 // ---- leaders draw; walls per side in the prompt ----
-import { DEFENCE_SYSTEM } from '../server/longsim/prompts.js';
+import { DEFENCE_SYSTEM, parseFoundVote } from '../server/longsim/prompts.js';
 
 test('no answer from the plan model: the instinct plan is only proposed if the leader would change it', async () => {
   const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
@@ -435,4 +435,41 @@ test('a leader\'s plan with a wall on two sides is built as drawn', async () => 
   fakeMinds(sim, (q) => (q.tag === 'longsim-defence' ? JSON.stringify({ ...squareRaw(15, [[0, -15]]), wall: { ...squareRaw(15, [[0, -15]]).wall, sides: ['north', 'east'] }, why: 'they come from the north' }) : q.tag === 'longsim-planvote' ? 'YES|fine' : null));
   await sim.minds.designDefence('test'); await settle();
   assert.deepEqual(sim.plans.plan.wall.sides, ['north', 'east']);
+});
+
+// ---- the founding from the models ----
+const first = (q) => String(q.user || '').split('\n')[0]; // "You are NAME, ..."
+test('the founding with models: each draws a plan with their own model, they vote, the winner is built', async () => {
+  const sim = new LongSim({ seed: 7, founding: 'models' }); clearTown(sim);
+  assert.equal(sim.plans.slots.length, 0, 'nothing planned while they talk');
+  const [a] = sim.crew();
+  const asked = fakeMinds(sim, (q) => (q.tag === 'longsim-defence' ? (first(q).includes(a.name) ? JSON.stringify({ ...squareRaw(15, [[0, -15]]), wall: { ...squareRaw(15, [[0, -15]]).wall, sides: ['north'] }, why: 'mine' }) : 'no idea') : q.tag === 'longsim-foundvote' ? `1|${a.name} has it right` : null));
+  await sim.minds.found(); await settle();
+  assert.deepEqual(sim.plans.plan.wall.sides, ['north']);
+  assert.equal(sim.founding, null);
+  assert.ok(asked.filter((q) => q.tag === 'longsim-defence').length >= sim.crew().length, 'everybody was asked');
+  assert.ok(sim.rows.some((r) => r.kind === 'politics' && /Nobody leads yet/.test(r.text) && r.text.includes(a.name)));
+});
+test('the founding without an answer in 120 s of game time goes by instinct', () => {
+  const sim = new LongSim({ seed: 7, founding: 'models' }); clearTown(sim);
+  run(sim, 130 / SIM.DAY);
+  assert.equal(sim.founding, null); assert.ok(sim.plans.slots.length > 0);
+});
+test('without minds the founding is instinct at once, as before', () => {
+  const sim = new LongSim({ seed: 7 });
+  assert.equal(sim.founding ?? null, null); assert.ok(sim.plans.slots.length > 0);
+});
+test('saved in the middle of the founding talk: after a restart they are still founding', () => {
+  const sim = new LongSim({ seed: 7, founding: 'models' });
+  const back = new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) });
+  assert.ok(back.founding, 'still founding');
+  assert.equal(back.plans.slots.length, 0);
+});
+test('a run started with models switched off on /llm is founded by instinct at once', async () => {
+  const m = await pageManager(); // readCfg: enabled false
+  assert.equal(m.sim.founding ?? null, null); assert.ok(m.sim.plans.slots.length > 0);
+});
+test('parseFoundVote: a number in range and why, else null', () => {
+  assert.deepEqual(parseFoundVote('2|walls first', 3), { pick: 1, why: 'walls first' });
+  assert.equal(parseFoundVote('7|x', 3), null); assert.equal(parseFoundVote('I like them all', 3), null);
 });

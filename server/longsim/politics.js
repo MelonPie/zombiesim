@@ -82,15 +82,27 @@ export class Politics {
   mean() { const o = this.others().filter((h) => h.trust != null); return o.length ? o.reduce((n, h) => n + h.trust, 0) / o.length : null; }
 
   // ---- the beginning: a plan of their own, no leader yet ----
-  found() {
+  // `given`: [{ by, plan, instinct? }] every plan on the table, as the models were shown them, and
+  // `ballots`: [{ voter, pick, why }] what their models chose (minds.js found). Without them every one
+  // draws and chooses by character.
+  found(given = null, ballots = null) {
     const sim = this.sim, crew = sim.crew();
     for (const h of crew) this.join(h);
-    const offers = crew.map((h) => ({ by: h, plan: planOf(h, sim) })).filter((o) => o.plan);
-    const votes = new Map();
-    for (const v of crew) { const best = offers.slice().sort((a, b) => fit(v, b.plan) - fit(v, a.plan))[0]; votes.set(best, (votes.get(best) || 0) + 1); this.bond(v, best.by.name, 0.05); }
-    const won = [...votes].sort((a, b) => b[1] - a[1])[0][0];
+    const offers = given || crew.map((h) => this.instinctOffer(h)).filter((o) => o.plan), models = given && offers.some((o) => !o.instinct);
+    const votes = new Map(), said = [];
+    for (const v of crew) {
+      const b = ballots?.find((x) => x.voter === v && offers[x.pick]);
+      const best = b ? offers[b.pick] : offers.slice().sort((a, c) => fit(v, c.plan) - fit(v, a.plan))[0];
+      votes.set(best, (votes.get(best) || 0) + 1); this.bond(v, best.by.name, 0.05);
+      if (b?.why) said.push(`${v.name}: "${b.why}"`);
+    }
+    // most votes; a tie goes to the one that suits all of them best
+    const top = Math.max(...votes.values()), all = (o) => crew.reduce((n, v) => n + fit(v, o.plan), 0);
+    const won = [...votes].filter(([, n]) => n === top).map(([o]) => o).sort((a, c) => all(c) - all(a))[0];
+    if (models) for (const o of offers.filter((x) => !x.instinct)) sim.log('politics', `${o.by.name} would defend the place so: ${describePlan(o.plan)}${o.plan.why ? ` "${o.plan.why}"` : ''}`, o.by);
     sim.setPlan(won.plan, won.by.name, 'agreed');
-    sim.log('politics', `Nobody leads yet. Each said how they would defend the place, and they went with ${won.by.name}'s plan (${votes.get(won)} of ${crew.length}): ${describePlan(won.plan)}`, won.by);
+    sim.log('politics', `Nobody leads yet. Each said how they would defend the place, and they went with ${won.by.name}'s plan (${votes.get(won)} of ${crew.length}): ${describePlan(won.plan)}${said.length ? ` ${said.slice(0, 3).join(' ')}` : ''}`, won.by);
+    sim.founding = null;
     this.nextElection = dueAt(sim, POLITICS.ELECT_DAY);
     this.lastPlan = sim.t; // their plan, as new as any: the leader's wait for a new one counts from here
   }
@@ -335,6 +347,8 @@ export class Politics {
 
   // Would this leader draw it anew? Only if the plan does not suit them at all, or little of it stands.
   wouldChange(by, plan, built) { return built < 0.3 || fit(by, plan) < -0.45; }
+  // a plan as h would draw it by character, before anybody leads
+  instinctOffer(h) { return { by: h, plan: planOf(h, this.sim), instinct: true }; }
   // the leader's plan without a model: drawn from their own character
   instinctPlan(by) { return planOf(by, this.sim, true); }
 

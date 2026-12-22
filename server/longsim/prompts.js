@@ -123,6 +123,21 @@ export const DEFENCE_SYSTEM = [
   '{"why":"1-2 sentences: your idea","wall":{"corners":[[x,z],...],"sides":["north","east","south","west"] or some of them or [],"gates":[[x,z],...],"loopholes":3},"traps":{"sides":["north","east"],"rows":1},"outer":{"distance":4,"sides":["all"]} or null,"gardens":[[x,z],...],"barrels":[[x,z],...],"towers":[[x,z],...],"order":["wall north","gates","gardens","traps"]}',
 ].join('\n');
 
+// At the founding: every one of them drew a plan, now all choose one (politics.js found).
+export const FOUNDVOTE_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. Nobody leads yet. Each of you said how they would defend the place; now all of you choose which plan is built.',
+  'Choose with your own character, for what you think keeps you alive. You may choose your own.',
+  'Answer with ONE line and nothing else: NUMBER|WHY. WHY is at most 12 words in your own voice.',
+].join('\n');
+// "2|walls first" -> { pick: 1, why }; a number out of range or no number: null
+export function parseFoundVote(raw, n) {
+  const line = String(raw || '').split('\n').map((l) => l.trim()).find((l) => /^\W*\d+\s*\|/.test(l));
+  const m = line && /^\W*(\d+)\s*\|\s*(.*)$/.exec(line), k = m ? +m[1] : 0;
+  if (!m || k < 1 || k > n) return null;
+  const why = m[2].replace(/[<>`*]/g, '').trim();
+  return { pick: k - 1, why: /^WHY\.?$/i.test(why) ? '' : why.split(/\s+/).slice(0, 12).join(' ') };
+}
+
 export const PLANVOTE_SYSTEM = [
   'You are a survivor in a small settlement among zombies. Your leader proposes a new plan for how the place is defended, and everybody votes; half are enough.',
   'Vote for what you think keeps you alive, with your own character, and with what you think of the leader.',

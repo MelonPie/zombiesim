@@ -33,6 +33,7 @@ export class SimManager {
   async boot() {
     this.book = new IdeaBook(await this.store.readIdeas(), () => { this.bookDirty = true; });
     this.past = await this.store.readPast();
+    this.llmOn = !!(await Promise.resolve().then(() => this.readCfg()).catch(() => null))?.enabled;
     let saved = await this.store.readRun();
     // a run from before the town and its plans were rebuilt cannot go on in them: it ends here
     if (saved?.v === 1 && saved.town !== TOWN_V) {
@@ -60,7 +61,9 @@ export class SimManager {
 
   _take(sim) {
     this.sim = sim; this.world = sim.world;
-    sim.minds = new Minds(sim, { readCfg: this.readCfg });
+    // whether the models are on: a new run is founded by them then (Minds.found), else by character
+    sim.minds = new Minds(sim, { readCfg: async () => { const c = await this.readCfg(); this.llmOn = !!c?.enabled; return c; } });
+    if (sim.founding) sim.minds.found().catch((e) => { console.warn('[longsim] founding:', e); if (sim.founding) sim.politics.found(); });
   }
   get running() { return !!this.sim && !this.sim.over; }
 
@@ -71,7 +74,7 @@ export class SimManager {
     this.book.forNewRun();
     install(this.book.everywhere());
     this.pending = [];
-    this._take(new LongSim({ ...(Number.isInteger(seed) ? { seed } : {}), book: this.book, onLog: (r) => this.pending.push(r) }));
+    this._take(new LongSim({ ...(Number.isInteger(seed) ? { seed } : {}), book: this.book, onLog: (r) => this.pending.push(r), founding: this.llmOn ? 'models' : null }));
     this.speed = 1;
     console.log(`[longsim] started ${this.sim.id}`);
     this.onWorld(this.world);

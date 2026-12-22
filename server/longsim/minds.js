@@ -17,7 +17,7 @@ import { checkPlan, describePlan } from './defence.js';
 import {
   LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, VOTE_SYSTEM, parseVote, DIARY_SYSTEM,
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
-  ELECT_SYSTEM, parseElect, DEFENCE_SYSTEM, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
+  ELECT_SYSTEM, parseElect, DEFENCE_SYSTEM, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
   GROUP_SYSTEM, parseGroup, RULE_SYSTEM, parseRuleAnswer, REWRITE_SYSTEM, parseRewrite, RULEJUDGE_SYSTEM, parseRuleJudge,
 } from './prompts.js';
 import { RULE_KINDS, ROUNDS } from './rules.js';
@@ -315,13 +315,47 @@ export class Minds {
     }
     if (plan) sim.politics.propose(plan, b, plan.why || why);
   }
-  defencePrompt(b, why, errors) {
+  // The founding: nobody leads yet. Each draws how they would defend the place with their own model,
+  // then each chooses one of the plans with it. Whoever gives nothing usable goes by character
+  // (politics.js found). Off, offline or near the cap: all of it by character, at once.
+  async found() {
+    const sim = this.sim;
+    if (!sim.founding) return;
+    const cfg = await this.readCfg().catch(() => ({ enabled: false }));
+    if (!sim.founding) return;
+    if (!cfg.enabled || this.offline || !this.spare()) { sim.politics.found(); return; }
+    const crew = sim.crew(), why = 'nobody leads yet: say how YOU would defend the place, then all of you choose one plan';
+    const drawn = await Promise.all(crew.map(async (h) => {
+      let errors = [];
+      for (let i = 0; i < 2; i++) {
+        const raw = await this._call('defence', DEFENCE_SYSTEM, this.defencePrompt(h, why, errors, { founding: true }), { tokens: 1300, timeoutMs: 60000, who: h }).catch(() => null);
+        if (!raw) return null;
+        const r = checkPlan(readJson(raw));
+        this._came(h, 'defence', r.plan ? `a plan: ${describePlan(r.plan)}` : `could not be built: ${(r.errors || ['no plan']).join('; ')}`);
+        if (r.plan) return { by: h, plan: r.plan };
+        errors = r.errors || ['the answer was not a plan'];
+      }
+      return null;
+    }));
+    if (!sim.founding || sim.over) return; // instinct came first (FOUNDING s)
+    const offers = crew.map((h, i) => drawn[i] || sim.politics.instinctOffer(h)).filter((o) => o.plan);
+    const list = offers.map((o, i) => `${i + 1}. ${o.by.name}'s: ${describePlan(o.plan)}${o.plan.why ? ` "${o.plan.why}"` : ''}`).join('\n');
+    const ballots = await Promise.all(crew.map(async (h) => {
+      const raw = await this._call('foundvote', FOUNDVOTE_SYSTEM, [this.whoIs(h), `THE PLANS:\n${list}`, `Yours is number ${offers.findIndex((o) => o.by === h) + 1}.`, 'One line:'].join('\n'), { tokens: 40, who: h }).catch(() => null);
+      const v = raw && parseFoundVote(raw, offers.length);
+      if (v) this._came(h, 'foundvote', `chose ${offers[v.pick].by.name}'s plan`);
+      return v && { voter: h, ...v };
+    }));
+    if (!sim.founding || sim.over) return;
+    sim.politics.found(offers.filter((o) => sim.crew().includes(o.by)).length === offers.length ? offers : null, ballots.filter((b) => b && sim.crew().includes(b.voter)));
+  }
+  defencePrompt(b, why, errors, { founding = false } = {}) {
     const sim = this.sim, t = sim.stock.total(), from = {};
     for (const w of sim.waves) for (const s of w.sides) from[s] = (from[s] || 0) + 1;
     const P = sim.plans.plan;
     return [this.whoIs(b), `Why now: ${why}.`, `YOUR PEOPLE: ${sim.crew().length}. STORES: ${t.wood || 0} wood, ${t.nails || 0} nails, ${t.metal || 0} metal, ${t.seed || 0} seeds.`,
       `ATTACKS SO FAR: ${Object.keys(from).length ? Object.entries(from).map(([s, n]) => `${n}× from the ${s}`).join(', ') : 'none yet'}. ${this.outlook()}`,
-      `THE PLAN NOW: ${describePlan(P)} Corners ${JSON.stringify(P.wall.corners)}, walled sides ${JSON.stringify(P.wall.sides || ['all'])}, gates ${JSON.stringify(P.wall.gates)}. ${wallNow(sim.plans)}: what you keep of it is not built twice.`,
+      founding ? 'NOBODY LEADS YET and nothing is built: this is how YOU would do it.' : `THE PLAN NOW: ${describePlan(P)} Corners ${JSON.stringify(P.wall.corners)}, walled sides ${JSON.stringify(P.wall.sides || ['all'])}, gates ${JSON.stringify(P.wall.gates)}. ${wallNow(sim.plans)}: what you keep of it is not built twice.`,
       'AROUND: the ring road of the town runs 28-34 m from the middle, the houses of the centre beyond it; main streets leave at the middle of each side.',
       errors.length ? `YOUR LAST PLAN COULD NOT BE BUILT: ${errors.join('; ')}.` : '', 'Your plan as JSON:'].filter(Boolean).join('\n');
   }

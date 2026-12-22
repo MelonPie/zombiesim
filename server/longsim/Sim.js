@@ -27,7 +27,10 @@ import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH, foodDays } from './politics.js';
 import { Rules } from './rules.js';
-import { describePlan, insidePoly } from './defence.js';
+import { describePlan, insidePoly, checkPlan } from './defence.js';
+// a yard with nothing planned in it yet: while they talk about it at the founding
+const EMPTY_PLAN = () => checkPlan({ wall: { sides: [] }, traps: { sides: [] }, outer: null, why: 'nothing decided yet' }).plan;
+const FOUNDING = 120; // s of game time the founding talk may take
 import { takeGear, giveGear } from '../survivorGear.js';
 import { TOWN } from '../../shared/town.js';
 
@@ -45,7 +48,9 @@ const newWorld = (seed) => new World(seed, { layout: generateVillageWorld(seed),
 
 export class LongSim {
   // minds: the models (minds.js) or null; book: IdeaBook; onLog: every log row as it comes
-  constructor({ seed = Math.floor(Math.random() * 1e6), id = `run-${Date.now().toString(36)}`, book = null, onLog = null, saved = null } = {}) {
+  // founding: 'models' when minds will be attached (manager.js): they draw the first plan, not instinct
+  constructor({ seed = Math.floor(Math.random() * 1e6), id = `run-${Date.now().toString(36)}`, book = null, onLog = null, saved = null, founding = null } = {}) {
+    this.foundBy = founding; this.founding = null;
     this.id = id; this.seed = saved?.seed ?? seed;
     this.world = newWorld(this.seed);
     this.world.sim = this;
@@ -97,7 +102,10 @@ export class LongSim {
       const [name, role, trait] = PEOPLE[i];
       this.newPerson({ name, role, trait, x: i % 2 ? 0.6 : -0.6, z: -2 + i, kit: KIT[i] });
     }
-    this.politics.found(); // nobody leads at first: a plan they agree on, an election later
+    // nobody leads at first: a plan they agree on, an election later. With minds each draws one with
+    // their own model (Minds.found); meanwhile nothing is planned, and after FOUNDING s it is instinct
+    if (this.foundBy === 'models') { for (const h of this.crew()) this.politics.join(h); this.setPlan(EMPTY_PLAN(), '', 'agreed'); this.founding = { t: this.t }; }
+    else this.politics.found();
     // the town as it was left: street lamps (some still burn), benches, the furniture of the houses
     const L = w.layout;
     (L.lamps || []).forEach((l, i) => this._fixture('streetlamp', l.x, l.z, { id: `town:lamp:${i}`, rot: l.rot, on: l.on }));
@@ -988,6 +996,7 @@ export class LongSim {
   // Far through the town: the next street corner on the way (streets.js).
   streetOnTheWay(h, tx, tz) { return this.streets.via(h, tx, tz); }
   _dayTurns() {
+    if (this.founding && this.t - this.founding.t > FOUNDING) this.politics.found(); // the models took too long: by instinct
     const d = dayOf(this.t), p = phaseOf(this.t);
     if (p > SIM.DAWN && this._morning !== d) {
       const first = !this._morning; this._morning = d;
@@ -1082,7 +1091,7 @@ export class LongSim {
       persona: h.persona, memory: h.memory, bonds: h.bonds, trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
       sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
-      v: 1, town: TOWN_V, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
+      v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
       focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen] }, grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
@@ -1116,6 +1125,7 @@ export class LongSim {
     this.banished = s.banished || [];
     if (s.defence?.plan) { this.setPlan(s.defence.plan, s.defence.by, s.defence.how); Object.assign(this.defence, s.defence); }
     this.obsolete = new Set(s.obsolete || []);
+    this.founding = s.founding || null;
     this._snapStanding();
     w.dirty = true;
   }
