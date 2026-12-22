@@ -25,6 +25,19 @@ done
 fail() { echo "deploy: $1" >&2; exit "${2:-1}"; }
 
 head=$(git rev-parse HEAD)
+lock=0 tmp=
+cleanup() {
+  [[ -z $tmp ]] || rm -rf "$tmp"
+  (( ! lock )) || "$SSH" "$HOST" "rmdir '$DIR/.deploying'" || true
+}
+trap cleanup EXIT
+if (( ! dry )); then
+  # Two at once would both find that they may go ahead. A lock older than half an hour is forgotten.
+  "$SSH" "$HOST" "cd '$DIR' && { find .deploying -maxdepth 0 -mmin +30 -exec rmdir {} + 2>/dev/null; mkdir .deploying; }" \
+    || fail "cannot reach prod, or another deploy is running (.deploying)"
+  lock=1
+fi
+
 live=$("$SSH" "$HOST" "if [ -e '$DIR/REVISION' ]; then cat '$DIR/REVISION'; else echo none; fi") \
   || fail "cannot reach prod"
 
@@ -37,25 +50,25 @@ fi
 [[ -z $(git status --porcelain) ]] || echo "deploy: uncommitted changes stay here, only ${head:0:12} goes out" >&2
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 chmod 755 "$tmp"      # rsync hands its mode on to the folder on prod
 git archive "$head" | tar -x -C "$tmp"
 
 # Compared by content: every file of an archive carries the time of the commit.
 options=(-rlpzc --delete)
-for keep in data dist node_modules source .claude .env REVISION; do options+=(--exclude "/$keep"); done
+for keep in data dist node_modules source .claude .env REVISION .deploying; do options+=(--exclude "/$keep"); done
 (( dry )) && options+=(-n --itemize-changes)
 rsync "${options[@]}" "$tmp/" "${HOST:+$HOST:}$DIR/" || fail "copying failed"
 if (( dry )); then echo "dry run: ${live:0:12} -> ${head:0:12}, nothing changed"; exit 0; fi
 
 "$SSH" "$HOST" "cd '$DIR' && docker compose up -d --build" || fail "the build failed, prod keeps running the old one"
+# Before asking whether it answers: this is what prod runs now, working or not.
+"$SSH" "$HOST" "echo $head > '$DIR/REVISION'" || fail "deployed, but REVISION could not be written"
 
 for (( i = 0; i < 20; i++ )); do
   if curl -fsS -o /dev/null --max-time 10 "$URL" 2>/dev/null; then
-    "$SSH" "$HOST" "echo $head > '$DIR/REVISION'" || fail "deployed, but REVISION could not be written"
     echo "deployed ${head:0:12}, $URL answers"
     exit 0
   fi
-  sleep 3
+  sleep "${DEPLOY_WAIT:-3}"
 done
 fail "deployed ${head:0:12}, but $URL does not answer"

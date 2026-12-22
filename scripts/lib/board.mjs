@@ -18,27 +18,29 @@ export function kindOf(body) {
   return KINDS.includes(kind) ? kind : null;
 }
 
-const strip = (body) => body.replace(/^.*\r?\n\s*/, '');
-
-// The repo is public: comments of others are counted, never shown.
+// The repo is public: comments of others are counted, never shown. `fresh` is what Alex wrote since
+// the last report, the reason why an issue was sent back.
 export function readIssue(raw) {
   const own = raw.comments.filter((c) => c.author === OWNER);
-  const comments = own.map(({ body, at }) => ({ kind: kindOf(body), body, at }));
-  const lastReport = comments.findLastIndex((c) => c.kind === 'report');
-  const agreement = comments.findLast((c) => c.kind === 'agreement');
+  const lastReport = own.findLastIndex((c) => kindOf(c.body) === 'report');
+  const comments = own.map(({ body, at }, n) =>
+    ({ kind: kindOf(body), body, at, fresh: lastReport >= 0 && n > lastReport && !kindOf(body) }));
   return {
     number: raw.number, title: raw.title, body: raw.body,
     foreignBody: raw.author !== OWNER,
-    agreement: agreement ? strip(agreement.body) : null,
-    remarks: comments.slice(lastReport + 1).filter((c) => !c.kind).map((c) => c.body),
     comments,
     hidden: raw.comments.length - own.length,
   };
 }
 
-// Started by the agent and not finished. A remark or a finding in between changes nothing.
-export function isStarted(comments) {
-  return comments.findLast((c) => c.kind && c.kind !== 'finding')?.kind === 'start';
+// How far the agent got. A remark or a finding in between changes nothing.
+const stage = (comments) => comments.findLast((c) => c.kind && c.kind !== 'finding')?.kind;
+export const isStarted = (comments) => stage(comments) === 'start';
+
+// A run that died after its last comment and before the move leaves the issue in WIP.
+function unmoved(item) {
+  if (item.column !== COLUMNS.wip || !item.comments.some((c) => c.kind === 'start')) return null;
+  return { report: COLUMNS.implemented, question: COLUMNS.todo }[stage(item.comments)] ?? null;
 }
 
 // Starts since anybody last had something new to say about the issue.
@@ -49,6 +51,8 @@ export function tries(comments) {
 
 export function pick(items) {
   const open = items.filter((i) => i.state === 'OPEN');
+  const over = open.find(unmoved);
+  if (over) return { action: 'finish', item: over, column: unmoved(over) };
   const wip = open.find((i) => i.column === COLUMNS.wip && isStarted(i.comments));
   const item = wip ?? open.find((i) => i.column === COLUMNS.ready);
   if (!item) return { action: 'none' };

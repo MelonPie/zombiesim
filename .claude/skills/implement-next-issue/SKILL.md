@@ -19,15 +19,18 @@ doubt:
 ## 1. Take the issue
 
 ```
-git pull --rebase --autostash
-npm install            # only if package-lock.json changed
-node scripts/board.mjs next
+node scripts/board.mjs next     # first: another run may be working in this folder
 ```
 
 - `NOTHING TO DO` or `BUSY #n`: say so in one line and stop. Do not look for other work.
-- `START #n`: new, or sent back by Alex.
-- `RESUME #n`: an earlier run was cut off. Look at `git status`, `git log origin/main..` and the
-  findings on the issue, and go on from there.
+- `START #n`: new, or sent back by Alex. `git pull --ff-only`. If it names work left by an earlier
+  run on the same issue, look at that tag; it may save you time.
+- `RESUME #n`: an earlier run was cut off. Look at `git status`, `git log origin/main..`,
+  `git log --grep '(#n)'` (it may have been pushed already) and the findings on the issue. Commit
+  what is there, `git pull --rebase`, and go on from there.
+- An error: say what it was and stop.
+
+After pulling, `npm install` if `package-lock.json` changed.
 
 `next` has already claimed the issue and moved it to WIP.
 
@@ -63,6 +66,9 @@ decision), write it on the issue right away, a few lines:
 5. It came from a bug report: mark that solved, as CLAUDE.md says.
 
 ## 5. Report and stop
+
+`node scripts/board.mjs show <n>` once more: if Alex wrote something while you were working, deal with
+it before the report. Afterwards it would look answered.
 
 ```
 node scripts/board.mjs comment <n> - --kind report <<'END'
