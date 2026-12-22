@@ -189,6 +189,9 @@ export class Politics {
     const sim = this.sim, P = PUNISH[how];
     if (!P || !h || h === by || !sim.crew().includes(h)) return 'no such punishment or person';
     if (h.refused < 2) return `${h.name} has not refused often enough to be punished`;
+    // brakes: punishment must not empty or starve the camp, nor leave them unarmed in a fight
+    if (how === 'banish' && sim.crew().length < 5) return 'fewer than 5 live here: nobody can be spared';
+    if (how === 'rations' && foodDays(sim) < 2) return 'there is not enough food for half rations to be a punishment';
     const offence = h.refused;
     h.refused = 0;
     this.trust(h, -P.severity * 8, `${by.name} punished you: ${P.text}`);
@@ -213,7 +216,8 @@ export class Politics {
     const sim = this.sim;
     sim.log('politics', `${h.name} has to leave the settlement and walks away with what they carry.`, h);
     for (const o of sim.crew()) if (o !== h) this.remember(o, `${by.name} banished ${h.name}`);
-    sim.banish(h);
+    this.remember(h, `${by.name} banished you`);
+    sim.banish(h, by);
   }
 
   // ---- what happens to all of them ----
@@ -226,7 +230,7 @@ export class Politics {
   morning() {
     const sim = this.sim;
     if (!this.leader()) return;
-    const t = sim.stock.total(), food = (t.food || 0) * 35 + (t.strawberry || 0) * 14, days = food / (sim.crew().length * 67);
+    const days = foodDays(sim);
     for (const h of this.others()) { if (h.hunger < 25 || days < 0.7) this.trust(h, -4, 'there was not enough to eat'); else if (days > 3) this.trust(h, 1); }
   }
 
@@ -257,6 +261,9 @@ export class Politics {
   save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history, lastDeaths: this.lastDeaths }; }
   restore(o) { Object.assign(this, o || {}); if (this.lastPlan === null) this.lastPlan = -Infinity; }
 }
+
+// How long the food in the stores lasts the crew, in days.
+export function foodDays(sim) { const t = sim.stock.total(); return ((t.food || 0) * 35 + (t.strawberry || 0) * 14) / (Math.max(1, sim.crew().length) * 67); }
 
 // Dusk of day d (or now, if that is past).
 function dueAt(sim, d) { return Math.max(sim.t, (d - 1 + SIM.DUSK - SIM.START) * SIM.DAY); } // a run starts in the morning (SIM.START)

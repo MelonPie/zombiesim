@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { LongSim } from '../server/longsim/Sim.js';
 import { propose, SELF_CARE } from '../server/longsim/autopilot.js';
 import { personaWords, POLITICS } from '../server/longsim/politics.js';
-import { clearTown, leaderCamp, run, square, closeRing } from './longsimHelpers.js';
+import { clearTown, leaderCamp, run, square, closeRing, stockFood } from './longsimHelpers.js';
+import { takeGear, giveGear } from '../server/survivorGear.js';
+import { addToBelt } from '../server/Survivor.js';
+import { getItem } from '../shared/items.js';
+
+const giveGun = (sim, h) => { for (const s of [...h.belt]) if (s && ['pistol', 'rifle', 'crossbow'].includes(s.id)) takeGear(h, s.id); giveGear(h, 'pistol', 1); };
 import { SIM } from '../shared/longsimDefs.js';
 import { DO } from '../server/longsim/jobs.js';
 
@@ -170,4 +175,39 @@ test('no recall while an attack goes on, nor the night after deaths', () => {
   assert.equal(sim.boss(), b, 'not the night after deaths');
   sim.t += SIM.DAY; sim.politics.council();
   assert.ok(sim.rows.some((r) => /lost their trust/.test(r.text)), 'later they do');
+});
+
+// ---- punishment, its brakes, banishment ----
+
+test('punishment only after two refusals, and never past the brakes', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), P = sim.politics, b = sim.boss(), h = P.others()[0];
+  assert.match(P.punish(b, h, 'warning'), /not refused often enough/);
+  h.refused = 2; assert.match(P.punish(b, h, 'banish'), /fewer than 5/);
+  h.refused = 2; stockFood(sim, 0.5); assert.match(P.punish(b, h, 'rations'), /food/);
+  h.refused = 2; giveGun(sim, h);
+  assert.equal(P.punish(b, h, 'disarm'), null);
+  assert.ok(!sim.gunOf(h), 'the gun is in the stores');
+  sim._alarm(sim.crew()[1], 'saw');
+  assert.ok(sim.gunOf(h), 'it comes back when they come');
+});
+
+test('too hard a punishment costs the others\' trust, a fair one gains a little', () => {
+  const hard = () => { const sim = leaderCamp(new LongSim({ seed: 7 })), P = sim.politics, [h, o] = P.others(); o.persona.strictness = 0; o.persona.loyalty = 0.5; o.trust = 60; h.refused = 2; P.punish(sim.boss(), h, 'disarm'); return o.trust - 60; };
+  const fair = () => { const sim = leaderCamp(new LongSim({ seed: 7 })), P = sim.politics, [h, o] = P.others(); o.persona.strictness = 0.5; o.trust = 60; h.refused = 3; P.punish(sim.boss(), h, 'warning'); return o.trust - 60; };
+  assert.ok(hard() < -5 && fair() > 0, `${hard()} ${fair()}`);
+});
+
+test('a banished one takes neither the last gun nor the last medkit, and may come back with a grudge', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 }), 6), P = sim.politics, b = sim.boss();
+  for (const o of sim.crew()) for (const s of [...o.belt]) if (s && ['pistol', 'rifle', 'crossbow', 'medkit'].includes(s.id)) takeGear(o, s.id);
+  for (const c of sim.stock.chests()) { delete c.items.pistol; delete c.items.medkit; }
+  const h = P.others()[0]; giveGun(sim, h); addToBelt(h, 'medkit', 1, getItem('medkit'));
+  h.refused = 3; assert.equal(P.punish(b, h, 'banish'), null);
+  assert.ok(!sim.crew().includes(h));
+  assert.ok(sim.stock.count('pistol') >= 1 && sim.stock.count('medkit') >= 1, 'they stay');
+  sim.t += 3.2 * SIM.DAY; sim.wave = 30; sim.lastNewcomer = 0;
+  const back = sim.backFromBanishment();
+  assert.ok(back && back.name === h.name, 'the banished one comes back');
+  assert.equal(Math.round(back.trust), 20);
+  assert.ok(back.memory.some((m) => /banished/.test(m.text)));
 });

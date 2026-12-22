@@ -27,7 +27,7 @@ import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH } from './politics.js';
 import { describePlan } from './defence.js';
-import { takeGear } from '../survivorGear.js';
+import { takeGear, giveGear } from '../survivorGear.js';
 import { TOWN } from '../../shared/town.js';
 
 const LOG_KEEP = 500;
@@ -573,7 +573,7 @@ export class LongSim {
     const from = z ? sideAt(z.x, z.z) : null, ago = this.fight ? Math.round(this.t - this.fight.t0) : 0;
     this.log('alarm', who ? `${who.name} ${how} them ${from ? `in the ${from}` : ''}: zombies are coming!` : 'Scratching at the walls: zombies are here!', who, { after: ago });
     if (who) this.world.events.push({ kind: 'say', id: who.id, text: 'They are coming!' });
-    for (const h of this.crew()) { this.drop(h); h.todo = []; h.next = null; h.sulk = null; } // nobody sulks when they come
+    for (const h of this.crew()) { this.drop(h); h.todo = []; h.next = null; h.sulk = null; if (h.punished?.how === 'disarm') this.rearm(h); } // nobody sulks when they come, and everybody gets a gun
     this.stance = null; this._defend = 0;
   }
 
@@ -732,6 +732,7 @@ export class LongSim {
     if (crew.length >= SIM.CREW_MAX || since < (crew.length < SIM.CREW ? SIM.NEWCOMER_SHORT : SIM.NEWCOMER)) return;
     const t = this.stock.total(), meals = (t.food || 0) + (t.strawberry || 0) * 0.4;
     if (crew.length >= SIM.CREW && meals < crew.length * 1.5) { this.log('life', 'A stranger came by, but there is not enough food for another mouth.'); this.lastNewcomer = this.wave - 3; return; }
+    if (Math.random() < 0.5 && this.backFromBanishment()) { this.lastNewcomer = this.wave; return; }
     const used = new Set([...crew.map((h) => h.name), ...(this.names || [])]), who = PEOPLE.filter((p) => !used.has(p[0]));
     const [name, role, trait] = who.length ? pick(who) : [`Stranger ${this.wave}`, pick(ROLES), 'came from far away'];
     const a = Math.random() * Math.PI * 2;
@@ -897,16 +898,43 @@ export class LongSim {
     for (const h of this.crew()) h.gate = null;
     this.world.dirty = true;
   }
-  // Sent away by the leader (politics.js): gone with what they carry.
-  banish(h) {
+  // Sent away by the leader (politics.js): gone with what they carry, but not the camp's last gun
+  // or its last medkit. They may come back later (backFromBanishment).
+  banish(h, by = null) {
     this.drop(h);
-    (this.banished ||= []).push({ name: h.name, day: dayOf(this.t) });
+    const others = this.crew().filter((o) => o !== h), guns = GUNS.reduce((n, id) => n + this.stock.count(id), 0) + others.filter((o) => this.gunOf(o)).length;
+    const leave = (id) => { const n = takeGear(h, id); const c = this.stock.chestFor(id); if (c && n) this.stock.put(c, id, n); };
+    if (!guns && this.gunOf(h)) leave(this.gunOf(h));
+    if (!this.stock.count('medkit') && !others.some((o) => ammoCount(o, 'medkit') > 0) && ammoCount(h, 'medkit') > 0) leave('medkit');
+    (this.banished ||= []).push({ name: h.name, role: h.role, trait: h.trait, day: dayOf(this.t), t: this.t, by: by?.name || null, persona: h.persona, memory: h.memory, bonds: h.bonds });
     this.world.humans.delete(h.id);
     this.world.dirty = true;
   }
-  // No gun for a while: back into the stores with it.
+  // Somebody sent away three days ago or more comes back, remembering it: their trust in who
+  // banished them starts at 20. Null if nobody is due.
+  backFromBanishment() {
+    const i = (this.banished || []).findIndex((b) => this.t - b.t >= SIM.DAY * 3 && !b.back);
+    if (i < 0) return null;
+    const b = this.banished[i]; b.back = true;
+    const a = Math.random() * Math.PI * 2;
+    const h = this.newPerson({ name: b.name, role: b.role, trait: b.trait, x: Math.sin(a) * 40, z: Math.cos(a) * 40, kit: { knife: 1 } });
+    Object.assign(h, { persona: b.persona || h.persona, memory: b.memory || h.memory, bonds: b.bonds || h.bonds, hunger: 35, thirst: 30, rest: 45 });
+    const lead = this.boss();
+    if (lead) h.trust = lead.name === b.by ? 20 : 45;
+    this.politics.remember(h, 'you came back to the settlement that sent you away');
+    for (const o of this.crew()) if (o !== h) this.politics.remember(o, `${b.name}, who was banished, came back`);
+    this.log('politics', `${b.name}, banished on day ${b.day}, comes back and asks to be let in again.`, h);
+    return h;
+  }
+  // No gun for a while: back into the stores with it (and back to them when an attack comes).
   disarm(h) {
-    for (const s of [...(h.belt || [])]) if (s && WEAPONS[s.id]?.type === 'ranged') { const n = takeGear(h, s.id); const c = this.stock.chestFor(s.id); if (c && n) this.stock.put(c, s.id, n); }
+    const taken = [];
+    for (const s of [...(h.belt || [])]) if (s && WEAPONS[s.id]?.type === 'ranged') { const n = takeGear(h, s.id); const c = this.stock.chestFor(s.id); if (c && n) { this.stock.put(c, s.id, n); taken.push(s.id); } }
+    if (h.punished) h.punished.guns = taken;
+  }
+  rearm(h) {
+    for (const id of h.punished?.guns || []) { const c = this.stock.nearestWith([id], h.x, h.z); if (c && this.stock.take(c, id, 1)) giveGear(h, id, 1); }
+    if (h.punished) h.punished.guns = [];
   }
   // How they call a building: house 4, the supermarket, the school.
   houseName(b) { return b.kind === 'house' ? `house ${b.number}` : `${b.name} (${b.number})`; }
