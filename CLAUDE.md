@@ -496,8 +496,12 @@ listed in `vite.config.js` `rollupOptions.input`).
   rectangles of columns, a `top` makes a low one such as a shop shelf), the outer ones in the
   building's own `vox.wall` material (`brick`), the gaps doorways. `b.spots` is where its
   dead stand (`SIM.LURK` per kind and area), `layout.props` its furniture and the park,
-  placed by `_fixture` as `town` structures nobody tears down or misses. Roads are only a
-  look: `layout.paint` rectangles the mesher draws over the grass (`paintAt`).
+  placed by `_fixture` as `town` structures nobody tears down or misses. Roads are
+  blocks: where a `layout.paint` rectangle covers the ground, the top voxel is `asphalt`, `paving`
+  or `gravel` (`BLOCK_MATERIALS`), earth below it. A `line` is asphalt and `soil` is earth, each
+  with a top face of its own (`GROUND_TOPS`). Whoever makes a vctx passes `paint`, or server and
+  client disagree about the ground. Trees are only planted where it is earth for a metre around
+  (`rootsIn` in `jobs.js`).
   *Long ways go along the streets* (`server/longsim/streets.js`, from `layout.streets`,
   `streetOnTheWay` in `walkTo`): one search across ninety metres of town floods its budget.
   A corner counts as passed once one is on the way to the next, or people turned back to it

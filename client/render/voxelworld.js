@@ -5,9 +5,8 @@ import {
   parseVkey,
   columnInfo,
   columnMaterialAt,
-  paintAt,
 } from '@shared/voxel.js';
-import { BLOCK_MATERIALS, CRACK_STAGES, PAINTS, variantOf, crackStage } from '@shared/blocks.js';
+import { BLOCK_MATERIALS, CRACK_STAGES, GROUND_TOPS, variantOf, crackStage } from '@shared/blocks.js';
 import { WATER } from '@shared/constants.js';
 import { getAtlas, getWaterNormal, GRASS_VARIANTS } from './textures.js';
 
@@ -70,7 +69,7 @@ function rects() {
     _rects = {
       ...Object.fromEntries(Object.entries(BLOCK_MATERIALS).map(([m, d]) => [m, byVariant(m, d.variants)])),
       grass: byVariant('grass', GRASS_VARIANTS),
-      paint: Object.fromEntries(PAINTS.map((k) => [k, uv[`paint:${k}`]])),
+      tops: Object.fromEntries(Object.keys(GROUND_TOPS).map((k) => [k, uv[`top:${k}`]])),
       // crack stage 0 (undamaged) has no tile — the undefined entry reads as "no overlay"
       crack: Array.from({ length: CRACK_STAGES + 1 }, (_, s) => uv[`crack:${s}`]),
     };
@@ -344,15 +343,18 @@ export class ChunkedVoxelWorld {
           if (this.vctx.destroyed.has(k)) continue;
           ctr.x = (gx + 0.5) * V; ctr.y = (gy + 0.5) * V; ctr.z = (gz + 0.5) * V;
           const rect = rt[m][variantOf(gx, gy, gz, BLOCK_MATERIALS[m].variants)];
-          // natural surface tops get grass (not dug-out pit floors deep below)
-          const top = m === 'earth' && (!ci.b || ci.b.vox.buried) && gy >= ci.tVy - 1, paint = top && gy >= ci.tVy && paintAt(this.vctx, gx, gz);
-          const grassRect = top ? (paint ? rt.paint[paint] : rt.grass[variantOf(gx, gy, gz, GRASS_VARIANTS)]) : null;
+          // natural surface tops get grass (not dug-out pit floors deep below, nor the earth
+          // under a road or a field); markings and fields have a top of their own
+          const open = !ci.b || ci.b.vox.buried;
+          const topRect = !open ? null
+            : ci.cover ? (gy === ci.tVy && rt.tops[ci.cover]) || null
+            : m === 'earth' && gy >= ci.tVy - 1 ? rt.grass[variantOf(gx, gy, gz, GRASS_VARIANTS)] : null;
           const bucket = m === 'wood' ? wood : earth;
           const hp = this.health.size ? this.health.get(k) : undefined;
           const crackRect = hp !== undefined ? rt.crack[crackStage(hp)] : null;
           for (const f of FACES) {
             if (solid(gx + f.off[0], gy + f.off[1], gz + f.off[2])) continue;
-            const r = grassRect && f.n[1] === 1 ? grassRect : rect;
+            const r = topRect && f.n[1] === 1 ? topRect : rect;
             pushFace(bucket.p, bucket.n, bucket.u, ctr, f, r);
             if (crackRect) pushFace(crack.p, crack.n, crack.u, ctr, f, crackRect, 0.01);
           }

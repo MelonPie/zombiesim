@@ -5,7 +5,7 @@
 import { SIM, FOOD, DRINK, SIDES, sizeOf, CHEST_ROOM } from '../../shared/longsimDefs.js';
 import { BARREL } from '../../shared/yard.js';
 import { STRUCTURES, WEAPONS, SEARCH } from '../../shared/constants.js';
-import { V, parseVkey } from '../../shared/voxel.js';
+import { V, parseVkey, topMaterialAt } from '../../shared/voxel.js';
 import { dist, bodyOpenAt } from '../combat.js';
 import { walkTo, stopWalking } from '../humanNav.js';
 import { startSearch } from '../search.js';
@@ -19,6 +19,11 @@ import { sideAt, sideVec } from './plans.js';
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
 const no = (why) => ({ no: why });
+// Trees grow in earth (grass and fields are earth), with a metre of it all around.
+const rootsIn = (world, x, z) => {
+  for (let dx = -1; dx <= 1; dx += V) for (let dz = -1; dz <= 1; dz += V) if (topMaterialAt(world.vctx, x + dx, z + dz) !== 'earth') return false;
+  return true;
+};
 const times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([id, q]) => [id, q * n]));
 export const roomLeft = (sim, h) => sim.carryOf(h) - sizeOfAll(h.cargo);
 // In through the front door: straight at a cupboard, the search ends at the back wall.
@@ -213,7 +218,7 @@ const MAKE = {
     const spots = [], n = Math.max(1, Math.min(4, count || 2, sim.stock.count('sapling')));
     for (let i = 0; i < 60 && spots.length < n; i++) {
       const a = Math.random() * Math.PI * 2, r = 19 + Math.random() * 12, x = Math.round(Math.sin(a) * r), z = Math.round(Math.cos(a) * r);
-      if (Math.max(Math.abs(x), Math.abs(z)) < 17.5 || !bodyOpenAt(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
+      if (Math.max(Math.abs(x), Math.abs(z)) < 17.5 || !bodyOpenAt(sim.world, x, z) || !rootsIn(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
       if (sim.world.trees.some((t) => !sim.world.destroyedTrees.has(t.id) && dist(t.x, t.z, x, z) < 2.6)) continue;
       if ([...sim.world.structures.values(), ...spots].some((s) => dist(s.x, s.z, x, z) < 2.6)) continue;
       if (Object.values(sim.world.buildings).some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 2 && Math.abs(z - b.pos.z) < b.size.d / 2 + 2)) continue;
@@ -483,7 +488,7 @@ const DO = {
     sim.tally('felled'); sim.tally('wood', n);
     return true;
   },
-  sapling(sim, h, { x, z }) { if (!pay(h, { sapling: 1 })) return true; sim.add('sapling', x, z, { born: sim.t, stage: 1 }); sim.tally('planted'); return true; },
+  sapling(sim, h, { x, z }) { if (!rootsIn(sim.world, x, z) || !pay(h, { sapling: 1 })) return true; sim.add('sapling', x, z, { born: sim.t, stage: 1 }); sim.tally('planted'); return true; },
   sow(sim, h, { id }) { const g = sim.world.structures.get(id); if (g && !g.sown && pay(h, { seed: 1 })) { Object.assign(g, { sown: true, growth: 0, crop: 0 }); sim.world.dirty = true; sim.log('farm', `${h.name} planted strawberries`, h); } return true; },
   pickBerries(sim, h, { id }) {
     const g = sim.world.structures.get(id);

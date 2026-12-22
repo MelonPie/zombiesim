@@ -8,6 +8,7 @@
 
 import { VOXEL } from './constants.js';
 import { terrainHeight } from './terrain.js';
+import { groundMaterial } from './blocks.js';
 
 export const V = VOXEL;
 
@@ -299,7 +300,7 @@ export function windowWallColumn(b, gx, gz, row = 0) {
 const BUCKET = 32; // cells per bucket side (16 m)
 
 // What covers the ground where it is not grass (layout.paint: [x0, z0, x1, z1, kind] in metres,
-// later ones over earlier ones), resolved to columns. Only the renderer asks.
+// later ones over earlier ones), resolved to columns.
 export function paintCells(list) {
   const m = new Map();
   for (const [x0, z0, x1, z1, kind] of list || []) {
@@ -307,7 +308,6 @@ export function paintCells(list) {
   }
   return m;
 }
-export const paintAt = (vctx, gx, gz) => vctx.paint?.get(gx * 131071 + gz) || null;
 
 export function makeVoxContext({ buildings, seed, destroyed, terrain, paint }) {
   const list = Array.isArray(buildings) ? buildings : Object.values(buildings);
@@ -345,8 +345,12 @@ export function columnInfo(vctx, gx, gz) {
   const b = buildingAtCell(vctx, gx, gz);
   const tVy = surfaceVyTerrain(gx, gz, vctx.seed, vctx.terrain);
   const topVy = b ? Math.max(tVy, b.vox.baseVy + b.vox.ny - 1) : tVy;
-  return { b, tVy, topVy, botVy: BEDROCK_VY };
+  const cover = vctx.paint?.get(gx * 131071 + gz) || null; // the kind of layout.paint on it
+  return { b, tVy, topVy, botVy: BEDROCK_VY, cover };
 }
+
+// Open ground: the top voxel is what covers it, earth below.
+const groundAt = (ci, gy) => (gy === ci.tVy ? groundMaterial(ci.cover) : 'earth');
 
 // Material at a cell given its (precomputed) columnInfo. Inside a footprint the
 // terrain is flattened: filled up to baseVy−1, hollow above — no noise poking
@@ -362,13 +366,21 @@ export function columnMaterialAt(ci, gx, gy, gz) {
       const step = stairAt(v, gx, gz, gy - v.baseVy);
       if (step !== null) return step ? 'concrete' : null;
     }
-    return v.buried && gy >= v.baseVy + v.ny && gy <= ci.tVy && !inHatch(v.roofHatches, gx, gz) ? 'earth' : null;
+    return v.buried && gy >= v.baseVy + v.ny && gy <= ci.tVy && !inHatch(v.roofHatches, gx, gz) ? groundAt(ci, gy) : null;
   }
-  return gy <= ci.tVy ? 'earth' : null;
+  return gy <= ci.tVy ? groundAt(ci, gy) : null;
 }
 
 export function voxelMaterialAt(vctx, gx, gy, gz) {
   return columnMaterialAt(columnInfo(vctx, gx, gz), gx, gy, gz);
+}
+
+// What one stands on at (x,z) under the open sky: the material of the highest voxel still
+// there (a roof counts as the top too), null at the bottom of the world.
+export function topMaterialAt(vctx, x, z) {
+  const gx = Math.floor(x / V), gz = Math.floor(z / V), ci = columnInfo(vctx, gx, gz);
+  for (let gy = ci.topVy; gy > ci.botVy; gy--) if (columnSolid(vctx, ci, gx, gy, gz)) return columnMaterialAt(ci, gx, gy, gz);
+  return null;
 }
 
 export function solidVoxel(vctx, gx, gy, gz) {

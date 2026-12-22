@@ -1,20 +1,22 @@
 import * as THREE from 'three';
-import { BLOCK_MATERIALS, CRACK_STAGES, PAINTS } from '@shared/blocks.js';
+import { BLOCK_MATERIALS, CRACK_STAGES, GROUND_TOPS } from '@shared/blocks.js';
 
 // Procedurally builds ONE texture atlas (a single canvas) holding wood-grain and
 // dirt tiles (variants per material) plus crack-stage tiles, and exposes the UV
 // rect for each tile. One material/draw-call for all building voxels.
 
 const TILE = 128; // px per tile (real photo textures need more than 64)
-const mats = Object.keys(BLOCK_MATERIALS); // ['wood','earth']
+const mats = Object.keys(BLOCK_MATERIALS);
+const tops = Object.keys(GROUND_TOPS);
+const GROUNDS = ['gravel', 'paving', 'asphalt']; // drawn by drawGround
 export const GRASS_VARIANTS = 3; // extra row: grass tops for surface earth voxels
 const COLS = Math.max(
   mats.reduce((m, k) => Math.max(m, BLOCK_MATERIALS[k].variants), 0),
   GRASS_VARIANTS,
   CRACK_STAGES,
-  PAINTS.length
+  tops.length
 );
-const ROWS = mats.length + 3; // materials + grass row + crack row + paint row
+const ROWS = mats.length + 3; // materials + grass row + crack row + ground tops row
 
 // Bricks in courses, every other one shifted by half, mortar between.
 function drawBrick(ctx, x0, y0, variant) {
@@ -34,8 +36,8 @@ function drawBrick(ctx, x0, y0, variant) {
   for (let i = 0; i < 260; i++) { ctx.fillStyle = r() > 0.5 ? 'rgba(40,20,10,0.18)' : 'rgba(230,200,170,0.12)'; ctx.fillRect(x0 + r() * TILE, y0 + r() * TILE, 1 + r() * 2, 1 + r() * 2); }
 }
 
-// The covers of the ground in town: asphalt, paving stones, the white of road markings, gravel.
-function drawPaint(ctx, x0, y0, kind) {
+// The ground of the town: asphalt, paving stones, gravel, and the tops of road markings and fields.
+function drawGround(ctx, x0, y0, kind) {
   const r = rng(5000 + kind.length * 31);
   const base = { asphalt: [58, 60, 62], paving: [150, 146, 138], line: [214, 212, 200], gravel: [128, 118, 102], soil: [92, 66, 44] }[kind];
   ctx.fillStyle = `rgb(${base.join(',')})`;
@@ -51,7 +53,7 @@ function drawPaint(ctx, x0, y0, kind) {
     for (let i = 0; i <= 4; i++) { ctx.fillRect(x0, y0 + i * TILE / 4, TILE, 2); ctx.fillRect(x0 + i * TILE / 4 + (i % 2) * 8, y0, 2, TILE); }
   }
   if (kind === 'soil') { ctx.fillStyle = 'rgba(40,28,18,0.45)'; for (let i = 0; i < 4; i++) ctx.fillRect(x0, y0 + i * TILE / 4 + 6, TILE, 5); } // furrows
-  if (kind === 'asphalt') { ctx.strokeStyle = 'rgba(20,20,20,0.5)'; ctx.beginPath(); ctx.moveTo(x0 + r() * TILE, y0); for (let k = 0; k < 5; k++) ctx.lineTo(x0 + r() * TILE, y0 + (k + 1) * TILE / 5); ctx.stroke(); }
+  if (kind === 'asphalt') { ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(20,20,20,0.5)'; ctx.beginPath(); ctx.moveTo(x0 + r() * TILE, y0); for (let k = 0; k < 5; k++) ctx.lineTo(x0 + r() * TILE, y0 + (k + 1) * TILE / 5); ctx.stroke(); }
 }
 
 // Shuttered concrete: the marks of the boards, stains, bolt holes.
@@ -152,7 +154,8 @@ function build() {
     const variants = BLOCK_MATERIALS[mat].variants;
     for (let v = 0; v < variants; v++) {
       const x0 = v * TILE, y0 = row * TILE;
-      ({ wood: drawWood, concrete: drawConcrete, brick: drawBrick }[mat] || drawDirt)(ctx, x0, y0, v);
+      if (GROUNDS.includes(mat)) drawGround(ctx, x0, y0, mat);
+      else ({ wood: drawWood, concrete: drawConcrete, brick: drawBrick }[mat] || drawDirt)(ctx, x0, y0, v);
       rect(v, row, `${mat}:${v}`);
     }
   });
@@ -166,8 +169,8 @@ function build() {
     drawCrack(ctx, (s - 1) * TILE, crackRow * TILE, s);
     rect(s - 1, crackRow, `crack:${s}`);
   }
-  const paintRow = mats.length + 2;
-  PAINTS.forEach((kind, i) => { drawPaint(ctx, i * TILE, paintRow * TILE, kind); rect(i, paintRow, `paint:${kind}`); });
+  const topRow = mats.length + 2;
+  tops.forEach((kind, i) => { drawGround(ctx, i * TILE, topRow * TILE, kind); rect(i, topRow, `top:${kind}`); });
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.magFilter = THREE.NearestFilter;

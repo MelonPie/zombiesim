@@ -140,7 +140,7 @@ export class World {
     // vctx holds `destroyed` BY REFERENCE — always mutate the Set in place.
     this.destroyed = new Set();
     this.voxHealth = new Map(); // vkey -> remaining hp
-    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, terrain: layout.terrain });
+    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint });
 
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).

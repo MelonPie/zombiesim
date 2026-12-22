@@ -7,11 +7,16 @@ export const BLOCK_MATERIALS = {
   earth: { durability: 60, variants: 3, tint: 0x6b5a3a },
   concrete: { durability: 2500, variants: 3, tint: 0x8c9092 }, // nobody gnaws through it (path.js)
   brick: { durability: 220, variants: 3, tint: 0x9a5a44 }, // the walls of the town's houses (b.wall)
+  // the top voxel of the ground where layout.paint covers it, earth below
+  gravel: { durability: 80, variants: 1, tint: 0x807666 },
+  paving: { durability: 150, variants: 1, tint: 0x96928a },
+  asphalt: { durability: 240, variants: 1, tint: 0x3a3c3e },
 };
 
-// What the ground is covered with where it is not grass (layout.paint): only a look, the
-// voxel underneath stays earth. Tiles of the atlas, not materials.
-export const PAINTS = ['asphalt', 'paving', 'line', 'gravel', 'soil'];
+// Kinds of layout.paint that are one of the materials above with a top face of its own: road
+// markings and the furrows of a field. Every other kind is the material of that name.
+export const GROUND_TOPS = { line: 'asphalt', soil: 'earth' };
+export const groundMaterial = (kind) => GROUND_TOPS[kind] || kind || 'earth';
 
 export const CRACK_STAGES = 4; // 0 = none, CRACK_STAGES = about to break
 
