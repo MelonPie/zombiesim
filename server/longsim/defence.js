@@ -99,7 +99,8 @@ export function checkPlan(raw, { footprints = footprintsOf() } = {}) {
     const es = edgesOf(poly);
     for (let i = 0; i < es.length && !errors.length; i++) for (let j = i + 2; j < es.length; j++) if (!(i === 0 && j === es.length - 1) && crosses(es[i], es[j])) { errors.push(`the wall crosses itself near (${es[i][0]})`); break; }
     if (!errors.length) {
-      const core = [[core0.x0, core0.z0], [core0.x1, core0.z0], [core0.x1, core0.z1], [core0.x0, core0.z1]];
+      // the outline may run along that line (the room to walk round stays): tested half a metre in
+      const core = [[core0.x0 + 0.5, core0.z0 + 0.5], [core0.x1 - 0.5, core0.z0 + 0.5], [core0.x1 - 0.5, core0.z1 - 0.5], [core0.x0 + 0.5, core0.z1 - 0.5]];
       if (!core.every(([x, z]) => insidePoly(poly, x, z)) || es.some(([a, b]) => core.some((c, i) => crosses([a, b], [c, core[(i + 1) % 4]])))) {
         errors.push(`the house and the room round it (x ${core0.x0} to ${core0.x1}, z ${core0.z0} to ${core0.z1}) must be inside the outline`);
       }

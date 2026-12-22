@@ -78,3 +78,8 @@ test('defence: a ring of barricades never seals them in: a way open in the middl
 test('defence: every footprint must lie inside the outline', () => {
   assert.match(checkPlan({ ...squareRaw(10) }).errors.join(), /inside/);
 });
+test('defence: an outline drawn right on the line the prompt names (x ±11, z ±14) is inside enough (real models do that)', () => {
+  const r = checkPlan({ wall: { corners: [[-11, -14], [-11, 14], [11, 14], [11, -14]], sides: ['north', 'west'], gates: [[0, -14]], loopholes: 6 }, traps: { sides: ['south', 'east'], rows: 1 }, outer: null });
+  assert.ok(r.plan, r.errors?.join());
+  assert.match(checkPlan({ ...squareRaw(10) }).errors.join(), /inside/, 'smaller still is refused');
+});

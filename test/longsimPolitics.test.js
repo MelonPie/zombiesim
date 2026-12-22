@@ -414,6 +414,7 @@ test('a whole run of a leader nobody trusts: orders refused, sulking, punishment
 
 // ---- leaders draw; walls per side in the prompt ----
 import { DEFENCE_SYSTEM, parseFoundVote } from '../server/longsim/prompts.js';
+import { checkPlan } from '../server/longsim/defence.js';
 
 test('no answer from the plan model: the instinct plan is only proposed if the leader would change it', async () => {
   const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
@@ -472,4 +473,11 @@ test('a run started with models switched off on /llm is founded by instinct at o
 test('parseFoundVote: a number in range and why, else null', () => {
   assert.deepEqual(parseFoundVote('2|walls first', 3), { pick: 1, why: 'walls first' });
   assert.equal(parseFoundVote('7|x', 3), null); assert.equal(parseFoundVote('I like them all', 3), null);
+});
+test('a tie at the founding goes to a plan a model drew, not to a character plan', () => {
+  const sim = new LongSim({ seed: 7, founding: 'models' }); clearTown(sim);
+  const crew = sim.crew(), drawn = checkPlan({ ...squareRaw(15, [[0, -15]]), wall: { ...squareRaw(15, [[0, -15]]).wall, sides: ['north'] }, why: 'drawn' }).plan;
+  const offers = crew.map((h, i) => (i === 1 ? { by: h, plan: drawn } : sim.politics.instinctOffer(h)));
+  sim.politics.found(offers, crew.map((h, i) => ({ voter: h, pick: i, why: 'mine' }))); // everybody for their own
+  assert.deepEqual(sim.plans.plan.wall.sides, ['north']);
 });

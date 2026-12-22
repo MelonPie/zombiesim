@@ -455,19 +455,32 @@ listed in `vite.config.js` `rollupOptions.input`).
   beds, rain barrel where they walk most, alarm on the side the attacks come from, beds in
   the bedroom) and the log says why.
 
-  *The yard is the leader's defence plan* (`server/longsim/defence.js`): wall corners (a
-  rectilinear polygon round the house, no corner past `AREA` = 22 m, at most `MAX_WALL` m),
-  gates, loopholes, trap rows per side, an outer ring of barricades, spots for beds, barrels
-  and towers, and the ORDER in which it is built (`autopilot.js` `planStep`: the current step
-  scores higher, later ones lower unless needed). `checkPlan` turns whatever a model drew into
-  something buildable or says why not; `perimeterOf` works out the slots (`ring:side:x_z`,
-  `front:…`, `outer:…`), gates and spots. Before anybody leads, each says how they would do it
-  by character and the one most agree with is built (`planOf` in `politics.js`); that is why no
-  two runs look alike. Their instinct draws `WALL_A_HEAD` = 30 m of wall a head: four people
-  behind 140 m of wall lost whole settlements in the headless runs, the 120 m of the old square
-  they held. A new plan replaces pieces of the wrong kind in place and leaves the
-  rest standing as `obsolete`, salvaged later for wood. So nothing may assume a square with
-  gates north and south: ask `sim.R`, `plans.openGates()`, `gateAt`, `plans.inside/beyond`.
+  *The yard is theirs to draw* (`server/longsim/defence.js`): an outline (a rectilinear polygon
+  round the buildings, no corner past `AREA` = 22 m) and on which of its sides a wall runs —
+  all, some or none (`wall.sides`; missing = all, as in old saves), at most `MAX_WALL` m of it —
+  gates on walled runs (a wall all round needs one), loopholes, traps and an outer ring of
+  barricades per side or none (the ring always leaves a way open at each gate and in the middle
+  of a gateless side), spots for beds, barrels and towers, and the ORDER in which it is built
+  (`autopilot.js` `planStep`: the current step scores higher, later ones lower unless needed).
+  What the yard must hold comes from `footprintsOf` (today the house and its four rooms; more
+  houses later are more entries, and checker, yard and prompt follow). `checkPlan` turns whatever
+  a model drew into something buildable or says why not; `perimeterOf` works out the slots
+  (`ring:side:x_z`, `front:…`, `outer:…`), gates and spots. At the founding each person's own model
+  draws a plan and each votes for one (`Minds.found`, `Politics.found`; a tie goes to a plan a model
+  drew); whoever gives nothing usable goes by character (`planOf`, always a full wall,
+  `WALL_A_HEAD` = 30 m a head: four people behind 140 m lost whole settlements headless). Without
+  models, or after 120 s, all of it is by character. Every new leader draws their own plan.
+  A new plan replaces pieces of the wrong kind in place and leaves the rest standing as
+  `obsolete`: torn down once the new wall is closed, at once where the plan has nothing there any
+  more (several at a time, a stretch per job). *Protections follow what stands, not the plan*:
+  `Plans.enclosed()` floods from the house through what stands of every ring, `wallCut` asks whether
+  a standing stretch too long to step round lies between two points, and `Sim.ring()` (that, or the
+  plan's own ring nearly built) is what `wallBetween`, `gateOnTheWay`, the night stance and
+  `posts` go by; a new line on paper once switched the old wall's protections off for days. With no
+  wall or half of one, there is no gate guidance (the path search leads) and open sides are held from
+  the house. So nothing may assume a square, a wall, or gates: ask `sim.ring()`, `plans.side(s).walled`,
+  `plans.openGates()`, `gateAt`, `plans.inside/beyond` (the outline stays the yard for placing things,
+  for work outside and for the curfew rule).
   Nothing is put in a doorway of the house or the lane of
   a gate, and `Plans.cutsOff` floods the floor before anything goes into the house or yard:
   a tool shed in the doorway of the living room once shut everybody out of the food and four

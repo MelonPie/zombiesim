@@ -96,9 +96,10 @@ export class Politics {
       votes.set(best, (votes.get(best) || 0) + 1); this.bond(v, best.by.name, 0.05);
       if (b?.why) said.push(`${v.name}: "${b.why}"`);
     }
-    // most votes; a tie goes to the one that suits all of them best
+    // most votes; a tie goes to a plan somebody's model drew over one from character (they all vote for
+    // their own, real models showed), then to the one that suits all of them best
     const top = Math.max(...votes.values()), all = (o) => crew.reduce((n, v) => n + fit(v, o.plan), 0);
-    const won = [...votes].filter(([, n]) => n === top).map(([o]) => o).sort((a, c) => all(c) - all(a))[0];
+    const won = [...votes].filter(([, n]) => n === top).map(([o]) => o).sort((a, c) => (a.instinct ? 1 : 0) - (c.instinct ? 1 : 0) || all(c) - all(a))[0];
     if (models) for (const o of offers.filter((x) => !x.instinct)) sim.log('politics', `${o.by.name} would defend the place so: ${describePlan(o.plan)}${o.plan.why ? ` "${o.plan.why}"` : ''}`, o.by);
     sim.setPlan(won.plan, won.by.name, 'agreed');
     sim.log('politics', `Nobody leads yet. Each said how they would defend the place, and they went with ${won.by.name}'s plan (${votes.get(won)} of ${crew.length}): ${describePlan(won.plan)}${said.length ? ` ${said.slice(0, 3).join(' ')}` : ''}`, won.by);
