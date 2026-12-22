@@ -262,3 +262,120 @@ test('a group falls apart after three days, or when their trust is back', () => 
   P.grieve(a, 'y'); P.grieve(b, 'y'); a.trust = 20; b.trust = 20; sim.t += 3.1 * SIM.DAY; P.tidyGroups();
   assert.equal(sim.groups.length, 0, 'three days');
 });
+
+// ---- the model calls (a fake endpoint) ----
+const { Minds, MIND } = await import('../server/longsim/minds.js');
+const { squarePlan } = await import('../server/longsim/defence.js');
+const settle = (ms = 30) => new Promise((ok) => setTimeout(ok, ms));
+// answer(q, i): what the fake endpoint says to the i-th question with that tag
+function fakeMinds(sim, answer) {
+  const asked = [], n = {};
+  sim.minds = new Minds(sim, { readCfg: async () => ({ enabled: true, zombieModel: 'z', simModel: 's' }), ask: async (cfg, q) => { asked.push(q); const r = await answer(q, (n[q.tag] = (n[q.tag] ?? -1) + 1)); return r == null ? { ok: false, err: 'offline' } : { ok: true, raw: r }; } });
+  return asked;
+}
+const freshCamp = () => { const sim = new LongSim({ seed: 7 }); leaderCamp(sim); for (const h of sim.crew()) h.boss = false; sim.politics.leaderSince = null; return sim; };
+
+test('an election with garbled and missing answers still crowns somebody', async () => {
+  const sim = freshCamp(), [a, b] = sim.crew();
+  fakeMinds(sim, (q, i) => (q.tag !== 'longsim-elect' ? null : [`${b.name}|steady hands at night`, 'I think we should all just get along', null, `${b.name}|yes`][i]));
+  sim.politics.elect('test');
+  await settle();
+  assert.ok(sim.boss(), 'somebody leads');
+  assert.match(sim.minds.talkOf(sim.crew()[0].id).find((c) => c.role === 'elect')?.came || '', new RegExp(`votes for ${b.name}`));
+  assert.equal(sim.politics.electing, false);
+});
+
+test('a defence plan that never parses: the leader\'s instinct plan is voted on instead', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  const asked = fakeMinds(sim, (q) => (q.tag === 'longsim-defence' ? 'Well, I would build a strong wall all round, with gates.' : q.tag === 'longsim-planvote' ? 'YES|fine' : null));
+  await sim.minds.designDefence('test');
+  await settle();
+  assert.equal(asked.filter((q) => q.tag === 'longsim-defence').length, 2, 'asked twice, then gave up');
+  assert.ok(sim.rows.some((r) => /could not be built/.test(r.text)), 'the log says so');
+  assert.ok(sim.rows.some((r) => r.kind === 'politics' && /proposes a new defence plan/.test(r.text)), 'their instinct plan is voted on');
+});
+
+test('near the hourly cap politics go by instinct, everyday choices keep asking', async () => {
+  const sim = freshCamp();
+  const asked = fakeMinds(sim, (q) => (q.tag === 'longsim-survivor' ? '1|that first' : `${sim.crew()[0].name}|ok`));
+  for (let i = 0; i < MIND.PER_HOUR * 0.75; i++) sim.minds.calls.push(Date.now());
+  assert.equal(sim.minds.spare(), false);
+  sim.politics.elect('test');
+  await settle();
+  assert.ok(sim.boss(), 'elected by instinct');
+  assert.equal(asked.filter((q) => q.tag === 'longsim-elect').length, 0, 'nobody asked for the election');
+  const h = sim.crew()[1]; h.job = { do: 'rest' };
+  await sim.minds._choose(h);
+  assert.equal(asked.filter((q) => q.tag === 'longsim-survivor').length, 1, 'the everyday choice still asks');
+});
+
+test('an answer for somebody banished meanwhile is ignored', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim, 5);
+  const b = sim.boss(), gone = sim.crew()[3];
+  fakeMinds(sim, async (q) => { await settle(40); return q.tag === 'longsim-planvote' ? 'NO|too much' : null; });
+  sim.politics.propose(squarePlan(16), b, 'test');
+  sim.banish(gone, b);
+  await settle(120);
+  const row = sim.rows.find((r) => /proposes a new defence plan/.test(r.text));
+  assert.ok(row, 'the vote was counted');
+  assert.ok(!row.more.votes.some((v) => v.who === gone.name), 'without the banished');
+  assert.match(row.text, new RegExp(`of ${sim.crew().length} are for it`));
+});
+
+test('the leader is told how each stands to them, and may punish and replan', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  const b = sim.boss(), x = sim.crew()[2]; x.refused = 2;
+  sim.politics.lastPlan = sim.t - POLITICS.REPLAN - 1;
+  const asked = fakeMinds(sim, (q) => (q.tag === 'longsim-leader' ? JSON.stringify({ say: 'Listen.', goal: 'hold the wall', punish: [{ who: x.name, how: 'warning', why: 'refused twice' }], replan: 'the north is wide open' }) : null));
+  await sim.minds._lead();
+  await settle();
+  assert.match(asked.find((q) => q.tag === 'longsim-leader').user, /HOW THEY STAND TO YOU/);
+  assert.ok(sim.rows.some((r) => r.text.includes(`punishes ${x.name} with a warning`)), 'punished');
+  assert.equal(x.refused, 0);
+  assert.ok(asked.some((q) => q.tag === 'longsim-defence'), 'a new plan is drawn');
+  assert.ok(b.boss);
+});
+
+test('a rule talked over with the models: an objection is rewritten by the proposer, then all agree', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  const R = sim.rules, [a, b] = sim.crew();
+  const asked = fakeMinds(sim, (q, i) => q.tag === 'longsim-rule' ? (q.user.includes(`You are ${b.name}`) && /THE RULE NOW: "[^"]*twice/.test(q.user) ? 'CHANGE|three times, not twice' : 'AGREE|fair enough')
+    : q.tag === 'longsim-rulerewrite' ? 'Who refuses three times keeps the night watch.' : null);
+  R.propose(a, { text: 'Who refuses twice keeps the night watch.' });
+  await settle(); R.tick(); await settle(); R.tick(); await settle();
+  assert.equal(R.list.length, 1, R.talk && JSON.stringify(R.talk.history));
+  assert.match(R.list[0].text, /three times/);
+  assert.equal(R.list[0].kind, 'punishLadder');
+  assert.equal(R.list[0].n, 3);
+  assert.ok(asked.some((q) => q.tag === 'longsim-rulerewrite' && /three times, not twice/i.test(q.user)), 'the proposer reads the objection');
+  assert.match(sim.minds.outlook(), /OUR RULES[^\n]*three times/, 'every prompt carries their rules');
+});
+
+test('by the fire a model may propose a rule; the leader may propose one and give in to a group', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  const R = sim.rules, [boss, a, b] = sim.crew();
+  fakeMinds(sim, (q) => (q.tag === 'longsim-evening' ? JSON.stringify({ say: 'We lose people out there.', wish: null, rule: 'Nobody goes looting alone.' }) : null));
+  await sim.minds._fire(a);
+  assert.equal(R.talk?.text, 'Nobody goes looting alone.');
+  R.talk = null;
+  const g = { id: 'g1', cause: 'the plan', members: [a.name, b.name], speaker: a.name, since: sim.t };
+  sim.groups = [g];
+  fakeMinds(sim, (q) => (q.tag === 'longsim-leader' ? JSON.stringify({ say: 'Fine.', goal: 'peace', concede: a.name, rule: 'At least two on watch at night.' }) : null));
+  await sim.minds._lead();
+  assert.equal(sim.groups.length, 0, 'the group dissolved');
+  assert.equal(R.talk?.text, 'At least two on watch at night.');
+  assert.equal(R.talk.by, boss.name);
+});
+
+test('a group speaks through its speaker\'s model: demand, counter plan or no confidence', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  const [, a, b] = sim.crew();
+  const g = { id: 'g1', cause: 'the plan', members: [a.name, b.name], speaker: a.name, since: sim.t };
+  sim.groups = [g];
+  const asked = fakeMinds(sim, (q) => (q.tag === 'longsim-group' ? 'DEMAND|We want a say in the wall.' : null));
+  sim.politics.groupsAct();
+  await settle();
+  assert.match(asked.find((q) => q.tag === 'longsim-group').user, new RegExp(b.name));
+  assert.equal(g.demand, 'We want a say in the wall.');
+  assert.ok(sim.refusals.some((r) => /We want a say/.test(r)), 'the leader hears it');
+});

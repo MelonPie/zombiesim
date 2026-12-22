@@ -129,12 +129,13 @@ export class Politics {
       this.electing = false;
       if (sim.over) return;
       const count = new Map();
-      for (const v of ballots) { const c = sim.crew().find((h) => h.name === v.vote) || null; if (!c) continue; count.set(c, [...(count.get(c) || []), v]); }
+      const alive = new Set(sim.crew().map((h) => h.name)); // who was banished or died meanwhile has no vote and gets none
+      for (const v of ballots) { const c = sim.crew().find((h) => h.name === v.vote) || null; if (!c || !alive.has(v.voter)) continue; count.set(c, [...(count.get(c) || []), v]); }
       if (!count.size) { this.nextElection = sim.t + SIM.DAY * 0.3; return; }
       this.crown([...count].sort((a, b) => b[1].length - a[1].length || b[0].kills - a[0].kills)[0][0], count);
     };
     sim.log('politics', `Election: ${why}. Everybody votes for whom they want to follow.`);
-    if (sim.minds && !sim.minds.offline) sim.minds.elect(crew).then((ballots) => done(ballots.map((b, i) => b || this.instinctVote(crew[i])))).catch(() => done(crew.map((v) => this.instinctVote(v))));
+    if (sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.elect(crew).then((ballots) => done(ballots.map((b, i) => b || this.instinctVote(crew[i])))).catch(() => done(crew.map((v) => this.instinctVote(v))));
     else done(crew.map((v) => this.instinctVote(v)));
   }
   // Whom one would follow, without a model: what they did, whether one likes them, whether they
@@ -276,7 +277,7 @@ export class Politics {
     for (const g of [...(sim.groups || [])]) {
       const speaker = sim.byName(g.speaker);
       if (!speaker) continue;
-      if (sim.minds && !sim.minds.offline && sim.minds.spare?.()) { sim.minds.groupAct(g, speaker).then((o) => { if (o && (sim.groups || []).includes(g)) this.groupAct(g, o); }).catch(() => {}); continue; }
+      if (sim.minds && !sim.minds.offline && sim.minds.spare()) { sim.minds.groupAct(g, speaker).then((o) => { if (o && (sim.groups || []).includes(g)) this.groupAct(g, o); }).catch(() => {}); continue; }
       const half = this.membersOf(g).length >= sim.crew().length / 2;
       this.groupAct(g, { act: half && speaker.persona.ambition > 0.6 ? 'noconfidence' : speaker.persona.boldness > 0.6 ? 'counter' : 'demand', text: `${g.cause}: not like this` });
     }
@@ -313,15 +314,17 @@ export class Politics {
   // ---- a plan of the leader, voted on ----
   propose(plan, by, why = '') {
     const sim = this.sim, voters = sim.crew();
-    const done = (votes) => {
+    const done = (all) => {
       if (sim.over) return;
+      const alive = new Set(sim.crew().map((h) => h.name)), votes = all.filter((v) => alive.has(v.who)); // the banished meanwhile have no say
+      if (!votes.length || !alive.has(by.name)) return;
       const yes = votes.filter((v) => v.yes).length, won = yes / votes.length >= (sim.rules?.has('planVote')?.n ?? 50) / 100 - 1e-9; // half, unless their rule says more
       sim.log('politics', `${by.name} proposes a new defence plan: ${describePlan(plan)} ${why ? `"${why}" ` : ''}${yes} of ${votes.length} are for it. ${won ? 'It is the plan now.' : `${by.name} is outvoted.`}`, by, { votes });
       for (const v of votes) { const h = sim.byName(v.who); if (h && h !== by) { if (won && !v.yes) { this.trust(h, -3); this.grieve(h, `${by.name}'s defence plan`); } if (!won) this.trust(h, v.yes ? -1 : 2); } }
       for (let i = 0; i < votes.length; i++) for (let j = i + 1; j < votes.length; j++) { const x = sim.byName(votes[i].who), y = sim.byName(votes[j].who); if (x && y) this.relate(x, y, votes[i].yes === votes[j].yes ? 'sameVote' : 'otherVote'); }
       if (won) { sim.setPlan(plan, by.name, 'voted'); this.lastPlan = sim.t; } else { this.remember(by, 'your defence plan was voted down'); sim.refusals.push(`your defence plan was voted down: ${votes.filter((v) => !v.yes).map((v) => `${v.who}: ${v.why}`).join('; ')}`); this.lastPlan = sim.t - POLITICS.REPLAN * 0.6; }
     };
-    if (sim.minds && !sim.minds.offline) sim.minds.planVote(plan, by, why, voters).then((l) => done(l.map((v, i) => v || this.instinctPlanVote(voters[i], plan, by)))).catch(() => done(voters.map((v) => this.instinctPlanVote(v, plan, by))));
+    if (sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.planVote(plan, by, why, voters).then((l) => done(l.map((v, i) => v || this.instinctPlanVote(voters[i], plan, by)))).catch(() => done(voters.map((v) => this.instinctPlanVote(v, plan, by))));
     else done(voters.map((v) => this.instinctPlanVote(v, plan, by)));
   }
   instinctPlanVote(v, plan, by) {

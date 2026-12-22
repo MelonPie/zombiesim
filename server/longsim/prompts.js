@@ -39,7 +39,13 @@ export const LEADER_SYSTEM = [
   `"focus":[up to 3 of: ${Object.keys(FOCUS).join(', ')}],`,
   '"jobs":[{"who":"NAME","do":"build|repair|reinforce|craft|chop|planttree|plant|loot|collect|guard|organize|demolish|annex","what":"id from the lists","where":"north|east|south|west or house number","count":1,"why":"at most 8 words"}],',
   `"roles":{"NAME":"${ROLES.join('|')}"},`,
-  '"wish":null or {"name":"one thing that is NOT in your lists but would really help","purpose":"what it does","materials":["wood"]}}',
+  '"wish":null or {"name":"one thing that is NOT in your lists but would really help","purpose":"what it does","materials":["wood"]},',
+  '"punish":[] or [{"who":"NAME","how":"warning|watch|rations|disarm|banish","why":"at most 10 words"}],',
+  '"replan":null or "why you want to draw a new defence plan (walls, traps, yard, order)",',
+  '"rule":null or {"text":"a rule for all of you, at most 20 words","replace":null or the number of the rule it replaces,"drop":null or the number of a rule to drop},',
+  '"concede":null or "NAME of somebody in a group that demands something of you, when you give in to them"}',
+  'They elected you, and they follow you as far as they trust you: with little trust they refuse orders. Who refused you at least twice you may punish: warning, watch (the night on the wall), rations (half food for a day), disarm (no gun for a day), banish (they have to leave). A punishment harder than what was done costs you the trust of the others, and if most of them lose it they elect somebody else. Leading well is what keeps their trust: people alive, food, a wall that holds.',
+  'Rules are what all of you agreed on, at most five; anybody may propose one and everybody has to agree, round by round. They bind you as well.',
   'You only know what your people have seen: houses as they found them, things they saw lying around. Somebody has to go and look.',
   'Rules: at most one job per person, only for people without a job from you. Only use ids from the lists and material you have.',
   'Never send anybody out (loot, chop, collect) at night or shortly before an attack is expected. Attacks come almost every night after dark.',
@@ -51,6 +57,7 @@ export const leaderPrompt = (name, report, refused, reason) => [
   refused.length ? `YOUR LAST ORDERS THAT DID NOT WORK:\n${refused.slice(-5).map((r) => `- ${r}`).join('\n')}` : '', 'Your decision as JSON:',
 ].filter(Boolean).join('\n');
 
+const HOWS = ['warning', 'watch', 'rations', 'disarm', 'banish'];
 export function parseLeader(raw, names) {
   const o = readJson(raw);
   if (!o) return null;
@@ -63,8 +70,107 @@ export function parseLeader(raw, names) {
   }).filter(Boolean);
   const roles = {};
   for (const [n, r] of Object.entries(o.roles && typeof o.roles === 'object' ? o.roles : {})) if (who(n) && ROLES.includes(r)) roles[who(n)] = r;
-  const out = { thinking: line(o.thinking, 60, 400), say: line(o.say), goal: line(o.goal, 10, 80), focus: (Array.isArray(o.focus) ? o.focus : []).map((f) => String(f).toLowerCase()).filter((f) => FOCUS[f]).slice(0, 3), jobs, roles, wish: parseWish(o.wish) };
-  return out.say || out.goal || jobs.length ? out : null;
+  const punish = (Array.isArray(o.punish) ? o.punish : []).slice(0, 3).map((x) => ({ who: who(x?.who), how: HOWS.find((k) => String(x?.how || '').toLowerCase().includes(k)), why: line(x?.why, 12, 90) })).filter((x) => x.who && x.how);
+  const replan = typeof o.replan === 'string' && !/^(no|none|null|false)?$/i.test(o.replan.trim()) ? line(o.replan, 30, 200) : null;
+  const out = { thinking: line(o.thinking, 60, 400), say: line(o.say), goal: line(o.goal, 10, 80), focus: (Array.isArray(o.focus) ? o.focus : []).map((f) => String(f).toLowerCase()).filter((f) => FOCUS[f]).slice(0, 3), jobs, roles, wish: parseWish(o.wish), punish, replan, rule: parseRule(o.rule), concede: who(o.concede) || null };
+  return out.say || out.goal || jobs.length || punish.length || replan || out.rule || out.concede ? out : null;
+}
+
+// A rule proposed in a JSON answer: a sentence, or { text, replace, drop }. Null for none.
+export function parseRule(r) {
+  if (r == null || r === false) return null;
+  const o = typeof r === 'string' ? { text: r } : typeof r === 'object' ? r : null;
+  if (!o) return null;
+  const num = (x) => { const n = Math.round(+x); return n >= 1 && n <= 5 ? n : null; };
+  const text = line(o.text, 25, 160).replace(/^["']|["']$/g, '');
+  const drop = num(o.drop), replace = drop ? null : num(o.replace);
+  if (drop) return { text: '', drop };
+  if (!text || /^(none|null|nothing|no)$/i.test(text)) return null;
+  return { text, replace, drop: null };
+}
+
+// ---- who leads, and how they defend the place ----
+
+export const ELECT_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. Today all of you choose who leads: who gives the orders, draws the defence plan and decides on punishments. You may vote for yourself.',
+  'Think of what you have seen of each of them, of your own character and of who you would follow when it is dark and they come.',
+  'Answer with ONE line and nothing else: NAME|WHY. WHY is at most 14 words in your own voice.',
+].join('\n');
+export function parseElect(raw, names) {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^\W*([A-Za-zÄÖÜäöüß]+)\W*\|(.*)$/.exec(l.trim()), name = m && names.find((n) => n.toLowerCase() === m[1].toLowerCase());
+    if (name) return { vote: name, why: line(m[2], 16, 110) };
+  }
+  return null;
+}
+
+export const DEFENCE_SYSTEM = [
+  'You lead survivors among zombies and draw how your settlement is defended: where the wall runs, its gates, traps, an outer ring of barricades, where the strawberry beds, rain barrels and towers go, and in which order it is all built. Every night zombies attack, more each time.',
+  'The map: metres, x grows to the east, z grows to the SOUTH (north is negative z). The house stands in the middle, x -8 to 8, z -6 to 6, with doors at (0,-6) and (0,6).',
+  'The wall runs from corner to corner in straight lines, each along x or along z (no diagonals), round the house: everything between x -11 and 11 and z -14 and 14 must be inside. No corner further than 22 m from the middle in x or z: the town begins at 28.',
+  'A longer wall holds more inside (beds, barrels, towers) but costs more wood and takes longer to close, and the first attack comes tonight. Every metre is a piece: 2 wood (a loophole 2 wood and a nail, a gate 4 wood and 2 nails). Loopholes are pieces one can shoot through.',
+  'Gates are the ways in and out, on the wall, not at a corner. Traps are rows of spikes just outside the wall on the sides you name. The outer ring is low barricades 3-5 m further out that slow them down, with a way left open at each gate.',
+  'Strawberry beds are 3 by 3 m, inside, away from the wall and the gates. The order lists steps from: wall (or wall north / wall east ...), gates, traps, outer, gardens, barrels, towers, torches, beds.',
+  'Answer with ONE JSON object and nothing else:',
+  '{"why":"1-2 sentences: your idea","wall":{"corners":[[x,z],...],"gates":[[x,z],...],"loopholes":3},"traps":{"sides":["north","east"],"rows":1},"outer":{"distance":4,"sides":["all"]} or null,"gardens":[[x,z],...],"barrels":[[x,z],...],"towers":[[x,z],...],"order":["wall north","gates","gardens","traps"]}',
+].join('\n');
+
+export const PLANVOTE_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. Your leader proposes a new plan for how the place is defended, and everybody votes; half are enough.',
+  'Vote for what you think keeps you alive, with your own character, and with what you think of the leader.',
+  'Answer with ONE line and nothing else: YES|WHY or NO|WHY. WHY is at most 12 words in your own voice.',
+].join('\n');
+
+export const REFUSE_SYSTEM = 'You are a survivor in a small settlement among zombies. You just refused an order of your leader. Say why, at most 14 words of plain speech in your own voice, nothing else.';
+
+// ---- groups and rules ----
+
+export const GROUP_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. You and a few others stand together against a decision of your leader, and you speak for all of you.',
+  'You can DEMAND something of the leader, propose a defence plan of your own (COUNTER), or, if at least half of the settlement stands with you, call for a new election (NOCONFIDENCE).',
+  'Answer with ONE line and nothing else: DEMAND|WORDS or COUNTER|WORDS or NOCONFIDENCE|WORDS. WORDS is at most 16 words, said to the leader, in your own voice.',
+].join('\n');
+const ACTS = { demand: 'demand', counter: 'counter', noconfidence: 'noconfidence', 'no confidence': 'noconfidence' };
+export function parseGroup(raw, name = '') {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^\W*(demand|counter|no ?confidence)\b\W*(.*)$/i.exec(l.trim());
+    if (m) return { act: ACTS[m[1].toLowerCase()] || 'noconfidence', text: stripName(line(m[2], 18, 130), name) };
+  }
+  return null;
+}
+
+export const RULE_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. Somebody proposes a rule for all of you, and it only counts if everybody agrees. You talk it over round by round.',
+  'Agree if you can live with it. If not, say what you would change so that you could agree: be concrete, the proposer will rewrite it. Think with your own character.',
+  'Answer with ONE line and nothing else: AGREE|WHY or CHANGE|WHAT YOU WOULD CHANGE. At most 16 words in your own voice.',
+].join('\n');
+export function parseRuleAnswer(raw, name = '') {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^\W*(agree|yes|change|no)\b\W*(.*)$/i.exec(l.trim());
+    if (m) return { agree: /agree|yes/i.test(m[1]), text: stripName(line(m[2], 18, 130), name) || (/agree|yes/i.test(m[1]) ? 'fine' : 'not like this') };
+  }
+  return null;
+}
+export const REWRITE_SYSTEM = 'You are a survivor in a small settlement among zombies. You proposed a rule for all of you, and some did not agree. Rewrite it so that everybody can agree, keeping what you wanted where you can. Answer with the rule only: ONE sentence, at most 25 words, nothing else.';
+export function parseRewrite(raw) {
+  const l = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || '';
+  const t = line(l.replace(/^(rule|new rule)\s*:\s*/i, '').replace(/^["'“]|["'”]$/g, ''), 25, 160);
+  return t.length >= 8 ? t : null;
+}
+export const RULEJUDGE_SYSTEM = (kinds) => [
+  'You read the rules a settlement of survivors agreed on and say which of these the game can hold them to, or null if none fits:',
+  ...Object.entries(kinds).map(([k, v]) => `${k}: ${v}`),
+  'N is a number, X one of: warning, watch, rations, disarm, banish.',
+  'Answer with ONE JSON object and nothing else: {"kind":"one of the names above" or null,"n":2,"x":"warning"}',
+].join('\n');
+const N_RANGE = { watch: [1, 3], term: [2, 10], planVote: [50, 100], sharedRations: [1, 4], punishLadder: [2, 5] };
+export function parseRuleJudge(raw, kinds, hows) {
+  const o = readJson(raw);
+  if (!o || !kinds[o.kind]) return null;
+  const r = { kind: o.kind }, range = N_RANGE[o.kind];
+  if (range) { const n = Math.round(+o.n); if (!Number.isFinite(n)) return null; r.n = Math.max(range[0], Math.min(range[1], n)); }
+  if (o.kind === 'punishLadder' || o.kind === 'punishCap') { r.x = hows.find((h) => String(o.x || '').toLowerCase().includes(h)); if (!r.x) return null; }
+  return r;
 }
 
 export function parseWish(w) {
@@ -98,7 +204,8 @@ export function parseMember(raw, n, name = '') {
 // In the evening around the fire: what is missing?
 export const FIRE_SYSTEM = [
   'You are a survivor in a small settlement among zombies, sitting with the others in the evening. Say what is on your mind, or propose ONE thing the group should make that is not in the lists.',
-  'Answer with ONE JSON object and nothing else: {"say":"at most 20 words, in your own voice","wish":null or {"name":"","purpose":"","materials":["wood"]}}',
+  'Answer with ONE JSON object and nothing else: {"say":"at most 20 words, in your own voice","wish":null or {"name":"","purpose":"","materials":["wood"]},"rule":null or {"text":"a rule for all of you","replace":null or its number,"drop":null or its number}}',
+  'A rule is something all of you have to agree on, at most five of them: how you treat each other, who goes out, how you punish, how you choose your leader. Only when something keeps going wrong; usually rule is null.',
   'Think of small ITEMS as well as of things to build: what one carries, wears, eats, drinks from, stores something in, works or fights with. Glass jars to keep water, a canteen, better shoes, a sling for the rifle.',
   'A wish must be something people could knock together from scrap and that solves a problem you really have. The others will vote on it, and they only want what nothing else does yet. If nothing is missing, wish is null.',
 ].join('\n');
@@ -119,7 +226,7 @@ export function parseVote(raw, name = '') {
 }
 export function parseFire(raw, name) {
   const o = readJson(raw);
-  return o ? { say: stripName(line(o.say), name), wish: parseWish(o.wish) } : null;
+  return o ? { say: stripName(line(o.say), name), wish: parseWish(o.wish), rule: parseRule(o.rule) } : null;
 }
 export const DIARY_SYSTEM = 'You keep the diary of a small settlement of survivors among zombies. Write the entry for the day that just ended: 2 or 3 short, plain sentences in the first person, about what mattered: who did what, what was lost, what worries you. No headings, no quotes, no numbers unless they matter.';
 

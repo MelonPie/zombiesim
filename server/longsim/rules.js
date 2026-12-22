@@ -67,7 +67,7 @@ export class Rules {
   // Everybody says what they think of the rule as it stands now.
   _ask() {
     const sim = this.sim, talk = this.talk, voters = sim.crew();
-    if (sim.minds && !sim.minds.offline && sim.minds.spare?.() && sim.minds.ruleRound) {
+    if (sim.minds && !sim.minds.offline && sim.minds.spare()) {
       sim.minds.ruleRound(talk, voters).then((l) => { if (this.talk === talk) this.answer(voters.map((v, i) => l?.[i] || this.instinctAnswer(v, talk))); }).catch(() => { if (this.talk === talk) this.answer(voters.map((v) => this.instinctAnswer(v, talk))); });
     } else this.answer(voters.map((v) => this.instinctAnswer(v, talk)));
   }
@@ -87,7 +87,7 @@ export class Rules {
     if (talk.round >= ROUNDS) { this._fail(talk); return; }
     // the proposer rewrites it to meet the objections
     const by = sim.byName(talk.by) || sim.crew()[0], next = (text) => { if (this.talk !== talk) return; talk.rewriting = false; talk.text = String(text || this.instinctRewrite(talk.text, no)).slice(0, 160); talk.round++; this._ask(); };
-    if (sim.minds && !sim.minds.offline && sim.minds.spare?.() && sim.minds.ruleRewrite) { talk.rewriting = true; sim.minds.ruleRewrite(talk, by, no).then(next).catch(() => next(null)); }
+    if (sim.minds && !sim.minds.offline && sim.minds.spare()) { talk.rewriting = true; sim.minds.ruleRewrite(talk, by, no).then(next).catch(() => next(null)); }
     else next(null);
   }
 
@@ -108,7 +108,7 @@ export class Rules {
     };
     const own = readRule(talk.text);
     // a model may read more into it than the plain reading; whatever it says, survival stays out
-    if (!own.kind && sim.minds && !sim.minds.offline && sim.minds.spare?.() && sim.minds.ruleJudge) sim.minds.ruleJudge(talk.text).then((k) => finish(k && RULE_KINDS[k.kind] && readRule(talk.text).kind !== null ? k : own)).catch(() => finish(own));
+    if (!own.kind && sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.ruleJudge(talk.text).then((k) => finish(k && RULE_KINDS[k.kind] && readRule(talk.text).kind !== null ? k : own)).catch(() => finish(own));
     else finish(own);
   }
   _fail(talk) {

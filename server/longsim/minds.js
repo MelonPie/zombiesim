@@ -18,7 +18,9 @@ import {
   LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, VOTE_SYSTEM, parseVote, DIARY_SYSTEM,
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
   ELECT_SYSTEM, parseElect, DEFENCE_SYSTEM, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
+  GROUP_SYSTEM, parseGroup, RULE_SYSTEM, parseRuleAnswer, REWRITE_SYSTEM, parseRewrite, RULEJUDGE_SYSTEM, parseRuleJudge,
 } from './prompts.js';
+import { RULE_KINDS, ROUNDS } from './rules.js';
 import { stripName, clampWords } from '../hordePlans.js';
 
 const stripLine = (raw, name) => stripName(clampWords(String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').map((l) => l.trim()).filter(Boolean).pop()?.replace(/^["'“]|["'”]$/g, '') || '', 16, 120), name);
@@ -51,6 +53,9 @@ export class Minds {
   }
 
   get perHour() { const from = Date.now() - 3600e3; while (this.calls[0] < from) this.calls.shift(); return this.calls.length; }
+  // Politics, groups and rules only ask while the hour has calls to spare: everyday choices
+  // and the leader come first, their character answers otherwise.
+  spare() { return Date.now() >= this.pauseUntil && this.perHour < MIND.PER_HOUR * 0.7; }
 
   // One question to a model. null when it may not, cannot or does not answer.
   // `who`: somebody with a model of their own. If that one fails, the common one answers.
@@ -149,7 +154,7 @@ export class Minds {
   }
   outlook() {
     const s = this.sim, eta = s.expected();
-    return `DAY ${dayOf(s.t)}, ${clockOf(s.t)}${isNight(s.t) ? ' (night)' : ''}. ${s.state !== 'calm' ? 'AN ATTACK IS GOING ON.' : eta <= 0 ? 'An attack can come any minute.' : eta < 200 ? 'It will be dark soon, then they come.' : s._foughtTonight() ? 'Tonight\'s attack is over.' : 'Probably quiet until dark.'}`;
+    return `DAY ${dayOf(s.t)}, ${clockOf(s.t)}${isNight(s.t) ? ' (night)' : ''}. ${s.state !== 'calm' ? 'AN ATTACK IS GOING ON.' : eta <= 0 ? 'An attack can come any minute.' : eta < 200 ? 'It will be dark soon, then they come.' : s._foughtTonight() ? 'Tonight\'s attack is over.' : 'Probably quiet until dark.'}${s.rules?.list.length ? `\nOUR RULES (all of us agreed on them): ${s.rules.words()}` : ''}`;
   }
   report() {
     const s = this.sim, t = s.stock.total(), g = s.gardens(), P = s.plans;
@@ -198,6 +203,8 @@ export class Minds {
     }
     for (const p of o.punish) { const no = sim.politics.punish(b, sim.byName(p.who), p.how, p.why); if (no) sim.refusals.push(`punishing ${p.who}: ${no}`); else done.push(`${p.who} punished: ${PUNISH[p.how].text}`); }
     if (o.replan && sim.t - sim.politics.lastPlan > POLITICS.REPLAN && !this.planning) { done.push(`a new defence plan: ${o.replan}`); this.designDefence(o.replan).catch(oops); }
+    if (o.concede) { const g = sim.politics.groupOf(sim.byName(o.concede)); if (g) { sim.politics.concede(g); done.push(`gave in to ${g.members.join(', ')}`); } }
+    if (o.rule) { const no = sim.rules.propose(b, o.rule); if (no) sim.refusals.push(`your rule: ${no}`); else done.push(`proposed a rule: ${sim.rules.talk?.text}`); }
     sim.log('decision', o.say || o.goal, b, { thinking: o.thinking, goal: o.goal, focus: o.focus, jobs: done, refused: sim.refusals.slice(-6) });
     this._came(boss, 'leader', [o.goal && `goal: ${o.goal}`, done.length && `orders: ${done.join('; ')}`, sim.refusals.length && `could not: ${sim.refusals.slice(-6).join('; ')}`].filter(Boolean).join('\n'));
     if (o.say) sim.world.events.push({ kind: 'say', id: b.id, text: o.say.slice(0, 70) });
@@ -215,7 +222,9 @@ export class Minds {
   politicsText(b) {
     const P = this.sim.politics, o = P.others();
     return `HOW THEY STAND TO YOU: ${o.map((h) => `${h.name} (${personaWords(h.persona).split(';')[0]}) ${trustWords(h.trust ?? 50)}s you${h.refused ? `, refused you ${h.refused}×` : ''}${h.punished ? `, is being punished (${PUNISH[h.punished.how].text})` : ''}`).join('; ')}.`
-      + ` YOUR DEFENCE PLAN: ${describePlan(this.sim.plans.plan)} ${Math.round(this.sim.plans.share() * 100)}% of that wall stands.${this.sim.t - P.lastPlan > POLITICS.REPLAN ? ' You may draw a new one ("replan").' : ''}`;
+      + ` YOUR DEFENCE PLAN: ${describePlan(this.sim.plans.plan)} ${Math.round(this.sim.plans.share() * 100)}% of that wall stands.${this.sim.t - P.lastPlan > POLITICS.REPLAN ? ' You may draw a new one ("replan").' : ''}`
+      + `${(this.sim.groups || []).length ? ` STANDING TOGETHER AGAINST YOU: ${this.sim.groups.map((g) => `${g.members.join(', ')} (${g.cause}${g.demand ? `; they demand: ${g.demand}` : ''})`).join('; ')}.` : ''}`
+      + ` RULES: ${this.sim.rules.list.length ? `${this.sim.rules.words()} (${5 - this.sim.rules.list.length} more possible)` : 'none yet, at most five'}${this.sim.rules.talk ? `; they are talking about: "${this.sim.rules.talk.text}"` : ''}.`;
   }
 
   async elect(crew) {
@@ -223,7 +232,7 @@ export class Minds {
     const about = crew.map((c) => `${c.name} (${c.role}, ${c.trait}; ${Math.round(((sim.t - c.came) / SIM.DAY) * 10) / 10} days here, ${c.kills} kills, ${c.done || 0} jobs done${c.boss ? ', leads now' : ''})`).join('; ');
     return Promise.all(crew.map(async (h) => {
       const raw = await this._call('elect', ELECT_SYSTEM, [this.whoIs(h), this.memories(h), `THE CANDIDATES: ${about}.`, this.outlook(), 'One line:'].filter(Boolean).join('\n'), { tokens: 70, who: h });
-      const v = raw && parseElect(raw, names);
+      const v = raw && sim.crew().includes(h) && parseElect(raw, names);
       if (v) { this._came(h, 'elect', `votes for ${v.vote}: ${v.why}`); if (v.vote !== h.name) sim.say(h, v.why, 'choice'); }
       return v ? { voter: h.name, ...v } : null;
     }));
@@ -233,17 +242,52 @@ export class Minds {
     return Promise.all(voters.map(async (o) => {
       if (o === by) return { who: o.name, yes: true, why: 'my plan' };
       const raw = await this._call('planvote', PLANVOTE_SYSTEM, [this.whoIs(o), o.trust != null ? `You ${trustWords(o.trust)} ${by.name}.` : '', this.memories(o),
-        `${by.name} PROPOSES: ${text}${why ? ` Why: ${why}` : ''}`, `NOW: ${describePlan(sim.plans.plan)} ${Math.round(sim.plans.share() * 100)}% of that wall stands.`, 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: o });
-      const v = raw && parseVote(raw, o.name);
+        `${by.name} PROPOSES: ${text}${why ? ` Why: ${why}` : ''}`, `NOW: ${describePlan(sim.plans.plan)} ${Math.round(sim.plans.share() * 100)}% of that wall stands.`, this.outlook(), 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: o });
+      const v = raw && sim.crew().includes(o) && parseVote(raw, o.name);
       if (v) this._came(o, 'planvote', `${v.yes ? 'yes' : 'no'}: ${v.why}`);
       return v ? { who: o.name, ...v } : null;
     }));
   }
   // why they refused, in their own words (the refusal itself was their character's: politics.js)
   grumble(h, spec, b) {
+    if (!this.spare()) return;
     this._call('refuse', REFUSE_SYSTEM, [this.whoIs(h), `You ${trustWords(h.trust ?? 30)} ${b.name}, your leader.`, this.memories(h), `${b.name} ordered you: ${spec.do}${spec.what ? ` ${spec.what}` : ''}${spec.where ? ` (${spec.where})` : ''}. You refused.`].filter(Boolean).join('\n'), { tokens: 50, who: h })
-      .then((raw) => { if (raw) { const t = stripLine(raw, h.name); if (t) { this._came(h, 'refuse', t); this.sim.say(h, t, 'talk'); } } }).catch(oops);
+      .then((raw) => { if (raw && this.sim.crew().includes(h)) { const t = stripLine(raw, h.name); if (t) { this._came(h, 'refuse', t); this.sim.say(h, t, 'talk'); } } }).catch(oops);
   }
+  // What a group does, in its speaker's words (politics.groupAct carries it out).
+  async groupAct(g, speaker) {
+    const sim = this.sim, b = sim.boss(), others = g.members.filter((n) => n !== speaker.name), half = g.members.length >= sim.crew().length / 2;
+    const raw = await this._call('group', GROUP_SYSTEM, [this.whoIs(speaker), b ? `You ${trustWords(speaker.trust ?? 30)} ${b.name}, your leader.` : '', this.memories(speaker),
+      `YOU STAND WITH ${others.join(', ')} AGAINST: ${g.cause}.${g.demand ? ` You already demanded: ${g.demand}.` : ''}`, half ? 'Half of the settlement or more stands with you.' : 'You are fewer than half of the settlement: no election.', this.outlook(), 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: speaker });
+    const o = raw && sim.crew().includes(speaker) && parseGroup(raw, speaker.name);
+    if (o) this._came(speaker, 'group', `${o.act}: ${o.text}`);
+    return o || null;
+  }
+  // A round of a rule: everybody says whether they agree, or what they would change.
+  async ruleRound(talk, voters) {
+    const sim = this.sim, before = talk.history.flatMap((r) => r.answers.filter((a) => !a.agree).map((a) => `round ${r.round}, "${r.text}": ${a.who} wanted ${a.text}`));
+    return Promise.all(voters.map(async (v) => {
+      if (v.name === talk.by) return { who: v.name, agree: true, text: 'my proposal' };
+      const raw = await this._call('rule', RULE_SYSTEM, [this.whoIs(v), this.memories(v), this.outlook(),
+        `${talk.by} PROPOSES ${talk.drop != null ? 'TO DROP A RULE' : talk.replace != null ? `A RULE INSTEAD OF RULE ${talk.replace}` : 'A RULE'}. Round ${talk.round} of ${ROUNDS}.`, before.length ? `SAID BEFORE: ${before.slice(-6).join('; ')}.` : '', `THE RULE NOW: "${talk.text}"`, 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: v });
+      const a = raw && sim.crew().includes(v) && parseRuleAnswer(raw, v.name);
+      if (a) this._came(v, 'rule', `${a.agree ? 'agrees' : 'would change'}: ${a.text}`);
+      return a ? { who: v.name, ...a } : null;
+    }));
+  }
+  // The proposer rewrites the rule to meet the objections. The text, or null.
+  async ruleRewrite(talk, by, no) {
+    const raw = await this._call('rulerewrite', REWRITE_SYSTEM, [this.whoIs(by), `YOUR RULE: "${talk.text}"`, `WHAT THEY SAID: ${no.map((a) => `${a.who}: ${a.text}`).join('; ')}.`, 'The rule, rewritten:'].join('\n'), { tokens: 70, who: by });
+    const t = raw && this.sim.crew().includes(by) && parseRewrite(raw);
+    if (t) this._came(by, 'rulerewrite', t);
+    return t || null;
+  }
+  // What the game can hold them to, when the plain reading found nothing.
+  async ruleJudge(text) {
+    const raw = await this._call('rulejudge', RULEJUDGE_SYSTEM(RULE_KINDS), `THE RULE: "${text}"`, { tokens: 60 });
+    return raw ? parseRuleJudge(raw, RULE_KINDS, Object.keys(PUNISH)) : null;
+  }
+
   // The leader draws the defence plan; what cannot be built is sent back once.
   async designDefence(why) {
     const sim = this.sim, b = sim.boss();
@@ -300,9 +344,10 @@ export class Minds {
       idle ? 'You have a quiet hour and look around: what would make life here safer, easier or better? Think of something nobody has made yet.' : '',
       Math.random() < 0.65 ? 'If you propose something, make it an ITEM this time: to carry, wear, eat, drink from or keep something in.' : '',
       sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e) && !e.banned).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}${sim.book.bannedNames().length ? ` NEVER AGAIN (taken back): ${sim.book.bannedNames().slice(-30).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
-    const o = raw && parseFire(raw, h.name);
+    const o = raw && sim.crew().includes(h) && parseFire(raw, h.name);
     if (!o) return;
-    this._came(h, 'evening', o.wish ? `wishes for ${o.wish.name}: ${o.wish.purpose || ''}` : 'no wish');
+    const rule = o.rule && !sim.rules.talk ? sim.rules.propose(h, o.rule) : 'they are talking about another rule';
+    this._came(h, 'evening', [o.wish ? `wishes for ${o.wish.name}: ${o.wish.purpose || ''}` : 'no wish', o.rule ? `rule: ${o.rule.text || `drop ${o.rule.drop}`}${rule ? ` (${rule})` : ''}` : ''].filter(Boolean).join('\n'));
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }
     if (o.wish) this.wish(h, o.wish);
   }
