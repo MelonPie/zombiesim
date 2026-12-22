@@ -5,7 +5,7 @@ proposed and Alex approved with the rest; the numbers among them may be tuned, t
 
 **This waits for #4** (town in the middle of wild country, start in an ordinary house). File names and
 functions below are those of 2026-12-22 (`e9e9b91`): check them again before planning. The step by step
-plan is written when #4 is done. Order of the four issues: #4 → #2 → #5 → #6.
+plan is written when #4 is done. Order of the issues: #4 → #7 (animals) → #2 → #5 → #6.
 
 ## Why
 
