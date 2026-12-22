@@ -24,14 +24,19 @@ const WORDS = { once: 1, one: 1, twice: 2, two: 2, three: 3, thrice: 3, four: 4,
 const numberIn = (t) => { const m = /\b(\d+|once|one|twice|two|three|thrice|four|five|six|seven|ten)\b/i.exec(t); return m ? (WORDS[m[1].toLowerCase()] ?? +m[1]) : null; };
 const HOW = (t) => (/banish|send (them )?away|out of the (camp|settlement)/i.test(t) ? 'banish' : /gun|weapon|disarm/i.test(t) ? 'disarm' : /ration|half (the )?food|less food/i.test(t) ? 'rations' : /watch|guard/i.test(t) ? 'watch' : /warn/i.test(t) ? 'warning' : null);
 
+// What keeps them alive is never forbidden by a rule.
+export const forbidsSurvival = (text) => /\b(no|nobody|never|not)\b.*\b(eat|eats|drink|drinks|bandage|treat|defend|fight|shoot)/.test(String(text || '').toLowerCase());
+
 // What the code can make of a rule, without a model: { kind, n, x } or kind null (words only).
 export function readRule(text) {
   const t = String(text || '').toLowerCase();
   // what keeps them alive is never forbidden by a rule
-  if (/\b(no|nobody|never|not)\b.*\b(eat|eats|drink|drinks|bandage|treat|defend|fight|shoot)/.test(t)) return { kind: null };
-  if (/refus/.test(t) && HOW(t)) return { kind: 'punishLadder', n: Math.max(2, Math.min(5, numberIn(t) || 2)), x: HOW(t) };
-  if (/(never|nobody|no one|no)\b.*\b(banish|sent away)/.test(t)) return { kind: 'punishCap', x: 'disarm' };
+  if (forbidsSurvival(t)) return { kind: null };
+  // "no punishment harder than a warning", "nobody is banished for refusing": a cap, never the punishment itself
   if (/no punishment harder than|at most (a )?(warning|watch|ration)/.test(t)) return { kind: 'punishCap', x: HOW(t.split(/harder than|at most/)[1] || '') || 'watch' };
+  const banned = /\b(no|nobody|no one|never|not)\b/.test(t) && HOW(t);
+  if (banned && banned !== 'warning') return { kind: 'punishCap', x: Object.keys(PUNISH).find((k) => PUNISH[k].severity === PUNISH[banned].severity - 1) };
+  if (/refus/.test(t) && HOW(t)) return { kind: 'punishLadder', n: Math.max(2, Math.min(5, numberIn(t) || 2)), x: HOW(t) };
   if (/(outside|out of|beyond) the (walls?|gate)|curfew/.test(t) && /night|dark/.test(t)) return { kind: 'curfew' };
   if (/alone/.test(t) && /loot|search|out/.test(t) || /in pairs|two together/.test(t)) return { kind: 'buddies' };
   if (/on watch|keep watch|guard/.test(t) && /night/.test(t) && numberIn(t)) return { kind: 'watch', n: Math.max(1, Math.min(3, numberIn(t))) };
@@ -65,6 +70,14 @@ export class Rules {
     sim.log('politics', `${by.name} proposes a rule${replace != null ? ` instead of rule ${replace}` : ''}: "${this.talk.text}" Everybody has to agree.`, by);
     this._ask();
     return null;
+  }
+
+  // A proposal from by the fire or from a model: one discussion a day at most, every round costs a call each.
+  proposeToday(by, o) {
+    if (this.proposedDay === dayOf(this.sim.t)) return 'they talked about a rule today already: tomorrow';
+    const no = this.propose(by, o);
+    if (!no) this.proposedDay = dayOf(this.sim.t);
+    return no;
   }
 
   // Everybody says what they think of the rule as it stands now.
@@ -111,7 +124,7 @@ export class Rules {
     };
     const own = readRule(talk.text);
     // a model may read more into it than the plain reading; whatever it says, survival stays out
-    if (!own.kind && sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.ruleJudge(talk.text).then((k) => finish(k && RULE_KINDS[k.kind] && readRule(talk.text).kind !== null ? k : own)).catch(() => finish(own));
+    if (!own.kind && sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.ruleJudge(talk.text).then((k) => finish(k && RULE_KINDS[k.kind] && !forbidsSurvival(talk.text) ? k : own)).catch(() => finish(own));
     else finish(own);
   }
   _fail(talk) {
@@ -140,9 +153,8 @@ export class Rules {
     if (!offers.length) return;
     let best = null, bs = -1;
     for (const h of crew) for (const [score, text] of offers) { const v = score(h) + Math.random() * 0.2; if (v > bs) { bs = v; best = [h, text]; } }
-    this.proposedDay = dayOf(sim.t);
     const replace = this.list.length >= MAX_RULES ? 1 : null;
-    this.propose(best[0], { text: best[1], replace });
+    this.proposeToday(best[0], { text: best[1], replace });
   }
   instinctAnswer(h, talk) {
     const by = this.sim.byName(talk.by), r = readRule(talk.text), p = h.persona, likes = by && by !== h ? this.sim.politics.likes(h, by) : 1;

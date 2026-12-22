@@ -171,6 +171,9 @@ export class LongSim {
   worn(h, effect) { let b = 0; for (const [id, v] of Object.entries(h.worn || {})) if (this.idea(id)?.effect === effect) b = Math.max(b, v); return b; }
   carryOf(h) { return SIM.CARRY + this.worn(h, 'carry'); }
   armorOf(h) { return h.cargo ? this.worn(h, 'armor') : 0; }
+  // Half rations, a punishment (politics.js) or their own rule while food is short: the food lasts
+  // twice as long, and on half of it nobody heals and hands shake.
+  halfRations(h) { const r = this.rules?.has('sharedRations'); return h.punished?.how === 'rations' || (!!r && foodDays(this) < r.n); }
   foodValue(id) { return (FOOD[id] ?? this.idea(id)?.num ?? 20) * (1 + this.best('cook') / 100); }
   workTime(h, s, skill) { return +(s / ((h.skill === skill ? 1.3 : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1))).toFixed(2); }
   craftTime(h, s) { return +(this.workTime(h, s, 'crafter') / (1 + this.best('workshop') / 100)).toFixed(2); }
@@ -846,7 +849,8 @@ export class LongSim {
   _needs(dt) {
     const w = this.world, heal = this.best('heal'), soft = 1 + this.best('comfort') / 100;
     for (const h of this.crew()) {
-      h.hunger = Math.max(0, h.hunger - SIM.HUNGER * dt * (h.asleep ? 0.6 : 1));
+      const half = this.halfRations(h);
+      h.hunger = Math.max(0, h.hunger - SIM.HUNGER * dt * (h.asleep ? 0.6 : 1) * (half ? 0.5 : 1));
       h.thirst = Math.max(0, h.thirst - SIM.THIRST * dt * (h.asleep ? 0.6 : 1));
       if (h.asleep) {
         h.rest = Math.min(100, h.rest + (h.asleep === 'floor' ? SIM.SLEEP_FLOOR : SIM.SLEEP * soft) * dt);
@@ -855,13 +859,13 @@ export class LongSim {
       // worn out or starving: less health, worse aim
       const top = 100 - (h.rest < 8 ? 40 : h.rest < 25 ? 20 : 0) - (h.hunger < 20 ? 20 : 0) - (h.thirst < 20 ? 15 : 0);
       if (h.maxHp !== top) { h.maxHp = top; h.hp = Math.min(h.hp, top); }
-      h.shaky = (h.rest < 8 ? 2.8 : h.rest < 25 ? 1.9 : h.hunger < 20 || h.thirst < 20 ? 1.4 : 1) * (1 - Math.min(20, h.drill || 0) * 0.02);
+      h.shaky = (h.rest < 8 ? 2.8 : h.rest < 25 ? 1.9 : h.hunger < 20 || h.thirst < 20 || half ? 1.4 : 1) * (1 - Math.min(20, h.drill || 0) * 0.02);
       h.shaky *= 1 - this.worn(h, 'sight') / 100;
       h.edge = 1 + this.worn(h, 'edge') / 100;
       if (h.flask > 0 && h.thirst < 50 && !h.asleep) { h.flask--; h.thirst = Math.min(100, h.thirst + DRINK); this.tally('sips'); } // on the way
       if (h.bleeding) { h.hp -= SIM.BLEED * dt; h.lastDamage = w.time; }
       else if (h.hunger <= 0 || h.thirst <= 0) h.hp -= SIM.STARVE * dt;
-      else if (h.hunger > 30 && h.thirst > 25 && w.time - h.lastDamage > 8 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + (SIM.HEAL * (h.asleep ? 2.2 : 1) + heal) * dt);
+      else if (h.hunger > 30 && h.thirst > 25 && !half && w.time - h.lastDamage > 8 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + (SIM.HEAL * (h.asleep ? 2.2 : 1) + heal) * dt);
       if (h.hp < 0) h.hp = 0;
       for (const [k, at, line] of [['hunger', 20, 'is starving'], ['thirst', 18, 'is dying of thirst'], ['rest', 12, 'can barely stay awake']]) {
         if (h[k] < at && !h[`warn_${k}`]) {

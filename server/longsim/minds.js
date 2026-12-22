@@ -204,7 +204,7 @@ export class Minds {
     for (const p of o.punish) { const no = sim.politics.punish(b, sim.byName(p.who), p.how, p.why); if (no) sim.refusals.push(`punishing ${p.who}: ${no}`); else done.push(`${p.who} punished: ${PUNISH[p.how].text}`); }
     if (o.replan && sim.t - sim.politics.lastPlan > POLITICS.REPLAN && !this.planning) { done.push(`a new defence plan: ${o.replan}`); this.designDefence(o.replan).catch(oops); }
     if (o.concede) { const g = sim.politics.groupOf(sim.byName(o.concede)); if (g) { sim.politics.concede(g); done.push(`gave in to ${g.members.join(', ')}`); } }
-    if (o.rule) { const no = sim.rules.propose(b, o.rule); if (no) sim.refusals.push(`your rule: ${no}`); else done.push(`proposed a rule: ${sim.rules.talk?.text}`); }
+    if (o.rule) { const no = sim.rules.proposeToday(b, o.rule); if (no) sim.refusals.push(`your rule: ${no}`); else done.push(`proposed a rule: ${sim.rules.talk?.text}`); }
     sim.log('decision', o.say || o.goal, b, { thinking: o.thinking, goal: o.goal, focus: o.focus, jobs: done, refused: sim.refusals.slice(-6) });
     this._came(boss, 'leader', [o.goal && `goal: ${o.goal}`, done.length && `orders: ${done.join('; ')}`, sim.refusals.length && `could not: ${sim.refusals.slice(-6).join('; ')}`].filter(Boolean).join('\n'));
     if (o.say) sim.world.events.push({ kind: 'say', id: b.id, text: o.say.slice(0, 70) });
@@ -346,7 +346,7 @@ export class Minds {
       sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e) && !e.banned).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}${sim.book.bannedNames().length ? ` NEVER AGAIN (taken back): ${sim.book.bannedNames().slice(-30).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
     const o = raw && sim.crew().includes(h) && parseFire(raw, h.name);
     if (!o) return;
-    const rule = o.rule && !sim.rules.talk ? sim.rules.propose(h, o.rule) : 'they are talking about another rule';
+    const rule = o.rule && !sim.rules.talk ? sim.rules.proposeToday(h, o.rule) : 'they are talking about another rule';
     this._came(h, 'evening', [o.wish ? `wishes for ${o.wish.name}: ${o.wish.purpose || ''}` : 'no wish', o.rule ? `rule: ${o.rule.text || `drop ${o.rule.drop}`}${rule ? ` (${rule})` : ''}` : ''].filter(Boolean).join('\n'));
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }
     if (o.wish) this.wish(h, o.wish);

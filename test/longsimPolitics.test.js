@@ -357,7 +357,7 @@ test('by the fire a model may propose a rule; the leader may propose one and giv
   fakeMinds(sim, (q) => (q.tag === 'longsim-evening' ? JSON.stringify({ say: 'We lose people out there.', wish: null, rule: 'Nobody goes looting alone.' }) : null));
   await sim.minds._fire(a);
   assert.equal(R.talk?.text, 'Nobody goes looting alone.');
-  R.talk = null;
+  R.talk = null; sim.t += SIM.DAY; // one discussion a day
   const g = { id: 'g1', cause: 'the plan', members: [a.name, b.name], speaker: a.name, since: sim.t };
   sim.groups = [g];
   fakeMinds(sim, (q) => (q.tag === 'longsim-leader' ? JSON.stringify({ say: 'Fine.', goal: 'peace', concede: a.name, rule: 'At least two on watch at night.' }) : null));
@@ -386,4 +386,26 @@ test('the log of an election says who voted for whom (the page shows who, yes an
   const row = sim.rows.find((r) => /the leader \(/.test(r.text));
   assert.ok(row.more.votes.length === sim.crew().length);
   for (const v of row.more.votes) { assert.ok(sim.byName(v.who), `who: ${v.who}`); assert.equal(typeof v.yes, 'boolean'); assert.match(v.why, /^for (themselves|[A-Z][a-z]+): /); }
+});
+
+test('a whole run of a leader nobody trusts: orders refused, sulking, punishment, a group, and the camp lives on', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 }), 5), P = sim.politics, b = sim.boss();
+  stockFood(sim, 6);
+  b.persona.strictness = 0.8;
+  for (const h of P.others()) { h.trust = 8; h.persona.loyalty = 0.2; }
+  let sulked = 0, last = -Infinity;
+  run(sim, 0.8, () => {
+    if (sim.t - last < 60) return;
+    last = sim.t;
+    for (const h of P.others()) sim.assign(h.name, { do: 'chop' }); // the leader's model would order like this
+    sulked = Math.max(sulked, P.others().filter((h) => h.sulk && sim.t < h.sulk.until).length);
+  });
+  const rows = sim.rows.filter((r) => r.kind === 'politics');
+  assert.ok(rows.filter((r) => /refuses .*order/.test(r.text)).length >= 2, 'orders refused');
+  assert.ok(sulked >= 1, 'somebody sulked');
+  assert.ok(rows.some((r) => /punishes/.test(r.text)), 'the leader punished');
+  assert.ok(rows.some((r) => /stand together against/.test(r.text)), 'they stood together');
+  if (process.env.SHOW) console.log(rows.map((r) => r.text).join('\n'));
+  assert.ok(!sim.over);
+  assert.equal(sim.crew().length + (sim.banished || []).length, 5, 'nobody died of it');
 });

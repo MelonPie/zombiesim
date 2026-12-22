@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LongSim } from '../server/longsim/Sim.js';
 import { propose } from '../server/longsim/autopilot.js';
-import { makeJob } from '../server/longsim/jobs.js';
+import { makeJob, DO } from '../server/longsim/jobs.js';
 import { leaderCamp } from './longsimHelpers.js';
 import { SIM } from '../shared/longsimDefs.js';
 
@@ -128,4 +128,58 @@ test('an answer that only repeats the format ("AGREE|WHY") counts, without the p
   const { parseRuleAnswer } = await import('../server/longsim/prompts.js');
   assert.deepEqual(parseRuleAnswer('AGREE|WHY', 'Klaus'), { agree: true, text: 'fine' });
   assert.deepEqual(parseRuleAnswer('CHANGE|WHAT YOU WOULD CHANGE', 'Klaus'), { agree: false, text: 'not like this' });
+});
+
+// ---- final review ----
+import { readRule } from '../server/longsim/rules.js';
+
+test('a rule against a punishment caps punishments, it does not bring that punishment in', () => {
+  for (const [t, x] of [['Nobody is banished for refusing orders.', 'disarm'], ['Nobody who refuses an order is ever banished.', 'disarm'], ['Who refuses an order is never disarmed.', 'rations'], ['No punishment harder than a warning for refusing an order.', 'warning']]) {
+    const r = readRule(t);
+    assert.deepEqual([r.kind, r.x], ['punishCap', x], t);
+  }
+  assert.equal(readRule('Who refuses twice keeps the night watch.').kind, 'punishLadder', 'a ladder stays a ladder');
+});
+
+test('the rule judge is heard when the plain reading finds nothing, survival stays out', async () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), R = sim.rules, a = sim.crew()[0];
+  sim.minds = { offline: false, spare: () => true, urge() {}, ruleRound: async () => null, ruleRewrite: async () => null, ruleJudge: async () => ({ kind: 'term', n: 3 }) };
+  R.propose(a, { text: 'Each third day the camp picks who is in charge.' });
+  await new Promise((r) => setTimeout(r, 5)); R.tick(); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(R.list.at(-1)?.kind, 'term');
+  R.propose(a, { text: 'Nobody eats before the watch is set.' });
+  await new Promise((r) => setTimeout(r, 5)); R.tick(); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(R.list.at(-1)?.kind, null, 'a rule that forbids eating stays words, whatever the judge says');
+});
+
+test('shared rations make the food last longer: hunger falls half as fast, a meal still fills', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), R = sim.rules, h = sim.crew()[0];
+  R.propose(h, { text: 'When the food lasts less than two days, everybody eats half.' }); answerAll(sim);
+  assert.equal(R.has('sharedRations')?.kind, 'sharedRations');
+  sim.stock.total = () => ({ food: 2 }); // short of food
+  assert.equal(sim.halfRations(h), true);
+  const fall = () => { for (const o of sim.crew()) { o.hunger = 60; o.asleep = null; } sim._needs(10); return 60 - h.hunger; };
+  const half = fall();
+  R.list = [];
+  assert.equal(sim.halfRations(h), false);
+  const full = fall();
+  assert.ok(Math.abs(half * 2 - full) < 1e-6, `hunger falls half as fast (${half} against ${full})`);
+});
+
+test('under half rations a meal fills as much as ever', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), h = sim.crew()[0];
+  h.punished = { how: 'rations', until: sim.t + 100 };
+  assert.equal(sim.halfRations(h), true);
+  h.cargo.food = 1; h.hunger = 40;
+  DO.eat(sim, h, { id: 'food', n: 1 });
+  assert.equal(h.hunger, Math.min(100, 40 + sim.foodValue('food')));
+});
+
+test('one rule discussion a day, whoever proposes it', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), R = sim.rules, [a, b] = sim.crew();
+  assert.equal(R.proposeToday(a, { text: 'Nobody goes looting alone.' }), null);
+  answerAll(sim);
+  assert.match(R.proposeToday(b, { text: 'At least two on watch at night.' }) || '', /today/);
+  sim.t += SIM.DAY;
+  assert.equal(R.proposeToday(b, { text: 'At least two on watch at night.' }), null);
 });
