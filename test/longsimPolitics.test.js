@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LongSim } from '../server/longsim/Sim.js';
 import { propose, SELF_CARE } from '../server/longsim/autopilot.js';
 import { personaWords, POLITICS } from '../server/longsim/politics.js';
-import { clearTown, leaderCamp, run, square, closeRing, stockFood } from './longsimHelpers.js';
+import { clearTown, leaderCamp, run, square, closeRing, stockFood, squareRaw } from './longsimHelpers.js';
 import { takeGear, giveGear } from '../server/survivorGear.js';
 import { addToBelt } from '../server/Survivor.js';
 import { getItem } from '../shared/items.js';
@@ -121,14 +121,16 @@ test('the leader dies: nobody takes over, they elect again 0.3 days later', () =
   assert.ok(Math.abs(sim.politics.nextElection - (sim.t + 0.3 * SIM.DAY)) < 5);
 });
 
-test('an election does not bring a new plan by itself: only an old plan or one with little wall', () => {
+test('every new leader draws their own plan, the first one too, even right after the founding', () => {
   const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
   const [a, b] = sim.crew(), crown = (h) => sim.politics.crown(h, new Map([[h, [{ voter: h.name, vote: h.name, why: '' }]]]));
-  sim.t = 0.5 * SIM.DAY; crown(a); crown(b);
-  assert.equal(sim.politics.wantPlan, false, 'a young plan with its wall standing is kept');
-  for (const s of sim.plans.slots.slice(0, 100)) sim.world.structures.delete(s.id);
+  sim.politics.lastPlan = sim.t; sim.defence.t = sim.t; // the founding plan is brand new and stands
   crown(a);
-  assert.equal(sim.politics.wantPlan, true, 'little of the wall stands: draw anew');
+  assert.equal(sim.politics.wantPlan, true, 'the first leader draws');
+  sim.politics.wantPlan = false; crown(a);
+  assert.equal(sim.politics.wantPlan, false, 'kept as leader: no new plan for that');
+  crown(b);
+  assert.equal(sim.politics.wantPlan, true, 'a new leader draws');
 });
 
 // ---- trust, refusing, sulking, recall ----
@@ -408,4 +410,29 @@ test('a whole run of a leader nobody trusts: orders refused, sulking, punishment
   if (process.env.SHOW) console.log(rows.map((r) => r.text).join('\n'));
   assert.ok(!sim.over);
   assert.equal(sim.crew().length + (sim.banished || []).length, 5, 'nobody died of it');
+});
+
+// ---- leaders draw; walls per side in the prompt ----
+import { DEFENCE_SYSTEM } from '../server/longsim/prompts.js';
+
+test('no answer from the plan model: the instinct plan is only proposed if the leader would change it', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  fakeMinds(sim, () => null);
+  sim.politics.wouldChange = () => false;
+  await sim.minds.designDefence('test'); await settle();
+  assert.ok(!sim.rows.some((r) => /proposes a new defence plan/.test(r.text)));
+});
+test('the founding counts as the last plan: no replan offered the next morning', () => {
+  const sim = new LongSim({ seed: 7 });
+  assert.ok(Number.isFinite(sim.politics.lastPlan) && sim.politics.lastPlan <= sim.t);
+});
+test('the defence prompt offers a wall per side or none and says what dropping costs', () => {
+  assert.match(DEFENCE_SYSTEM, /"sides"/); assert.match(DEFENCE_SYSTEM, /no wall|none/i); assert.match(DEFENCE_SYSTEM, /140/); assert.match(DEFENCE_SYSTEM, /torn down|tear/i);
+  assert.doesNotMatch(DEFENCE_SYSTEM, /a closed wall with loopholes/);
+});
+test('a leader\'s plan with a wall on two sides is built as drawn', async () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  fakeMinds(sim, (q) => (q.tag === 'longsim-defence' ? JSON.stringify({ ...squareRaw(15, [[0, -15]]), wall: { ...squareRaw(15, [[0, -15]]).wall, sides: ['north', 'east'] }, why: 'they come from the north' }) : q.tag === 'longsim-planvote' ? 'YES|fine' : null));
+  await sim.minds.designDefence('test'); await settle();
+  assert.deepEqual(sim.plans.plan.wall.sides, ['north', 'east']);
 });

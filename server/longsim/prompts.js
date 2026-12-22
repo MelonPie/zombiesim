@@ -7,6 +7,7 @@ import { clampWords, stripName } from '../hordePlans.js';
 import { FOCUS } from './autopilot.js';
 import { FX, LOOKS, VALUE, VERDICTS } from './ideas.js';
 import { kindOf } from './jobs.js';
+import { footprintsOf, coreOf, AREA, MAX_WALL } from './defence.js';
 
 const costText = (c) => Object.entries(c).map(([id, n]) => `${n} ${id}`).join(' + ');
 const line = (s, words = 24, chars = 170) => clampWords(String(s || '').replace(/[<>]/g, ''), words, chars);
@@ -31,7 +32,7 @@ export function catalogue(ideas = []) {
 }
 
 export const LEADER_SYSTEM = [
-  'You lead a few survivors in a small settlement among zombies. It has to last for weeks, so you plan days ahead: food that grows back, rain barrels so that nobody dies of thirst, a closed wall with loopholes to shoot through, traps where attacks come from, ammunition, beds, tidy stores, replanted trees.',
+  'You lead a few survivors in a small settlement among zombies. It has to last for weeks, so you plan days ahead: food that grows back, rain barrels so that nobody dies of thirst, a defence that holds the attacks (a wall, traps, barricades: as you think right), ammunition, beds, tidy stores, replanted trees.',
   'Your people know their trade. They look after their own hunger, thirst, sleep and wounds, and always find something useful to do. You set the direction and give the jobs that matter most.',
   'Answer with ONE JSON object and nothing else:',
   '{"thinking":"1-2 sentences: what matters most now and why",',
@@ -104,15 +105,22 @@ export function parseElect(raw, names) {
   return null;
 }
 
+// The buildings of the settlement, for the prompt (defence.js footprintsOf).
+const CORE_ = coreOf();
+function buildingsText(fp = footprintsOf()) {
+  const house = fp.find((f) => f.kind === 'house'), rooms = fp.filter((f) => f.kind.startsWith('annex'));
+  return `The house stands in the middle, x ${house.x0} to ${house.x1}, z ${house.z0} to ${house.z1}, with doors at ${house.doors.map(([x, z]) => `(${x},${z})`).join(' and ')}; ${rooms.length} rooms can be added to it (up to x ${Math.min(...rooms.map((r) => r.x0))} to ${Math.max(...rooms.map((r) => r.x1))}, z ${Math.min(...rooms.map((r) => r.z0))} to ${Math.max(...rooms.map((r) => r.z1))}).`;
+}
 export const DEFENCE_SYSTEM = [
   'You lead survivors among zombies and draw how your settlement is defended: where the wall runs, its gates, traps, an outer ring of barricades, where the strawberry beds, rain barrels and towers go, and in which order it is all built. Every night zombies attack, more each time.',
-  'The map: metres, x grows to the east, z grows to the SOUTH (north is negative z). The house stands in the middle, x -8 to 8, z -6 to 6, with doors at (0,-6) and (0,6).',
-  'The wall runs from corner to corner in straight lines, each along x or along z (no diagonals), round the house: everything between x -11 and 11 and z -14 and 14 must be inside. No corner further than 22 m from the middle in x or z: the town begins at 28.',
-  'A longer wall holds more inside (beds, barrels, towers) but costs more wood and takes longer to close, and the first attack comes tonight. Every metre is a piece: 2 wood (a loophole 2 wood and a nail, a gate 4 wood and 2 nails). Loopholes are pieces one can shoot through.',
-  'Gates are the ways in and out, on the wall, not at a corner. Traps are rows of spikes just outside the wall on the sides you name. The outer ring is low barricades 3-5 m further out that slow them down, with a way left open at each gate.',
+  'The map: metres, x grows to the east, z grows to the SOUTH (north is negative z). ' + buildingsText(),
+  `The yard is an outline of straight runs from corner to corner, each along x or along z (no diagonals), round the buildings: everything between x ${CORE_.x0} and ${CORE_.x1} and z ${CORE_.z0} and ${CORE_.z1} must be inside. No corner further than ${AREA} m from the middle in x or z: the town begins at 28. A bigger yard holds more (beds, barrels, towers).`,
+  `A wall may run along every side of the yard ("sides":["all"]), along some of them ("sides":["north","east"]) or along none ("sides":[]): your choice. A wall keeps them out where it stands but costs wood and hands, and the first attack comes tonight: every metre is a piece of 2 wood (a loophole 2 wood and a nail, a gate 4 wood and 2 nails), at most ${MAX_WALL} m of wall. On a side without a wall they come straight in, and the people fight from the house there. Loopholes are pieces one can shoot through.`,
+  'Gates are the ways through a wall, on a walled side, not at a corner; a wall all round needs at least one. Traps are rows of spikes just outside the yard on the sides you name, or none ("sides":[]). The outer ring is low barricades 3-5 m further out on the sides you name, or null for none; it leaves a way open at each gate and in the middle of every side without a gate.',
+  'What stands now and your plan leaves out (a wall, traps or barricades on a side) is torn down for half its wood back.',
   'Strawberry beds are 3 by 3 m, inside, away from the wall and the gates. The order lists steps from: wall (or wall north / wall east ...), gates, traps, outer, gardens, barrels, towers, torches, beds.',
   'Answer with ONE JSON object and nothing else:',
-  '{"why":"1-2 sentences: your idea","wall":{"corners":[[x,z],...],"gates":[[x,z],...],"loopholes":3},"traps":{"sides":["north","east"],"rows":1},"outer":{"distance":4,"sides":["all"]} or null,"gardens":[[x,z],...],"barrels":[[x,z],...],"towers":[[x,z],...],"order":["wall north","gates","gardens","traps"]}',
+  '{"why":"1-2 sentences: your idea","wall":{"corners":[[x,z],...],"sides":["north","east","south","west"] or some of them or [],"gates":[[x,z],...],"loopholes":3},"traps":{"sides":["north","east"],"rows":1},"outer":{"distance":4,"sides":["all"]} or null,"gardens":[[x,z],...],"barrels":[[x,z],...],"towers":[[x,z],...],"order":["wall north","gates","gardens","traps"]}',
 ].join('\n');
 
 export const PLANVOTE_SYSTEM = [

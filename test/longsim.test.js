@@ -10,7 +10,7 @@ import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
 import { Streets } from '../server/longsim/streets.js';
 import { squarePlan, checkPlan } from '../server/longsim/defence.js';
-import { clearTown, closeRing, square, squareRaw, leaderCamp, stockFood } from './longsimHelpers.js';
+import { clearTown, closeRing, square, squareRaw, leaderCamp, stockFood, pageManager } from './longsimHelpers.js';
 import { propose } from '../server/longsim/autopilot.js';
 import { makeJob as makeJobNow } from '../server/longsim/jobs.js';
 const { LongSim } = await import('../server/longsim/Sim.js');
@@ -691,4 +691,13 @@ test('dropping the wall: its pieces come down soon, not "once the new wall is cl
   const before = sim.obsolete.size; assert.ok(before >= 120, `${before}`);
   run(sim, 1);
   assert.ok(sim.obsolete.size < before * 0.6, `${sim.obsolete.size} of ${before} left`);
+});
+
+test('the page shows per side what is walled', async () => {
+  const m = await pageManager();
+  m.sim.setPlan(checkPlan({ ...squareRaw(15, [[0, -15]]), wall: { ...squareRaw(15, [[0, -15]]).wall, sides: ['north', 'east'] } }).plan, 'test', 'voted');
+  const slow = m.slow();
+  assert.equal(slow.sides.find((x) => x.side === 'south').walled, false);
+  assert.equal(slow.sides.find((x) => x.side === 'north').walled, true);
+  assert.ok(slow.defence.edges.some((e) => !e.walled) && slow.defence.edges.some((e) => e.walled));
 });

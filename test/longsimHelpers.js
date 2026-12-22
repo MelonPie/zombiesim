@@ -26,3 +26,10 @@ export function stockFood(sim, days) {
   sim.stock.put(sim.stock.chests()[0], 'food', Math.ceil((days * sim.crew().length * 67) / 35));
 }
 export const run = (sim, days, each = null) => { const end = sim.t + days * SIM.DAY; while (!sim.over && sim.t < end) { sim.step(1 / 15); each?.(); sim.world.events.length = 0; } };
+// a manager as the page talks to, with a store in memory and a fresh run started
+export async function pageManager(cfg = { enabled: false }) {
+  const { SimManager } = await import('../server/longsim/manager.js');
+  const m = new SimManager({ readCfg: async () => cfg, store: { readRun: async () => null, writeRun: async () => {}, readIdeas: async () => [], writeIdeas: async () => {}, readPast: async () => [], writePast: async () => {}, appendLog: async () => {} } });
+  await m.boot(); m.start(7);
+  return m;
+}

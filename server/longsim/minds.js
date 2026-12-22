@@ -40,6 +40,9 @@ export const MIND = {
 };
 const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some' : n <= lots ? 'plenty' : 'a lot');
 
+// How much of the planned wall stands, in words (a plan may have none).
+const wallNow = (P) => (P.g.edges.some((e) => e.walled) ? `${Math.round(P.share() * 100)}% of that wall stands` : 'it has no wall');
+
 export class Minds {
   constructor(sim, { readCfg, ask = chat }) {
     this.watched = true;
@@ -222,7 +225,7 @@ export class Minds {
   politicsText(b) {
     const P = this.sim.politics, o = P.others();
     return `HOW THEY STAND TO YOU: ${o.map((h) => `${h.name} (${personaWords(h.persona).split(';')[0]}) ${trustWords(h.trust ?? 50)}s you${h.refused ? `, refused you ${h.refused}×` : ''}${h.punished ? `, is being punished (${PUNISH[h.punished.how].text})` : ''}`).join('; ')}.`
-      + ` YOUR DEFENCE PLAN: ${describePlan(this.sim.plans.plan)} ${Math.round(this.sim.plans.share() * 100)}% of that wall stands.${this.sim.t - P.lastPlan > POLITICS.REPLAN ? ' You may draw a new one ("replan").' : ''}`
+      + ` YOUR DEFENCE PLAN: ${describePlan(this.sim.plans.plan)} ${wallNow(this.sim.plans)}.${this.sim.t - P.lastPlan > POLITICS.REPLAN ? ' You may draw a new one ("replan").' : ''}`
       + `${(this.sim.groups || []).length ? ` STANDING TOGETHER AGAINST YOU: ${this.sim.groups.map((g) => `${g.members.join(', ')} (${g.cause}${g.demand ? `; they demand: ${g.demand}` : ''})`).join('; ')}.` : ''}`
       + ` RULES: ${this.sim.rules.list.length ? `${this.sim.rules.words()} (${5 - this.sim.rules.list.length} more possible)` : 'none yet, at most five'}${this.sim.rules.talk ? `; they are talking about: "${this.sim.rules.talk.text}"` : ''}.`;
   }
@@ -242,7 +245,7 @@ export class Minds {
     return Promise.all(voters.map(async (o) => {
       if (o === by) return { who: o.name, yes: true, why: 'my plan' };
       const raw = await this._call('planvote', PLANVOTE_SYSTEM, [this.whoIs(o), o.trust != null ? `You ${trustWords(o.trust)} ${by.name}.` : '', this.memories(o),
-        `${by.name} PROPOSES: ${text}${why ? ` Why: ${why}` : ''}`, `NOW: ${describePlan(sim.plans.plan)} ${Math.round(sim.plans.share() * 100)}% of that wall stands.`, this.outlook(), 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: o });
+        `${by.name} PROPOSES: ${text}${why ? ` Why: ${why}` : ''}`, `NOW: ${describePlan(sim.plans.plan)} ${wallNow(sim.plans)}.`, this.outlook(), 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: o });
       const v = raw && sim.crew().includes(o) && parseVote(raw, o.name);
       if (v) this._came(o, 'planvote', `${v.yes ? 'yes' : 'no'}: ${v.why}`);
       return v ? { who: o.name, ...v } : null;
@@ -304,7 +307,12 @@ export class Minds {
       }
     } finally { this.planning = false; }
     if (sim.over || sim.boss() !== b) return;
-    if (!plan) { plan = sim.politics.instinctPlan(b); if (errors.length) sim.log('trouble', `${b.name}'s plan could not be built (${errors[0]}). They go by what their instinct says.`, b); }
+    if (!plan) {
+      // no plan from the model: their instinct, if it would change anything at all
+      const own = sim.politics.instinctPlan(b);
+      if (errors.length) sim.log('trouble', `${b.name}'s plan could not be built (${errors[0]}). They go by what their instinct says.`, b);
+      if (own && (errors.length || sim.politics.wouldChange(b, sim.plans.plan, sim.plans.share()))) plan = own;
+    }
     if (plan) sim.politics.propose(plan, b, plan.why || why);
   }
   defencePrompt(b, why, errors) {
@@ -313,7 +321,7 @@ export class Minds {
     const P = sim.plans.plan;
     return [this.whoIs(b), `Why now: ${why}.`, `YOUR PEOPLE: ${sim.crew().length}. STORES: ${t.wood || 0} wood, ${t.nails || 0} nails, ${t.metal || 0} metal, ${t.seed || 0} seeds.`,
       `ATTACKS SO FAR: ${Object.keys(from).length ? Object.entries(from).map(([s, n]) => `${n}× from the ${s}`).join(', ') : 'none yet'}. ${this.outlook()}`,
-      `THE PLAN NOW: ${describePlan(P)} Corners ${JSON.stringify(P.wall.corners)}, gates ${JSON.stringify(P.wall.gates)}. ${Math.round(sim.plans.share() * 100)}% of that wall stands: what you keep of it is not built twice.`,
+      `THE PLAN NOW: ${describePlan(P)} Corners ${JSON.stringify(P.wall.corners)}, walled sides ${JSON.stringify(P.wall.sides || ['all'])}, gates ${JSON.stringify(P.wall.gates)}. ${wallNow(sim.plans)}: what you keep of it is not built twice.`,
       'AROUND: the ring road of the town runs 28-34 m from the middle, the houses of the centre beyond it; main streets leave at the middle of each side.',
       errors.length ? `YOUR LAST PLAN COULD NOT BE BUILT: ${errors.join('; ')}.` : '', 'Your plan as JSON:'].filter(Boolean).join('\n');
   }

@@ -92,6 +92,7 @@ export class Politics {
     sim.setPlan(won.plan, won.by.name, 'agreed');
     sim.log('politics', `Nobody leads yet. Each said how they would defend the place, and they went with ${won.by.name}'s plan (${votes.get(won)} of ${crew.length}): ${describePlan(won.plan)}`, won.by);
     this.nextElection = dueAt(sim, POLITICS.ELECT_DAY);
+    this.lastPlan = sim.t; // their plan, as new as any: the leader's wait for a new one counts from here
   }
 
   // ---- every second: trust drifts back towards what their character makes of a leader ----
@@ -162,8 +163,7 @@ export class Politics {
     sim.log('politics', `${h.name} ${old === h ? 'stays' : 'is'} the leader (${tally}). ${(count.get(h) || []).slice(0, 2).map((v) => `${v.voter}: "${v.why}"`).join(' ')}`, h, { votes: [...count].flatMap(([, v]) => v).map((v) => ({ who: v.voter, yes: v.vote === h.name, why: `for ${v.vote === v.voter ? 'themselves' : v.vote}: ${v.why}` })) });
     this.history.push({ day: dayOf(sim.t), who: h.name });
     sim.minds?.urge(`you were ${old === h ? 'elected again' : 'elected'} leader: think about how you want to defend the place`);
-    // a new leader may draw the defence plan anew, but only an old one or one of which little stands
-    this.wantPlan = old !== h && (sim.t - (sim.defence?.t ?? 0) >= POLITICS.REPLAN || sim.plans.share() < 0.3);
+    this.wantPlan = old !== h; // every new leader draws their own plan, the first one too
   }
 
   // ---- orders ----
@@ -388,6 +388,6 @@ export function planOf(h, sim, own = false) {
   const towers = p.boldness > 0.6 ? [[hx - 2.5, hz - 2.5], [-(hx - 2.5), -(hz - 2.5)]] : [];
   const order = h.role === 'farmer' ? ['gardens', 'barrels', 'wall', 'gates', 'traps', 'outer'] : careful > 0.55 ? ['wall', 'gates', 'traps', 'outer', 'barrels', 'gardens'] : p.boldness > 0.65 ? ['wall', 'gates', 'towers', 'gardens', 'barrels', 'traps'] : ['wall', 'gates', 'barrels', 'gardens', 'traps', 'outer'];
   const why = careful > 0.55 ? 'traps and barricades all round, we cannot be careful enough' : p.boldness > 0.65 ? 'a tight wall we can hold, towers, and we hit back' : h.role === 'farmer' ? 'food first, the wall round it' : 'a sound wall first, the rest after';
-  const out = checkPlan({ wall: { corners, gates, loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens, towers: towers.map(([x, z]) => [Math.round(x), Math.round(z)]), order, why });
+  const out = checkPlan({ wall: { corners, sides: ['all'], gates, loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens, towers: towers.map(([x, z]) => [Math.round(x), Math.round(z)]), order, why });
   return out.plan || null;
 }

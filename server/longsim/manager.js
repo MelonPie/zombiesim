@@ -189,9 +189,9 @@ export class SimManager {
     return {
       ...out, names, dead: s.dead || [], history: s.history, waves: s.waves.slice(-12).reverse(), tallies: Object.fromEntries(Object.entries(s.tallies).filter(([k]) => !k.startsWith('failed:'))),
       chests: s.stock.chests().map((c) => ({ id: c.id, name: c.name || 'Chest', label: c.label || '', fill: Math.round((100 * sizeOfAll(c.items)) / (c.room || CHEST_ROOM)), items: c.items, x: c.x, z: c.z })),
-      sides: SIDES.map((x) => { const d = s.plans.side(x); return { side: x, share: Math.round(d.share * 100), hp: Math.round(d.hp * 100), traps: d.traps, outer: Math.round(d.outer * 100) }; }),
+      sides: SIDES.map((x) => { const d = s.plans.side(x); return { side: x, walled: d.walled, share: Math.round(d.share * 100), hp: Math.round(d.hp * 100), traps: d.traps, outer: s.plans.outer.some((q) => q.side === x) ? Math.round(d.outer * 100) : null }; }),
       built: Object.fromEntries([...Object.keys(BUILD), ...s.ideas.keys()].map((k) => [s.ideas.get(k)?.name || BUILD[k].name, s.countOf(k)]).filter((e) => e[1])),
-      defence: s.defence && { by: s.defence.by, how: s.defence.how, day: s.defence.day, why: s.defence.plan.why, text: describePlan(s.defence.plan), corners: s.defence.plan.wall.corners, gates: s.defence.plan.wall.gates, outer: s.plans.g.outerPoly, order: s.defence.plan.order.map((o) => `${o.step}${o.side ? ` ${o.side}` : ''}`) },
+      defence: s.defence && { by: s.defence.by, how: s.defence.how, day: s.defence.day, why: s.defence.plan.why, text: describePlan(s.defence.plan), corners: s.defence.plan.wall.corners, edges: s.plans.g.edges.map((e) => ({ a: e.a, b: e.b, walled: e.walled })), gates: s.defence.plan.wall.gates, outer: s.plans.g.outerPoly, order: s.defence.plan.order.map((o) => `${o.step}${o.side ? ` ${o.side}` : ''}`) },
       politics: { leader: s.boss()?.name || null, since: s.boss() ? dayOf(s.politics.leaderSince) : null, history: s.politics.history.slice(-8), banished: s.banished || [] },
       groups: (s.groups || []).map((g) => ({ members: g.members, cause: g.cause, speaker: g.speaker, demand: g.demand || null, day: dayOf(g.since) })),
       rules: (() => { const R = s.rules, t = R.talk; return {

@@ -268,7 +268,7 @@ function showPlan() {
       node('div', 'dim', null, ...D.order.map((o, i) => { const on = r.step && o.startsWith(r.step.step) && (!r.step.side || o.endsWith(r.step.side)); return node('span', on ? 'tag built-in' : 'tag', `${i + 1}. ${o}${on ? ' ← now' : ''}`); })));
     if (slow.groups?.length) out.push(node('h3', '', 'Standing together'), ...slow.groups.map((g) => node('div', 'idea', null, row(g.members.join(', '), `since day ${g.day}`), node('div', 'dim', `against: ${g.cause} · ${g.speaker} speaks for them`), ...(g.demand ? [node('div', 'k-politics', `They demand: “${g.demand}”`)] : []))));
     if (slow.politics?.history?.length) out.push(node('h3', '', 'Leaders'), ...slow.politics.history.slice().reverse().map((x) => row(`day ${x.day}`, x.who, 'dim')), ...(slow.politics.banished?.length ? [row('banished', slow.politics.banished.map((b) => `${b.name} (day ${b.day})`).join(', '), 'bad')] : []));
-    out.push(node('h3', '', 'The wall'), ...(slow.sides || []).map((s) => row(s.side, `${s.share}% built · ${s.hp}% intact · ${s.traps} traps${s.outer ? ` · outer ring ${s.outer}%` : ''}`, s.share < 100 ? 'mid' : '')));
+    out.push(node('h3', '', 'The wall'), ...(slow.sides || []).map((s) => row(s.side, `${s.walled === false ? 'no wall planned' : `${s.share}% built · ${s.hp}% intact`} · ${s.traps} traps${s.outer != null ? ` · outer ring ${s.outer}%` : ''}`, s.walled !== false && s.share < 100 ? 'mid' : '')));
     out.push(node('h3', '', 'Standing'), node('div', '', null, ...Object.entries(slow.built || {}).map(([k, n]) => node('span', 'item', null, node('span', '', k), node('b', '', String(n))))));
     out.push(node('h3', '', 'Attacks, newest first'), ...((slow.waves || []).length ? slow.waves.map((w) => node('div', 'idea', null, row(`${w.n}. ${w.sides.join(' + ')} · ${w.tactic}`, `${w.size} zombies`), node('div', 'k-wave', `“${w.text}”`), node('div', 'dim', w.result || 'going on'))) : [node('p', 'dim', 'None yet.')]));
   }
@@ -308,20 +308,23 @@ function refreshTab() {
 // ---- the defence plan, drawn on the ground: where the wall is to run, the barricades, the gates ----
 let outline = null, outlineKey = '';
 function showOutline(D) {
-  const key = JSON.stringify(D && [D.corners, D.outer, D.gates]);
+  const key = JSON.stringify(D && [D.corners, D.edges, D.outer, D.gates]);
   if (key === outlineKey || !worldView.vctx) return;
   outlineKey = key;
   if (outline) { scene.remove(outline); outline.traverse((o) => o.geometry?.dispose()); }
   outline = null;
   if (!D) return;
   outline = new THREE.Group();
-  const loop = (pts, color, dash) => {
-    const g = new THREE.BufferGeometry().setFromPoints([...pts, pts[0]].map(([x, z]) => new THREE.Vector3(x, worldView.groundY(x, z) + 0.06, z)));
-    const l = new THREE.Line(g, dash ? new THREE.LineDashedMaterial({ color, dashSize: 0.8, gapSize: 0.6, transparent: true, opacity: 0.8 }) : new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75 }));
+  const line = (pts, color, dash, opacity = dash ? 0.8 : 0.75) => {
+    const g = new THREE.BufferGeometry().setFromPoints(pts.map(([x, z]) => new THREE.Vector3(x, worldView.groundY(x, z) + 0.06, z)));
+    const l = new THREE.Line(g, dash ? new THREE.LineDashedMaterial({ color, dashSize: 0.8, gapSize: 0.6, transparent: true, opacity }) : new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
     if (dash) l.computeLineDistances();
     outline.add(l);
   };
-  loop(D.corners, 0xf1d77a, false);
+  const loop = (pts, color, dash) => line([...pts, pts[0]], color, dash);
+  // the outline of the yard: solid where a wall is to run, faint and dashed where none is
+  if (D.edges) for (const e of D.edges) line([e.a, e.b], e.walled ? 0xf1d77a : 0x8b949e, !e.walled, e.walled ? 0.75 : 0.4);
+  else loop(D.corners, 0xf1d77a, false);
   if (D.outer) loop(D.outer, 0xd29922, true);
   for (const [x, z] of D.gates) { const m = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.8 })); m.position.set(x, worldView.groundY(x, z) + 0.07, z); outline.add(m); }
   scene.add(outline);
