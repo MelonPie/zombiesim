@@ -99,6 +99,7 @@ function showStatus() {
   el('status').replaceChildren(
     node('div', r.state === 'calm' ? 'dim' : r.state === 'unseen' ? 'mid' : 'bad', r.over ? 'over' : r.state === 'unseen' ? `zombies are coming from the ${r.sides.join(' + ')} · nobody has noticed yet` : r.state === 'fight' ? `ATTACK ${r.wave} from the ${r.sides.join(' + ')} · ${r.left} zombies left` : r.state === 'alarm' ? 'ALARM: they are coming' : `quiet · attack ${r.wave + 1} in about ${span(r.next / r.speed)}`),
     node('div', 'dim', `${now.people.length} people · ${r.kills} zombies killed · running for ${span(r.t)}`),
+    node('div', r.leader ? 'k-decision' : 'mid', r.leader ? `★ ${r.leader} leads${r.election ? ` · they vote again in ${span(r.election.in / r.speed)}` : ''}` : r.election ? `nobody leads yet · election in ${span(r.election.in / r.speed)}` : 'nobody leads'),
     node('div', r.offline ? 'mid' : 'dim', r.offline ? 'models offline: they go by instinct' : `${r.thinking ? 'the leader is thinking… · ' : ''}${r.calls}/${r.cap} model calls in the last hour`),
   );
   el('goal').replaceChildren(...(r.goal ? [node('div', 'k-decision', `Goal: ${r.goal}`)] : []));
@@ -107,17 +108,20 @@ const color = (p) => (p < 25 ? '#ff5a4d' : p < 50 ? '#d29922' : '#3fb950');
 const bar = (name, p) => { const i = node('i'); i.style.width = `${Math.max(0, Math.min(100, p))}%`; i.style.background = color(p); return [node('span', '', name), node('div', 'bar', null, i)]; };
 let peopleKey = '';
 function showPeople() {
-  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo]), followed, slow.dead?.length]);
+  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo, p.trust, p.sulk, p.punished, p.refused, p.group]), followed, slow.dead?.length]);
   if (key === peopleKey) return;
   peopleKey = key;
   el('people').replaceChildren(...list.map((p) => {
     const d = node('div', `person${p.boss ? ' boss' : ''}${followed === p.id ? ' on' : ''}`);
-    d.title = `${p.model ? `Thinks with ${p.model}. ` : ''}${p.trait}. ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow them and see what the models were asked for them.`;
+    d.title = `${p.model ? `Thinks with ${p.model}. ` : ''}${p.trait}. Character: ${p.character}.${p.trust != null ? ` Trust in the leader: ${p.trust}.` : ''}${p.memory?.length ? ` Remembers: ${p.memory.join('; ')}.` : ''} ${p.days} days here, ${p.kills} kills.${p.worn.length ? ` Wears: ${p.worn.join(', ')}.` : ''} Click to follow them and see what the models were asked for them.`;
     d.append(
       node('div', 'row', null, node('b', '', `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}`), node('span', 'dim', `${p.role} · ${p.gun ? `${p.gun} ${p.rounds}` : 'no gun'}`)),
       ...(p.model ? [node('div', 'dim model', `🧠 ${p.model}`)] : []),
       node('div', p.asleep ? 'dim' : '', p.asleep ? 'asleep 💤' : p.doing), ...(p.todo.length ? [node('div', 'dim', `next: ${p.todo.join(', ')}`)] : []),
-      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest)),
+      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest), ...(p.trust != null ? bar('trust', p.trust) : [])),
+      ...(p.group ? [node('div', '', null, node('span', 'tag group', `stands with others against: ${p.group}`))] : []),
+      ...(p.sulk ? [node('div', 'mid', `sulks: refused to ${p.sulk}`)] : []),
+      ...(p.punished ? [node('div', 'bad', `punished: ${p.punished}`)] : p.refused ? [node('div', 'mid', `refused ${p.refused}× lately`)] : []),
       ...(p.thought ? [node('div', 'say', `“${p.thought}”`)] : []));
     d.onclick = () => follow(followed === p.id ? null : p.id);
     return d;
@@ -163,9 +167,9 @@ function showMind(m) {
 }
 
 // ---- right: the four tabs ----
-const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary'],
+const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary', 'politics'], politics: ['politics', 'decision'],
   votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
-const ICON = { decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
+const ICON = { politics: '🗳', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
 const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent ? 'dim' : 'mid', `${v.yes ? '✓' : '✗'} ${v.who}${v.model ? ` (${v.model})` : ''}: ${v.why}`));
 function logLine(r) {
   const p = node('p', `k-${r.kind}`);
@@ -259,6 +263,11 @@ function showPlan() {
   if (r) {
     out.push(node('h2', '', 'What the leader has in mind'), node('p', '', r.plan || 'Still thinking.'), ...(r.focus?.length ? [node('div', 'dim', `Focus: ${r.focus.join(', ')}`)] : []));
     out.push(node('h3', '', 'Who does what'), ...(now.people || []).map((p) => row(`${p.name}: ${p.asleep ? 'asleep' : p.doing}`, { leader: 'ordered', choice: 'own choice', self: 'routine' }[p.by] || '', p.by === 'leader' ? 'k-decision' : '')));
+    const D = slow.defence;
+    if (D) out.push(node('h3', '', `The defence plan · ${D.how === 'voted' ? `${D.by}'s, voted for` : `${D.by}'s, agreed on before anybody led`} (day ${D.day})`), node('div', '', D.text), ...(D.why ? [node('div', 'dim', `“${D.why}”`)] : []),
+      node('div', 'dim', null, ...D.order.map((o, i) => { const on = r.step && o.startsWith(r.step.step) && (!r.step.side || o.endsWith(r.step.side)); return node('span', on ? 'tag built-in' : 'tag', `${i + 1}. ${o}${on ? ' ← now' : ''}`); })));
+    if (slow.groups?.length) out.push(node('h3', '', 'Standing together'), ...slow.groups.map((g) => node('div', 'idea', null, row(g.members.join(', '), `since day ${g.day}`), node('div', 'dim', `against: ${g.cause} · ${g.speaker} speaks for them`), ...(g.demand ? [node('div', 'k-politics', `They demand: “${g.demand}”`)] : []))));
+    if (slow.politics?.history?.length) out.push(node('h3', '', 'Leaders'), ...slow.politics.history.slice().reverse().map((x) => row(`day ${x.day}`, x.who, 'dim')), ...(slow.politics.banished?.length ? [row('banished', slow.politics.banished.map((b) => `${b.name} (day ${b.day})`).join(', '), 'bad')] : []));
     out.push(node('h3', '', 'The wall'), ...(slow.sides || []).map((s) => row(s.side, `${s.share}% built · ${s.hp}% intact · ${s.traps} traps${s.outer ? ` · outer ring ${s.outer}%` : ''}`, s.share < 100 ? 'mid' : '')));
     out.push(node('h3', '', 'Standing'), node('div', '', null, ...Object.entries(slow.built || {}).map(([k, n]) => node('span', 'item', null, node('span', '', k), node('b', '', String(n))))));
     out.push(node('h3', '', 'Attacks, newest first'), ...((slow.waves || []).length ? slow.waves.map((w) => node('div', 'idea', null, row(`${w.n}. ${w.sides.join(' + ')} · ${w.tactic}`, `${w.size} zombies`), node('div', 'k-wave', `“${w.text}”`), node('div', 'dim', w.result || 'going on'))) : [node('p', 'dim', 'None yet.')]));
@@ -266,17 +275,56 @@ function showPlan() {
   if (slow.past?.length) out.push(node('h3', '', 'Earlier runs'), ...slow.past.map((p) => row(`day ${p.day}, ${p.waves} attacks, ${p.kills} kills`, p.why, 'dim')));
   el('panel').replaceChildren(...(out.length ? out : [node('p', 'dim', 'No run yet.')]));
 }
-const SHOW = { log: showLog, stores: showStores, ideas: showIdeas, plan: showPlan };
+// The rules they gave themselves: what holds now, what they are talking about, round by round.
+function showRules() {
+  const R = slow.rules, out = [];
+  if (!R) { el('panel').replaceChildren(node('p', 'dim', 'No run yet.')); return; }
+  out.push(node('h2', '', 'Our rules', node('small', '', `${R.list.length} of ${R.max}`)));
+  out.push(...(R.list.length ? R.list.map((r) => node('div', 'rule', null, node('div', '', null, node('b', '', `${r.n}. `), node('span', '', r.text)),
+    node('div', r.reads ? 'reads' : 'dim', r.reads ? `the game holds them to it: ${r.reads}` : 'words only: the models read it, the game cannot check it'),
+    node('div', 'dim', `proposed by ${r.by}, agreed by everybody on day ${r.day}${r.rounds > 1 ? ` after ${r.rounds} rounds` : ''}`))) : [node('p', 'dim', 'None yet. Anybody may propose one; it only counts when everybody agrees.')]));
+  const t = R.talk;
+  if (t) {
+    out.push(node('h3', '', `Being talked over · round ${t.round} of ${R.rounds}`), node('div', 'rule', null, node('div', '', `“${t.text}”`), node('div', 'dim', `proposed by ${t.by}${t.replace ? `, instead of rule ${t.replace}` : ''}`)));
+    for (const h of t.history) out.push(node('div', 'round', null, node('div', 'dim', `round ${h.round}: “${h.text}”`), ...h.answers.map((a) => node('div', a.agree ? 'agree' : 'object', `${a.agree ? '✓' : '✗'} ${a.who}: ${a.text}`))));
+  }
+  if (R.done.length) out.push(node('h3', '', 'Changed or dropped'), ...R.done.map((r) => row(`“${r.text}”`, `${r.how} on day ${r.ended}`, 'dim')));
+  if (R.failed.length) out.push(node('h3', '', 'No agreement'), ...R.failed.map((f) => row(`“${f.text}”`, `day ${f.day}`, 'dim')));
+  el('panel').replaceChildren(...out);
+}
+const SHOW = { log: showLog, stores: showStores, ideas: showIdeas, plan: showPlan, rules: showRules };
 function openTab(t) { tab = SHOW[t] ? t : 'log'; localStorage.setItem('longsim-tab', tab); for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab); SHOW[tab](); if (tab !== 'log') el('panel').scrollTop = 0; }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => openTab(b.dataset.tab);
 // rebuilt only when something changed, and where it was scrolled to
 let tabKey = '';
 function refreshTab() {
   if (tab === 'log') return;
-  const key = JSON.stringify([tab, slow.ideas, tab === 'ideas' ? 0 : [slow.history?.length, slow.chests, now.stock, slow.waves, slow.sides, now.run?.plan, tab === 'plan' && now.people?.map((p) => p.doing)]]);
+  const key = JSON.stringify([tab, slow.ideas, tab === 'ideas' ? 0 : [slow.history?.length, slow.chests, now.stock, slow.waves, slow.sides, now.run?.plan, tab === 'plan' && now.people?.map((p) => p.doing), slow.rules, slow.groups, slow.defence, slow.politics]]);
   if (key === tabKey) return;
   tabKey = key;
   const y = el('panel').scrollTop; SHOW[tab](); el('panel').scrollTop = y;
+}
+
+// ---- the defence plan, drawn on the ground: where the wall is to run, the barricades, the gates ----
+let outline = null, outlineKey = '';
+function showOutline(D) {
+  const key = JSON.stringify(D && [D.corners, D.outer, D.gates]);
+  if (key === outlineKey || !worldView.vctx) return;
+  outlineKey = key;
+  if (outline) { scene.remove(outline); outline.traverse((o) => o.geometry?.dispose()); }
+  outline = null;
+  if (!D) return;
+  outline = new THREE.Group();
+  const loop = (pts, color, dash) => {
+    const g = new THREE.BufferGeometry().setFromPoints([...pts, pts[0]].map(([x, z]) => new THREE.Vector3(x, worldView.groundY(x, z) + 0.06, z)));
+    const l = new THREE.Line(g, dash ? new THREE.LineDashedMaterial({ color, dashSize: 0.8, gapSize: 0.6, transparent: true, opacity: 0.8 }) : new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75 }));
+    if (dash) l.computeLineDistances();
+    outline.add(l);
+  };
+  loop(D.corners, 0xf1d77a, false);
+  if (D.outer) loop(D.outer, 0xd29922, true);
+  for (const [x, z] of D.gates) { const m = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.8 })); m.position.set(x, worldView.groundY(x, z) + 0.07, z); outline.add(m); }
+  scene.add(outline);
 }
 
 // ---- network ----
@@ -311,7 +359,7 @@ net.on(S2C.LONGSIM, (m) => {
   if (m.mind) { showMind(m.mind); return; }
   if (m.notice) { el('notice').textContent = m.notice; el('notice').style.display = 'block'; clearTimeout(noticeT); noticeT = setTimeout(() => { el('notice').style.display = 'none'; }, 3500); return; }
   if ('run' in m) { now = { people: [], stock: {}, ...m }; if (m.run) phase = m.run.phase; }
-  if (m.ideas) slow = { names: {}, ...m };
+  if (m.ideas) { slow = { names: {}, ...m }; showOutline(slow.defence); }
   if (m.full) { rows = m.rows || []; showStatus(); showPeople(); openTab(tab); return; }
   if (m.rows?.length) { const last = rows.at(-1)?.i || 0, fresh = m.rows.filter((r) => r.i > last); rows.push(...fresh); if (rows.length > 900) rows.splice(0, 300); if (tab === 'log' && fresh.length) showLog(fresh); }
   showStatus(); showPeople(); refreshTab();

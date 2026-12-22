@@ -26,7 +26,7 @@
       button.go { background: #238636; border-color: #2ea043; } button.stop { background: #6e2a2a; border-color: #8e3a3a; }
       #panel { flex: 1 1 0; }
       #log p { margin: 0 0 4px; overflow-wrap: anywhere; } #log time { color: #6e7681; font-size: 11px; margin-right: 5px; } #log details { color: #8b949e; margin: 1px 0 3px 10px; } #log summary { cursor: pointer; }
-      .k-decision { color: #f1d77a; } .k-choice, .k-talk { color: #a5d6ff; } .k-wave, .k-alarm, .k-order { color: #ff9c8f; } .k-damage, .k-trouble { color: #e3b341; } .k-death, .k-end { color: #ff5a4d; font-weight: 600; }
+      .k-politics { color: #f0a6ff; } .k-decision { color: #f1d77a; } .k-choice, .k-talk { color: #a5d6ff; } .k-wave, .k-alarm, .k-order { color: #ff9c8f; } .k-damage, .k-trouble { color: #e3b341; } .k-death, .k-end { color: #ff5a4d; font-weight: 600; }
       .k-idea, .k-vote { color: #d2a8ff; } .model { font-size: 10.5px; } .idea details { margin: 2px 0; } .idea summary { cursor: pointer; } .k-milestone, .k-life { color: #7ee787; } .k-diary { color: #cdbfa5; font-style: italic; } .k-day { color: #fff; font-weight: 600; }
       .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; } .chips button { padding: 2px 7px; font-size: 11px; }
       .item { display: inline-flex; gap: 5px; background: #161b22; border: 1px solid #30363d; border-radius: 5px; padding: 2px 7px; margin: 0 4px 4px 0; } .item b { font-variant-numeric: tabular-nums; }
@@ -44,6 +44,8 @@
       #mind.open { display: block; } #mind .call { border-top: 1px solid #30363d; padding: 6px 0 4px; } #mind .call:first-of-type { border-top: 0; }
       #mind pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 3px 0; padding: 5px 7px; background: #0f141a; border-radius: 5px; font-size: 11px; max-height: 260px; overflow-y: auto; }
       #mind .answer { color: #a5d6ff; } #mind .came { color: #7ee787; } #mind summary { cursor: pointer; color: #8b949e; } #mind .err { color: #ff7b72; }
+      .rule { border: 1px solid #30363d; border-left: 3px solid #f0a6ff; border-radius: 0 7px 7px 0; padding: 6px 9px; margin-bottom: 7px; } .rule b { color: #f0a6ff; } .rule .reads { font-size: 11px; color: #7ee787; }
+      .round { margin: 4px 0 6px 8px; } .round .agree { color: #3fb950; } .round .object { color: #e3b341; } .tag.group { background: #4a2a55; }
       @media (max-width: 900px) { #left { width: 210px; } #right { width: 250px; } #mind { left: 228px; width: 360px; } }
     </style>
   </head>
@@ -54,7 +56,7 @@
       <div class="box scroll" id="people"></div>
     </div>
     <div id="right" class="side">
-      <div class="box" id="tabs"><button data-tab="log">Log</button><button data-tab="stores">Stores</button><button data-tab="ideas">Ideas</button><button data-tab="plan">Plan</button></div>
+      <div class="box" id="tabs"><button data-tab="log">Log</button><button data-tab="stores">Stores</button><button data-tab="ideas">Ideas</button><button data-tab="plan">Plan</button><button data-tab="rules">Rules</button></div>
       <div class="box scroll" id="panel"></div>
     </div>
     <div id="mind" class="box scroll"></div>
