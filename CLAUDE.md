@@ -655,8 +655,10 @@ listed in `vite.config.js` `rollupOptions.input`).
 - Prod: `https://kreppen.skripnik.de/zombiesim` — Traefik strips the `/zombiesim` prefix,
   so the server only ever sees `/...`. Client code must build URLs with
   `import.meta.env.BASE_URL`.
-- Deploy: rsync the repo to `root@192.168.2.22:/opt/zombiesim/`, then
-  `ssh root@192.168.2.22 "cd /opt/zombiesim && docker compose up -d --build"`.
+- Deploy: commit, then `scripts/deploy.sh` (`--dry-run` shows what would change). Never rsync by
+  hand: the script sends only what is committed, so half-finished work of another session stays
+  here, and keeps the commit prod runs in `REVISION`. Exit 3 means prod has work you lack: pull, or
+  have the session that deployed it push.
   Always redeploy after changes.
 
 ## Bug reports — MANDATORY workflow when fixing a reported bug
