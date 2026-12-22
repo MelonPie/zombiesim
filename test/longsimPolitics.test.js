@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LongSim } from '../server/longsim/Sim.js';
 import { propose } from '../server/longsim/autopilot.js';
-import { personaWords } from '../server/longsim/politics.js';
-import { clearTown } from './longsimHelpers.js';
+import { personaWords, POLITICS } from '../server/longsim/politics.js';
+import { clearTown, leaderCamp, run, square, closeRing } from './longsimHelpers.js';
+import { SIM } from '../shared/longsimDefs.js';
 import { DO } from '../server/longsim/jobs.js';
 
 const DO_bandage = (sim, h, p) => { sim.stock.take(sim.stock.nearestWith(['bandage'], h.x, h.z), 'bandage', 1); h.cargo.bandage = 1; return DO.bandage(sim, h, { who: p.id }); };
@@ -70,4 +71,57 @@ test('an evening by the fire together, a job finished side by side: they get clo
   const before = sim.politics.likes(a, b);
   for (const h of [a, b]) { h.job = { do: 'build', what: 'palisade', where: 'north', label: 'x', steps: [] }; sim.jobDone(h); }
   assert.ok(sim.politics.likes(a, b) > before, 'the work');
+});
+
+// ---- no leader at first, then an election ----
+
+test('nobody leads until dusk of day 2; the founding plan is one of theirs', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  assert.equal(sim.boss(), null);
+  assert.match(sim.defence.how, /agreed/);
+  const due = (1 + SIM.DUSK - SIM.START) * SIM.DAY;
+  run(sim, (due - 30) / SIM.DAY); assert.equal(sim.boss(), null, 'not before');
+  run(sim, 60 / SIM.DAY); assert.ok(sim.boss(), 'elected at dusk of day 2');
+  assert.ok(sim.rows.some((r) => r.kind === 'politics' && /is the leader/.test(r.text)));
+});
+
+test('a fresh leader starts above the line: trust at least 45, no refusals for half a day', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  for (const h of sim.crew()) h.persona.loyalty = 0; // the least loyal there are
+  const b = sim.crew()[0];
+  sim.politics.crown(b, new Map([[b, [{ voter: b.name, vote: b.name, why: '' }]]])); // only their own vote
+  for (const h of sim.politics.others()) {
+    assert.ok(h.trust >= POLITICS.TRUST_FLOOR, `${h.name} ${h.trust}`);
+    h.trust = 0;
+    for (let i = 0; i < 20; i++) { h.roll = null; assert.equal(sim.politics.obeys(h, { do: 'build', what: 'palisade' }), null, 'no refusals right after an election'); }
+  }
+});
+
+test('a camp of two elects without deadlock; a camp of one crowns its last', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  for (const h of sim.crew().slice(2)) sim.world.humans.delete(h.id);
+  sim.politics.elect('test');
+  assert.ok(sim.boss(), 'two');
+  const sim1 = new LongSim({ seed: 8 }); clearTown(sim1);
+  for (const h of sim1.crew().slice(1)) sim1.world.humans.delete(h.id);
+  sim1.politics.elect('test');
+  assert.equal(sim1.boss(), sim1.crew()[0], 'one');
+});
+
+test('the leader dies: nobody takes over, they elect again 0.3 days later', () => {
+  const sim = new LongSim({ seed: 7 }); leaderCamp(sim);
+  const b = sim.boss(); b.hp = 0;
+  run(sim, 2 / SIM.DAY);
+  assert.equal(sim.boss(), null);
+  assert.ok(Math.abs(sim.politics.nextElection - (sim.t + 0.3 * SIM.DAY)) < 5);
+});
+
+test('an election does not bring a new plan by itself: only an old plan or one with little wall', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
+  const [a, b] = sim.crew(), crown = (h) => sim.politics.crown(h, new Map([[h, [{ voter: h.name, vote: h.name, why: '' }]]]));
+  sim.t = 0.5 * SIM.DAY; crown(a); crown(b);
+  assert.equal(sim.politics.wantPlan, false, 'a young plan with its wall standing is kept');
+  for (const s of sim.plans.slots.slice(0, 100)) sim.world.structures.delete(s.id);
+  crown(a);
+  assert.equal(sim.politics.wantPlan, true, 'little of the wall stands: draw anew');
 });

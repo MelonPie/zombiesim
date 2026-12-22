@@ -10,7 +10,7 @@
 // what each remembers (`memory`) and what they think of each other (`bonds`). The models are
 // told all of it in words (minds.js); without a model these numbers decide by themselves.
 
-import { SIM, SIDES, dayOf } from '../../shared/longsimDefs.js';
+import { SIM, SIDES, dayOf, phaseOf } from '../../shared/longsimDefs.js';
 import { HOME } from '../../shared/homeplan.js';
 import { checkPlan, describePlan, CORE, MAX_WALL } from './defence.js';
 
@@ -20,6 +20,8 @@ export const POLITICS = {
   OBEY: 40, // below this trust an order may be refused
   RECALL: 30, // most of them below this: a new election
   REPLAN: SIM.DAY * 1.5, // s between two plans of a leader
+  HONEYMOON: SIM.DAY * 0.5, // s after an election in which nobody refuses
+  TRUST_FLOOR: 45, // nobody starts below this with a new leader: losing a vote is not yet being against
 };
 // What a leader can do to whoever refuses. Severity 1-5; nothing of it kills.
 export const PUNISH = {
@@ -144,7 +146,7 @@ export class Politics {
     for (const o of sim.crew()) {
       if (o === h) continue;
       o.refused = 0;
-      o.trust = Math.max(10, Math.min(90, 42 + o.persona.loyalty * 16 + (voted.has(o.name) ? 14 : -6) + (o.bonds[h.name] || 0) * 20));
+      o.trust = Math.max(POLITICS.TRUST_FLOOR, Math.min(90, 42 + o.persona.loyalty * 16 + (voted.has(o.name) ? 14 : -6) + (o.bonds[h.name] || 0) * 20));
       this.remember(o, voted.has(o.name) ? `you voted for ${h.name}, who leads now` : `${h.name} leads now, you did not vote for them`);
     }
     this.remember(h, old === h ? 'they kept you as leader' : 'they chose you to lead');
@@ -152,7 +154,8 @@ export class Politics {
     sim.log('politics', `${h.name} ${old === h ? 'stays' : 'is'} the leader (${tally}). ${(count.get(h) || []).slice(0, 2).map((v) => `${v.voter}: "${v.why}"`).join(' ')}`, h, { votes: [...count].flatMap(([, v]) => v) });
     this.history.push({ day: dayOf(sim.t), who: h.name });
     sim.minds?.urge(`you were ${old === h ? 'elected again' : 'elected'} leader: think about how you want to defend the place`);
-    if (old !== h) this.wantPlan = true; // a new leader draws the defence plan anew (or keeps it)
+    // a new leader may draw the defence plan anew, but only an old one or one of which little stands
+    this.wantPlan = old !== h && (sim.t - (sim.defence?.t ?? 0) >= POLITICS.REPLAN || sim.plans.share() < 0.3);
   }
 
   // ---- orders ----
@@ -160,6 +163,7 @@ export class Politics {
   obeys(h, spec) {
     const b = this.leader();
     if (!b || h === b || h.trust == null || ['bandage', 'eat', 'drink', 'treat', 'sleep', 'gear'].includes(spec.do) || this.sim.state !== 'calm') return null;
+    if (this.sim.t - this.leaderSince < POLITICS.HONEYMOON) return null; // they give a new leader a chance
     if (h.trust >= POLITICS.OBEY) return null;
     const p = ((POLITICS.OBEY - h.trust) / POLITICS.OBEY) * (1 - h.persona.loyalty * 0.6) + (h.punished ? 0.15 : 0);
     if (Math.random() >= p) return null;
@@ -196,7 +200,7 @@ export class Politics {
     }
     return null;
   }
-  _toMorning() { const s = this.sim; return SIM.DAY - ((s.t / SIM.DAY) % 1) * SIM.DAY + SIM.DAY * SIM.DAWN; }
+  _toMorning() { const p = phaseOf(this.sim.t); return ((1 - p + SIM.DAWN) % 1) * SIM.DAY; }
   _banish(h, by) {
     const sim = this.sim;
     sim.log('politics', `${h.name} has to leave the settlement and walks away with what they carry.`, h);
@@ -245,7 +249,7 @@ export class Politics {
 }
 
 // Dusk of day d (or now, if that is past).
-function dueAt(sim, d) { return Math.max(sim.t, (d - 1 + SIM.DUSK) * SIM.DAY); }
+function dueAt(sim, d) { return Math.max(sim.t, (d - 1 + SIM.DUSK - SIM.START) * SIM.DAY); } // a run starts in the morning (SIM.START)
 
 // How careful a plan is, 0 (a small ring and nothing else) to about 1.
 function caution(plan) {
