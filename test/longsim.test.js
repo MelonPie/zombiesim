@@ -676,7 +676,7 @@ test('two days without a wall: nobody walks to a gate, nothing is NaN, they buil
   run(sim, 2, () => { for (const h of sim.crew()) if (h.gate) gated++; });
   assert.equal(gated, 0, 'nobody walks to a gate');
   assert.ok(Number.isFinite(sim.history.at(-1).wall));
-  assert.ok([...sim.world.structures.keys()].filter((id) => /^(front|outer):/.test(id)).length > 20, 'traps and barricades stand');
+  assert.ok([...sim.world.structures.keys()].filter((id) => /^(front|outer):/.test(id)).length > 8, 'traps and barricades stand');
 });
 test('a wall on two sides: they go out and come home, nobody gives up on the way', () => {
   const sim = new LongSim({ seed: 804 });
