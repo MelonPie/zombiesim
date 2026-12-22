@@ -127,7 +127,7 @@ test('a zombie nobody can kill does not keep them from eating', () => {
   let least = 100;
   let why = '';
   run(sim, 1.6, () => { z.x = 8.4; z.z = 9.6; z.attackCd = 9; for (const h of sim.crew()) if (h.hunger < least) { least = h.hunger; why = `${h.name} ${h.mind} ${h.job?.label} foe ${h.foe} asleep ${h.asleep} rest ${Math.round(h.rest)} at ${h.x.toFixed(1)},${h.z.toFixed(1)}`; } });
-  assert.equal(sim.crew().length, 4);
+  assert.equal(sim.crew().length, 4, JSON.stringify({ dead: sim.dead, banished: sim.banished, politics: sim.rows.filter((r) => r.kind === 'politics').map((r) => r.text) }).slice(0, 600));
   assert.ok(least > 8, `somebody was down to ${least.toFixed(0)}: ${why}`);
 });
 

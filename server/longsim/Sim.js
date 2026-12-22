@@ -55,6 +55,7 @@ export class LongSim {
     this.politics = new Politics(this);
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
     this.obsolete = new Set(); // pieces of an older plan: torn down once the new wall is closed
+    this.groups = []; // who stands together against the leader (politics.js)
     this.book = book;
     this.minds = null;
     this.onLog = onLog;
@@ -968,6 +969,7 @@ export class LongSim {
     if (!b || (this.minds && !this.minds.offline)) return;
     // a new leader keeps the plan unless it really is not theirs: half-built walls are not thrown away for a whim
     if (P.wantPlan) { P.wantPlan = false; const plan = P.instinctPlan(b); if (plan && P.wouldChange(b, this.plans.plan, this.plans.share())) P.propose(plan, b, 'how I would do it'); }
+    for (const g of [...(this.groups || [])]) if (g.demand && b.persona.strictness < 0.4) P.concede(g); // a lenient leader gives in
     for (const h of P.others()) {
       if (h.refused < 2) continue;
       const s = b.persona.strictness, how = s > 0.85 && h.refused >= 5 ? 'banish' : s > 0.75 ? 'rations' : s > 0.55 ? 'watch' : 'warning';

@@ -211,3 +211,54 @@ test('a banished one takes neither the last gun nor the last medkit, and may com
   assert.equal(Math.round(back.trust), 20);
   assert.ok(back.memory.some((m) => /banished/.test(m.text)));
 });
+
+// ---- standing together ----
+
+test('two who refuse the same decision stand together; one alone is no group; at most two groups', () => {
+  const sim = leaderCamp(new LongSim({ seed: 9 }), 6), P = sim.politics, [a, b, c, d] = P.others();
+  P.grieve(a, 'build palisade north'); assert.equal(sim.groups.length, 0, 'one alone');
+  P.grieve(b, 'build palisade north');
+  assert.equal(sim.groups.length, 1);
+  assert.deepEqual(sim.groups[0].members.slice().sort(), [a.name, b.name].sort());
+  assert.equal(sim.groups[0].speaker, [a, b].sort((x, y) => y.persona.ambition - x.persona.ambition)[0].name);
+  assert.ok(P.likes(a, b) > 0, 'solidarity');
+  P.grieve(c, 'chop'); P.grieve(d, 'chop'); P.grieve(c, 'loot'); P.grieve(d, 'loot');
+  assert.ok(sim.groups.length <= 2, 'two at most');
+  assert.ok(sim.groups.every((g, i) => g.members.every((m) => !sim.groups.some((o, j) => j !== i && o.members.includes(m)))), 'nobody in two');
+});
+
+test('a group of half the camp can force an election, but not the day after one', () => {
+  const sim = leaderCamp(new LongSim({ seed: 9 }), 4), P = sim.politics, [a, b] = P.others(), lead = sim.boss();
+  P.grieve(a, 'x'); P.grieve(b, 'x');
+  P.leaderSince = sim.t - 0.5 * SIM.DAY;
+  P.groupAct(sim.groups[0], { act: 'noconfidence', text: 'enough' });
+  assert.equal(sim.boss(), lead, 'not within a day of the election');
+  P.leaderSince = sim.t - 2 * SIM.DAY;
+  P.groupAct(sim.groups[0], { act: 'noconfidence', text: 'enough' });
+  assert.ok(sim.rows.some((r) => r.kind === 'politics' && /Election/.test(r.text) && /no confidence|enough/.test(r.text)));
+});
+
+test('punishing a member costs every member twice the trust', () => {
+  const sim = leaderCamp(new LongSim({ seed: 9 }), 6), P = sim.politics, [a, b, c] = P.others();
+  for (const o of [b, c]) { o.persona.strictness = 0; o.persona.loyalty = 0.5; o.trust = 70; }
+  P.grieve(a, 'x'); P.grieve(b, 'x'); a.refused = 2;
+  P.punish(sim.boss(), a, 'watch');
+  assert.ok(70 - b.trust > (70 - c.trust) * 1.8, `${70 - b.trust} vs ${70 - c.trust}`);
+});
+
+test('the leader gives in: the group dissolves and its members trust more', () => {
+  const sim = leaderCamp(new LongSim({ seed: 9 }), 4), P = sim.politics, [a, b] = P.others();
+  P.grieve(a, 'x'); P.grieve(b, 'x'); a.trust = 30; b.trust = 30;
+  P.concede(sim.groups[0]);
+  assert.equal(sim.groups.length, 0);
+  assert.ok(a.trust > 30 && b.trust > 30);
+});
+
+test('a group falls apart after three days, or when their trust is back', () => {
+  const sim = leaderCamp(new LongSim({ seed: 9 }), 4), P = sim.politics, [a, b] = P.others();
+  P.grieve(a, 'x'); P.grieve(b, 'x');
+  a.trust = 60; b.trust = 60; P.tidyGroups();
+  assert.equal(sim.groups.length, 0, 'trust back');
+  P.grieve(a, 'y'); P.grieve(b, 'y'); a.trust = 20; b.trust = 20; sim.t += 3.1 * SIM.DAY; P.tidyGroups();
+  assert.equal(sim.groups.length, 0, 'three days');
+});
