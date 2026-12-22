@@ -188,6 +188,55 @@ who act together **(proposal)**:
 
 The log shows who belongs to which group and what it wants; the Plan tab lists the groups.
 
+## Their own rules (Alex)
+
+The whole camp can give itself rules that **everybody** agrees on, at most **5**, and change
+them later. They talk until all agree; the rules bind the leader as well.
+
+**Where a rule comes from** **(proposal)**: anybody may propose one by the fire in the
+evening (the evening call gets a `rule` field next to `wish`), more likely after trouble:
+refusals, punishments, deaths, a plan voted down. The leader may propose one in their
+decision. A proposal can be a new rule, a change of rule n, or dropping rule n; with 5 rules
+a new one has to replace one.
+
+**The discussion** **(proposal)**: one at a time, at most one started per evening.
+1. Everybody answers `AGREE|why` or `OBJECT|what they would change`, in their own words and
+   with their character, relations and memories in the prompt.
+2. All agree: it is a rule. Otherwise the proposer rewrites it, taking the objections into
+   account (one call), and everybody answers again.
+3. After 4 rounds without everybody agreeing it is dropped for now ("no agreement on ...");
+   the same thing may come up again after two days.
+Each round is logged with what everybody said. Without a model: proposals come from
+character (the strict want punishment rules, the careful a curfew), and each answers by how
+well it fits their character and likings; an objection moves the rule's number towards the
+middle (e.g. "two refusals" becomes "three") until all agree or the rounds are used up.
+
+**What a rule does** **(proposal)**: a rule is words; the models read all of them in every
+prompt and are told the others expect them to keep them. Where a rule says something the game
+can make true, the judge (the model that already turns wishes into inventions) reads it as one
+of a fixed list, with a number, and the code holds everybody to it; the Rules tab shows how the
+game reads it. The list:
+
+| kind | what the code then does |
+|---|---|
+| curfew | nobody is sent outside the walls at night |
+| buddies | nobody goes looting alone: a second person is sent along |
+| watch N | at least N on watch at night |
+| no-punish-above X | no punishment harder than X (e.g. no banishment) |
+| punish-ladder N, X | who refuses N times gets X, by the rule, not by the leader's mood |
+| term N | a new election every N days |
+| plan-vote P | a new defence plan needs P% (50-100) |
+| shared-rations D | when the food lasts less than D days, everybody eats half |
+
+Anything else ("we eat together", "nobody touches the bench without asking") stays words for
+the models. Breaking a word-rule is not detected by the code; the models are told the rules,
+and a person can bring a breach up by the fire like any grievance. No rule can switch off
+eating, drinking, bandaging or defending: such a rule stays words, and the code ignores it.
+
+**The page**: a **Rules** tab next to Plan: the current rules (wording, since when, who
+proposed it, how the game reads it), the discussion going on now round by round, and the
+rules that were changed or dropped.
+
 ## Punishment
 
 Only for somebody who refused at least twice since their last punishment. The leader model
@@ -243,6 +292,8 @@ The rules above can feed on themselves. These keep them from it, all **(call)**:
 
 ## Model calls
 
+Rules: per round one call per person plus one rewrite; up to 4 rounds; one discussion at a
+time, at most one started per evening; it yields the calls like the other politics (Brakes).
 Election: one per person. Plan vote: one per person but the leader. Refusal: one line per
 refusal. Defence plan: big model, up to two tries (second one with the errors). All go through
 the existing hourly cap and fall back to instinct when no model answers. The leader's regular
