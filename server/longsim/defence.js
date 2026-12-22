@@ -17,8 +17,18 @@ import { HOME } from '../../shared/homeplan.js';
 export const AREA = 22; // no corner further from the middle than this: the town begins at 28
 export const MAX_WALL = 140; // m of wall at most (the old square had 120): more than a few hands can close
 export const FREE = 27; // and nothing of the plan beyond this (the barricades of the outer ring)
-// what has to be inside: the house and the rooms that can be added to it, with room to walk round
-export const CORE = { x0: -11, x1: 11, z0: -14, z1: 14 };
+// What the yard has to hold and keep free: the buildings of the settlement, each a rectangle with
+// its doors. Today the house and the four rooms that can be added to it; more houses later are more
+// entries here, and the checker, the yard and the prompt follow.
+export function footprintsOf(world = null) { // eslint-disable-line no-unused-vars -- the world will hold more houses
+  return [{ kind: 'house', x0: -HOME.w / 2, x1: HOME.w / 2, z0: -HOME.d / 2, z1: HOME.d / 2, doors: [[0, -HOME.d / 2], [0, HOME.d / 2]] },
+    ...Object.entries(HOME.annexes).map(([k, a]) => ({ kind: `annex:${k}`, x0: a.room.x0, x1: a.room.x1, z0: a.room.z0, z1: a.room.z1, doors: [] }))];
+}
+// all of them with room to walk round: what has to be inside the yard
+export function coreOf(fp = footprintsOf()) {
+  return { x0: Math.min(...fp.map((f) => f.x0)) - 3, x1: Math.max(...fp.map((f) => f.x1)) + 3, z0: Math.min(...fp.map((f) => f.z0)) - 3.5, z1: Math.max(...fp.map((f) => f.z1)) + 3.5 };
+}
+export const CORE = coreOf();
 export const STEPS = ['wall', 'gates', 'traps', 'outer', 'gardens', 'barrels', 'towers', 'torches', 'beds'];
 export const STEP_TEXT = { wall: 'the wall', gates: 'the gates', traps: 'the traps in front of the wall', outer: 'the outer ring of barricades', gardens: 'the strawberry beds', barrels: 'the rain barrels', towers: 'the towers', torches: 'light along the wall', beds: 'a bed for everybody' };
 const HX = HOME.w / 2, HZ = HOME.d / 2;
@@ -50,16 +60,28 @@ function crosses([a, b], [c, d]) {
   return h1 ? u0 >= x0 && u0 <= x1 && a[1] >= w0 && a[1] <= w1 : a[0] >= u0 && a[0] <= u1 && c[1] >= z0 && c[1] <= z1;
 }
 const edgesOf = (poly) => poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
+// the side each run faces: out of the outline
+function facing(poly, [a, b]) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = { x: (b[0] - a[0]) / L, z: (b[1] - a[1]) / L };
+  let n = { x: d.z, z: -d.x };
+  if (insidePoly(poly, (a[0] + b[0]) / 2 + n.x * 0.5, (a[1] + b[1]) / 2 + n.z * 0.5)) n = { x: -n.x, z: -n.z };
+  return { n, side: sideOf(n) };
+}
+const wallSides = (plan) => plan.wall.sides || SIDES; // a plan from before there were sides: all round
 
 // ---- checking what the leader drew ----
 
 // { plan, errors, notes }: errors make it unusable (the leader is told and may try again),
 // notes are what was dropped or moved.
-export function checkPlan(raw) {
+export function checkPlan(raw, { footprints = footprintsOf() } = {}) {
   const errors = [], notes = [];
   if (!raw || typeof raw !== 'object') return { errors: ['there is no plan in the answer'] };
-  const w = raw.wall || {};
+  const w = raw.wall && typeof raw.wall === 'object' ? raw.wall : {}, core0 = coreOf(footprints);
+  const sides = (v) => (v === 'all' || (Array.isArray(v) && v.includes('all')) ? [...SIDES] : (Array.isArray(v) ? v : [v]).map((s) => String(s || '').toLowerCase()).filter((s) => SIDES.includes(s)));
+  const walled = raw.wall === null ? [] : w.sides === undefined ? [...SIDES] : [...new Set(sides(w.sides))];
   let poly = (Array.isArray(w.corners) ? w.corners : []).map(pt).filter(Boolean);
+  // no outline drawn: the yard round the buildings, a metre past the room to walk round them
+  if (!poly.length) { const [x0, z0, x1, z1] = [Math.floor(core0.x0 - 1), Math.floor(core0.z0 - 1), Math.ceil(core0.x1 + 1), Math.ceil(core0.z1 + 1)]; poly = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]; }
   poly = poly.filter((p, i) => i === 0 || p[0] !== poly[i - 1][0] || p[1] !== poly[i - 1][1]);
   if (poly.length > 1 && poly[0][0] === poly.at(-1)[0] && poly[0][1] === poly.at(-1)[1]) poly.pop();
   // corners in the middle of a straight run are no corners
@@ -67,7 +89,7 @@ export function checkPlan(raw) {
     const a = poly[(i - 1 + poly.length) % poly.length], b = poly[i], c = poly[(i + 1) % poly.length];
     if ((a[0] === b[0] && b[0] === c[0]) || (a[1] === b[1] && b[1] === c[1])) poly.splice(i, 1); else i++;
   }
-  if (poly.length < 4 || poly.length > 16) errors.push(`the wall needs 4 to 16 corners, there are ${poly.length}`);
+  if (poly.length < 4 || poly.length > 16) errors.push(`the outline of the yard needs 4 to 16 corners, there are ${poly.length}`);
   else {
     for (const [a, b] of edgesOf(poly)) {
       if (a[0] !== b[0] && a[1] !== b[1]) errors.push(`from (${a}) to (${b}) the wall does not run straight along x or z`);
@@ -77,29 +99,31 @@ export function checkPlan(raw) {
     const es = edgesOf(poly);
     for (let i = 0; i < es.length && !errors.length; i++) for (let j = i + 2; j < es.length; j++) if (!(i === 0 && j === es.length - 1) && crosses(es[i], es[j])) { errors.push(`the wall crosses itself near (${es[i][0]})`); break; }
     if (!errors.length) {
-      const core = [[CORE.x0, CORE.z0], [CORE.x1, CORE.z0], [CORE.x1, CORE.z1], [CORE.x0, CORE.z1]];
+      const core = [[core0.x0, core0.z0], [core0.x1, core0.z0], [core0.x1, core0.z1], [core0.x0, core0.z1]];
       if (!core.every(([x, z]) => insidePoly(poly, x, z)) || es.some(([a, b]) => core.some((c, i) => crosses([a, b], [c, core[(i + 1) % 4]])))) {
-        errors.push(`the house and the room round it (x ${CORE.x0} to ${CORE.x1}, z ${CORE.z0} to ${CORE.z1}) must be inside the wall`);
+        errors.push(`the house and the room round it (x ${core0.x0} to ${core0.x1}, z ${core0.z0} to ${core0.z1}) must be inside the outline`);
       }
     }
   }
-  const plan = { wall: { corners: poly, gates: [], loopholes: Math.max(2, Math.min(4, Math.round(num(w.loopholes) ?? 3))) } };
+  const plan = { wall: { corners: poly, sides: walled, gates: [], loopholes: Math.max(2, Math.min(4, Math.round(num(w.loopholes) ?? 3))) } };
+  const isWalled = (e) => walled.includes(facing(poly, e).side);
   if (!errors.length) {
-    // gates on the wall, not at a corner, not two side by side
+    // gates on the wall, not at a corner, not two side by side; a gate where there is no wall is no gate
     for (const g of (Array.isArray(w.gates) ? w.gates : []).map(pt).filter(Boolean).slice(0, 4)) {
-      let best = null, bd = Infinity;
-      for (const [a, b] of edgesOf(poly)) {
-        const L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
-        for (let k = 2; k <= L - 2; k++) { const x = a[0] + dx * k, z = a[1] + dz * k, d = Math.hypot(x - g[0], z - g[1]); if (d < bd) { bd = d; best = [x, z]; } }
+      let best = null, bd = Infinity, anyD = Infinity;
+      for (const e of edgesOf(poly)) {
+        const [a, b] = e, L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L, on = isWalled(e);
+        for (let k = 2; k <= L - 2; k++) { const x = a[0] + dx * k, z = a[1] + dz * k, d = Math.hypot(x - g[0], z - g[1]); anyD = Math.min(anyD, d); if (on && d < bd) { bd = d; best = [x, z]; } }
       }
+      if ((!best || bd > 4) && anyD <= 4) { notes.push(`the gate at (${g}) is on a side with no wall: there is nothing to put it in`); continue; }
       if (!best || bd > 4) { notes.push(`the gate at (${g}) is not on the wall`); continue; }
       if (plan.wall.gates.some((q) => Math.hypot(q[0] - best[0], q[1] - best[1]) < 4)) continue;
       if (bd > 0.5) notes.push(`the gate at (${g}) was moved onto the wall at (${best})`);
       plan.wall.gates.push(best);
     }
-    if (!plan.wall.gates.length) errors.push('the wall needs at least one gate on it, or nobody gets out');
+    // a wall all round needs a way out; a wall on some sides has the open ones
+    if (!plan.wall.gates.length && edgesOf(poly).every(isWalled)) errors.push('a wall all round needs at least one gate on it, or nobody gets out');
   }
-  const sides = (v) => (v === 'all' || (Array.isArray(v) && v.includes('all')) ? [...SIDES] : (Array.isArray(v) ? v : [v]).map((s) => String(s || '').toLowerCase()).filter((s) => SIDES.includes(s)));
   const t = raw.traps || {};
   plan.traps = { sides: [...new Set(sides(t.sides))], rows: Math.max(0, Math.min(2, Math.round(num(t.rows) ?? 1))) };
   const o = raw.outer;
@@ -118,7 +142,7 @@ export function checkPlan(raw) {
   plan.order = order;
   plan.why = String(raw.why || raw.thinking || '').replace(/[<>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (errors.length) return { errors, notes };
-  const len = edgesOf(poly).reduce((n, [a, b]) => n + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+  const len = edgesOf(poly).filter(isWalled).reduce((n, [a, b]) => n + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
   if (len > MAX_WALL) return { errors: [`the wall is ${Math.round(len)} m long, longer than ${MAX_WALL}: too much for so few hands`], notes };
   return { plan, notes, cost: costOf(plan) };
 }
@@ -139,19 +163,17 @@ const made = new WeakMap();
 export function perimeterOf(plan) {
   let p = made.get(plan);
   if (p) return p;
-  const poly = plan.wall.corners, inside = (x, z) => insidePoly(poly, x, z);
-  // each run with the way it faces: out of the wall
+  const poly = plan.wall.corners, inside = (x, z) => insidePoly(poly, x, z), ws = wallSides(plan);
+  // each run of the outline with the way it faces (out of the yard), and whether a wall runs there
   const edges = edgesOf(poly).map(([a, b], e) => {
-    const L = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])), d = { x: (b[0] - a[0]) / L, z: (b[1] - a[1]) / L };
-    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-    let n = { x: d.z, z: -d.x };
-    if (inside(mx + n.x * 0.5, mz + n.z * 0.5)) n = { x: -n.x, z: -n.z };
-    return { e, a, b, L, d, n, side: sideOf(n) };
+    const L = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])), d = { x: (b[0] - a[0]) / L, z: (b[1] - a[1]) / L }, { n, side } = facing(poly, [a, b]);
+    return { e, a, b, L, d, n, side, walled: ws.includes(side) };
   });
   const gates = [];
   const slots = [];
   const fmt = (v) => String(+v.toFixed(1)).replace('-', 'm');
   for (const E of edges) {
+    if (!E.walled) continue;
     for (let k = 0; k < E.L; k++) { // a run owns the corner it starts at
       const x = E.a[0] + E.d.x * k, z = E.a[1] + E.d.z * k, gate = plan.wall.gates.some(([gx, gz]) => Math.abs(gx - x) < 0.01 && Math.abs(gz - z) < 0.01);
       const nearGate = plan.wall.gates.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 1.5);
@@ -185,8 +207,10 @@ export function perimeterOf(plan) {
     for (let e = 0; e < outerPoly.length; e++) {
       const a = outerPoly[e], b = outerPoly[(e + 1) % outerPoly.length], E = edges[e], L = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]));
       if (!plan.outer.sides.includes(E.side) || !L) continue;
+      const gateless = !gates.some((g) => g.side === E.side); // a way through in the middle, where the street leaves: never sealed in
       for (let k = 0; k < L; k++) {
         const x = a[0] + E.d.x * k, z = a[1] + E.d.z * k;
+        if (gateless && Math.abs(k - (L - 1) / 2) < 1.5) continue;
         if (gates.some((g) => { const dx = x - g.x, dz = z - g.z; return Math.abs(dx * g.al.x + dz * g.al.z) <= 1.5 && dx * g.n.x + dz * g.n.z > 0; })) continue;
         outer.push({ id: `outer:${E.side}:${fmt(x)}_${fmt(z)}`, side: E.side, i: k - (L - 1) / 2, kind: 'barricade', corner: k === 0, x, z, rot: Math.atan2(E.n.x, E.n.z) });
       }
@@ -194,8 +218,11 @@ export function perimeterOf(plan) {
   }
   // ---- the yard ----
   // the house, and the way out of its two doors (north and south, in the middle)
-  const house = (x, z, pad) => (Math.abs(x) < HX + pad && Math.abs(z) < HZ + pad) || (Math.abs(x) < 1.8 && Math.abs(z) > HZ - 1); // the way out stays free all the way
-  const annex = (x, z, pad) => Object.values(HOME.annexes).some((a) => x > a.room.x0 - pad && x < a.room.x1 + pad && z > a.room.z0 - pad && z < a.room.z1 + pad);
+  const fp = footprintsOf(), inRect = (f, x, z, pad) => x > f.x0 - pad && x < f.x1 + pad && z > f.z0 - pad && z < f.z1 + pad;
+  // a building and the way out of its doors, free all the way (a door on a wall along x leads along z)
+  const doorLane = (f, x, z) => f.doors.some(([dx, dz]) => (dz === f.z0 || dz === f.z1 ? Math.abs(x - dx) < 1.8 && (dz - (f.z0 + f.z1) / 2) * (z - dz) > -1 : Math.abs(z - dz) < 1.8 && (dx - (f.x0 + f.x1) / 2) * (x - dx) > -1));
+  const house = (x, z, pad) => fp.some((f) => !f.kind.startsWith('annex') && (inRect(f, x, z, pad) || doorLane(f, x, z)));
+  const annex = (x, z, pad) => fp.some((f) => f.kind.startsWith('annex') && inRect(f, x, z, pad));
   const roomy = (x, z, half, margin) => [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]].every(([a, b]) => inside(x + a * (half + margin), z + b * (half + margin))) && polyDist(poly, x, z) > half + margin;
   const bedOk = ([x, z]) => roomy(x, z, 1.5, 0.9) && !house(x, z, 2.4) && !lane(x, z, 3);
   let garden = plan.gardens.filter(bedOk);
@@ -236,9 +263,11 @@ export function squarePlan(r = 15, gates = [[0, -r], [0, r]]) {
 export function describePlan(plan) {
   const xs = plan.wall.corners.map((c) => c[0]), zs = plan.wall.corners.map((c) => c[1]);
   const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...zs) - Math.min(...zs);
-  const shape = plan.wall.corners.length === 4 ? `a wall of ${w} by ${d} m` : `a wall with ${plan.wall.corners.length} corners, ${w} by ${d} m across`;
+  const ws = wallSides(plan), all = ws.length === 4, round = plan.wall.corners.length === 4 ? `${w} by ${d} m` : `with ${plan.wall.corners.length} corners, ${w} by ${d} m across`;
+  const p = perimeterOf(plan), len = p.slots.length;
+  const shape = all ? `a wall ${plan.wall.corners.length === 4 ? 'of ' : ''}${round}` : ws.length ? `a yard ${plan.wall.corners.length === 4 ? 'of ' : ''}${round} with a wall on the ${ws.join(', ')} side (${len} m)` : `a yard ${plan.wall.corners.length === 4 ? 'of ' : ''}${round} with no wall`;
   const gates = plan.wall.gates.map(([x, z]) => (Math.abs(z) >= Math.abs(x) ? (z < 0 ? 'north' : 'south') : x > 0 ? 'east' : 'west'));
-  return `${shape}, ${plan.wall.gates.length === 1 ? 'one gate' : `${plan.wall.gates.length} gates`} (${gates.join(', ')}), loopholes every ${plan.wall.loopholes} m; `
+  return `${shape}${ws.length ? `, ${plan.wall.gates.length ? `${plan.wall.gates.length === 1 ? 'one gate' : `${plan.wall.gates.length} gates`} (${gates.join(', ')})` : 'no gate'}, loopholes every ${plan.wall.loopholes} m` : ''}; `
     + `${plan.traps.rows && plan.traps.sides.length ? `${plan.traps.rows === 2 ? 'two rows' : 'a row'} of traps on the ${plan.traps.sides.join(', ')} side` : 'no traps'}; `
     + `${plan.outer ? `barricades ${plan.outer.distance} m further out on the ${plan.outer.sides.join(', ')} side` : 'no outer ring'}; `
     + `${plan.gardens.length || 'the usual'} strawberry beds, ${plan.towers.length || 'no planned'} tower spots; first ${plan.order.slice(0, 4).map((o) => `${o.step}${o.side ? ` ${o.side}` : ''}`).join(', then ')}.`;
