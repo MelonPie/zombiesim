@@ -46,6 +46,8 @@ export function propose(sim, h) {
       const need = (st === 'barrels' && dry) || (st === 'gardens' && foodDays < 2) || (st === 'beds' && night);
       if (st && step) { const at = order.indexOf(st); if (st === step.step && (!step.side || !spec.where || spec.where === step.side)) score += 18; else if (at > order.indexOf(step.step) && !doneSteps.has(st) && !need) score -= 10; }
       if (fits(ROLE[h.role] || [], key)) score += 7;
+      // what a friend is doing pulls a little (politics.js: relations)
+      if (crew.some((o) => o !== h && o.job && sim.politics.likes(h, o) > 0.3 && (o.job.what ? `${o.job.do}:${o.job.what}` : o.job.do) === key)) score += 4;
       score = Math.min(score, URGENT - 1);
     }
     out.push({ score, key, spec: { ...spec, why } });
@@ -53,7 +55,8 @@ export function propose(sim, h) {
 
   // ---- the body ----
   if (h.bleeding) add(99, { do: 'bandage' }, 'I am bleeding');
-  for (const o of crew) if (o !== h && o.bleeding && !o.job?.claims?.includes(`blood:${o.id}`)) add(h.role === 'medic' ? 94 : 82, { do: 'bandage', who: o.name }, `${o.name} is bleeding`);
+  // friends first (politics.js: what they think of each other)
+  for (const o of crew) if (o !== h && o.bleeding && !o.job?.claims?.includes(`blood:${o.id}`)) add((h.role === 'medic' ? 94 : 82) + sim.politics.likes(h, o) * 4, { do: 'bandage', who: o.name }, `${o.name} is bleeding`);
   if (h.hunger < 70) add(h.hunger < 22 ? 97 : h.hunger < 42 ? 86 : h.hunger < 55 ? 52 : 20, { do: 'eat' }, 'I am hungry');
   if (h.thirst < 72) add(h.thirst < 22 ? 98 : h.thirst < 42 ? 87 : h.thirst < 55 ? 54 : 22, { do: 'drink' }, 'I am thirsty');
   if (h.rest < 45 && !(h.restedAt > sim.t - 300)) add(night ? 30 : 63, { do: 'refresh' }, 'my legs are tired');

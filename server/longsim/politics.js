@@ -47,10 +47,14 @@ export function personaWords(p) {
   return [p.loyalty > 0.65 ? 'loyal to whoever leads' : p.loyalty < 0.4 ? 'goes your own way and does not like being told' : 'loyal as long as it makes sense',
     p.boldness > 0.65 ? 'bold' : p.boldness < 0.4 ? 'careful' : 'neither reckless nor timid',
     p.strictness > 0.65 ? 'strict, rules are rules' : p.strictness < 0.35 ? 'lenient' : 'fair',
-    p.ambition > 0.65 ? 'you would like to lead' : p.ambition < 0.35 ? 'you do not want to lead' : 'you would lead if asked'].join(', ');
+    p.ambition > 0.65 ? 'you would like to lead' : p.ambition < 0.35 ? 'you do not want to lead' : 'you would lead if asked'].join('; ');
 }
 export const trustWords = (t) => (t >= 75 ? 'trust completely' : t >= 55 ? 'trust' : t >= OBEYW ? 'are not sure about' : t >= 20 ? 'hardly trust' : 'do not trust at all');
 const OBEYW = 40;
+
+// What they live through together, and how much it changes what one thinks of the other
+// (a's liking of b; `both` changes b's of a as well).
+export const RELATE = { work: [0.02, true], helped: [0.25, false], fire: [0.03, true], sameVote: [0.03, true], otherVote: [-0.03, true], solidarity: [0.08, true], punished: [-0.3, false], harmed: [-0.12, false] };
 
 export class Politics {
   constructor(sim) { this.sim = sim; this.leaderSince = 0; this.nextElection = null; this.lastPlan = -Infinity; this.electing = false; this.history = []; }
@@ -59,6 +63,16 @@ export class Politics {
   join(h) { h.persona ||= personaOf(h.name); h.memory ||= []; h.bonds ||= {}; h.refused ||= 0; if (this.leader() && h !== this.leader() && h.trust == null) h.trust = 45 + h.persona.loyalty * 15; }
   remember(h, text) { if (!h?.memory) return; h.memory.push({ day: dayOf(this.sim.t), text }); if (h.memory.length > 8) h.memory.shift(); }
   bond(h, name, d) { if (!h?.bonds || !name || name === h.name) return; h.bonds[name] = Math.max(-1, Math.min(1, (h.bonds[name] || 0) + d)); }
+  relate(a, b, event) { const [d, both] = RELATE[event] || [0, false]; this.bond(a, b?.name, d); if (both) this.bond(b, a?.name, d); }
+  likes(a, b) { return a?.bonds?.[b?.name] || 0; }
+  // b was bandaged or treated by a
+  helped(a, b) { if (a !== b) { this.relate(b, a, 'helped'); this.remember(b, `${a.name} took care of your wounds`); } }
+  // h finished work on `what`; whoever finished the same in the last minute worked with them
+  workedOn(h, what) {
+    const t = this.sim.t;
+    for (const o of this.sim.crew()) if (o !== h && o.lastWork?.what === what && t - o.lastWork.t < 60) this.relate(h, o, 'work');
+    h.lastWork = { what, t };
+  }
   leader() { return this.sim.crew().find((h) => h.boss) || null; }
   others() { const b = this.leader(); return this.sim.crew().filter((h) => h !== b); }
   trust(h, d, why = '') { if (h.trust == null || h.boss) return; h.trust = Math.max(0, Math.min(100, h.trust + d)); if (why && Math.abs(d) >= 6) this.remember(h, why); }
@@ -86,6 +100,8 @@ export class Politics {
   // ---- at dusk: an election when one is due or when most have lost their trust ----
   council() {
     const sim = this.sim, b = this.leader();
+    const awake = sim.crew().filter((h) => !h.asleep); // the evening by the fire
+    for (let i = 0; i < awake.length; i++) for (let j = i + 1; j < awake.length; j++) this.relate(awake[i], awake[j], 'fire');
     if (this.electing) return;
     if (!b && this.nextElection !== null && sim.t >= this.nextElection) { this.elect('they know each other now'); return; }
     if (!b && this.nextElection === null) this.nextElection = sim.t + SIM.DAY * 0.5; // the leader died

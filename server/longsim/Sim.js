@@ -403,6 +403,7 @@ export class LongSim {
     // the bite: a bite that killed left them at 1 hp, so the last of them could not die (report: Klaus)
     const a = this.armorOf(h);
     if (h.asleep) this.wake(h);
+    for (const o of this.crew()) if (o !== h && o.mind === 'flee' && dist(o.x, o.z, h.x, h.z) < 6) this.politics.relate(h, o, 'harmed'); // left alone with it
     if (!h.bleeding && Math.random() < SIM.BITE_BLEEDS * (1 - a / 100)) { h.bleeding = true; this.log('health', `${h.name} was bitten and is bleeding`, h); }
   }
 
@@ -477,7 +478,9 @@ export class LongSim {
   work(h, dt) { if (h.job) runJob(this, h, dt); else h.order = null; }
   jobDone(h) {
     if (h.job.do === 'repair' && !h.job.noted && h.job.label.startsWith('repairing')) this.log('repair', `${h.name} finished ${h.job.label}`, h);
-    this.tally('jobs'); h.done = (h.done || 0) + 1; h.last = h.job.label; this.drop(h); }
+    this.tally('jobs'); h.done = (h.done || 0) + 1; h.last = h.job.label;
+    this.politics.workedOn(h, `${h.job.do}:${h.job.what || ''}:${h.job.where || h.job.house || ''}`); // side by side with whoever did the same
+    this.drop(h); }
   jobFailed(h, why) {
     const j = h.job, key = j.what ? `${j.do}:${j.what}` : j.do;
     this.avoid.set(`${h.id}:${key}`, this.t + 60);

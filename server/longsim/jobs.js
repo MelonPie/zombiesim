@@ -566,6 +566,7 @@ const DO = {
     if (!p?.bleeding) return true;
     if (!pay(h, { bandage: 1 })) { if (ammoCount(h, 'bandage') > 0) consumeAmmo(h, 'bandage', 1); else return 'the bandage is gone'; }
     p.bleeding = false;
+    sim.politics.helped(h, p);
     sim.log('health', p === h ? `${h.name} stopped the bleeding` : `${h.name} bandaged ${p.name}`, h);
     return true;
   },
@@ -573,6 +574,7 @@ const DO = {
     const p = sim.world.humans.get(who);
     if (!p || p.dead || !pay(h, { [id]: 1 })) return true;
     p.hp = Math.min(p.maxHp, p.hp + (id === 'medkit' ? 55 : sim.idea(id)?.num || 20)); p.bleeding = false;
+    sim.politics.helped(h, p);
     sim.log('health', p === h ? `${h.name} treated their wounds` : `${h.name} treated ${p.name}`, h);
     return true;
   },
@@ -690,4 +692,4 @@ export function runJob(sim, h, dt) {
   }
   next();
 }
-export { CHEST_ROOM, FOOD };
+export { CHEST_ROOM, FOOD, DO };
