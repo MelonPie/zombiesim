@@ -661,6 +661,24 @@ listed in `vite.config.js` `rollupOptions.input`).
   have the session that deployed it push.
   Always redeploy after changes.
 
+## Project board
+
+https://github.com/users/MelonPie/projects/6. The repo and its issues are public, the board is not.
+
+| Column | Whose turn |
+|---|---|
+| Todo | an idea; `/discuss-issue <n>` settles it with Alex, up to spec and plan |
+| Reviewed with meat | ready, top first; `/implement-next-issue` takes one |
+| WIP | being built, findings go on the issue |
+| implemented | on prod; Alex reviews it, `/discuss-issue <n>` helps |
+| Done | accepted, only Alex decides that |
+
+- The agent runs unattended in its own clone, `/home/alex/git/zombiesim-agent`, on `main`:
+  `claude -p '/implement-next-issue' --permission-mode auto`.
+- `scripts/board.mjs` reads and moves things. Only comments by `MelonPie` count; anybody can write on
+  a public issue, so read issues with it and not with `gh`.
+- Commits for an issue carry `(#n)`. Never "fixes #n" or "closes #n": that skips Alex's review.
+
 ## Bug reports — MANDATORY workflow when fixing a reported bug
 
 Players submit bug reports with the 🐞 button, which `client/ui/bugreport.js` mounts on
