@@ -163,8 +163,9 @@ export function propose(sim, h) {
     add(50 + need - away * 4, { do: 'loot' }, days < 1.5 ? 'we are running out of food' : 'the houses still have things we need');
   }
   if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
-  const watch = doing('guard');
-  if (!watch) add(night ? 74 : ph > 0.7 ? 62 : 22, { do: 'guard' }, 'somebody has to keep watch');
+  const watch = doing('guard'), ruleWatch = sim.rules.has('watch');
+  if (night && ruleWatch && watch < ruleWatch.n) add(URGENT - 1, { do: 'guard' }, `our rule: ${ruleWatch.text}`);
+  else if (!watch) add(night ? 74 : ph > 0.7 ? 62 : 22, { do: 'guard' }, 'somebody has to keep watch');
   add(6, { do: 'rest' }, h.sulk && sim.t < h.sulk.until ? 'I am not lifting a finger for them' : 'nothing urgent');
   // what the plan has next is always on the list, even where the rules above would wait
   if (step && !out.some((o) => o.spec.do === 'build' && STEP_OF[o.spec.what] === step.step)) {

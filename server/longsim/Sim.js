@@ -25,7 +25,8 @@ import { pickJob, choices, propose, URGENT } from './autopilot.js';
 import { enlist, sameIdea, FX } from './ideas.js';
 import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
-import { Politics, PUNISH } from './politics.js';
+import { Politics, PUNISH, foodDays } from './politics.js';
+import { Rules } from './rules.js';
 import { describePlan } from './defence.js';
 import { takeGear, giveGear } from '../survivorGear.js';
 import { TOWN } from '../../shared/town.js';
@@ -56,6 +57,7 @@ export class LongSim {
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
     this.obsolete = new Set(); // pieces of an older plan: torn down once the new wall is closed
     this.groups = []; // who stands together against the leader (politics.js)
+    this.rules = new Rules(this); // what they agreed on, all of them (rules.js)
     this.book = book;
     this.minds = null;
     this.onLog = onLog;
@@ -463,6 +465,12 @@ export class LongSim {
 
   give(h, job) {
     this.drop(h);
+    // their rule: nobody goes looting alone, the nearest who is free goes along
+    if (job.do === 'loot' && job.out && this.rules.has('buddies') && !this.crew().some((o) => o !== h && (o.job?.house === job.house || o.todo.some((t) => t.do === 'loot' && t.where === String(job.house))))) {
+      const mate = this.crew().filter((o) => o !== h && !o.asleep && !(o.sulk && this.t < o.sulk.until) && (!o.job || ['rest', 'train', 'guard', 'organize'].includes(o.job.do)) && o.todo.length < 3)
+        .sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+      if (mate) { mate.todo.unshift({ do: 'loot', where: String(job.house), by: 'rule' }); this.politics.relate(mate, h, 'work'); }
+    }
     h.job = job;
     h.order = { type: 'job', x: h.x, z: h.z };
     h.idleFor = 0;
@@ -532,7 +540,10 @@ export class LongSim {
     this.minds?.wantsToChoose(h);
   }
   // Nobody goes looting into an attack, whatever the leader says.
-  _mayLeave(spec) { return this.state === 'calm' && this.expected() > (/loot|search|expedition/.test(spec.do) ? 95 : 40) && !(isNight(this.t) && /loot|search|expedition|chop/.test(spec.do)); }
+  _mayLeave(spec) {
+    if (this.rules.has('curfew') && isNight(this.t) && /loot|search|expedition|chop|collect|planttree/.test(spec.do)) return false; // their own rule
+    return this.state === 'calm' && this.expected() > (/loot|search|expedition/.test(spec.do) ? 95 : 40) && !(isNight(this.t) && /loot|search|expedition|chop/.test(spec.do));
+  }
 
   // ---- attacks ----
 
@@ -959,7 +970,7 @@ export class LongSim {
         this.log('day', `Day ${d} begins. ${many(this.crew().length, 'survivor')}, ${t.food || 0} food, ${t.strawberry || 0} strawberries, ${this._rounds()} bullets, wall ${Math.round(this.plans.share() * 100)}%.${houses.size ? ` Somebody passed through house ${[...houses].join(' and ')} at night and left things behind.` : ''}`);
       }
     }
-    if (p > SIM.DUSK && this._dusk !== d) { this._dusk = d; this.minds?.council(); this.politics.council(); this._leadByInstinct(); }
+    if (p > SIM.DUSK && this._dusk !== d) { this._dusk = d; this.minds?.council(); this.politics.council(); this._leadByInstinct(); if (!this.minds || this.minds.offline) this.rules.council(); }
   }
 
   // A leader nobody's model speaks for decides by character: a plan of their own when they are
@@ -987,7 +998,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = undefined; this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = undefined; this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);

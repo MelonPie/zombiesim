@@ -15,6 +15,7 @@ import { sizeOfAll } from './stock.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sameIdea as sameName } from './ideas.js';
 import { sideAt, sideVec } from './plans.js';
+import { foodDays } from './politics.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
@@ -514,7 +515,8 @@ const DO = {
     const m = Math.min(n, h.cargo[id] || 0);
     if (!m) return 'the food is gone';
     pay(h, { [id]: m });
-    h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id) * (h.punished?.how === 'rations' ? 0.5 : 1)); // half rations: a punishment (politics.js)
+    const shared = sim.rules.has('sharedRations'), half = h.punished?.how === 'rations' || (shared && foodDays(sim) < shared.n); // a punishment (politics.js), or their own rule
+    h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id) * (half ? 0.5 : 1));
     if (id === 'strawberry') h.thirst = Math.min(100, h.thirst + m * BERRY_JUICE);
     sim.tally('eaten', m);
     return true;
