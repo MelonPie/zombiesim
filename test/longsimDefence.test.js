@@ -28,3 +28,8 @@ test('defence: what cannot be built is refused with a reason', () => {
   ]) assert.match(checkPlan(raw).errors.join(' '), says);
   assert.ok(checkPlan({ wall: { corners: [[-15, -15], [15, -15], [15, 15], [-15, 15]], gates: [[0, -15]] } }).cost.wood >= 240); // 120 pieces, 2 wood each at least (BUILD)
 });
+
+test('defence: nothing of the yard is planned in front of the house doors', () => {
+  const p = perimeterOf(squarePlan());
+  for (const l of [p.Y.small, p.Y.beside, p.Y.torch, p.Y.tower, p.Y.garden]) for (const s of l) assert.ok(!(Math.abs(s.x) < 1.8 && Math.abs(s.z) > 5.5 && Math.abs(s.z) < 10.5), `${JSON.stringify(s)} is in the way out of the house`);
+});

@@ -22,17 +22,9 @@ export const TOWN = {
   Q: [50, 92], // the land between the main streets, from the middle out
 };
 
-// The yard of a run: how far its wall stands from the middle (`R`, the barricades `OUTER`
-// further out) and where its two gates are. Drawn from the seed, so that no two runs build the
-// same settlement. Everything of the town keeps clear of `edge`, which is where the ring road
-// begins.
-export function yardOf(rng) {
-  const R = 14 + Math.floor(rng() * 5), sides = ['north', 'south', 'east', 'west'];
-  const pairs = [['north', 'south'], ['east', 'west'], ['north', 'east'], ['south', 'west'], ['north', 'west'], ['south', 'east']], two = pairs[Math.floor(rng() * pairs.length)];
-  const gates = two.map((side) => ({ side, i: Math.round((rng() - 0.5) * 2 * (R - 5)) }));
-  void sides;
-  return { R, OUTER: R + 4, gates, edge: R + 7 };
-}
+// The ground the town leaves free round the home: the settlers wall it in as their leader
+// plans it (server/longsim/defence.js), the ring road begins at `edge`.
+export function yardOf() { return { edge: 28 }; }
 
 const NAMES = ['Becker', 'Hoffmann', 'Schulz', 'Weber', 'Krüger', 'Lange', 'Vogel', 'Brandt', 'Seidel', 'Fuchs', 'Kühn', 'Roth', 'Peters', 'Haas', 'Busch', 'Graf'];
 const rangeOf = (rng, a, b) => a + rng() * (b - a);
@@ -405,10 +397,6 @@ export function generateTown(rng, seed, terrain, yard) {
     if (o.axis === 'x') A(a0, f0, a1, f1); else A(f0, a0, f1, a1);
     for (let k = 1; k < 5; k++) { const a = dir * (pk.to + 1 + k * 3); if (o.axis === 'x') LINE(a, f0 + o.s * 6, a + 0.5, f0 + o.s * 11); else LINE(f0 + o.s * 6, a, f0 + o.s * 11, a + 0.5); }
     pk.bay = (k) => { const a = dir * (pk.to + 2.5 + k * 3), b = o.s * (ST + WALK + 8.5); return o.axis === 'x' ? [a, b, 0] : [b, a, Math.PI / 2]; };
-  }
-  for (const g of yard.gates) { // out of the gates onto the ring road
-    const [, vx, vz] = sides.find(([n]) => n === g.side), al = { x: -vz, z: vx }, x = al.x * g.i, z = al.z * g.i;
-    if (vx) G(vx * (yard.R + 0.5), z - 1.5, vx * R0, z + 1.5); else G(x - 1.5, vz * (yard.R + 0.5), x + 1.5, vz * R0);
   }
   for (let t = R1 + 2; t < END - 2; t += 6) for (const [, vx, vz] of sides) { const a = vx || vz; if (vx) LINE(a * t, 0, a * (t + 3), 0.5); else LINE(0, a * t, 0.5, a * (t + 3)); } // the middle lines
   for (let t = -R1 + 3; t < R1 - 3; t += 6) for (const s of [-1, 1]) { LINE(t, s * RC, t + 3, s * RC + 0.5); LINE(s * RC, t, s * RC + 0.5, t + 3); }

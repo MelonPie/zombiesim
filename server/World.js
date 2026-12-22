@@ -2110,6 +2110,7 @@ export class World {
         ...(s.water !== undefined ? { fill: Math.floor(s.water / BARREL.CUP) } : {}), // rain barrel: cups in it
         ...(s.post ? { post: true } : {}),
         ...(s.on ? { on: true } : {}), // a street lamp that still burns
+        ...(s.corner ? { corner: true } : {}), // the corner of a wall of /longsim: boards both ways
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),
         ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height

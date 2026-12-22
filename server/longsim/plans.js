@@ -11,6 +11,7 @@ import { HOME, inRoom } from '../../shared/homeplan.js';
 import { V } from '../../shared/voxel.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
+import { perimeterOf, squarePlan, insidePoly, polyDist } from './defence.js';
 
 // The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
 // that can be added are knocked through. Nothing is put in front of one (report: a tool shed
@@ -30,58 +31,12 @@ const HX = HOME.w / 2, HZ = HOME.d / 2;
 export { sideVec };
 export const sideAt = (x, z) => sideOfPoint(0, 0, x, z);
 const dist = (a, b, x, z) => Math.hypot(a - x, b - z);
-// the yard of a run (shared/town.js yardOf); a world without one has the first one there was
-export const DEFAULT_YARD = { R: SIM.RING, OUTER: SIM.OUTER, gates: [{ side: 'north', i: 0 }, { side: 'south', i: 0 }], edge: SIM.RING + 7 };
-export const yardOfWorld = (world) => world?.layout?.yard || DEFAULT_YARD;
-// Where a gate is: on the ring at r, or at r out along its way (r > R) or in (r < R).
-export function gateAt(g, r) { const v = sideVec(g.side), al = { x: -v.z, z: v.x }; return { x: v.x * r + al.x * g.i, z: v.z * r + al.z * g.i }; }
-
-// Every metre of a ring. A side owns its corner (i = -R), so none is there twice.
-export function ringSlots(r, name = 'ring', gates = []) {
-  const out = [];
-  for (const side of SIDES) {
-    const v = sideVec(side), along = { x: -v.z, z: v.x };
-    for (let i = -r; i < r; i++) {
-      const gate = name !== 'outer' && gates.some((g) => g.side === side && g.i === i);
-      const kind = name === 'outer' ? 'barricade' : gate ? 'gate' : (i + r) % 3 === 1 && Math.abs(i) < r - 1 ? 'loophole' : 'palisade';
-      out.push({ id: `${name}:${side}:${i}`, side, i, kind, corner: i === -r, x: v.x * r + along.x * i, z: v.z * r + along.z * i, rot: Math.atan2(v.x, v.z) });
-    }
-  }
-  return out;
-}
+// The yard of a run (shared/town.js yardOf): how far from the middle the town leaves room.
+export const DEFAULT_YARD = { edge: 28 };
+export const yardOfWorld = (world) => ({ ...DEFAULT_YARD, ...(world?.layout?.yard || {}) });
+// Where a gate is, `d` metres out of it (in, with d < 0).
+export function gateAt(g, d) { return { x: g.x + g.n.x * d, z: g.z + g.n.z * d }; }
 const at = (x, z, rot = 0) => ({ x, z, rot });
-// Everything that depends on the size of the yard and where its gates are, once per yard.
-const geometry = new Map();
-function geometryOf(yard) {
-  const key = JSON.stringify(yard);
-  if (geometry.has(key)) return geometry.get(key);
-  const { R, OUTER, gates } = yard;
-  // nothing is put in the lane in front of a gate, inside or out
-  const lane = (p, pad = 1.6) => gates.some((g) => { const v = sideVec(g.side), al = { x: -v.z, z: v.x }, a = p.x * al.x + p.z * al.z, r = p.x * v.x + p.z * v.z; return Math.abs(a - g.i) < pad && r > R - 6 && r < R + 5; });
-  const FRONT = SIDES.flatMap((side) => {
-    const v = sideVec(side), along = { x: -v.z, z: v.x };
-    return [1.6, 2.8].flatMap((off, row) => Array.from({ length: 2 * R - 2 }, (_, k) => k - R + 1).map((i) => ({
-      id: `front:${side}:${row}:${i}`, side, i, row, x: v.x * (R + off) + along.x * i, z: v.z * (R + off) + along.z * i, rot: Math.atan2(v.x, v.z),
-    }))).filter((s) => !gates.some((g) => g.side === side && Math.abs(s.i - g.i) <= 1)); // nobody builds a trap into their own way out
-  });
-  const GX = HX + 3, GZ = [-6.3, -2.1, 2.1, 6.3]; // the strawberry beds stand in a column on each side of the house
-  const free = (l) => l.filter((p) => !lane(p));
-  const Y = {
-    garden: GZ.flatMap((z) => [-GX, GX].map((x) => at(x, z))).filter((p) => !lane(p, 2.6)),
-    // in the gaps between the beds and at both ends of a column: the helpers of a garden
-    beside: free([-4.2, 0, 4.2, -8.6, 8.6].flatMap((z) => [-GX, GX].map((x) => at(x, z)))),
-    // the rest of the yard, in rows before and behind the house, the gate lanes kept free; a big yard has more of it
-    small: free([HZ + 2.6, HZ + 4.8, HZ + 6.8, ...(R >= 16 ? [HZ + 8.8] : [])].filter((dz) => dz < R - 1.3).flatMap((dz) => [-1, 1].flatMap((s) => [2, 3.6, 5.2, 6.8, 8.4, 10, 11.6, ...(R >= 16 ? [13.2] : [])].filter((x) => x < R - 1.3).flatMap((x) => [-x, x]).map((x) => at(x, s * dz, s > 0 ? Math.PI : 0))))
-      .concat(R >= 16 ? [-1, 1].flatMap((s) => [-4.4, -2.2, 0, 2.2, 4.4].map((z) => at(s * (R - 1.6), z, s > 0 ? -Math.PI / 2 : Math.PI / 2))) : [])),
-    torch: free([[R - 2.2, R - 2.2], [-(R - 2.2), -(R - 2.2)], [R - 2.2, -(R - 2.2)], [-(R - 2.2), R - 2.2], [1.6, R - 2], [-1.6, -(R - 2)], [R - 2, 3.2], [-(R - 2), -3.2], [1.4, HZ + 0.8], [-1.4, -(HZ + 0.8)], [-(R - 2), 3.2], [R - 2, -3.2]].map(([x, z]) => at(x, z))),
-    tower: free([[7.5, R - 2.2], [-7.5, -(R - 2.2)], [-7.5, R - 2.2], [7.5, -(R - 2.2)], [R - 2.2, 10.2], [-(R - 2.2), -10.2]].map(([x, z]) => at(x, z))),
-  };
-  // the barricades further out leave the way out of a gate open
-  const outer = ringSlots(OUTER, 'outer').filter((s) => !gates.some((q) => q.side === s.side && Math.abs(s.i - q.i) <= 1));
-  const g = { R, RING: ringSlots(R, 'ring', gates), OUTER: outer, FRONT, Y, gates };
-  geometry.set(key, g);
-  return g;
-}
 const ROOM = {
   bed: HOME.beds.map(([x, z]) => at(x, z, x < -5 ? Math.PI / 2 : -Math.PI / 2)),
   chest: HOME.chests.map(([x, z, r]) => at(x, z, r)),
@@ -89,12 +44,39 @@ const ROOM = {
 };
 
 export class Plans {
-  constructor(world) {
-    const g = geometryOf(yardOfWorld(world));
-    this.world = world; this.slots = g.RING; this.front = g.FRONT; this.outer = g.OUTER; this.Y = g.Y; this.R = g.R; this.gates = g.gates; this._windows = null;
+  // `plan`: the defence plan (defence.js); without one the old square
+  constructor(world, plan = null) { this.world = world; this._windows = null; this.setPlan(plan || squarePlan()); }
+  setPlan(plan) {
+    const g = perimeterOf(plan);
+    Object.assign(this, { plan, g, slots: g.slots, front: g.front, outer: g.outer, Y: g.Y, gates: g.gates, R: g.half });
+    this._spots = null; this._reach = null;
   }
+  // inside the wall; how far outside it; which ring one is in (0 inside the wall, 1 between it
+  // and the barricades further out, 2 beyond)
+  inside(x, z) { return this.g.inside(x, z); }
+  beyond(x, z, pad = 0.6) { return !this.g.inside(x, z) && polyDist(this.g.poly, x, z) > pad; }
+  depth(x, z) { return (this.g.inside(x, z) ? 1 : -1) * polyDist(this.g.poly, x, z); } // metres inside the wall line
+  zone(x, z) { return this.g.inside(x, z) ? 0 : this.g.outerPoly && insidePoly(this.g.outerPoly, x, z) ? 1 : 2; }
+  // the middle of the longest run of wall facing a side, `inset` metres inside it
+  sideAnchor(side, inset = 0) {
+    const E = this.g.edges.filter((e) => e.side === side).sort((a, b) => b.L - a.L)[0] || this.g.edges[0];
+    return { x: (E.a[0] + E.b[0]) / 2 - E.n.x * inset, z: (E.a[1] + E.b[1]) / 2 - E.n.z * inset, n: E.n, along: E.d };
+  }
+  slotById(id) { return this.slots.find((s) => s.id === id) || this.front.find((s) => s.id === id) || this.outer.find((s) => s.id === id) || null; }
 
-  at(slot) { return this.world.structures.get(slot.id); }
+  // What stands at a slot, if it is of the kind the plan wants there (a new plan may want a gate
+  // where a palisade stands: that is built anew, and until then it does not count).
+  at(slot) {
+    const s = this.world.structures.get(slot.id);
+    return s && (!slot.kind || slot.kind === 'barricade' || s.type === slot.kind) ? s : null;
+  }
+  // The gates one can really walk through: the plan's that stand, else whichever stand.
+  openGates() {
+    const built = this.gates.filter((g) => this.at(g.slot));
+    if (built.length) return built;
+    const any = this.world.structures.gates.map((s) => { const n = { x: Math.round(Math.sin(s.rot || 0)), z: Math.round(Math.cos(s.rot || 0)) }; return { x: s.x, z: s.z, n, al: { x: -n.z, z: n.x }, slot: s }; });
+    return any.length ? any : this.gates;
+  }
   free(x, z, half = 0.5) {
     const w = this.world;
     for (const s of w.structures.values()) {
@@ -165,14 +147,14 @@ export class Plans {
     const YARD = this.Y, yard = [...YARD.small, ...YARD.beside];
     const room = (name) => [...this._roomSpots()].filter((p) => !name || this.roomAt(p.x, p.z) === name);
     switch (effect || type) {
-      case 'garden': return first(YARD.garden, 'in the column of beds beside the house');
+      case 'garden': return first(YARD.garden, 'where the plan has the strawberry beds');
       case 'bed': return first([...ROOM.bed, ...room()], 'in the bedroom') || first(yard, 'in the yard, the house is full');
       case 'chest': return first([...ROOM.chest, ...room('living'), ...room()], 'with the other stores') || best(yard, (p) => -near(['chest'], p), 'in the yard, the house is full');
       case 'bench': return first(ROOM.bench, 'in the living room') || best(yard, (p) => -Math.hypot(p.x, p.z), 'close to the house');
       case 'tower': return best(YARD.tower, (p) => (sim ? sim.threatOf(sideAt(p.x, p.z)) : 0), (p) => `at the ${sideAt(p.x, p.z)} wall, where they come from`);
       case 'torch': case 'light': return best([...YARD.torch, ...yard], (p) => Math.min(near(['torch', 'light'], p), 12) + (YARD.torch.includes(p) ? 3 : 0), 'where it is still dark');
       case 'water': case 'grow': return best([...YARD.beside, ...yard], (p) => -near(['garden'], p) + (YARD.beside.includes(p) ? 2 : 0), 'right beside the strawberry beds');
-      case 'rainbarrel': return best([...yard, ...YARD.beside], (p) => (sim ? sim.trafficAt(p.x, p.z) : 0) * 2 - near(['garden'], p) * 0.15 - near(['rainbarrel'], p) * -0.1, 'where people pass most, close to the beds');
+      case 'rainbarrel': return first(YARD.barrels, 'where the plan has it') || best([...yard, ...YARD.beside], (p) => (sim ? sim.trafficAt(p.x, p.z) : 0) * 2 - near(['garden'], p) * 0.15 - near(['rainbarrel'], p) * -0.1, 'where people pass most, close to the beds');
       case 'alarm': return best(yard, (p) => (sim ? sim.threatOf(sideAt(p.x, p.z)) : 0) * 3 - Math.min(Math.abs(p.x), Math.abs(p.z)) * 0.2, (p) => `by the ${sideAt(p.x, p.z)} wall, where they come from`);
       case 'heal': case 'comfort': return first(room('bedroom'), 'in the bedroom') || best(yard, (p) => -Math.hypot(p.x, p.z), 'next to the house');
       case 'workshop': return best([...room('living'), ...yard], (p) => -near(['bench'], p), 'next to the workbench');
@@ -200,7 +182,7 @@ export class Plans {
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
   // a few cells less are what it stands on, more is a room nobody gets into any more.
   cutsOff(p, half) {
-    const lim = this.R - 0.5, cells = Math.ceil((2 * lim) / V), key = (i, j) => i * cells + j;
+    const lim = this.R + 0.5, cells = Math.ceil((2 * lim) / V), key = (i, j) => i * cells + j;
     const reach = (blocked) => {
       const seen = new Uint8Array(cells * cells), q = [[Math.floor((0.25 + lim) / V), Math.floor((0.25 + lim) / V)]];
       let n = 0;
@@ -267,7 +249,7 @@ export class Plans {
   weakest(side) {
     let best = null, bh = Infinity;
     for (const s of this.slots) {
-      if (s.side !== side || Math.abs(s.i) > this.R - 2) continue;
+      if (s.side !== side || s.corner || Math.abs(s.i) > s.L / 2 - 2) continue;
       const t = this.at(s), hp = t ? t.hp : 0;
       if (hp + Math.abs(s.i) * 2 < bh) { bh = hp + Math.abs(s.i) * 2; best = s; }
     }

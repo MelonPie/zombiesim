@@ -96,8 +96,7 @@ export function setYard(y) { if (y) YARD = y; }
 // The corner piece of a ring belongs to one side; boards in only that direction left a gap
 // at every corner you could see through. It gets them crosswise as well.
 function corner(g, s, again) {
-  const m = /^(ring|outer):\w+:(-?\d+)$/.exec(s?.id || ''), r = m && (m[1] === 'ring' ? YARD.R : YARD.OUTER);
-  if (!m || +m[2] !== -r) return g;
+  if (!s?.corner) return g;
   const cross = again(); cross.rotation.y = Math.PI / 2;
   const out = group(g, cross); return out;
 }

@@ -64,7 +64,7 @@ export function cellFor(world, x, z) {
   }
   return best || [x, z];
 }
-const outside = (s, sim) => Math.max(Math.abs(s.x), Math.abs(s.z)) > (sim?.R ?? SIM.RING) + 0.6;
+const outside = (s, sim) => sim.plans.beyond(s.x, s.z, 0.6);
 
 // Enough in the stores, not counting what others are already on their way to fetch?
 export function shortOf(sim, h, cost) {
@@ -130,9 +130,10 @@ const MAKE = {
     for (const s of sites) {
       const inner = s.side ? sideVec(s.side) : { x: 0, z: 0 }, back = s.row === undefined ? 1.25 : -1.1;
       // at the corners that spot would be inside the next wall
-      const in1 = (v) => (r.on === 'ring' ? Math.max(1.3 - sim.R, Math.min(sim.R - 1.3, v)) : v);
-      const free = beyond && standBy(sim, s);
-      steps.push(free ? { go: free, stop: 0.5 } : { go: [in1(s.x - inner.x * back), in1(s.z - inner.z * back)], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
+      // behind the piece, inside; at a corner that spot is inside the next wall: then beside it
+      const x = s.x - inner.x * back, z = s.z - inner.z * back, open = r.on !== 'ring' || (bodyOpenAt(sim.world, x, z) && sim.plans.inside(x, z));
+      const free = (beyond || !open) && standBy(sim, s);
+      steps.push(free ? { go: free, stop: 0.5 } : { go: [x, z], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
     }
     const at = side || sites[0].side;
     return { out: beyond, steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : `a ${r.name.toLowerCase()}`}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : r.on === 'outer' ? 'barricades' : `× ${r.name.toLowerCase()}`) };
@@ -277,7 +278,7 @@ const MAKE = {
       if (mine.length && dist(x, z, i.x, i.z) > 22) break;
       mine.push(i); x = i.x; z = i.z; room -= sizeOf(i.itemId) * i.qty;
     }
-    return { out: mine.some((i) => Math.max(Math.abs(i.x), Math.abs(i.z)) > sim.R), claims: mine.map((i) => i.id), label: 'collecting what the dead left behind', steps: [...mine.flatMap((i) => [{ go: [i.x, i.z], stop: 1.3, soft: i.id }, { do: 'pick', id: i.id }]), { store: 1 }] };
+    return { out: mine.some((i) => sim.plans.beyond(i.x, i.z, 0)), claims: mine.map((i) => i.id), label: 'collecting what the dead left behind', steps: [...mine.flatMap((i) => [{ go: [i.x, i.z], stop: 1.3, soft: i.id }, { do: 'pick', id: i.id }]), { store: 1 }] };
   },
 
   store(sim, h) {
@@ -431,7 +432,9 @@ const finish = (r, kind, spec) => ({ do: kind, what: spec.what || null, where: s
 const DO = {
   place(sim, h, { site }) {
     const r = sim.buildRecipe(site.type);
-    if (site.id && sim.world.structures.has(site.id)) return true; // somebody was quicker
+    const there = site.id && sim.world.structures.get(site.id);
+    if (there && (there.type === site.type || !/^ring:/.test(site.id))) return true; // somebody was quicker
+    if (there) { const old = sim.buildRecipe(there.type); sim.remove(there.id); if (old) for (const [id, q] of Object.entries(old.cost)) { const c = sim.stock.chestFor(id); if (c) sim.stock.put(c, id, Math.ceil(q / 2)); } } // the new plan wants another piece here
     if (!sim.plans.free(site.x, site.z, STRUCTURES[site.type]?.half ?? 0.49) && !site.side) return 'something is in the way';
     const solid = !STRUCTURES[site.type]?.walk && r.effect !== 'trap';
     if (solid && sim.bodyAt(site.x, site.z, 0.8, h)) return (h.job.wait = (h.job.wait || 0) + 1) > 60 ? 'somebody is standing in the way' : null;
@@ -511,7 +514,7 @@ const DO = {
     const m = Math.min(n, h.cargo[id] || 0);
     if (!m) return 'the food is gone';
     pay(h, { [id]: m });
-    h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id));
+    h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id) * (h.punished?.how === 'rations' ? 0.5 : 1)); // half rations: a punishment (politics.js)
     if (id === 'strawberry') h.thirst = Math.min(100, h.thirst + m * BERRY_JUICE);
     sim.tally('eaten', m);
     return true;

@@ -193,7 +193,8 @@ export function perimeterOf(plan) {
     }
   }
   // ---- the yard ----
-  const house = (x, z, pad) => Math.abs(x) < HX + pad && Math.abs(z) < HZ + pad;
+  // the house, and the way out of its two doors (north and south, in the middle)
+  const house = (x, z, pad) => (Math.abs(x) < HX + pad && Math.abs(z) < HZ + pad) || (Math.abs(x) < 1.8 && Math.abs(z) > HZ - 1); // the way out stays free all the way
   const annex = (x, z, pad) => Object.values(HOME.annexes).some((a) => x > a.room.x0 - pad && x < a.room.x1 + pad && z > a.room.z0 - pad && z < a.room.z1 + pad);
   const roomy = (x, z, half, margin) => [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]].every(([a, b]) => inside(x + a * (half + margin), z + b * (half + margin))) && polyDist(poly, x, z) > half + margin;
   const bedOk = ([x, z]) => roomy(x, z, 1.5, 0.9) && !house(x, z, 2.4) && !lane(x, z, 3);

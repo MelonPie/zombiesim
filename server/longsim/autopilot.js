@@ -4,6 +4,7 @@
 // asked: that is blood, hunger and holes in the wall.
 
 import { SIM, BUILD, SIDES, PER_BARREL, phaseOf, isNight } from '../../shared/longsimDefs.js';
+import { sideVec } from '../hordePlans.js';
 import { FX } from './ideas.js';
 import { WEAPONS } from '../../shared/constants.js';
 import { makeJob } from './jobs.js';
@@ -23,6 +24,8 @@ const OUTDOORS = ['loot', 'collect', 'chop', 'planttree'];
 
 export function propose(sim, h) {
   const out = [], st = sim.stock, t = st.total(), n = (id) => t[id] || 0, crew = sim.crew(), people = crew.length;
+  const { step, done: doneSteps, order } = planStep(sim);
+  const foodDays = (n('food') * 35 + n('strawberry') * 14) / (Math.max(1, people) * 67);
   const night = isNight(sim.t), ph = phaseOf(sim.t), eta = sim.expected(); // s until they reckon with the next attack
   const doing = (kind, what) => crew.filter((o) => o !== h && o.job?.do === kind && (!what || o.job.what === what)).length;
   // while water is short, metal is for rain barrels
@@ -37,6 +40,11 @@ export function propose(sim, h) {
     if (score < URGENT) {
       const f = sim.focus.findIndex((x) => FOCUS[x] && fits(FOCUS[x], key));
       if (f >= 0) score += Math.max(3, 14 - f * 4);
+      // the order of the defence plan: what comes now first, what comes later waits
+      const st = spec.do === 'build' && STEP_OF[spec.what];
+      // (what keeps them alive is not held back: water when it is short, beds and gardens when needed)
+      const need = (st === 'barrels' && dry) || (st === 'gardens' && foodDays < 2) || (st === 'beds' && night);
+      if (st && step) { const at = order.indexOf(st); if (st === step.step && (!step.side || !spec.where || spec.where === step.side)) score += 18; else if (at > order.indexOf(step.step) && !doneSteps.has(st) && !need) score -= 10; }
       if (fits(ROLE[h.role] || [], key)) score += 7;
       score = Math.min(score, URGENT - 1);
     }
@@ -51,7 +59,9 @@ export function propose(sim, h) {
   if (h.rest < 45 && !(h.restedAt > sim.t - 300)) add(night ? 30 : 63, { do: 'refresh' }, 'my legs are tired');
   if (h.hp < h.maxHp * 0.5) add(84, { do: 'treat' }, 'I am wounded');
   for (const o of crew) if (o !== h && o.hp < o.maxHp * 0.4) add(h.role === 'medic' ? 80 : 60, { do: 'treat', who: o.name }, `${o.name} is badly hurt`);
-  if (night) add(h.rest < 80 ? Math.min(90, 101 - h.rest * 0.55) - (eta < 60 ? 25 : 0) : 0, { do: 'sleep' }, 'it is night and I am tired');
+  const onWatch = h.punished?.how === 'watch' && night; // the leader's punishment: the night on the wall
+  if (onWatch) add(URGENT - 1, { do: 'guard' }, `${h.punished.by} gave me the night watch`);
+  if (night) add(h.rest < 80 ? Math.min(90, 101 - h.rest * 0.55) - (eta < 60 ? 25 : 0) - (onWatch ? 45 : 0) : 0, { do: 'sleep' }, 'it is night and I am tired');
   else if (h.rest < 45) add(h.rest < 18 ? 88 : h.rest < 30 ? 66 : 25, { do: 'sleep' }, 'I can hardly keep my eyes open');
   if (sizeOfAll(h.cargo) > 0) add(79, { do: 'store' }, 'my hands are full');
   const gear = sim.gearFor(h);
@@ -62,7 +72,7 @@ export function propose(sim, h) {
   if (broken || sim.holes.length) add(80, { do: 'repair' }, broken ? 'a house door is gone' : 'there are holes in the house');
   const lost = [...sim.lost].filter((id) => !sim.world.structures.has(id));
   if (lost.length) for (const side of new Set(lost.map((id) => id.split(':')[1]))) add(80 - doing('build') * 2, { do: 'repair', where: side }, `the ${side} wall has holes`);
-  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (Math.max(Math.abs(s.x), Math.abs(s.z)) < sim.R + 0.6 || sim.safeOut())).length;
+  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (!sim.plans.beyond(s.x, s.z, 0.6) || sim.safeOut())).length;
   if (hurt) add(Math.min(66, 46 + hurt * 3) - doing('repair') * 12, { do: 'repair' }, 'the walls took damage');
 
   // ---- what lies around ----
@@ -125,6 +135,15 @@ export function propose(sim, h) {
   for (const s of sim.world.structures.values()) {
     if ((s.effect === 'water' || ['compostbin', 'scarecrow'].includes(s.type)) && sim.gardens().length && !sim.gardens().some((g) => Math.hypot(g.x - s.x, g.z - s.z) < 6)) { add(42, { do: 'demolish', what: s.id, why: 'it stood too far from the strawberry beds' }, 'it does nothing so far from the beds'); break; }
   }
+  // what is left of an older plan comes down once the wall of this one is closed, or before
+  // that when the wood for the new wall is missing: the side the last attack came from last
+  const short = closed < 0.97 && n('wood') < 10;
+  if (sim.obsolete.size && (closed >= 0.97 || short) && !night) {
+    const last = sim.waves.at(-1)?.sides?.[0], far = (s) => (last ? -Math.hypot(s.x - sideVec(last).x * 30, s.z - sideVec(last).z * 30) : 0);
+    const old = [...sim.obsolete].map((id) => sim.world.structures.get(id)).filter(Boolean).sort((a, b) => far(a) - far(b) || Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))[0];
+    if (old) add((short ? 60 : 44) - doing('demolish') * 10, { do: 'demolish', what: old.id, why: short ? 'wood for the new wall' : 'it is not part of the plan any more' }, short ? 'the new wall needs the wood of the old' : 'the old wall is in the way of the new plan');
+    else sim.obsolete.clear();
+  }
   if (closed >= 1 && n('metal') > (sim.wave >= SIM.BRUTES - 2 ? 5 : 14) && n('nails') > 10) add(sim.wave >= SIM.BRUTES - 2 ? 56 : 36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
   if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');
   for (const d of sim.ideas.values()) {
@@ -142,7 +161,37 @@ export function propose(sim, h) {
   const watch = doing('guard');
   if (!watch) add(night ? 74 : ph > 0.7 ? 62 : 22, { do: 'guard' }, 'somebody has to keep watch');
   add(6, { do: 'rest' }, 'nothing urgent');
+  // what the plan has next is always on the list, even where the rules above would wait
+  if (step && !out.some((o) => o.spec.do === 'build' && STEP_OF[o.spec.what] === step.step)) {
+    const what = { wall: 'palisade', gates: 'gate', traps: 'spikes', outer: 'barricade', gardens: 'garden', barrels: 'rainbarrel', towers: 'tower', torches: 'torch', beds: 'bed' }[step.step];
+    if (what && !(step.step === 'traps' && (night || !safeOut)) && !(step.step === 'outer' && (night || !safeOut))) add(52 - doing('build', what) * 8, { do: 'build', what, ...(step.side ? { where: step.side } : {}), count: ['wall', 'traps', 'outer'].includes(step.step) ? 5 : 1 }, `the plan says: ${step.step}${step.side ? ` ${step.side}` : ''} now`);
+  }
   return out.sort((a, b) => b.score - a.score);
+}
+
+// Which build belongs to which step of the defence plan (defence.js STEPS).
+const STEP_OF = { palisade: 'wall', loophole: 'wall', gate: 'gates', spikes: 'traps', barricade: 'outer', garden: 'gardens', rainbarrel: 'barrels', tower: 'towers', torch: 'torches', bed: 'beds' };
+// The first step of the plan's order that is not done yet, and which are.
+export function planStep(sim) {
+  const P = sim.plans, plan = P.plan, people = sim.crew().length, built = (l) => (l.length ? l.filter((s) => P.at(s)).length / l.length : 1);
+  const isDone = ({ step, side }) => {
+    switch (step) {
+      case 'wall': return side ? P.side(side).share >= 0.97 : P.share() >= 0.97;
+      case 'gates': return P.gates.every((g) => P.at(g.slot));
+      case 'traps': return built(P.front.filter((s) => !side || s.side === side)) >= 0.85;
+      case 'outer': return built(P.outer.filter((s) => !side || s.side === side)) >= 0.9;
+      case 'gardens': return sim.gardens().length >= Math.min(P.Y.garden.length || 8, Math.max(2, Math.ceil(people * 0.9)));
+      case 'barrels': return sim.barrels().length * PER_BARREL >= people;
+      case 'towers': return sim.countOf('tower') >= plan.towers.length;
+      case 'torches': return !sim.darkSides().length;
+      case 'beds': return sim.countOf('bed') >= people;
+      default: return true;
+    }
+  };
+  const order = plan.order.map((o) => o.step), done = new Set();
+  let step = null;
+  for (const o of plan.order) { if (isDone(o)) { if (!o.side) done.add(o.step); } else if (!step) step = o; }
+  return { step, done, order };
 }
 
 function rankTraps(sim, add, closed, n, doing) {
