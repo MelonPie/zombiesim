@@ -629,3 +629,32 @@ test('outside the wall the way to its far side goes round the corners: one gate,
   assert.ok(t < 90, `still at ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`);
   assert.ok(t < 45, `took ${t.toFixed(0)} s`);
 });
+
+// ---- what stands of the wall ----
+test('nothing planned on a side: share 1, never NaN, and the side knows it has no wall', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: [] }, outer: null }).plan, 'test', 'voted');
+  assert.equal(sim.plans.share(), 1); assert.equal(sim.plans.side('north').share, 1); assert.equal(sim.plans.outerShare(), 1);
+  assert.equal(sim.plans.side('north').walled, false);
+});
+test('the standing wall: a closed ring is enclosed, a gap is not, the old ring still counts after a new plan', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
+  assert.ok(sim.plans.enclosed()?.inside(0, 10));
+  assert.equal(sim.plans.enclosed().inside(0, -20), false);
+  sim.setPlan(squarePlan(17, [[0, -17]]), 'test', 'voted'); sim.plans.refresh();
+  assert.ok(sim.plans.enclosed()?.inside(0, 10), 'the old wall stands and encloses');
+  sim.remove('ring:west:m15_0'); sim.plans.refresh();
+  assert.equal(sim.plans.enclosed(), null);
+});
+test('wallCut: across a long stretch yes, past its end no', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north'] } }).plan, 'test', 'voted'); closeRing(sim); sim.plans.refresh();
+  assert.equal(sim.plans.wallCut(0, -13, 0, -18), true);
+  assert.equal(sim.plans.wallCut(14, -13, 14, -18), false, '1 m from the end: one steps round it');
+});
+test('night posts: loopholes where the wall stands, windows on a side without one', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north'] } }).plan, 'test', 'voted'); closeRing(sim); sim.plans.refresh();
+  assert.ok(sim.plans.posts('north').length && sim.plans.posts('north').every((p) => p.at === 'wall'));
+  assert.ok(sim.plans.posts('south').length && sim.plans.posts('south').every((p) => p.at === 'house'));
+});

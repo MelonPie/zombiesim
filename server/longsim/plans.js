@@ -11,7 +11,7 @@ import { HOME, inRoom } from '../../shared/homeplan.js';
 import { V } from '../../shared/voxel.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
-import { perimeterOf, squarePlan, insidePoly, polyDist } from './defence.js';
+import { perimeterOf, squarePlan, insidePoly, polyDist, AREA } from './defence.js';
 
 // The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
 // that can be added are knocked through. Nothing is put in front of one (report: a tool shed
@@ -28,6 +28,7 @@ const DOORWAYS = (() => {
 const byDoorway = (x, z, pad = 1.4) => DOORWAYS.some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < pad);
 
 const HX = HOME.w / 2, HZ = HOME.d / 2;
+const CELL = 0.5; // m, the grid what stands of the wall is flooded on
 export { sideVec };
 export const sideAt = (x, z) => sideOfPoint(0, 0, x, z);
 const dist = (a, b, x, z) => Math.hypot(a - x, b - z);
@@ -49,7 +50,7 @@ export class Plans {
   setPlan(plan) {
     const g = perimeterOf(plan);
     Object.assign(this, { plan, g, slots: g.slots, front: g.front, outer: g.outer, Y: g.Y, gates: g.gates, R: g.half });
-    this._spots = null; this._reach = null;
+    this._spots = null; this._reach = null; this._wall = null;
   }
   // inside the wall; how far outside it; which ring one is in (0 inside the wall, 1 between it
   // and the barricades further out, 2 beyond)
@@ -91,13 +92,66 @@ export class Plans {
     const mine = this.slots.filter((s) => s.side === side), up = mine.filter((s) => this.at(s));
     const traps = this.front.filter((s) => s.side === side && this.at(s));
     const hp = up.length ? up.reduce((n, s) => { const t = this.at(s); return n + t.hp / (t.maxHp || STRUCTURES[t.type].health); }, 0) / up.length : 0;
-    return { side, total: mine.length, up: up.length, share: up.length / mine.length, hp, traps: traps.length, outer: this.outerShare(side) };
+    return { side, total: mine.length, up: up.length, share: mine.length ? up.length / mine.length : 1, hp, traps: traps.length, outer: this.outerShare(side), walled: this.g.edges.some((e) => e.side === side && e.walled) };
   }
 
   openOuter(side) { return this.outer.filter((s) => (!side || s.side === side) && !this.at(s) && !this.world.treeAt(s.x, s.z)).sort((a, b) => Math.abs(a.i) - Math.abs(b.i)); }
-  outerShare(side = null) { const l = this.outer.filter((s) => !side || s.side === side); return l.filter((s) => this.at(s)).length / l.length; }
+  // nothing planned is nothing left to build: 1
+  outerShare(side = null) { const l = this.outer.filter((s) => !side || s.side === side); return l.length ? l.filter((s) => this.at(s)).length / l.length : 1; }
   closed() { return this.slots.every((s) => this.at(s)); }
-  share() { return this.slots.filter((s) => this.at(s)).length / this.slots.length; }
+  share() { return this.slots.length ? this.slots.filter((s) => this.at(s)).length / this.slots.length : 1; }
+
+  // ---- what stands of the wall: of this plan and of an older one not yet torn down ----
+  // The protections go by this, not by the plan: a wall drawn anew on paper protects nobody, and an
+  // old one protects until it is gone (review: a new line switched the old wall's protections off).
+  refresh() { this._wall = null; }
+  _standing() {
+    if (this._wall) return this._wall;
+    const pieces = [...this.world.structures.values()].filter((s) => s.id.startsWith('ring:') && (s.type === 'palisade' || s.type === 'loophole' || s.type === 'gate'));
+    const N = Math.ceil((AREA + 6) * 2 / CELL) + 1, O = (AREA + 6), grid = new Int32Array(N * N).fill(-1);
+    const cell = (x, z) => { const i = Math.floor((x + O) / CELL), j = Math.floor((z + O) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? -1 : i * N + j; };
+    // every piece blocks the square metre it stands on
+    pieces.forEach((p, k) => { for (let a = -0.5; a <= 0.5; a += 0.25) for (let b = -0.5; b <= 0.5; b += 0.25) { const c = cell(p.x + a, p.z + b); if (c >= 0) grid[c] = k; } });
+    // stretches: pieces a metre apart (or round a corner) belong together; how far each is from an end of its stretch
+    const at = new Map(pieces.map((p, k) => [`${Math.round(p.x * 2)},${Math.round(p.z * 2)}`, k])), next = pieces.map((p) => {
+      const out = [];
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = at.get(`${Math.round((p.x + dx) * 2)},${Math.round((p.z + dz) * 2)}`); if (k !== undefined) out.push(k); }
+      return out;
+    });
+    const toEnd = pieces.map(() => Infinity), queue = [];
+    next.forEach((n, k) => { if (n.length < 2) { toEnd[k] = 0; queue.push(k); } });
+    while (queue.length) { const k = queue.shift(); for (const m of next[k]) if (toEnd[m] > toEnd[k] + 1) { toEnd[m] = toEnd[k] + 1; queue.push(m); } }
+    // the flood from the house: enclosed when it never reaches the edge
+    const seen = new Uint8Array(N * N), start = cell(0, 0), stack = [start];
+    let open = false;
+    seen[start] = 1;
+    while (stack.length && !open) {
+      const c = stack.pop(), i = Math.floor(c / N), j = c % N;
+      if (i === 0 || j === 0 || i === N - 1 || j === N - 1) { open = true; break; }
+      for (const d of [N, -N, 1, -1]) { const q = c + d; if (!seen[q] && grid[q] < 0) { seen[q] = 1; stack.push(q); } }
+    }
+    let enclosed = null;
+    if (!open) {
+      const inside = (x, z) => { const c = cell(x, z); return c >= 0 && seen[c] === 1; };
+      const gates = pieces.filter((p) => p.type === 'gate').map((p) => {
+        const mine = this.gates.find((g) => g.slot.id === p.id); // a gate of this plan; one of an older faces the side its id names
+        if (mine) return mine;
+        const side = p.id.split(':')[1], n = sideVec(side);
+        return { x: p.x, z: p.z, n, al: { x: -n.z, z: n.x }, side, slot: p };
+      }).filter((g) => inside(g.x - g.n.x * 1.2, g.z - g.n.z * 1.2));
+      enclosed = { inside, gates };
+    }
+    return (this._wall = { pieces, grid, cell, toEnd, enclosed });
+  }
+  // Does what stands close a ring round the house? Then { inside(x, z), gates }, else null.
+  enclosed() { return this._standing().enclosed; }
+  // Does a standing stretch of wall cross the line from a to b, with its ends at least `reach` m
+  // from the crossing, so that one cannot just step round it?
+  wallCut(ax, az, bx, bz, reach = 4) {
+    const W = this._standing(), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.25);
+    for (let i = 1; i < n; i++) { const c = W.cell(ax + (bx - ax) * (i / n), az + (bz - az) * (i / n)), k = c >= 0 ? W.grid[c] : -1; if (k >= 0 && W.toEnd[k] >= reach) return true; }
+    return false;
+  }
   openSlots(side, lost = new Set()) {
     return this.slots.filter((s) => (!side || s.side === side) && !this.at(s)).sort((a, b) => lost.has(b.id) - lost.has(a.id) || Math.abs(a.i) - Math.abs(b.i));
   }
@@ -176,7 +230,7 @@ export class Plans {
     }
     return (this._spots = out);
   }
-  forget() { this._spots = null; this._windows = null; }
+  forget() { this._spots = null; this._windows = null; this._wall = null; }
 
   // Would a thing of `half` at p cut part of the house and the yard off? The floor within the
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
@@ -216,9 +270,12 @@ export class Plans {
   // Places to stand and shoot from on a side, best first: behind the loopholes once the ring
   // is closed, the windows of the house before that.
   posts(side) {
-    const v = sideVec(side), face = { x: v.x * 60, z: v.z * 60 };
-    if (this.closed() || this.side(side).share > 0.9) {
-      return this.slots.filter((s) => s.side === side && s.kind === 'loophole').sort((a, b) => Math.abs(a.i) - Math.abs(b.i))
+    const v = sideVec(side), face = { x: v.x * 60, z: v.z * 60 }, d = this.side(side);
+    // the loopholes that stand on this side, of this plan or an older one, once the wall there holds
+    const holes = this._standing().pieces.filter((p) => p.type === 'loophole' && p.id.split(':')[1] === side); // ring:side:x_z
+    if (holes.length && (this.enclosed() || (d.walled && d.share > 0.9))) {
+      const mid = this.sideAnchor(side), along = (p) => Math.abs((p.x - mid.x) * mid.along.x + (p.z - mid.z) * mid.along.z);
+      return holes.sort((a, b) => along(a) - along(b))
         .map((s) => ({ x: s.x - v.x * 0.95, z: s.z - v.z * 0.95, face: { x: s.x + v.x * 40, z: s.z + v.z * 40 }, at: 'wall' }))
         .filter((p) => !this.world.isSolid(p.x, p.z));
     }
