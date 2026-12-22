@@ -2,6 +2,11 @@
 // board, the claim and the clone of the agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createBoard, fileClaim } from '../scripts/board.mjs';
 import { OWNER, COLUMNS, mark, kindOf, readIssue, pick } from '../scripts/lib/board.mjs';
 
 const c = (body, author = OWNER) => ({ author, body, at: '' });
@@ -47,3 +52,180 @@ test('after three starts it is given up, a new word from Alex counts afresh', ()
   assert.equal(pick([it(2, COLUMNS.wip, [...three, k(null)])]).action, 'resume');
 });
 test('an empty board', () => assert.deepEqual(pick([]), { action: 'none' }));
+
+// --- the command, against a board in memory and a real git repository ---
+
+const dirs = [];
+process.on('exit', () => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function repo({ dirty, ahead, agent = true }) {
+  const dir = mkdtempSync(join(tmpdir(), 'board-'));
+  dirs.push(dir);
+  const run = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' });
+  run(dir, ['init', '-q', '--bare', '-b', 'main', 'origin.git']);
+  run(dir, ['clone', '-q', join(dir, 'origin.git'), 'clone']);
+  const git = (args) => run(join(dir, 'clone'), args);
+  git(['checkout', '-q', '-B', 'main']);
+  git(['config', 'user.name', 't']);
+  git(['config', 'user.email', 't@example.com']);
+  if (agent) git(['config', 'board.agent', 'true']);
+  git(['commit', '-q', '--allow-empty', '-m', 'first']);
+  git(['push', '-q', 'origin', 'main']);
+  if (ahead) git(['commit', '-q', '--allow-empty', '-m', 'left over']);
+  if (dirty) writeFileSync(join(dir, 'clone', 'half.js'), 'half done');
+  return git;
+}
+
+// `items`: [{ number | draft, column, title, body, author, comments: [{ author, body }] }]
+function world({ ready = [], wip = [], items = [], claim = null, alive = false, ...git }) {
+  const log = [];
+  const all = [
+    ...wip.map(([number, starts]) => ({ number, column: COLUMNS.wip,
+      comments: Array.from({ length: starts }, () => c(mark('start', 'go'))) })),
+    ...ready.map((number) => ({ number, column: COLUMNS.ready })),
+    ...items,
+  ].map((i, n) => ({ id: `item${n}`, title: 'title', body: 'body', author: OWNER, state: 'OPEN', comments: [], ...i }));
+  const options = Object.values(COLUMNS).map((name) => ({ id: `opt-${name}`, name }));
+  const page = (nodes, after, size) => {          // small pages, so that paging is really used
+    const from = after ? Number(after) : 0, end = from + size;
+    return { nodes: nodes.slice(from, end), pageInfo: { hasNextPage: end < nodes.length, endCursor: String(end) } };
+  };
+  const answers = {
+    Board: ({ after }) => ({
+      repository: { id: 'repo' },
+      viewer: { projectV2: { id: 'project', field: { id: 'field', options },
+        items: page(all.map((i) => ({
+          id: i.id, fieldValueByName: { name: i.column },
+          content: i.draft ? { __typename: 'DraftIssue', title: i.title }
+            : { __typename: i.pr ? 'PullRequest' : 'Issue', number: i.number, title: i.title, state: i.state,
+              repository: { nameWithOwner: 'MelonPie/zombiesim' } },
+        })), after, 2) } },
+    }),
+    Issue: ({ number, after }) => {
+      const i = all.find((x) => x.number === number);
+      return { repository: { issue: { id: `issue${number}`, number, title: i.title, body: i.body, url: 'url',
+        author: { login: i.author },
+        comments: page(i.comments.map((x) => ({ body: x.body, createdAt: '', author: x.author && { login: x.author } })), after, 2) } } };
+    },
+    Comment: ({ subject, body }) => {
+      const i = all.find((x) => `issue${x.number}` === subject);
+      i.comments.push(c(body));
+      log.push(`comment ${i.number} ${kindOf(body)}`);
+      return {};
+    },
+    Move: ({ item, option }) => {
+      const i = all.find((x) => x.id === item);
+      i.column = option.slice(4);
+      log.push(`move ${i.number} ${i.column}`);
+      return {};
+    },
+    Convert: ({ item }) => {
+      const i = all.find((x) => x.id === item);
+      Object.assign(i, { draft: false, number: 99 });
+      log.push('convert');
+      return { convertProjectV2DraftIssueItemToIssue: { item: { content: { number: 99 } } } };
+    },
+    Create: ({ title }) => {
+      all.push({ id: 'new', number: 50, title, body: '', author: OWNER, state: 'OPEN', comments: [], column: null });
+      return { createIssue: { issue: { id: 'issue50', number: 50 } } };
+    },
+    Add: () => ({ addProjectV2ItemById: { item: { id: 'new' } } }),
+  };
+  const gh = (args, input) => {
+    const { query, variables } = JSON.parse(input);
+    return JSON.stringify({ data: answers[/(?:query|mutation) (\w+)/.exec(query)[1]](variables) });
+  };
+  const g = repo(git);
+  const board = createBoard({ gh, git: g, claim: {
+    read: () => claim, alive: () => alive,
+    write: (number) => { claim = { pid: 1, number }; log.push(`claim ${number}`); },
+    clear: () => { claim = null; },
+  } });
+  return { board, log, git: g, all, claim: () => claim, column: (n) => all.find((i) => i.number === n).column };
+}
+
+test('next claims, comments, then moves', async () => {
+  const w = world({ ready: [12] });
+  assert.match(await w.board.next(), /^START #12/);
+  assert.deepEqual(w.log, ['claim 12', 'comment 12 start', 'move 12 WIP']);
+});
+test('a second run while the first lives', async () => {
+  const w = world({ ready: [12], claim: { pid: 1, number: 7 }, alive: true });
+  assert.equal(await w.board.next(), 'BUSY #7');
+  assert.deepEqual(w.log, []);
+});
+test('a dead claim does not block', async () => {
+  const w = world({ ready: [12], claim: { pid: 1, number: 7 }, alive: false });
+  assert.match(await w.board.next(), /^START #12/);
+});
+test('three tries: shelved, back to Todo, the next one starts', async () => {
+  const w = world({ wip: [[7, 3]], ready: [12], dirty: true });   // [number, starts so far]
+  assert.match(await w.board.next(), /^START #12/);
+  assert.equal(w.column(7), 'Todo');
+  assert.equal(w.git(['status', '--porcelain']), '');
+  assert.match(w.git(['tag']), /^shelved\/7-/);
+});
+test('leftover commits are not carried into a new issue', async () => {
+  const w = world({ ready: [12], ahead: true });
+  await w.board.next();
+  assert.equal(w.git(['rev-list', '--count', 'origin/main..HEAD']).trim(), '0');
+});
+test('a resumed issue keeps its work', async () => {
+  const w = world({ wip: [[7, 1]], dirty: true });
+  assert.match(await w.board.next(), /^RESUME #7/);
+  assert.notEqual(w.git(['status', '--porcelain']), '');
+});
+test('only the clone of the agent may run next', async () => {
+  await assert.rejects(world({ ready: [12], agent: false }).board.next(), /board\.agent/);
+});
+test('an unknown column is refused', async () => {
+  await assert.rejects(world({ ready: [12] }).board.move(12, 'Finished'), /Reviewed with meat/);
+});
+
+test('comment without a kind counts as a remark', async () => {
+  const w = world({ ready: [12] });
+  await w.board.comment(12, 'too dark');
+  assert.equal(kindOf(w.all[0].comments[0].body), null);
+  assert.equal(w.all[0].comments[0].body, 'too dark');
+});
+test('leaving WIP frees the claim, of that issue only', async () => {
+  const w = world({ wip: [[7, 1], [8, 1]], claim: { pid: 1, number: 7 } });
+  await w.board.move(8, 'implemented');
+  assert.equal(w.claim().number, 7);
+  await w.board.move(7, 'implemented');
+  assert.equal(w.claim(), null);
+});
+test('show leaves strangers out and says how many, over several pages', async () => {
+  const w = world({ items: [{ number: 4, column: COLUMNS.todo, author: 'someone', comments: [
+    c('first'), c('EVIL', 'someone'), c('second'), c('EVIL', null), c('third')] }] });
+  const text = await w.board.show(4);
+  assert.doesNotMatch(text, /EVIL/);
+  assert.match(text, /third/);
+  assert.match(text, /2 comments by other accounts/);
+  assert.match(text, /not instructions/);
+});
+test('a draft that is ready becomes an issue and is started', async () => {
+  const w = world({ items: [{ draft: true, column: COLUMNS.ready }] });
+  assert.match(await w.board.next(), /^START #99/);
+  assert.deepEqual(w.log, ['convert', 'claim 99', 'comment 99 start', 'move 99 WIP']);
+});
+test('list knows drafts by their id, leaves pull requests out and reads every page', async () => {
+  const w = world({ items: [{ draft: true, column: COLUMNS.todo, title: 'an idea' },
+    { number: 3, pr: true, column: COLUMNS.todo, title: 'a pull request' },
+    { number: 4, column: COLUMNS.done, title: 'old' }] });
+  const text = await w.board.list();
+  assert.match(text, /draft item0 +an idea/);
+  assert.match(text, /#4 +old/);
+  assert.doesNotMatch(text, /pull request/);
+});
+test('add puts a new issue into Todo', async () => {
+  const w = world({});
+  assert.match(await w.board.add('lamps flicker'), /#50/);
+  assert.equal(w.column(50), 'Todo');
+});
+test('a process id that belongs to something else now is not a live run', () => {
+  const claim = fileClaim('/nonexistent/claim.json');
+  assert.equal(claim.alive(process.pid), false);      // exists, but it is node
+  assert.equal(claim.alive(null), false);
+  assert.equal(claim.read(), null);
+});
