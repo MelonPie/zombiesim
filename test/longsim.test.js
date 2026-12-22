@@ -616,3 +616,16 @@ test('a step of the plan once done stays done: a wall a few pieces short after a
   for (const s of ring.slice(0, Math.ceil(ring.length * 0.3))) sim.world.structures.delete(s.id); // a wall that fell
   assert.equal(planStep(sim).step?.step, 'wall', 'the wall again');
 });
+
+test('outside the wall the way to its far side goes round the corners: one gate, a trap on the other side', async () => {
+  const { walkTo } = await import('../server/humanNav.js');
+  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  square(sim, 15, [[0, 15]]); closeRing(sim);
+  const h = sim.crew()[0];
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  h.x = 0.3; h.z = 17.2; // just out of the south gate
+  let t = 0;
+  while (t < 90 && !walkTo(sim.world, h, 0.8, -17.3, 3, 1 / 15, 0.5)) { t += 1 / 15; sim.world.humanPathBudget = 10; sim.world.time = (sim.world.time || 0) + 1 / 15; }
+  assert.ok(t < 90, `still at ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`);
+  assert.ok(t < 45, `took ${t.toFixed(0)} s`);
+});

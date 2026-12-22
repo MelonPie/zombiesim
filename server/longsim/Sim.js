@@ -203,7 +203,7 @@ export class LongSim {
     if (!inner && !outer) return null;
     const P = this.plans, zone = (x, z) => { const k = P.zone(x, z); return k === 0 ? 0 : k === 1 ? (inner || outer ? 1 : 2) : outer ? 2 : 1; };
     const from = zone(h.x, h.z), to = zone(tx, tz);
-    if (from === to) { h.gate = null; return null; }
+    if (from === to) { h.gate = null; return from ? this._aroundTheWall(h, tx, tz) : null; }
     // whichever is the shorter way round, and no changing one's mind halfway
     const gates = P.openGates();
     if (!h.gate || Math.hypot(h.gate.tx - tx, h.gate.tz - tz) > 8 || !gates.some((g) => g.x === h.gate.g.x && g.z === h.gate.g.z)) {
@@ -216,6 +216,24 @@ export class LongSim {
     // coming home: line up in front of the gate first
     const front = from === 2 ? D + 1.6 : 1.5, through = from === 2 ? 1.5 : -1.5;
     return Math.abs(side) < 0.9 && Math.abs(r - front) < 1.6 || (Math.abs(side) < 0.6 && r < front + 0.5 && r > through) ? spot(through) : spot(front);
+  }
+  // Outside, to the far side of the wall: round its corners, 3.4 m out (between the traps and
+  // the barricades). With one gate, the way round is longer than a path search reaches, and the
+  // search led them in through the gate and against the far wall from inside.
+  _aroundTheWall(h, tx, tz) {
+    const P = this.plans, cuts = (ax, az, bx, bz) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 1; i < n; i++) { const t = i / n; if (P.inside(ax + (bx - ax) * t, az + (bz - az) * t)) return true; } return false; };
+    if (!cuts(h.x, h.z, tx, tz)) return null;
+    const xs = P.g.poly.map((c) => c[0]), zs = P.g.poly.map((c) => c[1]), o = 3.4, x0 = Math.min(...xs) - o, x1 = Math.max(...xs) + o, z0 = Math.min(...zs) - o, z1 = Math.max(...zs) + o;
+    // a corner once reached stays behind (within 2.5 m: the barricades leave no room right at it)
+    if (!h.round || h.round.job !== (h.job || null) || Math.hypot(h.round.tx - tx, h.round.tz - tz) > 3) h.round = { tx, tz, job: h.job || null, passed: [] };
+    let best = null, bd = Infinity;
+    [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([x, z], i) => {
+      if (Math.hypot(x - h.x, z - h.z) < 2.5 && !h.round.passed.includes(i)) h.round.passed.push(i);
+      if (h.round.passed.includes(i) || cuts(h.x, h.z, x, z)) return;
+      const d = Math.hypot(x - h.x, z - h.z) + Math.hypot(tx - x, tz - z);
+      if (d < bd) { bd = d; best = { x, z }; }
+    });
+    return best;
   }
   // On the other side of a closed wall is not close, however few steps it is: people bled to
   // death at their loopholes because something scratched at the outside.
