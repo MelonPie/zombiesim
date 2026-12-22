@@ -116,3 +116,10 @@ test('an instinct rewrite keeps the sentence whole: "twice" becomes "3 times", n
   assert.equal(sim.rules.instinctRewrite('Who refuses twice keeps the night watch.', [{ text: '3, not 2' }]), 'Who refuses 3 times keeps the night watch.');
   assert.equal(sim.rules.instinctRewrite('Who refuses 3 times keeps the night watch.', [{ text: '4, not 3' }]), 'Who refuses 4 times keeps the night watch.');
 });
+
+test('a rewrite that talks about the discussion instead of being a rule is not taken', async () => {
+  const { parseRewrite } = await import('../server/longsim/prompts.js');
+  assert.equal(parseRewrite('Greta wants stronger enforcement, but I value fairness—let punishment fit defiance without excess.', ['Greta', 'Otto']), null);
+  assert.equal(parseRewrite('Whoever refuses any order keeps one night of watch.', ['Greta', 'Otto']), 'Whoever refuses any order keeps one night of watch.');
+  assert.equal(parseRewrite('We choose our leader again every four days.', ['Greta']), 'We choose our leader again every four days.');
+});

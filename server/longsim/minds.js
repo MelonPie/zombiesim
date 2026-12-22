@@ -278,7 +278,7 @@ export class Minds {
   // The proposer rewrites the rule to meet the objections. The text, or null.
   async ruleRewrite(talk, by, no) {
     const raw = await this._call('rulerewrite', REWRITE_SYSTEM, [this.whoIs(by), `YOUR RULE: "${talk.text}"`, `WHAT THEY SAID: ${no.map((a) => `${a.who}: ${a.text}`).join('; ')}.`, 'The rule, rewritten:'].join('\n'), { tokens: 70, who: by });
-    const t = raw && this.sim.crew().includes(by) && parseRewrite(raw);
+    const t = raw && this.sim.crew().includes(by) && parseRewrite(raw, this.sim.crew().map((h) => h.name));
     if (t) this._came(by, 'rulerewrite', t);
     return t || null;
   }

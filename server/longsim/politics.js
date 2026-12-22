@@ -159,7 +159,7 @@ export class Politics {
     }
     this.remember(h, old === h ? 'they kept you as leader' : 'they chose you to lead');
     const tally = [...count].sort((a, b) => b[1].length - a[1].length).map(([c, v]) => `${c.name} ${v.length}`).join(', ');
-    sim.log('politics', `${h.name} ${old === h ? 'stays' : 'is'} the leader (${tally}). ${(count.get(h) || []).slice(0, 2).map((v) => `${v.voter}: "${v.why}"`).join(' ')}`, h, { votes: [...count].flatMap(([, v]) => v) });
+    sim.log('politics', `${h.name} ${old === h ? 'stays' : 'is'} the leader (${tally}). ${(count.get(h) || []).slice(0, 2).map((v) => `${v.voter}: "${v.why}"`).join(' ')}`, h, { votes: [...count].flatMap(([, v]) => v).map((v) => ({ who: v.voter, yes: v.vote === h.name, why: `for ${v.vote === v.voter ? 'themselves' : v.vote}: ${v.why}` })) });
     this.history.push({ day: dayOf(sim.t), who: h.name });
     sim.minds?.urge(`you were ${old === h ? 'elected again' : 'elected'} leader: think about how you want to defend the place`);
     // a new leader may draw the defence plan anew, but only an old one or one of which little stands

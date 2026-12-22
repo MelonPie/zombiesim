@@ -151,10 +151,16 @@ export function parseRuleAnswer(raw, name = '') {
   }
   return null;
 }
-export const REWRITE_SYSTEM = 'You are a survivor in a small settlement among zombies. You proposed a rule for all of you, and some did not agree. Rewrite it so that everybody can agree, keeping what you wanted where you can. Answer with the rule only: ONE sentence, at most 25 words, nothing else.';
-export function parseRewrite(raw) {
+export const REWRITE_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. You proposed a rule for all of you, and some did not agree. Rewrite it so that everybody can agree, keeping what you wanted where you can.',
+  'Answer with the rule itself, as it would be written on the wall for everybody: ONE sentence, at most 25 words, nothing else. Not about the people or the discussion, no names, no "I".',
+  'Example: Whoever refuses an order three times keeps the night watch.',
+].join('\n');
+// The rule as rewritten, or null: also for talk about the rule instead of a rule (a name, an "I").
+export function parseRewrite(raw, names = []) {
   const l = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || '';
   const t = line(l.replace(/^(rule|new rule)\s*:\s*/i, '').replace(/^["'“]|["'”]$/g, ''), 25, 160);
+  if (/\b(I|me|my|I'm)\b/.test(t) || names.some((n) => new RegExp(`\\b${n}\\b`, 'i').test(t))) return null;
   return t.length >= 8 ? t : null;
 }
 export const RULEJUDGE_SYSTEM = (kinds) => [

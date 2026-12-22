@@ -379,3 +379,11 @@ test('a group speaks through its speaker\'s model: demand, counter plan or no co
   assert.equal(g.demand, 'We want a say in the wall.');
   assert.ok(sim.refusals.some((r) => /We want a say/.test(r)), 'the leader hears it');
 });
+
+test('the log of an election says who voted for whom (the page shows who, yes and why)', () => {
+  const sim = freshCamp();
+  sim.politics.elect('test');
+  const row = sim.rows.find((r) => /the leader \(/.test(r.text));
+  assert.ok(row.more.votes.length === sim.crew().length);
+  for (const v of row.more.votes) { assert.ok(sim.byName(v.who), `who: ${v.who}`); assert.equal(typeof v.yes, 'boolean'); assert.match(v.why, /^for (themselves|[A-Z][a-z]+): /); }
+});
