@@ -56,7 +56,8 @@ Written anew in `shared/town.js` (`generateTown`). The drawing of single buildin
   corners, 90-130 m long and 45-80 m deep, green inside, with the church and a pond. The home looks onto it
   across the lane.
 - **Lanes.** Two roads lead from the common out of the map, one to each side; two to four smaller lanes leave
-  it elsewhere, one on each side of the home's gardens. All are polylines with bends of at most 50 degrees.
+  it elsewhere, one on each side of the home's gardens. The open ones are polylines with bends of at most 50 degrees,
+  the corners of the ring may be sharper.
 - **Houses** stand along all lanes, close at the common, further apart outwards, the last about 105 m out. The
   four shops stand within 60 m, the supermarket (with its car park) and the school at the edge of the centre.
   40 to 65 buildings.
@@ -91,7 +92,8 @@ the country. Two seeds must not give the same garden outline.
 ### The defence plan
 
 - `AREA`, `FREE` and the `28` in the prompts go. `checkPlan` tests corners against the plot instead; an error names the
-  plot's nearest corner. `perimeterOf`, the flood of `Plans._standing`, `Plans.cutsOff` and the page use the bounds of
+  plot's nearest corner. An outline that runs into the neighbours' ground is trimmed to the plot with a note, because models
+  like to draw plain rectangles. `perimeterOf`, the flood of `Plans._standing`, `Plans.cutsOff` and the page use the bounds of
   the plot, no longer a square round (0, 0).
 - **The outer ring may stand outside the plot**, on the lane in front too: people who block a street look right.
   It leaves its ways open as today. Pieces that would stand in a building, a car or a lamp are left out.
