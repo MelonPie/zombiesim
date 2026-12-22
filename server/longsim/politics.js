@@ -338,7 +338,7 @@ export class Politics {
   // the leader's plan without a model: drawn from their own character
   instinctPlan(by) { return planOf(by, this.sim, true); }
 
-  save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history, lastDeaths: this.lastDeaths }; }
+  save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history, lastDeaths: this.lastDeaths, trouble: this.trouble, wantPlan: !!this.wantPlan }; }
   restore(o) { Object.assign(this, o || {}); if (this.lastPlan === null) this.lastPlan = -Infinity; }
 }
 

@@ -4,12 +4,16 @@
 import { generateVillageWorld } from '../../shared/worldgen.js';
 import { SIM, BUILD, dayOf, phaseOf, clockOf, isNight, SIDES, CHEST_ROOM } from '../../shared/longsimDefs.js';
 import { World } from '../World.js';
-import { LongSim, sizeOfAll } from './Sim.js';
+import { TOWN_V, LongSim, sizeOfAll } from './Sim.js';
 import { Minds, MIND } from './minds.js';
 import { IdeaBook, FX, shapeIdea, slugOf } from './ideas.js';
 import { BUILD_RECIPES, CRAFT_RECIPES } from '../../shared/recipes.js';
 import { BARREL } from '../../shared/yard.js';
 import { install, uninstall } from '../../shared/inventions.js';
+import { personaWords, PUNISH } from './politics.js';
+import { describePlan } from './defence.js';
+import { ruleReads, MAX_RULES, ROUNDS } from './rules.js';
+import { planStep } from './autopilot.js';
 import * as files from './store.js';
 
 const SAVE_EVERY = 20_000, LOG_EVERY = 2_000; // ms
@@ -29,7 +33,19 @@ export class SimManager {
   async boot() {
     this.book = new IdeaBook(await this.store.readIdeas(), () => { this.bookDirty = true; });
     this.past = await this.store.readPast();
-    const saved = await this.store.readRun();
+    let saved = await this.store.readRun();
+    // a run from before the town and its plans were rebuilt cannot go on in them: it ends here
+    if (saved?.v === 1 && saved.town !== TOWN_V) {
+      if (!saved.over) {
+        const why = 'the town was rebuilt (leaders, plans, elections): this run could not go on in it';
+        this.past.push({ id: saved.id, seed: saved.seed, ended: Date.now(), why, days: +(saved.t / SIM.DAY).toFixed(1), day: dayOf(saved.t), waves: saved.wave, kills: saved.tallies?.kills || 0, crew: (saved.people || []).length, dead: (saved.dead || []).length });
+        await this.store.writePast(this.past).catch(warn);
+        await this.store.appendLog(saved.id, [{ i: (saved.seq || 0) + 1, t: saved.t, day: dayOf(saved.t), clock: '', kind: 'end', text: `The run is over: ${why}.` }]).catch(warn);
+        console.log(`[longsim] ${saved.id} ended: ${why}`);
+      }
+      await this.store.writeRun(null).catch(warn);
+      saved = null;
+    }
     if (saved?.v === 1) {
       try {
         this._take(new LongSim({ saved, book: this.book, onLog: (r) => this.pending.push(r) }));
@@ -154,12 +170,14 @@ export class SimManager {
         id: s.id, over: s.over, speed: this.speed, t: Math.round(s.t), day: dayOf(s.t), clock: clockOf(s.t), phase: +phaseOf(s.t).toFixed(4), night: isNight(s.t), state: s.fight && s.state === 'calm' ? 'unseen' : s.state, wave: s.wave,
         next: Math.max(0, Math.round(s.next.t - s.t)), left: s.fight ? s.fight.left + [...s.world.zombies.values()].filter((z) => z.relentless && z.hp > 0).length : 0, sides: s.fight?.sides || null,
         goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
+        leader: s.boss()?.name || null, election: s.politics.nextElection === null ? null : { in: Math.max(0, Math.round(s.politics.nextElection - s.t)) }, step: planStep(s).step,
       },
       people: s.crew().map((h) => ({
         id: h.id, name: h.name, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), thirst: Math.round(h.thirst), rest: Math.round(h.rest), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
         doing: s.state !== 'calm' && h.order?.type === 'post' ? (h.order.post === 'shelter' ? 'sheltering' : `defending the ${h.order.post} side`) : h.job?.label || (h.mind === 'fight' ? 'fighting' : 'looking around'), why: h.job?.why || '', by: h.job?.by || '',
         todo: h.todo.map((j) => `${j.do} ${j.what || ''} ${j.where || ''}`.replace(/\s+/g, ' ').trim()), thought: h.thought, gun: s.gunOf(h), rounds: s.gunOf(h) ? (h.belt || []).reduce((n, b) => n + (b && (b.id === 'bullet' || b.id === 'arrow') ? b.qty : 0), 0) : 0,
         load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), model: h.model || '', flask: h.flask || 0, worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
+        trust: h.trust == null ? null : Math.round(h.trust), sulk: h.sulk && s.t < h.sulk.until ? h.sulk.cause : null, character: h.persona ? personaWords(h.persona) : '', punished: h.punished ? PUNISH[h.punished.how].text : null, refused: h.refused || 0, memory: (h.memory || []).slice(-4).map((m) => `day ${m.day}: ${m.text}`), group: s.politics.groupOf(h)?.cause || null,
       })),
       stock: t, water: s.barrels().map((b) => Math.floor((b.water || 0) / BARREL.CUP)), jars: s.jarRoom() ? [Math.floor(s.jarWater || 0), s.jarRoom()] : null,
     };
@@ -173,6 +191,15 @@ export class SimManager {
       chests: s.stock.chests().map((c) => ({ id: c.id, name: c.name || 'Chest', label: c.label || '', fill: Math.round((100 * sizeOfAll(c.items)) / (c.room || CHEST_ROOM)), items: c.items, x: c.x, z: c.z })),
       sides: SIDES.map((x) => { const d = s.plans.side(x); return { side: x, share: Math.round(d.share * 100), hp: Math.round(d.hp * 100), traps: d.traps, outer: Math.round(d.outer * 100) }; }),
       built: Object.fromEntries([...Object.keys(BUILD), ...s.ideas.keys()].map((k) => [s.ideas.get(k)?.name || BUILD[k].name, s.countOf(k)]).filter((e) => e[1])),
+      defence: s.defence && { by: s.defence.by, how: s.defence.how, day: s.defence.day, why: s.defence.plan.why, text: describePlan(s.defence.plan), corners: s.defence.plan.wall.corners, gates: s.defence.plan.wall.gates, outer: s.plans.g.outerPoly, order: s.defence.plan.order.map((o) => `${o.step}${o.side ? ` ${o.side}` : ''}`) },
+      politics: { leader: s.boss()?.name || null, since: s.boss() ? dayOf(s.politics.leaderSince) : null, history: s.politics.history.slice(-8), banished: s.banished || [] },
+      groups: (s.groups || []).map((g) => ({ members: g.members, cause: g.cause, speaker: g.speaker, demand: g.demand || null, day: dayOf(g.since) })),
+      rules: (() => { const R = s.rules, t = R.talk; return {
+        max: MAX_RULES, rounds: ROUNDS,
+        list: R.list.map((r, i) => ({ n: i + 1, text: r.text, reads: ruleReads(r), by: r.by, day: r.day, rounds: r.rounds })),
+        talk: t && { by: t.by, text: t.text, round: t.round, replace: t.replace, drop: t.drop, history: t.history.map((h) => ({ round: h.round, text: h.text, answers: h.answers.map((x) => ({ who: x.who, agree: x.agree, text: x.text })) })) },
+        done: R.done.slice(-8).reverse().map((r) => ({ text: r.text, how: r.how, day: r.day, ended: r.ended })), failed: R.failed.slice(-5).reverse().map((f) => ({ text: f.text, day: dayOf(f.t) })),
+      }; })(),
       houses: Object.values(s.world.buildings).filter((b) => b.number).map((b) => ({ n: b.number, name: b.name, kind: b.kind, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
     };
   }

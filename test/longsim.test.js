@@ -530,3 +530,65 @@ test('the plan\'s order decides what is built first, but never at the cost of wa
   const l = propose(sim, h), barrel = l.find((o) => o.spec.what === 'rainbarrel'), wall = l.find((o) => o.spec.what === 'palisade');
   assert.ok(barrel && barrel.score >= wall.score - 3, `a dry camp still builds barrels: ${barrel?.score} vs ${wall?.score}`);
 });
+
+test('the page sees the politics: trust and group on the cards, the plan, the groups and the rules', async () => {
+  const m = new SimManager({ readCfg: async () => ({ enabled: false }), store: { readRun: async () => null, writeRun: async () => {}, readIdeas: async () => [], writeIdeas: async () => {}, readPast: async () => [], writePast: async () => {}, appendLog: async () => {} } });
+  await m.boot(); m.start(7);
+  const s = leaderCamp(m.sim), [, a, b] = s.crew();
+  s.rules.propose(a, { text: 'At least two on watch at night.' });
+  await new Promise((ok) => setTimeout(ok, 20)); s.rules.tick();
+  s.rules.propose(b, { text: 'Nobody goes looting alone.' });
+  s.groups = [{ id: 'g1', cause: 'the plan', members: [a.name, b.name], speaker: a.name, since: s.t, demand: 'a say' }];
+  const slow = m.slow(), live = m.live();
+  assert.equal(slow.rules.list[0].text, 'At least two on watch at night.');
+  assert.match(slow.rules.list[0].reads, /2 on watch/);
+  assert.equal(slow.rules.talk.text, 'Nobody goes looting alone.');
+  assert.equal(slow.rules.max, 5);
+  assert.deepEqual(slow.groups[0].members, [a.name, b.name]);
+  assert.equal(slow.groups[0].demand, 'a say');
+  assert.ok(slow.defence.text && slow.defence.order.length);
+  const card = live.people.find((p) => p.name === a.name);
+  assert.equal(typeof card.trust, 'number');
+  assert.equal(card.group, 'the plan');
+  assert.doesNotThrow(() => JSON.stringify({ ...live, ...slow }));
+});
+
+test('saved in the middle of politics, it goes on where it was', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 }), 5), R = sim.rules, P = sim.politics, [b, a, c, d, e] = sim.crew();
+  R.propose(a, { text: 'At least two on watch at night.' }); R.tick();
+  R.propose(a, { text: 'Who refuses twice keeps the night watch.' });
+  R.answer(sim.crew().map((h) => ({ who: h.name, agree: h !== c, text: h === c ? 'three times, not twice' : 'ok' }))); R.tick();
+  assert.equal(R.talk.round, 2);
+  a.sulk = { until: sim.t + 500, cause: 'build palisade' }; a.roll = { t: sim.t, refused: true, why: 'no' }; a.grievance = { cause: 'the plan', t: sim.t };
+  c.refused = 2; assert.equal(P.punish(b, c, 'watch', 'test'), null);
+  d.refused = 2; assert.equal(P.punish(b, d, 'banish', 'test'), null);
+  sim.groups = [{ id: 'g1', cause: 'the plan', members: [a.name, e.name], speaker: a.name, since: sim.t, demand: 'a say' }];
+  P.wantPlan = true;
+  const again = new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) }), A = again.byName(a.name);
+  assert.equal(again.boss().name, b.name);
+  assert.equal(A.trust, a.trust);
+  assert.equal(A.sulk.until, a.sulk.until);
+  assert.deepEqual(A.roll, a.roll);
+  assert.deepEqual(A.grievance, a.grievance);
+  assert.equal(again.byName(c.name).punished.how, 'watch');
+  assert.ok(!again.crew().some((h) => h.name === d.name) && again.banished.some((x) => x.name === d.name), 'banished stays banished');
+  assert.deepEqual(again.rules.list.map((r) => r.text), ['At least two on watch at night.']);
+  assert.equal(again.rules.talk.round, 2);
+  assert.equal(again.rules.talk.text, R.talk.text);
+  assert.deepEqual(again.groups.map((g) => g.members), [[a.name, e.name]]);
+  assert.equal(again.politics.trouble, P.trouble);
+  assert.equal(again.politics.wantPlan, true);
+  assert.deepEqual(again.plans.plan.wall.corners, sim.plans.plan.wall.corners);
+  again.rules.tick(); // the round goes on after the restart
+  assert.ok(again.rules.list.length === 2 || again.rules.talk?.round === 3, 'the discussion is not stuck');
+});
+
+test('a run from before the new town ends at boot with a note', async () => {
+  const old = new LongSim({ seed: 7 }), snap = { ...JSON.parse(JSON.stringify(old.snapshot())), town: 2 };
+  const disk = { run: snap, past: [] };
+  const m = new SimManager({ readCfg: async () => ({ enabled: false }), store: { readRun: async () => disk.run, writeRun: async (s) => { disk.run = s; }, readIdeas: async () => [], writeIdeas: async () => {}, readPast: async () => disk.past, writePast: async (l) => { disk.past = [...l]; }, appendLog: async () => {} } });
+  await m.boot();
+  assert.ok(!m.running, 'not resumed');
+  assert.equal(m.past.length, 1);
+  assert.match(m.past[0].why, /town|new/i);
+});

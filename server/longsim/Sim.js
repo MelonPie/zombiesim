@@ -1044,9 +1044,10 @@ export class LongSim {
   snapshot() {
     const w = this.world;
     const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, thirst: h.thirst, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0, flask: h.flask || 0, model: h.model || null,
-      persona: h.persona, memory: h.memory, bonds: h.bonds, trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0 });
+      persona: h.persona, memory: h.memory, bonds: h.bonds, trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
+      sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
-      v: 1, town: TOWN_V, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
+      v: 1, town: TOWN_V, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
       focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen] }, grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
@@ -1075,6 +1076,8 @@ export class LongSim {
     for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt() }); }
     for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
     this.politics.restore(s.politics);
+    this.rules.restore(s.rules);
+    this.groups = s.groups || [];
     this.banished = s.banished || [];
     if (s.defence?.plan) { this.setPlan(s.defence.plan, s.defence.by, s.defence.how); Object.assign(this.defence, s.defence); }
     this.obsolete = new Set(s.obsolete || []);

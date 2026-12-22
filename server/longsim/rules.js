@@ -41,6 +41,9 @@ export function readRule(text) {
   return { kind: null };
 }
 
+// What the game reads a rule as, in words ('' for a rule that stays words).
+export const ruleReads = (r) => (r?.kind ? RULE_KINDS[r.kind].replace('N', r.n).replace('X', PUNISH[r.x]?.text || r.x) : '');
+
 export class Rules {
   constructor(sim) { this.sim = sim; this.list = []; this.talk = null; this.done = []; this.failed = []; this.ids = 1; }
 
@@ -104,7 +107,7 @@ export class Rules {
       const r = { id: `r${this.ids++}`, text: talk.text, ...read, by: talk.by, day: dayOf(sim.t), rounds: talk.round };
       if (talk.replace != null) { const [old] = this.list.splice(talk.replace - 1, 1, r); this.done.push({ ...old, ended: dayOf(sim.t), how: 'replaced' }); } else this.list.push(r);
       for (const h of sim.crew()) if (h !== by) { sim.politics.remember(h, `you all agreed on a rule: ${talk.text}`); if (by) sim.politics.relate(h, by, 'sameVote'); }
-      sim.log('politics', `A rule, agreed by everybody${talk.round > 1 ? ` after ${talk.round} rounds` : ''}: "${r.text}"${r.kind ? ` (the game reads it as: ${RULE_KINDS[r.kind].replace('N', r.n).replace('X', PUNISH[r.x]?.text || r.x)})` : ''}`, by);
+      sim.log('politics', `A rule, agreed by everybody${talk.round > 1 ? ` after ${talk.round} rounds` : ''}: "${r.text}"${r.kind ? ` (the game reads it as: ${ruleReads(r)})` : ''}`, by);
     };
     const own = readRule(talk.text);
     // a model may read more into it than the plain reading; whatever it says, survival stays out
@@ -165,6 +168,16 @@ export class Rules {
     return out;
   }
 
-  save() { return { list: this.list, talk: this.talk && { ...this.talk, rewriting: false }, done: this.done.slice(-20), failed: this.failed, ids: this.ids }; }
-  restore(o) { if (!o) return; Object.assign(this, { list: o.list || [], talk: o.talk || null, done: o.done || [], failed: o.failed || [], ids: o.ids || 1 }); if (this.talk && !this.talk.answers?.length) this._ask(); }
+  save() { return { list: this.list, talk: this.talk && { ...this.talk, rewriting: false }, done: this.done.slice(-20), failed: this.failed, ids: this.ids, proposedDay: this.proposedDay }; }
+  // A discussion saved halfway goes on: a round waiting for answers is asked again, one waiting
+  // for its rewrite is rewritten by instinct (the model that was asked is gone with the restart).
+  restore(o) {
+    if (!o) return;
+    Object.assign(this, { list: o.list || [], talk: o.talk || null, done: o.done || [], failed: o.failed || [], ids: o.ids || 1, proposedDay: o.proposedDay });
+    const t = this.talk;
+    if (!t || t.ready) return;
+    const last = t.history.at(-1);
+    if (last?.round === t.round) { t.text = String(this.instinctRewrite(t.text, last.answers.filter((a) => !a.agree))).slice(0, 160); t.round++; }
+    t.answers = []; this._ask();
+  }
 }

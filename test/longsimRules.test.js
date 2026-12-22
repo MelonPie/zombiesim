@@ -95,3 +95,18 @@ test('after trouble somebody proposes a rule by the fire, by their character, wi
   R.council();
   assert.ok(R.talk || R.list.length, 'a proposal');
 });
+
+test('saved while the proposer was rewriting it, the discussion goes on after a restart', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), R = sim.rules, [a, b] = sim.crew();
+  R.propose(a, { text: 'Who refuses twice keeps the night watch.' });
+  sim.minds = { offline: false, spare: () => true, ruleRewrite: () => new Promise(() => {}) }; // a model that never answers
+  answerAll(sim, { [b.name]: { agree: false, text: 'three times, not twice' } });
+  assert.ok(R.talk.rewriting);
+  sim.minds = null;
+  const again = new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) });
+  assert.equal(again.rules.talk.round, 2);
+  assert.match(again.rules.talk.text, /three times/);
+  assert.ok(again.rules.talk.ready, 'asked again');
+  again.rules.tick();
+  assert.ok(again.rules.list.length === 1 || again.rules.talk.round === 3, 'settled, not stuck');
+});
