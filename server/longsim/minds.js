@@ -367,12 +367,12 @@ export class Minds {
     for (const z of sim.world.zombies.values()) near[Math.abs(z.z) >= Math.abs(z.x) ? (z.z < 0 ? 'north' : 'south') : z.x > 0 ? 'east' : 'west']++;
     const raw = await this._call('battle', BATTLE_SYSTEM, [`You are ${b.name}. The attack has been going on for ${Math.round(sim.t - f.t0)} seconds.`,
       `ZOMBIES: ${SIDES.filter((s) => near[s]).map((s) => `${s} ${near[s]}`).join(', ') || 'none in sight'}; ${sim.inside || 0} of them inside the wall.`,
-      `WALL: ${SIDES.map((s) => { const d = sim.plans.side(s); return `${s} ${d.share >= 1 ? 'closed' : d.share > 0.7 ? 'has holes' : 'open'}`; }).join(', ')}.`,
+      `WALL: ${SIDES.map((s) => { const d = sim.plans.side(s); return `${s} ${!d.walled ? 'no wall' : d.share >= 1 ? 'closed' : d.share > 0.7 ? 'has holes' : 'open'}`; }).join(', ')}.`,
       `PEOPLE: ${sim.crew().map((h) => `${h.name} ${this.state(h) || 'fine'}`).join(', ')}.`].join('\n'), { tokens: 60, timeoutMs: 8000, as: b });
     const o = raw && parseBattle(raw, b.name);
     if (!o || !sim.fight || !sim.boss()) return;
     // falling back behind a closed wall would only give it up
-    sim.stance = o.stance === 'house' && sim.plans.share() > 0.97 && !sim.inside ? null : o.stance;
+    sim.stance = o.stance === 'house' && sim.plans.enclosed() && !sim.inside ? null : o.stance;
     this._came(b, 'battle', `stance: ${sim.stance || 'at the wall'}`);
     if (o.text) sim.say(sim.boss(), o.text, 'order');
   }

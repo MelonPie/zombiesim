@@ -145,9 +145,12 @@ export function propose(sim, h) {
   const short = closed < 0.97 && n('wood') < 10;
   if (sim.obsolete.size && (closed >= 0.97 || short) && !night) {
     const last = sim.waves.at(-1)?.sides?.[0], far = (s) => (last ? -Math.hypot(s.x - sideVec(last).x * 30, s.z - sideVec(last).z * 30) : 0);
-    const old = [...sim.obsolete].map((id) => sim.world.structures.get(id)).filter(Boolean).sort((a, b) => far(a) - far(b) || Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))[0];
-    if (old) add((short ? 60 : 44) - doing('demolish') * 10, { do: 'demolish', what: old.id, why: short ? 'wood for the new wall' : 'it is not part of the plan any more' }, short ? 'the new wall needs the wood of the old' : 'the old wall is in the way of the new plan');
-    else sim.obsolete.clear();
+    const taken = (s) => crew.some((o) => o !== h && o.job?.claims?.includes(s.id)); // several can tear down, one piece each
+    const old = [...sim.obsolete].map((id) => sim.world.structures.get(id)).filter((s) => s && !taken(s)).sort((a, b) => far(a) - far(b) || Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))[0];
+    // a side the plan has no wall on any more: nothing new to wait for, they decided to take it away
+    const gone = old && /^(ring|front|outer):/.test(old.id) && !sim.plans.side(old.id.split(':')[1]).walled && !(old.id.startsWith('front:') && sim.plans.plan.traps.sides.includes(old.id.split(':')[1])) && !(old.id.startsWith('outer:') && sim.plans.plan.outer?.sides.includes(old.id.split(':')[1]));
+    if (old) add((short ? 60 : gone ? 56 : 44) - doing('demolish') * (gone ? 3 : 10), { do: 'demolish', what: old.id, why: short ? 'wood for the new wall' : gone ? 'the plan has nothing there any more' : 'it is not part of the plan any more' }, short ? 'the new wall needs the wood of the old' : gone ? 'we decided to take it down' : 'the old wall is in the way of the new plan');
+    else if (![...sim.obsolete].some((id) => sim.world.structures.has(id))) sim.obsolete.clear();
   }
   if (closed >= 1 && n('metal') > (sim.wave >= SIM.BRUTES - 2 ? 5 : 14) && n('nails') > 10) add(sim.wave >= SIM.BRUTES - 2 ? 56 : 36, { do: 'reinforce' }, 'metal makes the wall twice as strong');
   if (closed > 0.6 && n('electronics') >= 4) add(48, { do: 'build', what: 'tower' }, 'a tower shoots by itself');

@@ -658,3 +658,37 @@ test('night posts: loopholes where the wall stands, windows on a side without on
   assert.ok(sim.plans.posts('north').length && sim.plans.posts('north').every((p) => p.at === 'wall'));
   assert.ok(sim.plans.posts('south').length && sim.plans.posts('south').every((p) => p.at === 'house'));
 });
+
+// ---- protections from what stands ----
+test('a new wall line: the old wall keeps protecting until it is torn down (review #3)', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
+  const h = sim.crew()[0]; Object.assign(h, { x: 0, z: 10 });
+  const z = { x: 0, z: -30 };
+  sim.setPlan(squarePlan(17, [[0, -17]]), 'test', 'voted'); sim.plans.refresh();
+  assert.equal(sim.wallBetween(h, z), true);
+  Object.assign(h, { x: 0, z: -40 }); h.gate = null;
+  assert.ok(sim.gateOnTheWay(h, 0, 0), 'led to a gate of the standing wall');
+});
+test('two days without a wall: nobody walks to a gate, nothing is NaN, they build traps and barricades', () => {
+  const sim = new LongSim({ seed: 801 });
+  sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: ['all'], rows: 1 }, outer: { distance: 4, sides: ['all'] } }).plan, 'test', 'voted');
+  let gated = 0;
+  run(sim, 2, () => { for (const h of sim.crew()) if (h.gate) gated++; });
+  assert.equal(gated, 0, 'nobody walks to a gate');
+  assert.ok(Number.isFinite(sim.history.at(-1).wall));
+  assert.ok([...sim.world.structures.keys()].filter((id) => /^(front|outer):/.test(id)).length > 20, 'traps and barricades stand');
+});
+test('a wall on two sides: they go out and come home, nobody gives up on the way', () => {
+  const sim = new LongSim({ seed: 804 });
+  sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north', 'east'] } }).plan, 'test', 'voted');
+  run(sim, 1.5);
+  assert.ok(sim.rows.filter((r) => r.kind === 'loot').length > 0, 'loot runs came home');
+  assert.ok((sim.tallies.failed || 0) < 40, `failed jobs ${sim.tallies.failed}`);
+});
+test('dropping the wall: its pieces come down soon, not "once the new wall is closed"', () => {
+  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim); stockFood(sim, 6);
+  sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: [] }, outer: null }).plan, 'test', 'voted');
+  const before = sim.obsolete.size; assert.ok(before >= 120, `${before}`);
+  run(sim, 1);
+  assert.ok(sim.obsolete.size < before * 0.6, `${sim.obsolete.size} of ${before} left`);
+});

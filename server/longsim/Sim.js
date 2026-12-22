@@ -27,7 +27,7 @@ import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH, foodDays } from './politics.js';
 import { Rules } from './rules.js';
-import { describePlan } from './defence.js';
+import { describePlan, insidePoly } from './defence.js';
 import { takeGear, giveGear } from '../survivorGear.js';
 import { TOWN } from '../../shared/town.js';
 
@@ -201,14 +201,22 @@ export class LongSim {
   // With the rings closed the only ways through are the gates (two, where they are differs
   // from run to run: town.js yardOf), and that detour is longer than a path search may take.
   // So: first to the gate on the way, then on.
+  // The ring as people know it: one that stands and closes (of this plan or an older one), or the
+  // plan's own ring all round with only a few holes left. Null with no wall, half a wall, or an open one.
+  ring() {
+    if (this._ringShut !== undefined) return this._ringShut;
+    const P = this.plans, E = P.enclosed();
+    return (this._ringShut = E || (P.g.edges.every((e) => e.walled) && P.share() > 0.85 ? { inside: (x, z) => P.inside(x, z), gates: P.openGates() } : null));
+  }
   gateOnTheWay(h, tx, tz) {
-    const inner = this._ringShut ??= this.plans.share() > 0.85, outer = this._outerShut ??= this.plans.outer.length > 0 && this.plans.outerShare() > 0.97; // while there are gaps the path search finds them
-    if (!inner && !outer) return null;
-    const P = this.plans, zone = (x, z) => { const k = P.zone(x, z); return k === 0 ? 0 : k === 1 ? (inner || outer ? 1 : 2) : outer ? 2 : 1; };
+    const R = this.ring(), P = this.plans;
+    if (!R || !R.gates.length) { h.gate = null; return null; } // no ring: the path search finds the way
+    const outer = this._outerShut ??= P.outer.length > 0 && P.outerShare() > 0.97; // while there are gaps the path search finds them
+    const zone = (x, z) => (R.inside(x, z) ? 0 : outer && P.g.outerPoly && insidePoly(P.g.outerPoly, x, z) ? 1 : outer ? 2 : 1);
     const from = zone(h.x, h.z), to = zone(tx, tz);
-    if (from === to) { h.gate = null; return from ? this._aroundTheWall(h, tx, tz) : null; }
+    if (from === to) { h.gate = null; return from ? this._aroundTheWall(h, tx, tz, R) : null; }
     // whichever is the shorter way round, and no changing one's mind halfway
-    const gates = P.openGates();
+    const gates = R.gates;
     if (!h.gate || Math.hypot(h.gate.tx - tx, h.gate.tz - tz) > 8 || !gates.some((g) => g.x === h.gate.g.x && g.z === h.gate.g.z)) {
       const d = (g) => dist(h.x, h.z, g.x, g.z) + dist(g.x, g.z, tx, tz);
       h.gate = { g: gates.reduce((a, b) => (d(b) < d(a) ? b : a)), tx, tz };
@@ -223,10 +231,11 @@ export class LongSim {
   // Outside, to the far side of the wall: round its corners, 3.4 m out (between the traps and
   // the barricades). With one gate, the way round is longer than a path search reaches, and the
   // search led them in through the gate and against the far wall from inside.
-  _aroundTheWall(h, tx, tz) {
-    const P = this.plans, cuts = (ax, az, bx, bz) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 1; i < n; i++) { const t = i / n; if (P.inside(ax + (bx - ax) * t, az + (bz - az) * t)) return true; } return false; };
+  _aroundTheWall(h, tx, tz, R) {
+    const cuts = (ax, az, bx, bz) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 1; i < n; i++) { const t = i / n; if (R.inside(ax + (bx - ax) * t, az + (bz - az) * t)) return true; } return false; };
     if (!cuts(h.x, h.z, tx, tz)) return null;
-    const xs = P.g.poly.map((c) => c[0]), zs = P.g.poly.map((c) => c[1]), o = 3.4, x0 = Math.min(...xs) - o, x1 = Math.max(...xs) + o, z0 = Math.min(...zs) - o, z1 = Math.max(...zs) + o;
+    const ring = this.plans._standing().pieces, pts = ring.length ? ring.map((q) => [q.x, q.z]) : this.plans.g.poly;
+    const xs = pts.map((c) => c[0]), zs = pts.map((c) => c[1]), o = 3.4, x0 = Math.min(...xs) - o, x1 = Math.max(...xs) + o, z0 = Math.min(...zs) - o, z1 = Math.max(...zs) + o;
     // a corner once reached stays behind (within 2.5 m: the barricades leave no room right at it)
     if (!h.round || h.round.job !== (h.job || null) || Math.hypot(h.round.tx - tx, h.round.tz - tz) > 3) h.round = { tx, tz, job: h.job || null, passed: [] };
     let best = null, bd = Infinity;
@@ -240,9 +249,11 @@ export class LongSim {
   }
   // On the other side of a closed wall is not close, however few steps it is: people bled to
   // death at their loopholes because something scratched at the outside.
+  // A wall that only runs along some sides is between them where a stretch of it crosses the line
+  // too long to step round (Plans.wallCut).
   wallBetween(h, z) {
-    const inside = (e) => this.plans.inside(e.x, e.z);
-    return (this._ringShut ??= this.plans.share() > 0.85) && inside(h) !== inside(z);
+    const R = this.ring();
+    return (!!R && R.inside(h.x, h.z) !== R.inside(z.x, z.z)) || this.plans.wallCut(h.x, h.z, z.x, z.z);
   }
   // Would the bullet end in a tower, a chest or somebody's strawberry bed?
   shotBlocked(h, z, d) {
@@ -352,7 +363,7 @@ export class LongSim {
     this.world.dirty = true;
     return s;
   }
-  remove(id) { const s = this.world.structures.get(id); this.world.structures.delete(id); this.standing.delete(id); this.lost.delete(id); this.world.dirty = true; this.plans.forget(); this._lightsAt = -1; return s; }
+  remove(id) { const s = this.world.structures.get(id); this.world.structures.delete(id); this.standing.delete(id); this.lost.delete(id); this.obsolete?.delete(id); this.world.dirty = true; this.plans.forget(); this._lightsAt = -1; return s; }
   annexStarted(k) { return this.plans.annexWalls(k).filter((s) => this.plans.at(s)).length; }
   labelOf(s) { return (s.idea ? this.idea(s.idea)?.name || s.name : s.type === 'prop' ? s.look : BUILD[s.type]?.name || s.type).toLowerCase(); }
 
@@ -649,10 +660,12 @@ export class LongSim {
       let s = null;
       if (decoy && Math.random() < 0.4) { z.fooled = true; const d = Math.hypot(decoy.x, decoy.z) || 1; s = { x: decoy.x, z: decoy.z, v: { x: decoy.x / d, z: decoy.z / d } }; }
       else {
-        const spots = this.plans.slots.filter((q) => q.side === z.zside && Math.abs(q.i) < 9), gate = t === 'rush' && spots.find((q) => q.kind === 'gate');
-        const target = (f.target ||= {});
-        const q = gate || (t === 'breach' ? (target[z.zside] ||= this.plans.weakest(z.zside)) : spots[Math.floor(Math.random() * spots.length)]);
-        if (q && this.plans.at(q)) s = { x: q.x, z: q.z, v };
+        // what stands on their side, of this plan or an older one, not too far off the middle
+        const v2 = sideVec(z.zside), off = (q) => Math.abs(v2.x ? q.z : q.x);
+        const spots = this.plans._standing().pieces.filter((q) => q.id.split(':')[1] === z.zside && off(q) < 9), gate = t === 'rush' && spots.find((q) => q.type === 'gate');
+        const target = (f.target ||= {}), weak = () => { const w2 = this.plans.weakest(z.zside); return w2 && this.plans.at(w2) ? w2 : spots.slice().sort((a, b) => a.hp - b.hp)[0]; };
+        const q = gate || (t === 'breach' ? (target[z.zside] ||= weak()) : spots[Math.floor(Math.random() * spots.length)]);
+        if (q && w.structures.has(q.id)) s = { x: q.x, z: q.z, v };
       }
       if (!s) { z.order = null; return; } // nothing stands there: straight at them
       z.order = { x: s.x + s.v.x * 1.25, z: s.z + s.v.z * 1.25, chew: { x: s.x, z: s.z }, through: { x: s.x - s.v.x * 1.6, z: s.z - s.v.z * 1.6 } };
@@ -702,7 +715,7 @@ export class LongSim {
       count[sideAt(z.x, z.z)] += deep ? 2 : 1;
     }
     if (!SIDES.some((s) => count[s])) for (const s of this.fight?.sides || [this.worstSide()]) count[s] = 1;
-    const crew = this.crew(), walled = this.plans.share() > 0.9, guns = [], rest = [];
+    const crew = this.crew(), walled = !!this.ring(), guns = [], rest = [];
     const house = this.stance === 'house' || (!this.stance && (!walled || inside > crew.length * 1.2));
     const busiest = [...SIDES].sort((a, b) => count[b] - count[a]);
     const load = Object.fromEntries(SIDES.map((s) => [s, 0])), taken = new Set();

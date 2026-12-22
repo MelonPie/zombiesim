@@ -332,7 +332,11 @@ const MAKE = {
     if (s.type === 'garden' && s.sown && (s.crop || 0) > 0) return no('there are strawberries growing in it');
     const at = standBy(sim, s, h);
     if (!at) return no('nobody can get at it');
-    return { out: outside(s, sim), claims: [s.id], label: `tearing down the ${sim.labelOf(s)}${why ? ` (${why})` : ''}`, steps: [{ go: at, stop: 0.45 }, { work: sim.workTime(h, 6, 'builder'), face: [s.x, s.z] }, { do: 'demolish', id: s.id, why }, { store: 1 }] };
+    // what is left of an older plan comes down a stretch at a time: the pieces beside it on the same side, one trip to the stores
+    const more = sim.obsolete.has(s.id) ? [...sim.obsolete].map((id) => w.structures.get(id)).filter((o) => o && o !== s && dist(o.x, o.z, s.x, s.z) < 3.5 && outside(o, sim) === outside(s, sim) && !claimedBy(sim, h, o.id)).sort((a, b) => dist(a.x, a.z, s.x, s.z) - dist(b.x, b.z, s.x, s.z)).slice(0, 3).map((o) => ({ o, at: standBy(sim, o, h) })).filter((m) => m.at) : [];
+    const steps = [{ go: at, stop: 0.45 }, { work: sim.workTime(h, 6, 'builder'), face: [s.x, s.z] }, { do: 'demolish', id: s.id, why }];
+    for (const { o, at: a2 } of more) steps.push({ go: a2, stop: 0.45, soft: `tear:${o.id}`, skip: 2 }, { work: sim.workTime(h, 6, 'builder'), face: [o.x, o.z] }, { do: 'demolish', id: o.id, why });
+    return { out: outside(s, sim), claims: [s.id, ...more.map((m) => m.o.id)], label: `tearing down the ${more.length ? `${sim.labelOf(s)} and ${more.length} beside it` : sim.labelOf(s)}${why ? ` (${why})` : ''}`, steps: [...steps, { store: 1 }] };
   },
 
   // A new room: plank walls in the yard against the house, then a doorway knocked into it.
