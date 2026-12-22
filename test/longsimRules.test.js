@@ -110,3 +110,9 @@ test('saved while the proposer was rewriting it, the discussion goes on after a 
   again.rules.tick();
   assert.ok(again.rules.list.length === 1 || again.rules.talk.round === 3, 'settled, not stuck');
 });
+
+test('an instinct rewrite keeps the sentence whole: "twice" becomes "3 times", not "3"', () => {
+  const sim = new LongSim({ seed: 7 });
+  assert.equal(sim.rules.instinctRewrite('Who refuses twice keeps the night watch.', [{ text: '3, not 2' }]), 'Who refuses 3 times keeps the night watch.');
+  assert.equal(sim.rules.instinctRewrite('Who refuses 3 times keeps the night watch.', [{ text: '4, not 3' }]), 'Who refuses 4 times keeps the night watch.');
+});

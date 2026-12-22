@@ -195,9 +195,26 @@ export function planStep(sim) {
       default: return true;
     }
   };
+  // once done, a step stays done until it falls well back: every night costs the wall a few
+  // pieces (repairs see to those), and at 97% the traps after it never came (headless runs)
+  const fell = ({ step, side }) => {
+    switch (step) {
+      case 'wall': return (side ? P.side(side).share : P.share()) < 0.8;
+      case 'traps': return built(P.front.filter((s) => !side || s.side === side)) < 0.5;
+      case 'outer': return built(P.outer.filter((s) => !side || s.side === side)) < 0.5;
+      case 'gates': return !P.gates.some((g) => P.at(g.slot));
+      default: return !isDone({ step, side });
+    }
+  };
+  if (P._latch?.plan !== plan) P._latch = { plan, keys: new Set() };
+  const keys = P._latch.keys, key = (o) => `${o.step}:${o.side || ''}`;
   const order = plan.order.map((o) => o.step), done = new Set();
   let step = null;
-  for (const o of plan.order) { if (isDone(o)) { if (!o.side) done.add(o.step); } else if (!step) step = o; }
+  for (const o of plan.order) {
+    const ok = keys.has(key(o)) ? !fell(o) : isDone(o);
+    if (ok) keys.add(key(o)); else keys.delete(key(o));
+    if (ok) { if (!o.side) done.add(o.step); } else if (!step) step = o;
+  }
   return { step, done, order };
 }
 

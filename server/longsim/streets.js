@@ -68,10 +68,14 @@ export class Streets {
     // a corner is behind one once one is close to it, or already on the way to the next:
     // without the second, they turned back to it at REACHED and forth again, for ever
     const r = this.route(a, b), N = this.nodes, d = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+    // and once behind one it stays behind for this goal: at exactly REACHED from a corner, one
+    // step back towards the goal made it the next corner again, and they shuttled there for good
+    if (!h.passed || h.passed.job !== (h.job || null) || Math.hypot(h.passed.tx - tx, h.passed.tz - tz) > 8) h.passed = { tx, tz, job: h.job || null, nodes: [] };
+    const passed = (i) => h.passed.nodes.includes(i);
     let k = 0;
-    while (k + 1 < r.length && (d(h, N[r[k]]) < REACHED || d(h, N[r[k + 1]]) < d(N[r[k]], N[r[k + 1]]))) k++;
+    while (k + 1 < r.length && (passed(r[k]) || d(h, N[r[k]]) < REACHED || d(h, N[r[k + 1]]) < d(N[r[k]], N[r[k + 1]]))) { if (!passed(r[k])) h.passed.nodes.push(r[k]); k++; }
     const n = N[r[k]];
-    if (d(h, n) < REACHED) return null;
+    if (d(h, n) < REACHED || passed(r[k])) { if (!passed(r[k])) h.passed.nodes.push(r[k]); return null; }
     return r[k] === b && Math.hypot(h.x - tx, h.z - tz) < d(n, { x: tx, z: tz }) ? null : n;
   }
 

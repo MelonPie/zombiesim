@@ -108,7 +108,7 @@ export class LongSim {
     }
     this._schedule();
     this._snapStanding();
-    this.log('life', `${this.crew().map((h) => h.name).join(', ')} settled in an abandoned house. ${this.crew()[0].name} leads them.`);
+    this.log('life', `${this.crew().map((h) => h.name).join(', ')} settled in an abandoned house. Nobody leads them yet.`);
     w.dirty = true;
   }
 

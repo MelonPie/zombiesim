@@ -33,3 +33,11 @@ test('defence: nothing of the yard is planned in front of the house doors', () =
   const p = perimeterOf(squarePlan());
   for (const l of [p.Y.small, p.Y.beside, p.Y.torch, p.Y.tower, p.Y.garden]) for (const s of l) assert.ok(!(Math.abs(s.x) < 1.8 && Math.abs(s.z) > 5.5 && Math.abs(s.z) < 10.5), `${JSON.stringify(s)} is in the way out of the house`);
 });
+
+test('a narrow yard still has strawberry beds: north and south of the house when the sides are too tight', () => {
+  const r = checkPlan({ wall: { corners: [[-12, -18], [12, -18], [12, 18], [-12, 18]], gates: [[12, 0]], loopholes: 3 }, traps: { sides: ['all'], rows: 1 }, gardens: [[-11, 0], [11, 0]], order: ['gardens', 'wall'] });
+  assert.ok(r.plan, r.errors?.join('; '));
+  const g = perimeterOf(r.plan).Y.garden;
+  assert.ok(g.length >= 4, `${g.length} beds`);
+  for (const b of g) assert.ok(Math.abs(b.x) - 1.5 > 1.8 || Math.abs(b.z) < 6, `bed at ${b.x},${b.z} in the way out of a door`);
+});

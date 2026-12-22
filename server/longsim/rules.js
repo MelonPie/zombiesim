@@ -163,7 +163,7 @@ export class Rules {
     for (const o of objections) {
       const m = /^(.+?),?\s+not\s+(.+?)[.!]?$/i.exec(String(o.text || '').trim());
       if (m && new RegExp(`\\b${m[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(out)) out = out.replace(new RegExp(`\\b${m[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'), m[1]);
-      else if (m && /^\d+$/.test(m[1]) && numberIn(out) !== null) out = out.replace(/\b(\d+|once|one|twice|two|three|thrice|four|five|six|seven|ten)\b/i, m[1]);
+      else if (m && /^\d+$/.test(m[1]) && numberIn(out) !== null) out = out.replace(/\b(\d+|once|one|twice|two|three|thrice|four|five|six|seven|ten)\b/i, (w) => (/^(once|twice|thrice)$/i.test(w) ? `${m[1]} times` : m[1]));
     }
     return out;
   }

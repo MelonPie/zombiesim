@@ -592,3 +592,27 @@ test('a run from before the new town ends at boot with a note', async () => {
   assert.equal(m.past.length, 1);
   assert.match(m.past[0].why, /town|new/i);
 });
+
+test('a corner just passed stays passed: nobody shuttles at the ring road on the way home', async () => {
+  const { walkTo } = await import('../server/humanNav.js');
+  const sim = new LongSim({ seed: 804 }), h = sim.crew()[0];
+  for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  h.x = -27.5; h.z = 0.2; // where the west street meets the ring road, the gate is further north
+  let t = 0;
+  while (t < 40 && !walkTo(sim.world, h, 5.75, 1.25, 3, 1 / 15, 0.5)) { t += 1 / 15; sim.world.humanPathBudget = 10; }
+  assert.ok(t < 40, `still at ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`);
+});
+
+test('a step of the plan once done stays done: a wall a few pieces short after a night does not hold the traps back for ever', async () => {
+  const { planStep } = await import('../server/longsim/autopilot.js');
+  const sim = new LongSim({ seed: 802 }); clearTown(sim);
+  closeRing(sim);
+  assert.notEqual(planStep(sim).step?.step, 'wall', 'closed: the next step');
+  const ring = [...sim.world.structures.values()].filter((s) => /^ring:/.test(s.id));
+  for (const s of ring.slice(0, Math.ceil(ring.length * 0.06))) sim.world.structures.delete(s.id); // a night's damage
+  assert.ok(sim.plans.share() < 0.97);
+  assert.notEqual(planStep(sim).step?.step, 'wall', 'still the next step');
+  for (const s of ring.slice(0, Math.ceil(ring.length * 0.3))) sim.world.structures.delete(s.id); // a wall that fell
+  assert.equal(planStep(sim).step?.step, 'wall', 'the wall again');
+});

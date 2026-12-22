@@ -358,13 +358,18 @@ function caution(plan) {
 const fit = (h, plan) => -Math.abs(caution(plan) - (1 - h.persona.boldness)) + (plan.gardens.length && h.role === 'farmer' ? 0.1 : 0);
 
 // A plan as this person would draw it. `own`: their plan as leader (a little bigger).
+export const WALL_A_HEAD = 30;
 export function planOf(h, sim, own = false) {
   const p = h.persona || personaOf(h.name), seed = hash(`${h.name}${sim.seed}${own ? 'lead' : ''}`), r = (k) => hash(`${seed}:${k}`);
-  const careful = 1 - p.boldness;
-  let hx = Math.round(Math.min(20, 13 + careful * 6 + r(1) * 2)), hz = Math.round(Math.min(20, 15 + careful * 4 + r(2) * 2));
-  while (4 * (hx + hz) > MAX_WALL) if (hx > 13) hx--; else hz--; // a wall the few of them can close (defence.js)
+  // how careful, in this run: the same four found every village, and what they saw on the way
+  // there (the seed) moves them a little, or every run would build the same
+  const careful = Math.max(0, Math.min(1, 1 - p.boldness + (r(0) - 0.5) * 0.5));
+  // a wall the few of them can close and hold: 30 m a head (four held the old 30 m square), never
+  // past MAX_WALL; how it is shared between width and depth is their own idea
+  const half = Math.floor(Math.min(MAX_WALL, Math.max(4 * 27, WALL_A_HEAD * sim.crew().length)) / 4);
+  const top = Math.min(20, half - 15), hx = 12 + Math.min(top - 12, Math.floor(r(1) * (top - 11))), hz = Math.min(20, half - hx);
   let corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
-  if (r(3) < 0.4 && hx >= 16) { // a corner left out: the wall around the house, not around the empty yard
+  if (r(3) < 0.4 && hx >= 15 && hz >= 18) { // a corner left out: the wall around the house, not around the empty yard
     const c = Math.floor(r(4) * 4), sx = c === 1 || c === 2 ? 1 : -1, sz = c >= 2 ? 1 : -1, nx = Math.min(hx - CORE.x1 - 1, 4 + Math.round(r(5) * 3)), nz = Math.min(hz - CORE.z1 - 1, 3 + Math.round(r(6) * 3));
     if (nx >= 3 && nz >= 3) {
       const X = sx * hx, Z = sz * hz, ix = sx * (hx - nx), iz = sz * (hz - nz);
@@ -378,11 +383,11 @@ export function planOf(h, sim, own = false) {
   });
   const rows = careful > 0.6 ? 2 : 1, trapSides = careful > 0.5 ? ['all'] : sides.slice(0, 2);
   const outer = careful > 0.55 ? { distance: 4, sides: ['all'] } : careful > 0.4 ? { distance: 4, sides: sides.slice(1, 3) } : null;
-  const HX = HOME.w / 2, HZ = HOME.d / 2, ns = r(8) < 0.4 && hz >= 19;
-  const gardens = ns ? [-6.3, -2.1, 2.1, 6.3].flatMap((x) => [[x, -(HZ + 4)], [x, HZ + 4]]) : [-6.3, -2.1, 2.1, 6.3].flatMap((z) => [[-(HX + 3), z], [HX + 3, z]]);
+  const HX = HOME.w / 2, HZ = HOME.d / 2, ns = (r(8) < 0.4 && hz >= 19) || hx < HX + 6; // beside the house only where there is room for them
+  const gardens = ns ? [-6.6, -3.4, 3.4, 6.6].flatMap((x) => [[x, -(HZ + 4)], [x, HZ + 4]]) : [-6.3, -2.1, 2.1, 6.3].flatMap((z) => [[-(HX + 3), z], [HX + 3, z]]);
   const towers = p.boldness > 0.6 ? [[hx - 2.5, hz - 2.5], [-(hx - 2.5), -(hz - 2.5)]] : [];
   const order = h.role === 'farmer' ? ['gardens', 'barrels', 'wall', 'gates', 'traps', 'outer'] : careful > 0.55 ? ['wall', 'gates', 'traps', 'outer', 'barrels', 'gardens'] : p.boldness > 0.65 ? ['wall', 'gates', 'towers', 'gardens', 'barrels', 'traps'] : ['wall', 'gates', 'barrels', 'gardens', 'traps', 'outer'];
-  const why = careful > 0.55 ? 'a wide wall and traps all round, we cannot be careful enough' : p.boldness > 0.65 ? 'a tight wall we can hold, towers, and we hit back' : h.role === 'farmer' ? 'food first, the wall round it' : 'a sound wall first, the rest after';
+  const why = careful > 0.55 ? 'traps and barricades all round, we cannot be careful enough' : p.boldness > 0.65 ? 'a tight wall we can hold, towers, and we hit back' : h.role === 'farmer' ? 'food first, the wall round it' : 'a sound wall first, the rest after';
   const out = checkPlan({ wall: { corners, gates, loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens, towers: towers.map(([x, z]) => [Math.round(x), Math.round(z)]), order, why });
   return out.plan || null;
 }

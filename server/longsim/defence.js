@@ -200,6 +200,8 @@ export function perimeterOf(plan) {
   const bedOk = ([x, z]) => roomy(x, z, 1.5, 0.9) && !house(x, z, 2.4) && !lane(x, z, 3);
   let garden = plan.gardens.filter(bedOk);
   if (!garden.length) garden = [-6.3, -2.1, 2.1, 6.3].flatMap((z) => [-(HX + 3), HX + 3].map((x) => [x, z])).filter(bedOk);
+  // a yard too narrow beside the house: in front of and behind it, clear of the way out of the doors
+  if (!garden.length) garden = [-6.6, -3.4, 3.4, 6.6].flatMap((x) => [-(HZ + 4), HZ + 4].map((z) => [x, z])).filter(bedOk);
   garden = garden.filter((g, i) => !garden.slice(0, i).some((q) => Math.abs(q[0] - g[0]) < 3.2 && Math.abs(q[1] - g[1]) < 3.2));
   const onBed = (x, z, pad) => garden.some(([gx, gz]) => Math.abs(gx - x) < 1.5 + pad && Math.abs(gz - z) < 1.5 + pad);
   const at = ([x, z], rot = 0) => ({ x: +x.toFixed(2), z: +z.toFixed(2), rot });
