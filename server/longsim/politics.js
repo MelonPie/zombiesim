@@ -21,6 +21,7 @@ export const POLITICS = {
   RECALL: 30, // most of them below this: a new election
   REPLAN: SIM.DAY * 1.5, // s between two plans of a leader
   HONEYMOON: SIM.DAY * 0.5, // s after an election in which nobody refuses
+  ROLL: SIM.DAY / 12, // s (two game hours) for which one decision to obey or not holds
   TRUST_FLOOR: 45, // nobody starts below this with a new leader: losing a vote is not yet being against
 };
 // What a leader can do to whoever refuses. Severity 1-5; nothing of it kills.
@@ -107,8 +108,10 @@ export class Politics {
     if (this.electing) return;
     if (!b && this.nextElection !== null && sim.t >= this.nextElection) { this.elect('they know each other now'); return; }
     if (!b && this.nextElection === null) this.nextElection = sim.t + SIM.DAY * 0.5; // the leader died
+    // in a crisis they hold together first: not during an attack, not the night after deaths
+    const crisis = sim.fight || (this.lastDeaths !== undefined && sim.t - this.lastDeaths < SIM.DAY * 0.5);
     const low = this.others().filter((h) => h.trust != null && h.trust < POLITICS.RECALL);
-    if (b && sim.t - this.leaderSince > POLITICS.CALM && low.length > this.others().length / 2) {
+    if (b && !crisis && sim.t - this.leaderSince > POLITICS.CALM && low.length > this.others().length / 2) {
       sim.log('politics', `${low.map((h) => h.name).join(', ')} have lost their trust in ${b.name}. They vote again.`, low[0]);
       this.elect(`most of them do not trust ${b.name} any more`);
     }
@@ -164,11 +167,16 @@ export class Politics {
     const b = this.leader();
     if (!b || h === b || h.trust == null || ['bandage', 'eat', 'drink', 'treat', 'sleep', 'gear'].includes(spec.do) || this.sim.state !== 'calm') return null;
     if (this.sim.t - this.leaderSince < POLITICS.HONEYMOON) return null; // they give a new leader a chance
-    if (h.trust >= POLITICS.OBEY) return null;
-    const p = ((POLITICS.OBEY - h.trust) / POLITICS.OBEY) * (1 - h.persona.loyalty * 0.6) + (h.punished ? 0.15 : 0);
-    if (Math.random() >= p) return null;
+    // one decision per person for two game hours: how often orders come does not make a camp disobedient
+    const sim = this.sim;
+    if (h.roll && sim.t - h.roll.t < POLITICS.ROLL) return h.roll.refused ? h.roll.why : null;
+    const p = h.trust >= POLITICS.OBEY ? 0 : ((POLITICS.OBEY - h.trust) / POLITICS.OBEY) * (1 - h.persona.loyalty * 0.6) + (h.punished ? 0.15 : 0);
+    if (Math.random() >= p) { h.roll = { t: sim.t, refused: false }; return null; }
     h.refused++;
     const why = h.trust < 20 ? `${b.name} does not deserve to be followed` : h.punished ? 'not after what was done to me' : 'that is not what we need now';
+    h.roll = { t: sim.t, refused: true, why: `${h.name} refused: ${why}` };
+    h.sulk = { until: sim.t + SIM.DAY / 24, cause: `${spec.do}${spec.what ? ` ${spec.what}` : ''}` }; // an hour of doing nothing for the group
+    this.grieve?.(h, h.sulk.cause);
     this.remember(h, `you refused ${b.name}'s order to ${spec.do}${spec.what ? ` ${spec.what}` : ''}`);
     this.remember(b, `${h.name} refused your order to ${spec.do}${spec.what ? ` ${spec.what}` : ''}`);
     this.sim.log('politics', `${h.name} refuses ${b.name}'s order (${spec.do}${spec.what ? ` ${spec.what}` : ''}${spec.where ? `, ${spec.where}` : ''}): "${why}"`, h);
@@ -209,9 +217,11 @@ export class Politics {
   }
 
   // ---- what happens to all of them ----
-  afterAttack(deaths, broke) {
+  // Blame follows the strength of the attack: later ones are harder, whoever leads (Sim._kind).
+  afterAttack(deaths, broke, wave = 1) {
+    if (deaths) this.lastDeaths = this.sim.t;
     if (!this.leader()) return;
-    for (const h of this.others()) this.trust(h, deaths ? -9 * deaths * (1.25 - h.persona.loyalty) : broke > 3 ? -2 : 4, deaths ? `people died in the attack while ${this.leader().name} led` : '');
+    for (const h of this.others()) this.trust(h, deaths ? (-9 * deaths * (1.25 - h.persona.loyalty)) / (1 + wave / 10) : broke > 3 ? -2 : 4, deaths ? `people died in the attack while ${this.leader().name} led` : '');
   }
   morning() {
     const sim = this.sim;
@@ -244,7 +254,7 @@ export class Politics {
   // the leader's plan without a model: drawn from their own character
   instinctPlan(by) { return planOf(by, this.sim, true); }
 
-  save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history }; }
+  save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history, lastDeaths: this.lastDeaths }; }
   restore(o) { Object.assign(this, o || {}); if (this.lastPlan === null) this.lastPlan = -Infinity; }
 }
 

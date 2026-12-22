@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LongSim } from '../server/longsim/Sim.js';
-import { propose } from '../server/longsim/autopilot.js';
+import { propose, SELF_CARE } from '../server/longsim/autopilot.js';
 import { personaWords, POLITICS } from '../server/longsim/politics.js';
 import { clearTown, leaderCamp, run, square, closeRing } from './longsimHelpers.js';
 import { SIM } from '../shared/longsimDefs.js';
@@ -124,4 +124,50 @@ test('an election does not bring a new plan by itself: only an old plan or one w
   for (const s of sim.plans.slots.slice(0, 100)) sim.world.structures.delete(s.id);
   crown(a);
   assert.equal(sim.politics.wantPlan, true, 'little of the wall stands: draw anew');
+});
+
+// ---- trust, refusing, sulking, recall ----
+
+const doubter = (sim) => { const h = sim.politics.others()[0]; h.trust = 5; h.persona.loyalty = 0; return h; };
+const refuseOnce = (sim, h, spec = { do: 'build', what: 'palisade' }) => { let no = null; for (let i = 0; i < 60 && !no; i++) { h.roll = null; h.sulk = null; no = sim.politics.obeys(h, spec); } return no; };
+
+test('below 40 trust orders may be refused, and who refuses sulks for an hour', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), h = doubter(sim);
+  assert.ok(refuseOnce(sim, h));
+  assert.ok(h.sulk && h.sulk.until >= sim.t + SIM.DAY / 24 - 1, 'an hour of sulking');
+  const l = propose(sim, h);
+  assert.ok(l.length && l.every((o) => SELF_CARE.includes(o.spec.do) && !o.spec.who), `only themselves: ${l.map((o) => o.key).join(', ')}`);
+  h.roll = null;
+  assert.equal(sim.politics.obeys(h, { do: 'eat' }), null, 'never refused: eating');
+});
+
+test('one roll per person per two game hours', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), h = doubter(sim);
+  const first = sim.politics.obeys(h, { do: 'build', what: 'palisade' });
+  for (let i = 0; i < 10; i++) { sim.t += 6; assert.equal(!!sim.politics.obeys(h, { do: "chop" }), !!first); } // 60 s: within two game hours (75 s)
+});
+
+test('sulking ends when an attack is noticed', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), h = doubter(sim);
+  refuseOnce(sim, h); assert.ok(h.sulk);
+  sim._alarm(sim.boss(), 'saw');
+  assert.equal(h.sulk, null);
+});
+
+test('a late, hard attack costs less trust per death than an early one', () => {
+  const lost = (wave) => { const sim = leaderCamp(new LongSim({ seed: 7 })), h = sim.politics.others()[0]; h.trust = 60; sim.politics.afterAttack(1, 0, wave); return 60 - h.trust; };
+  assert.ok(lost(30) < lost(1) * 0.5, `${lost(30)} < ${lost(1)}`);
+});
+
+test('no recall while an attack goes on, nor the night after deaths', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7 })), b = sim.boss();
+  sim.politics.leaderSince = sim.t - 2 * SIM.DAY;
+  for (const h of sim.politics.others()) h.trust = 5;
+  sim.fight = { t0: sim.t }; sim.politics.council();
+  assert.equal(sim.boss(), b, 'not during an attack');
+  sim.fight = null; sim.politics.afterAttack(1, 0, 3); for (const h of sim.politics.others()) h.trust = 5;
+  sim.politics.council();
+  assert.equal(sim.boss(), b, 'not the night after deaths');
+  sim.t += SIM.DAY; sim.politics.council();
+  assert.ok(sim.rows.some((r) => /lost their trust/.test(r.text)), 'later they do');
 });

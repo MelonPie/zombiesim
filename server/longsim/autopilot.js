@@ -11,6 +11,8 @@ import { makeJob } from './jobs.js';
 import { sizeOfAll } from './stock.js';
 
 export const URGENT = 78;
+// What somebody who sulks still does: look after themselves, nothing for the group (politics.js).
+export const SELF_CARE = ['bandage', 'eat', 'drink', 'treat', 'sleep', 'refresh', 'gear', 'store', 'rest'];
 export const FOCUS = {
   food: ['plant', 'harvest', 'build:garden', 'loot', 'collect'], walls: ['build:palisade', 'build:loophole', 'build:gate', 'reinforce', 'repair'],
   traps: ['build:spikes', 'build:barricade'], ammo: ['craft:bullet', 'craft:arrow', 'loot', 'collect'], water: ['build:rainbarrel', 'drink'], medicine: ['craft:bandage', 'craft:medkit', 'treat', 'bandage'],
@@ -163,12 +165,13 @@ export function propose(sim, h) {
   if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
   const watch = doing('guard');
   if (!watch) add(night ? 74 : ph > 0.7 ? 62 : 22, { do: 'guard' }, 'somebody has to keep watch');
-  add(6, { do: 'rest' }, 'nothing urgent');
+  add(6, { do: 'rest' }, h.sulk && sim.t < h.sulk.until ? 'I am not lifting a finger for them' : 'nothing urgent');
   // what the plan has next is always on the list, even where the rules above would wait
   if (step && !out.some((o) => o.spec.do === 'build' && STEP_OF[o.spec.what] === step.step)) {
     const what = { wall: 'palisade', gates: 'gate', traps: 'spikes', outer: 'barricade', gardens: 'garden', barrels: 'rainbarrel', towers: 'tower', torches: 'torch', beds: 'bed' }[step.step];
     if (what && !(step.step === 'traps' && (night || !safeOut)) && !(step.step === 'outer' && (night || !safeOut))) add(52 - doing('build', what) * 8, { do: 'build', what, ...(step.side ? { where: step.side } : {}), count: ['wall', 'traps', 'outer'].includes(step.step) ? 5 : 1 }, `the plan says: ${step.step}${step.side ? ` ${step.side}` : ''} now`);
   }
+  if (h.sulk && sim.t < h.sulk.until) return out.filter((o) => SELF_CARE.includes(o.spec.do) && !o.spec.who).sort((a, b) => b.score - a.score); // sulking
   return out.sort((a, b) => b.score - a.score);
 }
 

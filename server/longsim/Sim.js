@@ -573,7 +573,7 @@ export class LongSim {
     const from = z ? sideAt(z.x, z.z) : null, ago = this.fight ? Math.round(this.t - this.fight.t0) : 0;
     this.log('alarm', who ? `${who.name} ${how} them ${from ? `in the ${from}` : ''}: zombies are coming!` : 'Scratching at the walls: zombies are here!', who, { after: ago });
     if (who) this.world.events.push({ kind: 'say', id: who.id, text: 'They are coming!' });
-    for (const h of this.crew()) { this.drop(h); h.todo = []; h.next = null; }
+    for (const h of this.crew()) { this.drop(h); h.todo = []; h.next = null; h.sulk = null; } // nobody sulks when they come
     this.stance = null; this._defend = 0;
   }
 
@@ -649,7 +649,7 @@ export class LongSim {
     const f = this.fight, rec = this.waves.at(-1), used = Math.max(0, f.shots - this._rounds());
     const sides = f.broke ? `They tore down ${many(f.broke, 'part')} of the defences.` : 'The walls held.';
     rec.result = `${f.deaths ? `${many(f.deaths, 'survivor')} killed` : 'nobody died'}, ${many(f.broke, 'part')} of the defences broken, ${used} rounds used, ${Math.round(this.t - f.t0)} s`;
-    this.politics.afterAttack(f.deaths, f.broke);
+    this.politics.afterAttack(f.deaths, f.broke, this.wave);
     this.log('wave', `Attack ${this.wave} is over after ${Math.round(this.t - f.t0)} s. ${sides} ${f.deaths ? `${many(f.deaths, 'survivor')} died.` : 'Everybody is alive.'} ${used} rounds used.`);
     this.state = 'calm'; this.fight = null; this.stance = null;
     for (const h of this.crew()) if (h.order?.type === 'post' || h.order?.hunt) h.order = null;
