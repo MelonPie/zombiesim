@@ -73,7 +73,7 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   if (ladder === 'on' || ladder === 'wait') { nav.stuck = 0; return false; }
   if (ladder === 'gone') { nav.path = null; nav.check = 0; return false; }
   while (path?.length && ladder !== 'far') {
-    const wp = waypointAim(world, path[0]);
+    const wp = waypointAim(world, path[0], h);
     if (Math.abs((h.y ?? 0) - wp.y) > STOREY) break; // still to drop down to
     if (dist2(h.x, h.z, wp.ax, wp.az) < 0.35 * 0.35
       || (path.length > 1 && !path[1].climb && dist2(h.x, h.z, path[1].x, path[1].z) < dist2(wp.x, wp.z, path[1].x, path[1].z))) path.shift();

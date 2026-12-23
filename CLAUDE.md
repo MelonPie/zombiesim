@@ -269,6 +269,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *The estimate must lead by way of the ladders* (`floorPlan`). Plain distance floods the
     floor right below the goal first.
   - *Waiting in line at a ladder is not being stuck*, or everybody searches again every tick.
+  - *A waypoint moved off a wall must be one the body can slide to* (`waypointAim`, `slidesTo`): the first free
+    spot at the end of a wall lies past the corner, and everybody hung there. A new caller passes who walks.
 
 - **Story mode** (`/story`) — pick a story, then play it alone. A story is a data file
   (`shared/stories/`, ours is the original "Quiet Hours"): people, places, objects, chapters
