@@ -171,8 +171,8 @@ export class StoryRunner {
     const g = this.goal;
     this.effects(g.start);
     this.talk = null; this.using = null;
-    this.lift.locked = g.kind === 'hold'; // at the top, or they would have a second way down
-    if (this.lift.locked) this.lift.jump('up');
+    this.lift.locked = g.kind === 'hold' || !!this.flight;
+    if (g.kind === 'hold') this.lift.jump('up'); // or they would have a second way down
     if (g.who) this.people[g.who].order = { type: 'post', ...this.people[g.who].home }; // whoever is wanted can be found
     if (g.kind === 'hold') for (const p of Object.values(this.people)) p.order = { type: 'post', ...p.home };
     this.trial = g.kind === 'trial' ? new Trial(g.trial, this.state.secret) : null;

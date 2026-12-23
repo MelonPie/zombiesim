@@ -281,6 +281,15 @@ test('the flight: eight on the lift, everything open, a way out', () => {
   }
 });
 
+test('nobody stops the lift in the flight', () => {
+  const { r, step } = fleeing('off');
+  Object.assign(r.player, { x: 4.6, y: r.lift.up, z: -14, god: true });
+  r.handle(r.player, { action: 'use', id: 'lift' });
+  assert.equal(r.lift.to, 'up'); assert.ok(r.lift.locked && r.message);
+  step(29); assert.equal(r.lift.at, 'down', 'it comes by itself');
+  r.handle(r.player, { action: 'use', id: 'lift' }); assert.equal(r.lift.to, 'down');
+});
+
 test('dying in the flight: it starts again, with as many of the dead as before', () => {
   const { w, r, step } = fleeing('off');
   step(20); applyDamage(r.player, 1e6); step(5);
