@@ -166,7 +166,7 @@ export class Minds {
     // the farm, the lodge...: once somebody has been in sight of them, with how far it is
     const far = Object.values(s.world.buildings).filter((b) => b.place && s.map.places?.has(b.number)).map((b) => `${told(b)}, ${s.hoursTo(b.pos.x, b.pos.z)} hours away on foot`);
     const last = s.waves.slice(-3).map((w) => `attack ${w.n} from ${w.sides.join('+')} (${w.tactic}, ${w.size} zombies): ${w.result || 'going on'}`);
-    const harmed = [...s.world.structures.values()].filter((x) => x.maxHp && x.hp < x.maxHp * 0.7 && x.type !== 'sapling').length;
+    const harmed = [...s.world.structures.values()].filter((x) => !x.town && x.maxHp && x.hp < x.maxHp * 0.7 && x.type !== 'sapling').length;
     return [
       this.outlook(),
       `PEOPLE: ${s.crew().map((h) => `${h.name} (${h.role}${h.boss ? ', that is you' : ''}; ${s.gunOf(h) || 'no gun'}${s.gunOf(h) ? `, ${ammoCount(h, s.gunOf(h) === 'crossbow' ? 'arrow' : 'bullet')} rounds` : ''}; ${this.state(h) || 'fine'}; ${h.asleep ? 'asleep' : h.job?.label || 'idle'}${h.todo.length ? `, then ${h.todo.map((j) => `${j.do} ${j.what || ''}`.trim()).join(', ')}` : ''})`).join(', ')}`,

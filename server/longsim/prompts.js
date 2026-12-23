@@ -39,7 +39,7 @@ export const LEADER_SYSTEM = [
   '{"thinking":"1-2 sentences: what matters most now and why",',
   '"say":"what you tell the group, at most 18 words","goal":"the current goal, at most 8 words",',
   `"focus":[up to 3 of: ${Object.keys(FOCUS).join(', ')}],`,
-  '"jobs":[{"who":"NAME","do":"build|repair|reinforce|craft|chop|planttree|plant|loot|collect|guard|organize|demolish|annex","what":"id from the lists","where":"north|east|south|west or house number","count":1,"why":"at most 8 words"}],',
+  '"jobs":[{"who":"NAME","do":"build|repair|reinforce|craft|chop|clear|planttree|plant|loot|collect|guard|organize|demolish|annex","what":"id from the lists","where":"north|east|south|west or house number","count":1,"why":"at most 8 words"}],',
   `"roles":{"NAME":"${ROLES.join('|')}"},`,
   '"wish":null or {"name":"one thing that is NOT in your lists but would really help","purpose":"what it does","materials":["wood"]},',
   '"punish":[] or [{"who":"NAME","how":"warning|watch|rations|disarm|banish","why":"at most 10 words"}],',

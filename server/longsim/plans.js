@@ -103,12 +103,23 @@ export class Plans {
   free(x, z, half = 0.5) {
     const w = this.world;
     for (const s of w.structures.values()) {
+      if (s.clear) continue; // a hedge or an old shed: cleared first (blockersOf)
       const h = (STRUCTURES[s.type]?.half ?? 0.7) + half - 0.05;
       if (Math.abs(s.x - x) < h && Math.abs(s.z - z) < h) return false;
     }
     for (const b of Object.values(w.buildings)) for (const c of b.containers) { const p = w._containerWorld(b, c); if (Math.abs(p.x - x) < half + 0.3 && Math.abs(p.z - z) < half + 0.3) return false; }
-    return !w.treeAt(x, z);
+    const t = w.treeAt(x, z);
+    return !t || this.onPlot(t.x, t.z);
   }
+  // What has to be cleared before a thing of `half` can stand at p: hedges, old sheds, and trees on
+  // their own ground. None of it ever makes a place impossible.
+  blockersOf(p, half = 0.5) {
+    const w = this.world, out = [];
+    for (const s of w.structures.values()) if (s.clear) { const h = (STRUCTURES[s.type]?.half ?? 0.5) + half - 0.05; if (Math.abs(s.x - p.x) < h && Math.abs(s.z - p.z) < h) out.push(s); }
+    for (const t of w.trees) if (Math.abs(t.x - p.x) < half + 1 && Math.abs(t.z - p.z) < half + 1 && !w.destroyedTrees.has(t.id) && this.onPlot(t.x, t.z) && Math.hypot(t.x - p.x, t.z - p.z) < half + 0.55) out.push(t);
+    return out;
+  }
+  _felled(x, z) { const t = this.world.treeAt(x, z); return !t || this.onPlot(t.x, t.z); } // no tree there, or one that can go
 
   side(side) {
     const mine = this.slots.filter((s) => s.side === side), up = mine.filter((s) => this.at(s));
@@ -117,7 +128,7 @@ export class Plans {
     return { side, total: mine.length, up: up.length, share: mine.length ? up.length / mine.length : 1, hp, traps: traps.length, outer: this.outerShare(side), walled: this.g.edges.some((e) => e.side === side && e.walled) };
   }
 
-  openOuter(side) { return this.outer.filter((s) => (!side || s.side === side) && !this.at(s) && !this.world.treeAt(s.x, s.z)).sort((a, b) => Math.abs(a.i) - Math.abs(b.i)); }
+  openOuter(side) { return this.outer.filter((s) => (!side || s.side === side) && !this.at(s) && this._felled(s.x, s.z)).sort((a, b) => Math.abs(a.i) - Math.abs(b.i)); }
   // nothing planned is nothing left to build: 1
   outerShare(side = null) { const l = this.outer.filter((s) => !side || s.side === side); return l.length ? l.filter((s) => this.at(s)).length / l.length : 1; }
   closed() { return this.slots.every((s) => this.at(s)); }
@@ -178,7 +189,7 @@ export class Plans {
     return this.slots.filter((s) => (!side || s.side === side) && !this.at(s)).sort((a, b) => lost.has(b.id) - lost.has(a.id) || Math.abs(a.i) - Math.abs(b.i));
   }
   openFront(side) {
-    return this.front.filter((s) => s.side === side && !this.at(s) && !this.world.treeAt(s.x, s.z))
+    return this.front.filter((s) => s.side === side && !this.at(s) && this._felled(s.x, s.z))
       .sort((a, b) => a.row - b.row || (Math.abs(a.i) % 2) - (Math.abs(b.i) % 2) || Math.abs(a.i) - Math.abs(b.i));
   }
 
@@ -206,7 +217,7 @@ export class Plans {
   // What is in the way of an annex, so that it would have to be moved first.
   annexBlockers(k) {
     const r = this.annexes[k].room, pad = (s) => 0.5 + Math.max(0.5, STRUCTURES[s.type]?.half ?? 0.5); // up to the middle of its walls
-    return [...this.world.structures.values()].filter((s) => !s.id.startsWith('annex:') && !s.id.startsWith('ring:') && inRoom(r, s.x, s.z, pad(s) + 0.45));
+    return [...this.world.structures.values()].filter((s) => !s.id.startsWith('annex:') && !s.id.startsWith('ring:') && !s.clear && inRoom(r, s.x, s.z, pad(s) + 0.45));
   }
 
   // Whether there is room for it inside the outline (the back rooms: a tighter yard has none).

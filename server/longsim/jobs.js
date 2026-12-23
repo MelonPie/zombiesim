@@ -105,6 +105,16 @@ function stretch(open, n, h) {
   return [...run, ...rest];
 }
 
+// The steps that clear what stands where something is to be built (Plans.blockersOf): hedges and
+// sheds taken apart, garden trees felled.
+const CLEAR = { hedge: { work: 4, gives: { wood: 1 } }, oldshed: { work: 14, gives: { wood: 6, nails: 2 } } };
+function clearing(sim, h, list) {
+  return list.flatMap((s) => {
+    const at = standBy(sim, s, h, s.scale ? [0.95, 1.2, 1.5] : [STRUCTURES[s.type].half + 0.55, STRUCTURES[s.type].half + 0.8, STRUCTURES[s.type].half + 1.1]) || [s.x, s.z];
+    return s.scale ? [{ go: at, stop: 0.5 }, { work: sim.workTime(h, 7 * s.scale + 1, 'builder'), face: [s.x, s.z], noise: 'chop' }, { do: 'fell', id: s.id }]
+      : [{ go: at, stop: 0.5 }, { work: sim.workTime(h, CLEAR[s.type].work, 'builder'), face: [s.x, s.z] }, { do: 'clear', id: s.id }];
+  });
+}
 const MAKE = {
   build(sim, h, { what, where, count = 1 }) {
     const r = sim.buildRecipe(what);
@@ -135,8 +145,11 @@ const MAKE = {
     while (sites.length > 1 && (shortOf(sim, h, sum(sites)) || sizeOfAll(sum(sites)) > sim.carryOf(h))) sites.pop();
     const needs = sum(sites), short = shortOf(sim, h, needs);
     if (short) return no(short);
-    const steps = [{ fetch: needs }];
+    const steps = [{ fetch: needs }], gone = new Set();
     for (const s of sites) {
+      const way = sim.plans.blockersOf(s, STRUCTURES[s.type]?.half ?? 0.5).filter((b) => !gone.has(b.id));
+      for (const b of way) gone.add(b.id);
+      steps.push(...clearing(sim, h, way));
       const inner = s.side ? sideVec(s.side) : { x: 0, z: 0 }, back = s.row === undefined ? 1.25 : -1.1;
       // at the corners that spot would be inside the next wall
       // behind the piece, inside; at a corner that spot is inside the next wall: then beside it
@@ -168,7 +181,7 @@ const MAKE = {
       const gap = sim.plans.openSlots(side, sim.lost).find((s) => sim.lost.has(s.id) && !claimedBy(sim, h, s.id));
       if (gap) { const j = MAKE.build(sim, h, { what: gap.kind, where: gap.side, count: 4 }); if (j.steps) j.label = `closing holes in the ${gap.side} wall`; return j; }
     }
-    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sim.plans.sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s, sim) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
+    const hurt = [...sim.world.structures.values()].filter((s) => !s.town && s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sim.plans.sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s, sim) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
     if (!hurt.length) return no(side ? `nothing on the ${side} side is damaged` : 'nothing is damaged');
     // one trip stays on one side of the wall
@@ -216,6 +229,16 @@ const MAKE = {
     if (!trees.length) return no('there are no trees left');
     const mine = [trees[0], ...trees.slice(1).filter((t) => dist(t.x, t.z, trees[0].x, trees[0].z) < 12)].slice(0, Math.max(1, Math.min(4, count || 3)));
     return { out: true, claims: mine.map((t) => t.id), label: 'cutting wood', steps: [...mine.flatMap((t) => [{ go: standBy(sim, t, h, [0.95, 1.2]) || [t.x, t.z], stop: 0.45, soft: `tree:${t.id}`, skip: 2 }, { work: sim.workTime(h, 7 * t.scale + 1, 'builder'), face: [t.x, t.z], noise: 'chop' }, { do: 'fell', id: t.id }]), { store: 1 }] };
+  },
+
+  // Hedges and old sheds in the gardens: ground to build on, and a little wood.
+  clear(sim, h, { what, where, count = 4 }) {
+    const side = SIDES.includes(where) ? where : null, kind = /shed/i.test(what || '') ? 'oldshed' : /hedge/i.test(what || '') ? 'hedge' : null;
+    const all = [...sim.world.structures.values()].filter((s) => s.clear && (!kind || s.type === kind || s.id === what) && (!side || sim.plans.sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && !(sim.avoid.get(`clear:${s.id}`) > sim.t))
+      .sort((a, b) => Math.hypot(a.x, a.z) + dist(a.x, a.z, h.x, h.z) * 0.4 - Math.hypot(b.x, b.z) - dist(b.x, b.z, h.x, h.z) * 0.4);
+    if (!all.length) return no('there is nothing left to clear in the gardens');
+    const mine = all[0].type === 'oldshed' ? [all[0]] : [all[0], ...all.slice(1).filter((s) => s.type === 'hedge' && dist(s.x, s.z, all[0].x, all[0].z) < 4.5)].slice(0, Math.max(1, Math.min(4, count || 4)));
+    return { out: mine.some((s) => outside(s, sim)), claims: mine.map((s) => s.id), label: mine[0].type === 'oldshed' ? 'taking an old shed apart' : 'clearing the hedges', steps: [...clearing(sim, h, mine).map((s) => (s.go ? { ...s, soft: `clear:${mine[0].id}`, skip: 2 } : s)), { store: 1 }] };
   },
 
   planttree(sim, h, { count = 2 }) {
@@ -337,6 +360,7 @@ const MAKE = {
   demolish(sim, h, { what, why = '' }) {
     const w = sim.world, all = [...w.structures.values()].filter((s) => !s.town && (!s.id.startsWith('prop:') || /prop|sink|sofa|counter|table/.test(String(what)))); // not the town's
     const k = String(what || '').toLowerCase();
+    if (w.structures.get(what)?.clear || /^(old )?(hedges?|sheds?)$/.test(k)) return MAKE.clear(sim, h, { what }); // the gardens as they found them
     const s = (w.structures.get(what)?.town ? null : w.structures.get(what)) || all.filter((x) => x.type === k || x.look === k || sim.labelOf(x) === k || sameName(sim.labelOf(x), k)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
     if (!s) return no(`there is no ${what} to tear down`);
     if (claimedBy(sim, h, s.id)) return no('somebody is at it already');
@@ -361,6 +385,8 @@ const MAKE = {
     if (!k) return no('the house has all the rooms it can have');
     const blocker = P.annexBlockers(k)[0];
     if (blocker) { const r = MAKE.demolish(sim, h, { what: blocker.id, why: `in the way of the new room` }); if (r.steps) return { ...r, annex: k }; return r; }
+    const r = P.annexes[k].room, way = P.blockersOf({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, 3.1).filter((b) => !claimedBy(sim, h, b.id)).slice(0, 4);
+    if (way.length) return { annex: k, claims: way.map((b) => b.id), label: 'clearing the ground for a new room', steps: [...clearing(sim, h, way), { store: 1 }] };
     const walls = P.annexWalls(k).filter((s) => !P.at(s) && !claimedBy(sim, h, s.id)).slice(0, 4);
     if (walls.length) {
       const cost = sim.buildRecipe('partition').cost, needs = times(cost, walls.length), short = shortOf(sim, h, needs);
@@ -432,7 +458,7 @@ const MAKE = {
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
-const ALIAS = { destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
+const ALIAS = { 'clear the garden': 'clear', 'clear garden': 'clear', 'clear the gardens': 'clear', 'cut the hedge': 'clear', 'cut hedges': 'clear', cleargarden: 'clear', destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
 export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); return MAKE[s] ? s : ALIAS[s] || null; };
 
 // -> { job } or { no: reason }
@@ -457,6 +483,7 @@ const DO = {
     if (there && (there.type === site.type || !/^ring:/.test(site.id))) return true; // somebody was quicker
     if (there) { const old = sim.buildRecipe(there.type); sim.remove(there.id); if (old) for (const [id, q] of Object.entries(old.cost)) { const c = sim.stock.chestFor(id); if (c) sim.stock.put(c, id, Math.ceil(q / 2)); } } // the new plan wants another piece here
     if (!sim.plans.free(site.x, site.z, STRUCTURES[site.type]?.half ?? 0.49) && !site.side) return 'something is in the way';
+    if (sim.plans.blockersOf(site, STRUCTURES[site.type]?.half ?? 0.5).length) return 'something is in the way';
     const solid = !STRUCTURES[site.type]?.walk && r.effect !== 'trap';
     if (solid && sim.bodyAt(site.x, site.z, 0.8, h)) return (h.job.wait = (h.job.wait || 0) + 1) > 60 ? 'somebody is standing in the way' : null;
     if (!pay(h, r.cost)) return 'the material is gone';
@@ -498,6 +525,15 @@ const DO = {
     const s = (Math.random() < SIM.SAPLING) + (t.scale > 0.9 && Math.random() < SIM.SAPLING);
     if (s) h.cargo.sapling = (h.cargo.sapling || 0) + s;
     sim.tally('felled'); sim.tally('wood', n);
+    return true;
+  },
+  clear(sim, h, { id }) {
+    const s = sim.world.structures.get(id);
+    if (!s?.clear) return true;
+    for (const [m, n] of Object.entries(CLEAR[s.type].gives)) h.cargo[m] = (h.cargo[m] || 0) + n;
+    sim.world.structures.delete(id); sim.world.dirty = true; sim.plans.forget();
+    sim.tally(`cleared:${s.type}`);
+    if (!h.job.noted) { h.job.noted = true; sim.log('build', `${h.name} is ${s.type === 'hedge' ? 'cutting down a hedge' : 'taking an old shed apart'} in the gardens`, h); }
     return true;
   },
   sapling(sim, h, { x, z }) { if (!rootsIn(sim.world, x, z) || !pay(h, { sapling: 1 })) return true; sim.add('sapling', x, z, { born: sim.t, stage: 1 }); sim.tally('planted'); return true; },

@@ -16,13 +16,13 @@ export const SELF_CARE = ['bandage', 'eat', 'drink', 'treat', 'sleep', 'refresh'
 export const FOCUS = {
   food: ['plant', 'harvest', 'build:garden', 'loot', 'collect'], walls: ['build:palisade', 'build:loophole', 'build:gate', 'reinforce', 'repair'],
   traps: ['build:spikes', 'build:barricade'], ammo: ['craft:bullet', 'craft:arrow', 'loot', 'collect'], water: ['build:rainbarrel', 'drink'], medicine: ['craft:bandage', 'craft:medkit', 'treat', 'bandage'],
-  beds: ['build:bed', 'sleep'], storage: ['build:chest', 'organize', 'store'], wood: ['chop', 'planttree'], loot: ['loot', 'collect'],
+  beds: ['build:bed', 'sleep'], storage: ['build:chest', 'organize', 'store'], wood: ['chop', 'clear', 'planttree'], loot: ['loot', 'collect'],
   repairs: ['repair', 'reinforce'], weapons: ['craft:crossbow', 'craft:pistol', 'craft:rifle', 'craft:bat'], watch: ['guard'], light: ['build:torch'], towers: ['build:tower'],
 };
-const ROLE = { guard: ['guard', 'craft:bullet', 'craft:arrow'], builder: ['build', 'repair', 'reinforce', 'chop'], medic: ['bandage', 'treat', 'craft:bandage', 'craft:medkit'], farmer: ['plant', 'harvest', 'planttree', 'build:garden'], scout: ['loot', 'collect'], crafter: ['craft', 'organize', 'build:bed', 'build:chest'] };
+const ROLE = { guard: ['guard', 'craft:bullet', 'craft:arrow'], builder: ['build', 'repair', 'reinforce', 'chop', 'clear'], medic: ['bandage', 'treat', 'craft:bandage', 'craft:medkit'], farmer: ['plant', 'harvest', 'planttree', 'clear', 'build:garden'], scout: ['loot', 'collect'], crafter: ['craft', 'organize', 'build:bed', 'build:chest'] };
 const fits = (list, key) => list.some((k) => key === k || key.startsWith(`${k}:`));
 
-const OUTDOORS = ['loot', 'collect', 'chop', 'planttree'];
+const OUTDOORS = ['loot', 'collect', 'chop', 'clear', 'planttree'];
 
 export function propose(sim, h) {
   const out = [], st = sim.stock, t = st.total(), n = (id) => t[id] || 0, crew = sim.crew(), people = crew.length;
@@ -77,7 +77,7 @@ export function propose(sim, h) {
   if (broken || sim.holes.length) add(80, { do: 'repair' }, broken ? 'a house door is gone' : 'there are holes in the house');
   const lost = [...sim.lost].filter((id) => !sim.world.structures.has(id));
   if (lost.length) for (const side of new Set(lost.map((id) => id.split(':')[1]))) add(80 - doing('build') * 2, { do: 'repair', where: side }, `the ${side} wall has holes`);
-  const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (!sim.plans.beyond(s.x, s.z, 0.6) || sim.safeOut())).length;
+  const hurt = [...sim.world.structures.values()].filter((s) => !s.town && s.maxHp && s.hp < s.maxHp * 0.7 && s.type !== 'sapling' && (!sim.plans.beyond(s.x, s.z, 0.6) || sim.safeOut())).length;
   if (hurt) add(Math.min(66, 46 + hurt * 3) - doing('repair') * 12, { do: 'repair' }, 'the walls took damage');
 
   // ---- what lies around ----
@@ -97,6 +97,9 @@ export function propose(sim, h) {
 
   const standing = sim.world.trees.length - sim.world.destroyedTrees.size;
   const closed = sim.plans.share(), want = closed < 1 || sim.plans.outerShare() < 1 ? 45 : 30;
+  // what stands in the gardens is nearer than any forest, and the ground is wanted
+  const wild = [...sim.world.structures.values()].some((s) => s.clear);
+  if (wild && !night && safeOut) add((n('wood') < 8 ? 72 : n('wood') < 20 ? 61 : n('wood') < want ? 48 : 16) - doing('clear') * 12, { do: 'clear' }, 'the old hedges give wood, and we need the ground');
   if (!night && safeOut && standing > 5) add((n('wood') < 8 ? 69 : n('wood') < 20 ? 58 : n('wood') < want ? 46 : n('wood') < want * 1.8 ? 22 : 0) - doing('chop') * 9, { do: 'chop', count: 3 }, 'we are short of wood');
   if (!night && safeOut && n('sapling')) add(standing < 50 ? 60 : 47, { do: 'planttree', count: 3 }, 'the forest has to grow back');
 

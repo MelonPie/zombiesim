@@ -109,6 +109,7 @@ export class LongSim {
     const L = w.layout;
     (L.lamps || []).forEach((l, i) => this._fixture('streetlamp', l.x, l.z, { id: `town:lamp:${i}`, rot: l.rot, on: l.on }));
     (L.props || []).forEach((q, i) => this._fixture('prop', q.x, q.z, { id: `town:prop:${i}`, look: q.look, rot: q.rot }));
+    for (const f of L.fixtures || []) this._fixture(f.type, f.x, f.z, { id: f.id, rot: f.rot, clear: true }); // hedges and sheds in the gardens: in the way, and to be cleared
     for (const b of Object.values(w.buildings)) {
       const [lo, hi] = SIM.LURK[b.area === 'next' ? 'next' : b.area === 'centre' && b.kind === 'house' ? 'centre' : b.kind] || [2, 4];
       if (b.number) for (let n = lo + Math.floor(Math.random() * (hi - lo + 1)); n > 0; n--) this._lurker(b.number);
@@ -418,7 +419,7 @@ export class LongSim {
   }
   remove(id) { const s = this.world.structures.get(id); this.world.structures.delete(id); this.standing.delete(id); this.lost.delete(id); this.obsolete?.delete(id); this.world.dirty = true; this.plans.forget(); this._lightsAt = -1; return s; }
   annexStarted(k) { return this.plans.annexWalls(k).filter((s) => this.plans.at(s)).length; }
-  labelOf(s) { return (s.idea ? this.idea(s.idea)?.name || s.name : s.type === 'prop' ? s.look : BUILD[s.type]?.name || s.type).toLowerCase(); }
+  labelOf(s) { return (s.idea ? this.idea(s.idea)?.name || s.name : s.type === 'prop' ? s.look : s.type === 'oldshed' ? 'old shed' : BUILD[s.type]?.name || s.type).toLowerCase(); }
 
   // Water in jars in the stores, for when the barrels are dry.
   jarRoom() { return this.ideaItems('jar').reduce((n, id) => n + this.stock.count(id) * Math.round(this.idea(id).num), 0); }
@@ -879,7 +880,7 @@ export class LongSim {
 
   // ---- what was torn down ----
 
-  _snapStanding() { for (const s of this.world.structures.values()) if (!this.standing.has(s.id)) this.standing.set(s.id, { type: s.type, x: s.x, z: s.z, name: this.labelOf(s) }); }
+  _snapStanding() { for (const s of this.world.structures.values()) if (!s.town && !this.standing.has(s.id)) this.standing.set(s.id, { type: s.type, x: s.x, z: s.z, name: this.labelOf(s) }); }
   _damage() {
     const w = this.world, gone = new Map();
     for (const [id, s] of this.standing) {
