@@ -44,6 +44,8 @@ function drawPlaces(rng, V) {
     areas.push({ kind: 'forest', x, z, rx, rz, name: `the ${compass(x, z)} forest` });
   });
   for (const i of rest.slice(n)) { const [x, z] = polar(angle(i), int(170, 190)); areas.push({ kind: 'meadow', x, z, rx: int(36, 52), rz: int(36, 52), name: `the meadow in the ${compass(x, z)}` }); }
+  // a little wood behind the gardens, for the first weeks
+  { const s = V.yard.garden === 'south' ? 1 : -1; areas.push({ kind: 'copse', x: int(-12, 12), z: s * int(64, 74), rx: int(18, 24), rz: int(13, 17), name: 'the copse behind the gardens' }); }
   // a place squared to the grid, its door towards the village
   const facing = (x, z) => { const alongX = Math.abs(x) > Math.abs(z); return alongX ? { f: [-Math.sign(x), 0], l: [0, 1], door: { axis: 'x', side: -Math.sign(x) } } : { f: [0, -Math.sign(z)], l: [1, 0], door: { axis: 'z', side: -Math.sign(z) } }; };
   const lot = (name, kind, x, z, W, D, door) => ({ name, kind, x, z, W, D, w: door.axis === 'z' ? W : D, d: door.axis === 'z' ? D : W, door });
@@ -128,8 +130,10 @@ function settle(rng, V, { areas, lots, lake, tracks }, seed, terrain) {
   // a forest has no smooth edge: bays and tongues, and it thins out towards the outside
   const wood = (o) => { const [p, q] = [rng() * 6.3, rng() * 6.3]; return () => { const a = rng() * Math.PI * 2, r = rng() ** 0.62 * (0.86 + 0.16 * Math.sin(2 * a + p) + 0.12 * Math.sin(5 * a + q)); return [o.x + Math.cos(a) * r * o.rx, o.z + Math.sin(a) * r * o.rz]; }; };
   const houses = V.buildings.filter((b) => b.area && b.area !== 'next');
-  for (const b of houses) { const d = b.vox.doors[0], n = d.axis === 'z' ? [0, -d.side] : [-d.side, 0], half = d.axis === 'z' ? b.size.d / 2 : b.size.w / 2, wide = d.axis === 'z' ? b.size.w / 2 : b.size.d / 2; plant(b.area === 'suburb' ? 2 : 1, () => { const o = half + rangeOf(rng, 3, 7), q = rangeOf(rng, -wide, wide); return [b.pos.x + n[0] * o + n[1] * q, b.pos.z + n[1] * o + n[0] * q]; }, 3.2, {}, 16); } // behind the houses
-  { const xs = V.green.map((p) => p[0]), zs = V.green.map((p) => p[1]); plant(12, () => { for (;;) { const x = rangeOf(rng, Math.min(...xs), Math.max(...xs)), z = rangeOf(rng, Math.min(...zs), Math.max(...zs)); if (insidePoly(V.green, x, z)) return [x, z]; } }, 6); } // on the common
+  for (const b of houses) { const d = b.vox.doors[0], n = d.axis === 'z' ? [0, -d.side] : [-d.side, 0], half = d.axis === 'z' ? b.size.d / 2 : b.size.w / 2, wide = d.axis === 'z' ? b.size.w / 2 : b.size.d / 2; plant(3, () => { const o = half + rangeOf(rng, 3, 7), q = rangeOf(rng, -wide, wide); return [b.pos.x + n[0] * o + n[1] * q, b.pos.z + n[1] * o + n[0] * q]; }, 3.2, {}, 40); } // behind the houses
+  { const xs = V.green.map((p) => p[0]), zs = V.green.map((p) => p[1]); plant(18, () => { for (;;) { const x = rangeOf(rng, Math.min(...xs), Math.max(...xs)), z = rangeOf(rng, Math.min(...zs), Math.max(...zs)); if (insidePoly(V.green, x, z)) return [x, z]; } }, 5); } // on the common
+  const copse = areas.find((a) => a.kind === 'copse');
+  plant(46, wood(copse), 3.1);
   plant(70, ring(TOWN.END - 6, 175), 7); plant(150, () => [rangeOf(rng, -248, 248), rangeOf(rng, -248, 248)], 5, {}, 900);
   const forests = areas.filter((a) => a.kind === 'forest'), total = Math.floor(rangeOf(rng, ...TREES.all)), sum = forests.reduce((n, a) => n + a.rx * a.rz, 0), left = total - trees.length - V.trees.length;
   for (const a of forests) plant(Math.round((left * a.rx * a.rz) / sum), wood(a), TREES.gap, { wood: 1 });

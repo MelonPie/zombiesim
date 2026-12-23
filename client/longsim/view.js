@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { DAYNIGHT } from '../render/scene.js';
 
+const FAR = 245; // m from the home: the edge of the country (shared/country.js)
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const c1 = new THREE.Color();
@@ -38,7 +39,7 @@ export class SettlementCamera {
     if (k.KeyQ) this.turn += dt * 1.3; if (k.KeyE) this.turn -= dt * 1.3;
     const p = this.follow?.();
     if (p) this.at.lerp(p, Math.min(1, dt * 4));
-    const m = Math.hypot(this.at.x, this.at.z); if (m > 62) { this.at.x *= 62 / m; this.at.z *= 62 / m; }
+    this.at.x = Math.max(-FAR, Math.min(FAR, this.at.x)); this.at.z = Math.max(-FAR, Math.min(FAR, this.at.z));
     const h = Math.cos(this.tilt) * this.dist;
     this.camera.position.set(this.at.x + Math.sin(this.turn) * h, this.at.y + Math.sin(this.tilt) * this.dist, this.at.z + Math.cos(this.turn) * h);
     this.camera.lookAt(this.at);

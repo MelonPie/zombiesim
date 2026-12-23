@@ -153,6 +153,13 @@ export function lodgePlan(NW, ND) {
   room(p, 'lodge-store', i + 1, NW - 2, 1, ND - 2);
   return p;
 }
+// A house near the common: fuller cupboards than further out. What lies within a minute of the home
+// has to carry the settlement through its first days.
+export function centrePlan(NW, ND, rng) {
+  const p = housePlan(rng, NW, ND);
+  p.more = { living: [['c', 'crate', 0.7], ['c', 'drawer', 0.5]], bedroom: [['c', 'locker', 0.7], ['c', 'toolbox', 0.4]], kitchen: [['c', 'cupboard', 0.8]], bathroom: [['c', 'medcab', 0.4]] };
+  return p;
+}
 // A house far from the others: people lived on what they had stored.
 export function lonelyPlan(NW, ND, rng) {
   const p = housePlan(rng, NW, ND);

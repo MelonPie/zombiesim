@@ -170,9 +170,18 @@ const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 
   votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
 const ICON = { politics: '🗳', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
 const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent ? 'dim' : 'mid', `${v.yes ? '✓' : '✗'} ${v.who}${v.model ? ` (${v.model})` : ''}: ${v.why}`));
+// Names of places in a line of the log can be clicked: the camera goes there.
+function goTo(x, z, dist = 45) { follow(null); cam.at.set(x, 3, z); cam.dist = Math.min(cam.dist, dist); }
+function placesIn(text) {
+  const known = new Map((slow.houses || []).flatMap((h) => [[`house ${h.n}`, h], ...(h.kind !== 'house' ? [[h.name, h]] : [])]));
+  for (const a of worldView.areas || []) known.set(a.name, a);
+  if (!known.size) return [text];
+  const names = [...known.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.split(new RegExp(`\\b(${names.join('|')})(?!\\w)`)).map((part) => { const p = known.get(part); if (!p) return part; const a = node('span', 'place-link', part); a.onclick = () => goTo(p.x, p.z, p.rx ? 90 : 45); return a; });
+}
 function logLine(r) {
   const p = node('p', `k-${r.kind}`);
-  p.append(node('time', '', `D${r.day} ${r.clock}`), `${ICON[r.kind] || '·'} `, ...(r.who && !r.text.includes(r.who) ? [node('b', '', `${r.who}: `)] : []), r.text);
+  p.append(node('time', '', `D${r.day} ${r.clock}`), `${ICON[r.kind] || '·'} `, ...(r.who && !r.text.includes(r.who) ? [node('b', '', `${r.who}: `)] : []), ...placesIn(r.text));
   const m = r.more;
   if (m?.jobs?.length || m?.thinking || m?.refused?.length) {
     p.append(node('details', '', null, node('summary', '', m.jobs?.length ? `${m.jobs.length} order${m.jobs.length > 1 ? 's' : ''}` : 'why'),

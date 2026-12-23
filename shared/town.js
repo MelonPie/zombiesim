@@ -9,7 +9,7 @@
 // every other run. A draw that breaks one of the rules (`villageProblems`) is thrown away and
 // drawn again with the next numbers of the same seed.
 
-import { rangeOf, townBuilding, housePlan, shopPlan, marketPlan, marketShelves, schoolPlan, churchPlan, churchPews } from './townBuildings.js';
+import { rangeOf, townBuilding, housePlan, centrePlan, shopPlan, marketPlan, marketShelves, schoolPlan, churchPlan, churchPews } from './townBuildings.js';
 import { carContainer, carFits, parkCars, CAR } from './cars.js';
 import { drawYard, drawGardens } from './gardens.js';
 import { insidePoly, polyDist, segDist, boundsOf } from './poly.js';
@@ -291,7 +291,7 @@ export function generateTown(rng, seed, terrain) {
   for (const l of lots) {
     if (l.kind === 'home' || l.kind === 'park') continue;
     const n = ++number, along = l.door.axis === 'z', brick = l.area === 'suburb' ? 0.45 : 0.7;
-    const how = BIG[l.kind] || (SHOPS[l.kind] ? { name: SHOPS[l.kind], wall: 'brick', draw: shopPlan(l.kind) } : { name: NAME(n), wall: rng() < brick ? 'brick' : 'wood', draw: (a, b) => housePlan(rng, a, b) });
+    const how = BIG[l.kind] || (SHOPS[l.kind] ? { name: SHOPS[l.kind], wall: 'brick', draw: shopPlan(l.kind) } : { name: NAME(n), wall: rng() < brick ? 'brick' : 'wood', draw: (a, b) => (l.area === 'suburb' ? housePlan(rng, a, b) : centrePlan(a, b, rng)) });
     const b = townBuilding(rng, { id: `ls-h${n}`, number: n, kind: l.kind, x: l.x, z: l.z, W: along ? l.w : l.d, D: along ? l.d : l.w, door: l.door, ...how }, seed, terrain);
     if (l.area) b.area = l.area;
     buildings.push(b);

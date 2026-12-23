@@ -3,8 +3,10 @@ import { V, surfaceVyTerrain } from '@shared/voxel.js';
 import { generateTrees } from '@shared/trees.js';
 import { loadModel } from './models.js';
 import { modelFor } from './assetConfig.js';
+import { fruitTree } from './village.js';
 
 const FALL_MAX = Math.PI / 2 - 0.08; // rest just short of flat (avoid z-fighting)
+const ORIGIN = new THREE.Vector3();
 const REST_TIME = 1.6; // seconds a felled tree lies before disappearing
 
 // Renders the deterministic shared tree set as ONE InstancedMesh built from the
@@ -66,6 +68,15 @@ export class TreeView {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    // the fruit trees of a garden (`look: 'fruit'`) look different: a second forest of a few
+    this.fruit = null;
+    const few = this.trees.filter((t) => t.look === 'fruit').length;
+    if (few) {
+      const f = fruitTree();
+      this.fruit = new THREE.InstancedMesh(f.geo, f.mat, few);
+      this.fruit.frustumCulled = false; this.fruit.castShadow = this.fruit.receiveShadow = true; this.fruit.count = 0;
+      this.scene.add(this.fruit);
+    }
     this.trees.forEach((t, i) => {
       this.index.set(t.id, i);
       this.uprights[i] = this._upright(t); // cache for cheap show/hide culling
@@ -103,16 +114,19 @@ export class TreeView {
   _cull(camPos) {
     if (!this.mesh) return;
     const cx = camPos.x, cz = camPos.z;
-    let n = 0;
+    let n = 0, k = 0;
     for (let i = 0; i < this.trees.length; i++) {
       const t = this.trees[i];
       if (this.hidden.has(t.id)) continue;
       const dx = t.x - cx, dz = t.z - cz;
-      if (dx * dx + dz * dz <= this.renderDist2 && n < this.mesh.instanceMatrix.count) this.mesh.setMatrixAt(n++, this.uprights[i]);
+      if (dx * dx + dz * dz > this.renderDist2) continue;
+      if (t.look === 'fruit') this.fruit.setMatrixAt(k++, this.uprights[i]);
+      else if (n < this.mesh.instanceMatrix.count) this.mesh.setMatrixAt(n++, this.uprights[i]);
     }
-    for (const f of this.falling) { f.slot = n++; this._setFallen(f); } // animated by update()
+    for (const f of this.falling) { f.slot = f.t.look === 'fruit' ? k++ : n++; this._setFallen(f); } // animated by update()
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.fruit) { this.fruit.count = k; this.fruit.instanceMatrix.needsUpdate = true; }
   }
 
   // Ground height at a tree (blocky terrain top; trees never sit on footprints).
@@ -123,10 +137,11 @@ export class TreeView {
   // Upright instance matrix: shift by -_base*scale so the model-space trunk
   // base lands exactly on (t.x, ground, t.z) — the server's collider point.
   _upright(t, out = new THREE.Matrix4()) {
+    const b = t.look === 'fruit' ? ORIGIN : this._base; // drawn in code, standing on its foot
     this._pos.set(
-      t.x - this._base.x * t.scale,
-      this._groundY(t) - this._base.y * t.scale,
-      t.z - this._base.z * t.scale,
+      t.x - b.x * t.scale,
+      this._groundY(t) - b.y * t.scale,
+      t.z - b.z * t.scale,
     );
     this._quat.identity();
     this._scl.setScalar(t.scale);
@@ -180,6 +195,7 @@ export class TreeView {
         }
       }
       this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.fruit) this.fruit.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -190,6 +206,6 @@ export class TreeView {
       .multiply(new THREE.Matrix4().makeRotationAxis(f.axis, f.angle))
       .multiply(new THREE.Matrix4().makeTranslation(-f.base.x, -f.base.y, -f.base.z));
     if (f.slot === undefined) return; // not culled in yet
-    this.mesh.setMatrixAt(f.slot, pivot.multiply(this._upright(f.t)));
+    (f.t.look === 'fruit' ? this.fruit : this.mesh).setMatrixAt(f.slot, pivot.multiply(this._upright(f.t)));
   }
 }

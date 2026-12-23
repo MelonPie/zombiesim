@@ -4,6 +4,7 @@ import { makeCar } from './car.js';
 import { initContainer } from './container.js';
 import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
+import { makeWater, makeSteeple } from './village.js';
 import { TreeView } from './trees.js';
 import {
   makeVoxContext,
@@ -134,6 +135,9 @@ export class WorldView {
     // (layout.terrain = optional per-map terrain modifier, e.g. the horde hill)
     this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
     this.voxelWorld = new ChunkedVoxelWorld(this.scene, this.vctx, this.water);
+    this.waters = layout.waters || []; this.areas = layout.areas || [];
+    for (const w of this.waters) this.scene.add(makeWater(w, this.groundY(w.x, w.z))); // a pond, a lake
+    for (const b of this.buildingList) if (b.kind === 'church') this.scene.add(makeSteeple(b));
     // a car on a slope leans with it
     for (const cm of this._cars) {
       const { x, z } = cm.position, s = Math.sin(cm.rotation.y), c = Math.cos(cm.rotation.y);

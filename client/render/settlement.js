@@ -8,7 +8,6 @@ import { modelGroup } from './models.js';
 import { makeFlame } from './flame.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
-import { SIM } from '@shared/longsimDefs.js';
 
 const mats = {};
 const flat = (color, more = {}) => (mats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more }));
@@ -59,6 +58,15 @@ const MAKE = {
   loophole: (s) => corner(withPlates(mesh(geo('loop', () => stakes(true)), wood()), s), s, () => mesh(geo('pal', () => stakes(false)), wood())),
   partition: () => mesh(geo('plankwall', () => boards([...[0, 1, 2, 3].map((i) => [0.25, 2.35, 0.1, -0.375 + i * 0.25, 1.17, 0]), [1, 0.12, 0.06, 0, 0.5, 0.07], [1, 0.12, 0.06, 0, 1.9, 0.07]])), wood()),
   prop: (s) => (PROPS[s?.look] || PROPS.table)(),
+  // the old gardens: a hedge nobody has cut for a while, a shed of grey boards
+  hedge: (s) => {
+    const n = Math.abs(Math.round((s?.x || 0) * 3 + (s?.z || 0) * 5)) % 4, g = mesh(geo(`hedge${n}`, () => mergeGeometries(Array.from({ length: 9 }, (_, i) => {
+      const r = (k) => Math.abs(Math.sin((n + 1) * 37.7 + i * 12.3 + k * 5.1)), q = 0.27 + r(1) * 0.13;
+      return new THREE.IcosahedronGeometry(q, 1).scale(1, 0.9 + r(2) * 0.3, 1).translate(-0.4 + (i % 3) * 0.4 + (r(3) - 0.5) * 0.12, 0.27 + Math.floor(i / 3) * 0.29, (r(4) - 0.5) * 0.24);
+    }))), flat([0x35522a, 0x3c5a2c, 0x304a27, 0x405c33][n]));
+    g.rotation.y = 0; return group(g);
+  },
+  oldshed: () => group(frame('oldshed', [[0.08, 1.9, 2, -1, 0.95, 0], [0.08, 1.9, 2, 1, 0.95, 0], [2, 1.9, 0.08, 0, 0.95, -1], [0.62, 1.9, 0.08, -0.69, 0.95, 1], [0.62, 1.9, 0.08, 0.69, 0.95, 1], [0.74, 1.8, 0.05, 0, 0.9, 0.97], [2.3, 0.08, 2.4, 0, 2.02, 0, 0, 0.13]])),
   // a street lamp of the town: a mast, an arm over the street, the lamp at its end
   streetlamp: (s) => {
     const steel = flat(0x4b5257, { metalness: 0.5, roughness: 0.5 });
@@ -111,6 +119,10 @@ const PROPS = {
   basin: () => group(box(0.12, 0.75, 0.12, 0, 0.38, 0, 0xeeeeea), box(0.55, 0.16, 0.42, 0, 0.82, 0, 0xeeeeea), box(0.4, 0.5, 0.03, 0, 1.4, -0.22, 0xb9cbd2, metal)),
   bathtub: () => group(box(1.7, 0.55, 0.8, 0, 0.28, 0, 0xf0efea), box(1.55, 0.05, 0.62, 0, 0.53, 0, 0xc4d6dc)),
   wardrobe: () => frame('pward', [[1, 1.95, 0.55, 0, 0.98, 0], [0.02, 1.8, 0.02, 0, 1, 0.28]]),
+  workbench: () => frame('pwork', [[1, 0.1, 0.62, 0, 0.82, 0], ...[-0.42, 0.42].flatMap((x) => [[0.1, 0.8, 0.1, x, 0.4, -0.24], [0.1, 0.8, 0.1, x, 0.4, 0.24]]), [0.9, 0.06, 0.5, 0, 0.25, 0], [0.34, 0.07, 0.09, 0.2, 0.92, 0.05, 0.2]]),
+  // the church
+  pew: () => frame('ppew', [[1, 0.06, 0.42, 0, 0.45, 0.02], [1, 0.5, 0.05, 0, 0.72, -0.2, 0, -0.1], [0.06, 0.46, 0.42, -0.44, 0.22, 0], [0.06, 0.46, 0.42, 0.44, 0.22, 0]]),
+  altar: () => group(box(1.7, 0.95, 0.8, 0, 0.48, 0, 0xb5ab9a), box(1.9, 0.08, 0.95, 0, 0.98, 0, 0xe4ddcf), box(0.07, 0.8, 0.07, 0, 1.4, 0, 0x5b4636), box(0.42, 0.07, 0.07, 0, 1.55, 0, 0x5b4636)),
   // the town outside: park benches, the fountain, bins, bus stops, hydrants
   parkbench: () => group(frame('pbench', [[1.6, 0.05, 0.42, 0, 0.45, 0], [1.6, 0.36, 0.05, 0, 0.72, -0.2, 0, -0.15]]), ...[-0.68, 0.68].map((x) => box(0.06, 0.45, 0.42, x, 0.22, 0, 0x3b3f42, metal))),
   fountain: () => group(cyl(0.95, 0.45, 0.22, 0x8d8a83, 1.0), cyl(0.85, 0.05, 0.42, 0x4a6f82), cyl(0.16, 0.9, 0.85, 0x8d8a83), cyl(0.38, 0.12, 1.28, 0x8d8a83, 0.32)),
