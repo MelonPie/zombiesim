@@ -1,7 +1,7 @@
 # Animals to hunt, meat, hide, and players who get hungry — design
 
-Date: 2026-12-23, issue #7. **Waits for #4** (`2026-12-22-longsim-village-design.md`), which makes the country the
-animals live in. File names and numbers below are from before #4; the plan is written when #4 is done.
+Date: 2026-12-23, issue #7. Came after #4 (`2026-12-22-longsim-village-design.md`), which makes the country the
+animals live in. #4 is done; checked against the code on 2026-12-23, what changed is in "After #4" at the end and goes before the rest.
 Order: #4 → **#7** → #2 → #5 → #6.
 
 Decided by Alex unless marked **(call)**: those are Claude's proposals that Alex saw and did not object to, or details
@@ -153,3 +153,27 @@ could make a chapter impossible.
 
 Exact shapes and colours, how an animal turns aside, sounds (none are required), the wording of messages, the exact place of the
 bar, numbers within a third of those above if play shows they are wrong.
+
+## After #4 (2026-12-23)
+
+Decided by Alex:
+
+- **The old cans go.** The shared stash of the normal world held 1,857,198 cans, one every 8 s around the clock. When a world
+  from before hunger is loaded for the first time, the stash is cut to 20 cans, once, and the old number goes to the server
+  log. Nothing else in the stash is touched, nor what players own.
+- **Gardens make cans only while somebody plays** in the normal world. Strawberries ripen as before.
+- **"Get starting gear" gives no food**, nor does the cheat that does the same.
+
+Found while checking the code (**call, new**):
+
+- **Homes of the animals**: where the layout has `areas` (`/longsim`), the rim of forests and copses and the inside of meadows;
+  elsewhere 3 to 8 m from a tree, 15 m from any building that stands above ground. No coordinates, so the new underground of the
+  story (#8) changes nothing.
+- **Story**: its world is rebuilt from the checkpoint on every load, so its animals are back then too.
+- **Below 25** a drink from a rain barrel, a water jar or a stool does not heal either: "You need food first."
+- **Smokehouse**: food eaten nearby fills 25 percent more as well as healing more. Meals that survivors invented and that
+  were applied to every mode fill hunger too.
+- **Hunger is kept with the account**, so leaving and coming back does not fill the bar.
+- **Hunters shoot from 22 m** with a gun, which is as far as survivors ever shoot (`GUN_REACH`).
+- **Towns hold enough food**: over ten seeds the smallest town averages 20 to 57 cans, nine are needed. No change to the loot.
+- The run on prod goes on: `TOWN_V` stays as it is.
