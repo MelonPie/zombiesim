@@ -30,7 +30,7 @@ export class Streets {
   // The gates of the wall (plans.js), where they come out: 2 m off the plot.
   setGates(gates) {
     const on = (p) => this.at(p.x, p.z) || polyDist(this.yard.plot, p.x, p.z) < 2;
-    this.gates = this.nodes.length ? gates.map((g) => { let d = 0, p = g; while (on(p) && d < 40) p = gateAt(g, ++d); return this.nearest(p.x, p.z); }) : [];
+    this.gates = this.nodes.length ? gates.map((g) => { let d = 0, p = g; while (on(p) && d < 40) p = gateAt(g, ++d); const i = this.nearest(p.x, p.z); return { i, x: g.x, z: g.z }; }) : [];
   }
 
   nearest(x, z) {
@@ -74,7 +74,7 @@ export class Streets {
 
   // Where somebody at h going to (tx, tz) heads for next, or null: close enough to go straight.
   via(h, tx, tz) {
-    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < FAR) return null;
+    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < 12) return null;
     // a way once chosen is kept while one is near it: chosen anew at every step, they went to and fro
     // where two tracks run side by side
     const N = this.nodes, keep = h.passed?.route && h.passed.job === (h.job || null) && Math.hypot(h.passed.tx - tx, h.passed.tz - tz) <= 8 && h.passed.route.some((i) => Math.hypot(N[i].x - h.x, N[i].z - h.z) < 18) ? h.passed.route : null;
@@ -82,7 +82,11 @@ export class Streets {
     if (!r) {
       const near = this.nearest(h.x, h.z);
       // home: by the gate that is on the way
-      const goal = this.at(tx, tz) && this.gates.length ? this.gates.reduce((p, q) => (this.length(near, q) < this.length(near, p) ? q : p)) : this.nearest(tx, tz);
+      const gate = this.at(tx, tz) && !this.at(h.x, h.z) && this.gates.length ? this.gates.reduce((p, q) => (this.length(near, q.i) < this.length(near, p.i) ? q : p)) : null;
+      // the way home is as long as the way to the gate, not to the house: measured to the house, lanes
+      // and gate took turns at 30 m and pulled people to and fro
+      const goal = gate ? gate.i : this.nearest(tx, tz), [gx, gz] = gate ? [gate.x, gate.z] : [tx, tz], straight = Math.hypot(h.x - gx, h.z - gz);
+      if (straight < FAR || straight < Math.hypot(this.nodes[goal].x - gx, this.nodes[goal].z - gz) + 4) return null;
       r = this.route(this.enter(h.x, h.z, goal), goal);
     }
     const b = r.at(-1);

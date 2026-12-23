@@ -127,6 +127,13 @@ export class Plans {
   // their own ground. None of it ever makes a place impossible.
   blockersOf(p, half = 0.5) {
     const w = this.world, out = [];
+    // A gate: and the way through it, three metres on either side. The other pieces of the wall: and two
+    // metres along its inside, or an old hedge from wall to wall shuts a corner of the yard off
+    if (p.kind && p.id?.startsWith('ring:')) {
+      const n = sideVec(p.side), seen = new Map(), gate = p.kind === 'gate';
+      for (const d of gate ? [-3, -2, -1, 0, 1, 2, 3] : [0, -1, -2]) for (const b of this.blockersOf({ x: p.x + n.x * d, z: p.z + n.z * d }, gate ? 0.8 : d ? 0.3 : half)) seen.set(b.id, b);
+      return [...seen.values()];
+    }
     for (const s of w.structures.values()) if (s.clear) { const h = (STRUCTURES[s.type]?.half ?? 0.5) + half - 0.05; if (Math.abs(s.x - p.x) < h && Math.abs(s.z - p.z) < h) out.push(s); }
     for (const t of w.trees) if (Math.abs(t.x - p.x) < half + 1 && Math.abs(t.z - p.z) < half + 1 && !w.destroyedTrees.has(t.id) && this.onPlot(t.x, t.z) && Math.hypot(t.x - p.x, t.z - p.z) < half + 0.55) out.push(t);
     return out;

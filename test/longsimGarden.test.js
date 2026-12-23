@@ -6,6 +6,7 @@ import { propose, pickJob } from '../server/longsim/autopilot.js';
 import { checkPlan } from '../server/longsim/defence.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
+import { findHumanPath } from '../server/path.js';
 import { bareLayout, clearTown } from './longsimHelpers.js';
 
 const BIG = { garden: 'south', centre: [0, 10], plot: [[-22, -14], [22, -14], [22, 34], [-22, 34]] };
@@ -117,4 +118,14 @@ test('the middle of a side is where it is open, not beside the neighbour\'s hous
       assert.ok(!next.some((b) => Math.abs(out.x - b.pos.x) < b.size.w / 2 + 0.5 && Math.abs(out.z - b.pos.z) < b.size.d / 2 + 0.5), `${seed} ${side} at ${a.x},${a.z}`);
     }
   }
+});
+test('no hedge seals a corner of the yard off: along the inside of the wall there is always a way', () => {
+  // a hedge from wall to wall, across the whole yard behind the house
+  const { sim, h } = garden(Array.from({ length: 27 }, (_, i) => hedge(i - 13, 18, i)));
+  for (const s of sim.plans.slots) if (!(s.side === 'east' && Math.abs(s.z - 18) < 1.5)) { for (const b of sim.plans.blockersOf(s)) sim.remove(b.id); sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot }); }
+  while (sim.plans.openSlots('east').length) work(sim, h, { do: 'build', what: sim.plans.openSlots('east')[0].kind, where: 'east', count: 5 });
+  assert.ok(sim.plans.closed());
+  const r = findHumanPath(sim.world, { x: 0.25, y: 3.5, z: 9.75 }, 0.25, 20.75);
+  assert.ok(r.done, 'from the house to the back of the yard');
+  assert.ok([...sim.world.structures.values()].filter((s) => s.type === 'hedge').length > 15, 'the rest of it still stands');
 });

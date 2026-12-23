@@ -131,3 +131,33 @@ test('they hear the dead gnawing at their own wall, wherever in the yard they ar
   Object.assign(z, { x: a.x + 1.2, z: a.z }); sim._look();
   assert.equal(sim.state, 'fight', 'at the wall: heard');
 });
+
+test('two people meeting head-on in the hallway pass each other', async () => {
+  const { walkTo } = await import('../server/humanNav.js');
+  const { bareSim } = await import('./longsimHelpers.js');
+  const slow = [];
+  for (const [az, bz] of [[-4.5, -4.91], [-4.41, -4.8], [-3, -7], [4.3, 5.1], [1, 6.5], [0, -1]]) for (const x of [0.25, 0.73]) {
+    const sim = bareSim(7); clearTown(sim);
+    const [a, b, ...rest] = sim.crew(); for (const o of rest) sim.world.humans.delete(o.id);
+    const s = Math.sign(bz - az), to = [[0.25, bz + s * 3.5], [0.25, az - s * 3.5]];
+    Object.assign(a, { x, z: az }); Object.assign(b, { x, z: bz });
+    let t = 0; const there = [false, false];
+    for (; t < 12 && !(there[0] && there[1]); t += 1 / 15) { [a, b].forEach((h, i) => { there[i] ||= walkTo(sim.world, h, ...to[i], 3, 1 / 15, 0.6); }); sim.world.humanPathBudget = 4; sim.world.time += 1 / 15; sim.world.separateEntities(); }
+    if (t > 7) slow.push(`${x} ${az}/${bz}: ${t.toFixed(0)} s, ${a.z.toFixed(1)} and ${b.z.toFixed(1)}`);
+  }
+  assert.deepEqual(slow, []);
+});
+test('coming home round the neighbours they do not turn back: lanes and gate pull the same way', async () => {
+  const slow = [];
+  for (const seed of [1, 3, 5, 7, 9, 12]) {
+    const sim = new LongSim({ seed }); clearTown(sim); closeRing(sim); sim.plans.refresh();
+    const h = alone(sim), s = sim.plans.yard.garden === 'south' ? 1 : -1;
+    for (const [x, z] of [[-22.56, -6.7 * s], [23, -7 * s], [-30, 12 * s], [30, 14 * s], [2, 50 * s], [-3, -32 * s]]) {
+      const p = freeGround(sim.world, x, z); Object.assign(h, { ...p, nav: null, gate: null, round: null, passed: null });
+      sim._ringShut = sim._outerShut = sim._openings = sim._corners = undefined;
+      const took = walk(sim, h, [[0.25, 0.25]], 75);
+      if (took === null) slow.push(`${seed} from ${x},${z}: at ${h.x.toFixed(0)},${h.z.toFixed(0)}, gates ${sim.plans.gates.map((g) => `${g.x},${g.z}`)}`);
+    }
+  }
+  assert.deepEqual(slow, []);
+});

@@ -34,7 +34,8 @@ export function laneClear(world, h, tx, tz, ty = undefined) {
 export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3, ty = undefined) {
   if (h.climb) return false; // busy on a ladder (floors.js)
   const corner = world.sim?.streetOnTheWay(h, tx, tz, ty); // far through the town: along the streets
-  const gate = world.sim?.gateOnTheWay(h, corner ? corner.x : tx, corner ? corner.z : tz); // the settlers of /longsim live behind walls
+  // (over the lanes only their own ground has gates; the way to a corner leads round the wall by itself)
+  const gate = corner && !world.sim.plans.onPlot(h.x, h.z) ? null : world.sim?.gateOnTheWay(h, corner ? corner.x : tx, corner ? corner.z : tz); // the settlers of /longsim live behind walls
   if (gate) { step(world, h, gate.x, gate.z, speed, dt, 0.5); return false; }
   if (corner) { step(world, h, corner.x, corner.z, speed, dt, 1.2); return false; }
   return step(world, h, tx, tz, speed, dt, stop, ty);
@@ -78,9 +79,10 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
       || (path.length > 1 && !path[1].climb && dist2(h.x, h.z, path[1].x, path[1].z) < dist2(wp.x, wp.z, path[1].x, path[1].z))) path.shift();
     else break;
   }
-  const aim = ladder === 'far' ? world.structures.get(path[0].climb) : path?.length ? { x: path[0].ax, z: path[0].az } : { x: tx, z: tz };
+  const aim = ladder === 'far' ? { x: world.structures.get(path[0].climb).x, z: world.structures.get(path[0].climb).z } : path?.length ? { x: path[0].ax, z: path[0].az } : { x: tx, z: tz };
   if (apart && !path?.length) return false; // below or above it, and no way known (yet)
   openDoor(world, h, nav, aim);
+  if (world.sim) keepRight(world, h, aim);
 
   const px = h.x, pz = h.z;
   moveToward(world, h, aim.x, aim.z, speed, dt);
@@ -91,6 +93,20 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
     nav.path = null; nav.check = 0; nav.noLane = world.time + 4;
   }
   return false;
+}
+
+// Somebody coming the other way: both a step to their own right, or they stand nose to nose for good
+// (separateEntities pushes them apart along the very line they are walking on).
+function keepRight(world, h, aim) {
+  const ax = aim.x - h.x, az = aim.z - h.z, l = Math.hypot(ax, az);
+  if (l < 0.05) return;
+  const dx = ax / l, dz = az / l;
+  for (const o of world.humans.values()) {
+    if (o === h || o.dead || o.spectator) continue;
+    const ox = o.x - h.x, oz = o.z - h.z, d = Math.hypot(ox, oz);
+    if (d > 1.1 || d < 0.01 || (ox * dx + oz * dz) / d < 0.6) continue; // not right ahead
+    for (const s of [1, -1]) { const x = h.x - dz * 0.55 * s, z = h.z + dx * 0.55 * s; if (!bodyOpenAt(world, x, z)) continue; aim.x = x + dx * 0.4; aim.z = z + dz * 0.4; return; }
+  }
 }
 
 export function stopWalking(h) { h.waitsFor = null; if (h.nav) { h.nav.path = null; h.nav.goal = null; } }

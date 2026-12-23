@@ -438,7 +438,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     in floods the search; one behind the room's wall served the living room chests from the
     yard. Somebody pushed onto such a cell steps off it first, no search leaves one.
   - *Two people in one doorway step aside* (`separateEntities` in `World.js`); pushed only
-    along the door they stood nose to nose forever.
+    along the door they stood nose to nose forever. Meeting anywhere else both keep
+    right (`keepRight` in `humanNav.js`).
 
   *They only know what they have seen* (`_look`, `tooDark`): a field of view, `SIGHT` by day,
   much less at night unless a torch or lamp lights the place, `HEAR` for what is close behind
@@ -494,7 +495,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   *Hedges, old sheds and fruit trees* stand in the gardens at the start (`clear: true`,
   `drawGardens`). A body goes round a hedge, a bullet through
   it (`leafy`). They never make a place impossible: `Plans.blockersOf` finds them and the job that
-  builds there clears them first; `clear` does it for the wood.
+  builds there clears them first, along the wall also two metres on its inside (a hedge from wall to
+  wall made a sealed pen behind a gate); `clear` does it for the wood.
   Nothing is put in a doorway of the house or the lane of
   a gate, and `Plans.cutsOff` floods the floor before anything goes into the house or yard:
   a tool shed in the doorway of the living room once shut everybody out of the food and four

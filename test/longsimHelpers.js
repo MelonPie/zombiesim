@@ -20,7 +20,7 @@ export const squareRaw = (r = 15, gates = [[0, -r], [0, r]]) => ({ wall: { corne
 // none of the dead of the town, no attack coming
 export function clearTown(sim) { sim.world.zombies.clear(); sim.next.t = Infinity; }
 // every planned piece of wall built
-export function closeRing(sim) { for (const s of sim.plans.slots) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.corner ? { corner: true } : {}), ...(s.kind === 'gate' ? { slim: true } : {}) }); }
+export function closeRing(sim) { for (const s of sim.plans.slots) { for (const b of sim.plans.blockersOf(s)) if (b.scale) sim.world.destroyedTrees.add(b.id); else sim.remove(b.id); sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.corner ? { corner: true } : {}), ...(s.kind === 'gate' ? { slim: true } : {}) }); } }
 // the old square, as a test that needs it sets it
 export function square(sim, r = 15, gates) { sim.setPlan(squarePlan(r, gates), 'test', 'voted'); }
 // a camp of `people` with crew()[0] as leader, the first half day of leading over
