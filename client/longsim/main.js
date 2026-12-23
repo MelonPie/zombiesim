@@ -37,7 +37,7 @@ let tab = localStorage.getItem('longsim-tab') || 'log', filter = localStorage.ge
 const ringGeo = new THREE.RingGeometry(0.5, 0.68, 20).rotateX(-Math.PI / 2);
 const ringsOf = (color, n) => { const m = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }), n); m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
 const RED = new THREE.Color(0xff4a3d), WHITE = new THREE.Color(0xffffff), RING = { brute: new THREE.Color(0xc04dff), runner: new THREE.Color(0xffd23d) };
-const zombieRings = ringsOf(0xffffff, 160), peopleRings = ringsOf(0x58a6ff, 24), at = new THREE.Matrix4();
+const zombieRings = ringsOf(0xffffff, 160), peopleRings = ringsOf(0x58a6ff, 24), animalRings = ringsOf(0xb58455, 60), at = new THREE.Matrix4();
 function drawRings() {
   for (const [rings, map] of [[zombieRings, entityView.zombies], [peopleRings, entityView.humans]]) {
     let n = 0;
@@ -50,6 +50,9 @@ function drawRings() {
     rings.count = n; rings.instanceMatrix.needsUpdate = true;
     if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
   }
+  let n = 0; // deer and rabbits: small brown ones, for those that live
+  for (const e of entityView.animals.values()) if (!e.dead && n < animalRings.instanceMatrix.count) { const size = e.type === 'd' ? 0.75 : 0.45; at.makeScale(size, 1, size).setPosition(e.group.position.x, e.group.position.y + 0.07, e.group.position.z); animalRings.setMatrixAt(n++, at); }
+  animalRings.count = n; animalRings.instanceMatrix.needsUpdate = true;
 }
 // the middle of the picture is the middle between the panels
 const centre = () => { const off = (el('right').offsetWidth - el('left').offsetWidth) / 2; camera.setViewOffset(innerWidth, innerHeight, off, -14, innerWidth, innerHeight); };

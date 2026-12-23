@@ -366,6 +366,7 @@ function handleEvents(events) {
       case 'doorBreak': sfx.dig(); break;
       case 'doorBlockedBy': if (e.target === game.localId) { hud.toast('Something is in the way', '#e74c3c'); sfx.error(); } break;
       case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push); sfx.zombieDie(); break;
+      case 'animalDie': sfx.meleeHit(); break; // its body stays: EntityView hears of it in the state
       case 'arrowHit':
         if (e.head && e.by === game.localId) { sfx.headshot(); hud.headshotMarker(); }
         else sfx.arrowHit();

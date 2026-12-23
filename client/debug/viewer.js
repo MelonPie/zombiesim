@@ -625,6 +625,7 @@ export class Viewer {
   _loop() {
     const dt = Math.min(0.05, this._clock.getDelta());
     if (this.mixer && this.playing) this.mixer.update(dt * this.speed);
+    this.object?.userData.tick?.(this.playing ? dt * this.speed : 0); // what is animated without clips (deer, rabbit)
     this._tickVmPreview(dt);
 
     // treadmill: scroll the floor texture opposite the facing at groundSpeed,

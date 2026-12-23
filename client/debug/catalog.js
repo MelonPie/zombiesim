@@ -7,6 +7,7 @@ import { modelOverride, modelFor, moveSpeed } from '../render/assetConfig.js';
 import { LOOKS, DEFAULT_MODELS } from '@shared/looks.js';
 import { NOMINAL_SPEEDS } from '../render/character.js';
 import { CROP } from '@shared/constants.js';
+import { Animal } from '../render/animal.js';
 
 // Catalog of every viewable asset, grouped by kind. Each entry knows how to
 // build its Object3D using the SAME factories the game uses, so what you see in
@@ -24,6 +25,10 @@ export const CATALOG = [
       { id: 'player', label: 'Player', name: 'player' },
       { id: 'survivor', label: 'Survivor', name: 'survivor' },
     ],
+  },
+  {
+    group: 'Animals', kind: 'animal',
+    items: [{ id: 'deer', label: 'Deer', name: 'deer' }, { id: 'rabbit', label: 'Rabbit', name: 'rabbit' }],
   },
   {
     group: 'Structures', kind: 'structure',
@@ -220,6 +225,14 @@ export async function build(id) {
     model.rotation.y = 0;
     model.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = true; } });
     return { object: model, gltf, model };
+  }
+
+  // made in code, or the GLB it was given: it goes through what it does, a few seconds each
+  if (kind === 'animal') {
+    const animal = new Animal(entry.id, 'a1'), DOES = [['graze', 0], ['walk', 1.2], ['run', 7], ['stand', 0]];
+    let t = 0;
+    animal.group.userData.tick = (dt) => { t += dt; const [state, speed] = DOES[Math.floor(t / 3.5) % DOES.length]; animal.update(dt, speed, state); };
+    return { object: animal.group, gltf: null, model: null };
   }
 
   // first-person weapons: same GLB the viewmodel holds. `gltf`/`model` are only

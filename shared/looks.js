@@ -43,7 +43,9 @@ function hash(text) { // FNV-1a, finished so that sequential ids spread evenly
   return (h ^ (h >>> 13)) >>> 0;
 }
 
-// Default model for an element, or null when it has none here.
+// Default model for an element, or null when it has none here. Deer and rabbit have none yet: real
+// models (#13) go into LOOKS as `deer: ['deer_...']`, with the clips idle, walk, run, graze, death,
+// and client/render/animal.js does the rest.
 export function lookFor(element, key = '') {
   const looks = LOOKS[element];
   return looks ? looks[hash(String(key)) % looks.length] : DEFAULT_MODELS[element] || null;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeHumanoid, makeArrow, makeGrenade } from './assets.js';
 import { modelGroup } from './models.js';
 import { Character } from './character.js';
+import { Animal } from './animal.js';
 import { modelFor } from './assetConfig.js';
 import { makeBubble } from './bubble.js';
 import { V, surfaceVyTerrain, supportY } from '@shared/voxel.js';
@@ -71,6 +72,7 @@ export class EntityView {
     this.world = world; // WorldView: what dead bodies fall onto
     this.humans = new Map(); // id -> { group, target:{x,z,yaw}, data }
     this.zombies = new Map();
+    this.animals = new Map(); // id -> { group, animal, target, speed, state }
     this.projectiles = new Map();
     this.corpses = []; // transient death markers: { group, life }
     // bodies that vanished from the last snapshot, held for one message so the
@@ -204,8 +206,50 @@ export class EntityView {
     });
     this._sync(state.zombies, this.zombies, (z) => (z.from ? this._rise(z)
       : new Character(this.scene, modelFor('zombie', z.id), 'zombie', 'zombie')));
+    if (state.animals) this._syncAnimals(state.animals, state.animalsAll);
     this._syncProjectiles(state.projectiles);
     this._syncDropped(state.droppedItems || []);
+  }
+
+  // Only those that changed are in the list; with `all` it is everybody there is.
+  _syncAnimals(list, all) {
+    const now = performance.now();
+    for (const a of list) {
+      let e = this.animals.get(a.id);
+      if (!e) {
+        const animal = new Animal(a.t === 'd' ? 'deer' : 'rabbit', a.id);
+        e = { group: animal.group, animal, target: { x: a.x, y: a.y, z: a.z, yaw: a.yaw }, speed: 0, at: now, first: true };
+        e.group.position.set(a.x, a.y, a.z); e.group.rotation.y = a.yaw;
+        this.scene.add(e.group); this.animals.set(a.id, e);
+      }
+      const m = Math.hypot(a.x - e.target.x, a.z - e.target.z), dt = Math.max(1 / NET.TICK_HZ, (now - e.at) / 1000);
+      if (m > 0.001) { e.speed += (Math.min(8, m / dt) - e.speed) * 0.5; e.at = now; }
+      Object.assign(e.target, { x: a.x, y: a.y, z: a.z, yaw: a.yaw });
+      e.state = a.s; e.type = a.t;
+      if (a.dead) e.animal.die(e.first);
+      e.dead = !!a.dead; e.first = false;
+    }
+    if (!all) return;
+    const there = new Set(list.map((a) => a.id));
+    for (const [id, e] of this.animals) if (!there.has(id)) { this.scene.remove(e.group); this.animals.delete(id); }
+  }
+
+  _moveAnimals(dt, camPos) {
+    const k = Math.min(1, dt * 12), now = performance.now();
+    for (const e of this.animals.values()) {
+      const g = e.group, t = e.target;
+      g.position.x += (t.x - g.position.x) * k; g.position.y += (t.y - g.position.y) * k; g.position.z += (t.z - g.position.z) * k;
+      let dy = t.yaw - g.rotation.y;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      g.rotation.y += dy * Math.min(1, dt * 7);
+      if (now - e.at > 250) e.speed *= Math.max(0, 1 - dt * 6); // no news: it stands
+      const d2 = camPos ? (g.position.x - camPos.x) ** 2 + (g.position.z - camPos.z) ** 2 : 0;
+      g.visible = d2 < this.cullDist * this.cullDist;
+      if (!g.visible) continue;
+      e.animal.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
+      if (d2 < ANIM_DISTANCE * ANIM_DISTANCE || e.dead) e.animal.update(dt, e.speed, e.state);
+    }
   }
 
   _syncDropped(list) {
@@ -431,6 +475,7 @@ export class EntityView {
         }
       }
     }
+    this._moveAnimals(dt, camPos);
     // spin dropped items so they're noticeable
     if (this.dropped) for (const m of this.dropped.values()) m.rotation.y += dt * 1.5;
     // fade out corpses + explosion flashes
