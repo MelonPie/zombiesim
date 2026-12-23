@@ -38,7 +38,8 @@ export const SIM = {
   SIGHT: 38, // m seen by day
   VIEW: 0.17, // cosine of half the field of view: about 160 degrees in all
   HEAR: 5, // m: closer than that one notices whatever it is, behind or not
-  HEAR_HORDE: 14, // m at which a horde is heard coming (an alarm bell adds to it)
+  HEAR_HORDE: 22, // m at which a horde is heard coming (an alarm bell adds to it). It was 14 when lamps stood all round the yard; the gardens are dark, and this gives the same warning, 31 s on average
+  HEAR_GNAW: 34, // m at which they hear teeth on their own wall, asleep or not
   // --- nature ---
   GROW: 420, // s from seed to ripe
   BERRIES: [6, 9], SEED_BACK: [1, 2],

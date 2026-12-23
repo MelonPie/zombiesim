@@ -958,7 +958,7 @@ export class World {
     const car = this.carAt(x, z);
     if (car && y >= car.y && y <= car.y + CAR.H) return true; // cover, below the roof
     for (const s of this.structures.near(x, z)) {
-      if (!blocks(s)) continue;
+      if (!blocks(s) || STRUCTURES[s.type]?.leafy) continue;
       const half = structHalf(s.type);
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half || missesBoards(s, x, z)) continue;
       const base = this.baseOf(s), slit = STRUCTURES[s.type]?.slit;

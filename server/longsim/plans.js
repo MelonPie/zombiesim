@@ -56,7 +56,7 @@ export class Plans {
   setPlan(plan) {
     const g = perimeterOf(plan), stands = (l) => l.filter((s) => !this._taken(s.x, s.z)); // the plan itself knows no neighbours
     Object.assign(this, { plan, g, slots: g.slots, front: stands(g.front), outer: stands(g.outer), Y: g.Y, gates: g.gates, box: g.box });
-    this._spots = null; this._reach = null; this._wall = null;
+    this._spots = null; this._reach = null; this._wall = null; this._anchors = null;
   }
   // Ground outside the wall where no trap or barricade can go: a house, a car, a lamp, water.
   _taken(x, z) {
@@ -80,10 +80,22 @@ export class Plans {
   beyond(x, z, pad = 0.6) { return !this.g.inside(x, z) && polyDist(this.g.poly, x, z) > pad; }
   depth(x, z) { return (this.g.inside(x, z) ? 1 : -1) * polyDist(this.g.poly, x, z); } // metres inside the wall line
   zone(x, z) { return this.g.inside(x, z) ? 0 : this.g.outerPoly && insidePoly(this.g.outerPoly, x, z) ? 1 : 2; }
-  // the middle of the longest run of wall facing a side, `inset` metres inside it
+  // The middle of a side, `inset` metres inside it: of the longest stretch of it with open ground in
+  // front. Beside a neighbour's house there are two metres of dark: nobody sees them come there.
   sideAnchor(side, inset = 0) {
-    const E = this.g.edges.filter((e) => e.side === side).sort((a, b) => b.L - a.L)[0] || this.g.edges[0];
-    return { x: (E.a[0] + E.b[0]) / 2 - E.n.x * inset, z: (E.a[1] + E.b[1]) / 2 - E.n.z * inset, n: E.n, along: E.d };
+    const A = (this._anchors ??= {})[side] ??= this._anchor(side);
+    return { x: A.x - A.n.x * inset, z: A.z - A.n.z * inset, n: A.n, along: A.along };
+  }
+  _anchor(side) {
+    const mine = this.g.edges.filter((e) => e.side === side), house = (x, z) => Object.values(this.world.buildings).some((b) => b.number && Math.abs(x - b.pos.x) < b.size.w / 2 + 0.6 && Math.abs(z - b.pos.z) < b.size.d / 2 + 0.6);
+    let best = null, most = 0;
+    for (const E of mine) for (let k = 0, from = null; k <= E.L; k++) {
+      const x = E.a[0] + E.d.x * k, z = E.a[1] + E.d.z * k, open = k < E.L && ![1.5, 3, 5].some((d) => house(x + E.n.x * d, z + E.n.z * d));
+      if (open) from ??= k;
+      else if (from !== null) { if (k - from > most) { most = k - from; const m = Math.round((from + k) / 2); best = { x: E.a[0] + E.d.x * m, z: E.a[1] + E.d.z * m, n: E.n, along: E.d }; } from = null; }
+    }
+    const E = mine.sort((a, b) => b.L - a.L)[0] || this.g.edges[0];
+    return most >= 5 ? best : { x: (E.a[0] + E.b[0]) / 2, z: (E.a[1] + E.b[1]) / 2, n: E.n, along: E.d };
   }
   slotById(id) { return this.slots.find((s) => s.id === id) || this.front.find((s) => s.id === id) || this.outer.find((s) => s.id === id) || null; }
 

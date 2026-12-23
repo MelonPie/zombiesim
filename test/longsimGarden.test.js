@@ -101,3 +101,20 @@ test('hedges and sheds are nobody\'s loss and nobody mends them', () => {
   sim._damage(); for (const n of sim._lossNotes.values()) n.t = -99; sim._damage();
   assert.ok(!sim.rows.some((r) => /hedge|shed/.test(r.text)), sim.rows.at(-1).text);
 });
+test('a hedge stops nobody\'s bullet, and is no reason not to shoot', () => {
+  const { sim, h } = garden([]), w = sim.world, y = w.surfaceY(0, 18);
+  for (const z of [16, 23]) w.structures.set(`hg${z}`, { id: `hg${z}`, type: 'hedge', x: 0, z, rot: 0, hp: 60, maxHp: 60, town: true, clear: true });
+  Object.assign(h, { x: 0, z: 14, y });
+  assert.equal(sim.shotBlocked(h, { x: 0, z: 24, y }, 10), false);
+  assert.ok(!w.solidPointAt(0, y + 0.6, 16) && w.isSolid(0, 16));
+});
+test('the middle of a side is where it is open, not beside the neighbour\'s house: posts and attackers meet there', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const sim = new LongSim({ seed }), P = sim.plans, next = Object.values(sim.world.buildings).filter((b) => b.area === 'next');
+    for (const side of ['east', 'west']) {
+      const a = P.sideAnchor(side), out = { x: a.x + a.n.x * 3, z: a.z + a.n.z * 3 };
+      assert.ok(P.inside(a.x - a.n.x * 0.5, a.z - a.n.z * 0.5) && !P.inside(out.x, out.z), `${seed} ${side} on the wall`);
+      assert.ok(!next.some((b) => Math.abs(out.x - b.pos.x) < b.size.w / 2 + 0.5 && Math.abs(out.z - b.pos.z) < b.size.d / 2 + 0.5), `${seed} ${side} at ${a.x},${a.z}`);
+    }
+  }
+});

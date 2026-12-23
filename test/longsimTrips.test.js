@@ -118,3 +118,16 @@ test('with everything near by felled they go to the forest', () => {
   sim.stock.chests().forEach((c) => delete c.items.wood);
   assert.ok(propose(sim, sim.crew()[1]).some((o) => o.spec.do === 'chop' || o.spec.do === 'clear'));
 });
+
+test('they hear the dead gnawing at their own wall, wherever in the yard they are, even asleep', () => {
+  const sim = new LongSim({ seed: 2 }); clearTown(sim); closeRing(sim); sim.plans.refresh();
+  sim.t = (0.9 - SIM.START) * SIM.DAY; sim.next.t = Infinity;
+  const h = alone(sim), side = 'east', a = sim.plans.sideAnchor(side);
+  Object.assign(h, { x: -4.5, z: -3, yaw: -Math.PI / 2, asleep: 'floor' });
+  sim.wave = 1; sim.fight = { n: 1, left: 1, sides: [side], plan: { tactic: 'breach' }, t0: sim.t, noticed: null };
+  sim._spawn(); const z = [...sim.world.zombies.values()][0];
+  Object.assign(z, { x: a.x + 30, z: a.z }); sim._look();
+  assert.equal(sim.state, 'calm', 'thirty metres off: not yet');
+  Object.assign(z, { x: a.x + 1.2, z: a.z }); sim._look();
+  assert.equal(sim.state, 'fight', 'at the wall: heard');
+});

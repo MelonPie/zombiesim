@@ -379,7 +379,11 @@ export class LongSim {
         const z = mine.find((m) => sees(w, h, m)), heard = !z && mine.find((m) => dist(m.x, m.z, h.x, h.z) < SIM.HEAR_HORDE + this.best('alarm'));
         if (z || heard) { this._alarm(h, z ? 'saw' : 'heard', z || heard); return; }
       }
-      if (this.t - f.t0 > 130) this._alarm(null, 'heard'); // at the latest when they scratch at the walls
+      // at the latest when they scratch at the walls: that wakes the whole house
+      const wall = this.plans._standing().pieces, gnaws = mine.find((z) => wall.some((s) => Math.abs(s.x - z.x) < 2 && Math.abs(s.z - z.z) < 2));
+      const who = gnaws && this.crew().find((h) => dist(h.x, h.z, gnaws.x, gnaws.z) < SIM.HEAR_GNAW);
+      if (who) { this._alarm(who, 'heard', gnaws); return; }
+      if (this.t - f.t0 > 130) this._alarm(null, 'heard');
     }
   }
   lights() {

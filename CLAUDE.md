@@ -449,21 +449,26 @@ listed in `vite.config.js` `rollupOptions.input`).
 
   *The house* is `shared/homeplan.js`: rooms off a hallway, inner walls of planks on whole
   metres (so they can be torn down), props without use (counter, sink, toilet...) and the
-  furniture that does something. Four rooms can be added (`annex`): walls in the yard, then
-  the house wall knocked through. `demolish` tears down anything they built for half its
+  furniture that does something. Four rooms can be added (`annexesOf(garden)`), all on the garden side
+  because the lane is in front: two against the house (walls in the yard, then the house wall
+  knocked through) and one behind each of them, only when the first stands and the outline has room. `demolish` tears down anything they built for half its
   price back. Where a thing goes is reasoned per effect in `Plans.place` (garden beside the
   beds, rain barrel where they walk most, alarm on the side the attacks come from, beds in
   the bedroom) and the log says why.
 
   *The yard is theirs to draw* (`server/longsim/defence.js`): an outline (a rectilinear polygon
-  round the buildings, no corner past `AREA` = 22 m) and on which of its sides a wall runs —
+  round the buildings, on their own ground, the *plot* of the run: `layout.yard = { garden, plot,
+  centre }`, `shared/gardens.js`) and on which of its sides a wall runs —
   all, some or none (`wall.sides`; missing = all, as in old saves), at most `MAX_WALL` m of it —
   gates on walled runs (a wall all round needs one), loopholes, traps and an outer ring of
   barricades per side or none (the ring always leaves a way open at each gate and in the middle
   of a gateless side), spots for beds, barrels and towers, and the ORDER in which it is built
   (`autopilot.js` `planStep`: the current step scores higher, later ones lower unless needed).
   What the yard must hold comes from `footprintsOf` (today the house and its four rooms; more
-  houses later are more entries, and checker, yard and prompt follow). `checkPlan` turns whatever
+  houses later are more entries, and checker, yard and prompt follow). An outline that runs into the
+  neighbours' ground is trimmed to the plot (`clipToPlot` in `shared/poly.js`), because models draw plain
+  rectangles; the outer ring may leave it, pieces that would stand in a house or a car are left out
+  (`Plans._taken`). Sides count from `centre`, not from the house (`plans.sideAt`). `checkPlan` turns whatever
   a model drew into something buildable or says why not; `perimeterOf` works out the slots
   (`ring:side:x_z`, `front:…`, `outer:…`), gates and spots. At the founding each person's own model
   draws a plan and each votes for one (`Minds.found`, `Politics.found`; a tie goes to a plan a model
@@ -480,38 +485,62 @@ listed in `vite.config.js` `rollupOptions.input`).
   wall or half of one, there is no gate guidance (the path search leads) and open sides are held from
   the house. So nothing may assume a square, a wall, or gates: ask `sim.ring()`, `plans.side(s).walled`,
   `plans.openGates()`, `gateAt`, `plans.inside/beyond` (the outline stays the yard for placing things,
-  for work outside and for the curfew rule).
+  for work outside and for the curfew rule). A wall still being built has no gates yet: then every
+  opening counts as one (`_openRing`), and people line up squarely in front of it, because a
+  metre-wide gap is no way at all for the cells of the path search.
+  *Hedges, old sheds and fruit trees* stand in the gardens at the start (`clear: true`,
+  `drawGardens`). They never make a place impossible: `Plans.blockersOf` finds them and the job that
+  builds there clears them first; `clear` does it for the wood.
   Nothing is put in a doorway of the house or the lane of
   a gate, and `Plans.cutsOff` floods the floor before anything goes into the house or yard:
   a tool shed in the doorway of the living room once shut everybody out of the food and four
   of them starved beside 120 food. Wall jobs take one stretch, walked from one end (`stretch`).
 
-  *The town* is round the yard (`generateTown`): a ring road right outside it, the centre
-  facing it house beside house with four shops (bakery, pharmacy, hardware store, police
-  station: `kind`, own loot in `LOOT`), four main streets out with houses further apart
-  the further out (`area: 'suburb'`), the supermarket and the school among them, and between
-  the main streets a park, a wood, a farm with fields and barn, a meadow, in another order
-  every seed. Buildings are drawn in a frame of their own (i along the door wall, j into the
-  depth) and turned to where the door looks; their inner walls are voxels (`vox.inner`,
+  *The village* (`shared/town.js` `generateTown`): the home is one house in a row at a common, a green
+  with church and pond inside a ring of lane of 6 to 10 corners, on the north or the south side by the
+  seed. Two roads lead out of the map, a small lane runs down each side of the gardens, up to two more
+  leave elsewhere. Everything is drawn with the common in the north and turned round for the other
+  half of the runs. `drawPlan` draws lanes, lots, water and the plot without a single building;
+  `problems` says what is wrong with it, and it is drawn again with the next numbers of the seed until
+  nothing is (checked first: what is cheap, most fall at the lanes). `villageProblems(layout)` asks
+  the same of a finished one. The two houses beside the home (`area: 'next'`) start without dead.
+  *The country* (`shared/country.js`) goes out to 250 m: forests, a lake, meadows, a farm, a lonely
+  house, a hunting lodge, a copse behind the gardens, tracks to all of them; `layout.areas` names
+  them for later (#7). Water is `layout.waters`, ellipses solid for everybody and seen across
+  (`World.waterAt`); it has nothing to do with the voxel water.
+  *One building at a time* is `shared/townBuildings.js`: drawn in a frame of its own (i along the door
+  wall, j into the depth) and turned to where the door looks; inner walls are voxels (`vox.inner`,
   rectangles of columns, a `top` makes a low one such as a shop shelf), the outer ones in the
-  building's own `vox.wall` material (`brick`), the gaps doorways. `b.spots` is where its
-  dead stand (`SIM.LURK` per kind and area), `layout.props` its furniture and the park,
-  placed by `_fixture` as `town` structures nobody tears down or misses. Roads are
-  blocks: where a `layout.paint` rectangle covers the ground, the top voxel is `asphalt`, `paving`
-  or `gravel` (`BLOCK_MATERIALS`), earth below it. A `line` is asphalt and `soil` is earth, each
-  with a top face of its own (`GROUND_TOPS`). Whoever makes a vctx passes `paint`, or server and
-  client disagree about the ground. Trees are only planted where it is earth for a metre around
-  (`rootsIn` in `jobs.js`).
-  *Long ways go along the streets* (`server/longsim/streets.js`, from `layout.streets`,
-  `streetOnTheWay` in `walkTo`): one search across ninety metres of town floods its budget.
-  A corner counts as passed once one is on the way to the next, or people turned back to it
-  for ever. Path searches reach 150 m in the town, with more nodes for attacks and people only
+  building's own `vox.wall` material (`brick`), the gaps doorways. `furnish` keeps the floor of a house
+  in one piece and a place to stand at every container: a sofa in the wrong corner used to shut a
+  cupboard off for good. `b.spots` is where its dead stand (`SIM.LURK` per kind and area),
+  `layout.props` the furniture and the benches, placed by `_fixture` as `town` structures nobody
+  tears down or misses.
+  Lanes are lines with a width (`layout.lanes`, `paintLanes` in `voxel.js`), car park, paths and fields
+  rectangles (`layout.paint`, over them). Roads are blocks: the top voxel is `asphalt`, `paving` or
+  `gravel` (`BLOCK_MATERIALS`), earth below it. A `line` is asphalt and `soil` is earth, each with a top
+  face of its own (`GROUND_TOPS`). Whoever makes a vctx passes `paint` and `lanes`, or server and client
+  disagree about the ground. Trees are only planted where it is earth for a metre around (`rootsIn` in
+  `jobs.js`).
+  What lies near the home carries the first days: with a third fewer cupboards within 60 m, and fewer
+  dead to come out one by one and drop things, settlements lasted half as long. Compare
+  containers, trees and dead by distance before touching the lots.
+  *Long ways go along the lanes and tracks* (`server/longsim/streets.js`, from `layout.streets`,
+  `streetOnTheWay` in `walkTo`), from anywhere but inside a closed wall (there the gates come first).
+  A corner counts as passed once one is on the way to the next, a way once chosen is kept, and the net
+  is entered where the whole way is shortest, not at the nearest corner: where two tracks run side
+  by side people shuttled for ever. `trips.js` says how long a way takes: a job outside is only taken
+  when there is time to be home before dark and before the next attack (`backInTime`; `spec.force`
+  for what cannot wait), and `freeGround` finds a place for whoever would start or gather in a house or
+  the lake. Path searches reach 150 m in the village, with more nodes for attacks and people only
   (`farOf`/`nodesOf` in `path.js`). The dead of the houses sleep while nobody is within
   40 m (`World.tick`), only notice whom they see within `NOTICE` and follow no further than
   `LEASH` from their house (`Zombie.js`): eighty of them made every tick six times as slow, a
   whole house rushing the first looter killed them, and a wood-cutter walking past the centre
-  had five houses after him. People keep 0.45 m off cars and thin posts (`path.js`), and a
+  had five houses after him. People and dead keep off cars and thin posts (`path.js`), and a
   container keeps the floor in front of it free (`furnish`).
+  `test/town.test.js`, `test/longsimTrips.test.js` and `test/longsimGarden.test.js` hold twelve seeds to
+  all of this. Tests of walls and gates use `bareSim` (`test/longsimHelpers.js`): the home on open ground.
 
   *Who leads is theirs to decide* (`server/longsim/politics.js`). Nobody leads at first; at
   dusk of day `ELECT_DAY` they elect (a model per voter, or `instinctVote`: deeds, liking,

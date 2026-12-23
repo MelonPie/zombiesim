@@ -142,7 +142,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
   // look free one by one, and zombies got stuck on them for whole nights.
   if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
-  if (world.carAt?.(wx, wz, 0.3)) return { cost: Infinity }; // nor cars: round them
+  if (world.carAt?.(wx, wz, world.sim ? 0.45 : 0.3)) return { cost: Infinity }; // nor cars: round them (in /longsim with room for a body between a car and the corner of a house)
   if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
   // a street lamp is thinner than a cell: one stood pushed against it for a whole attack
   if (world.sim && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
