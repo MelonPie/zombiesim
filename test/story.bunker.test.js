@@ -160,7 +160,8 @@ import { applyDamage } from '../server/combat.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { makeHuman } from '../server/Survivor.js';
 
-const withPower = () => { const s = start(state(1, 0, { flags: { power: true } })); s.up = s.r.at('yard').y; s.floor = s.r.at('table').y; return s; };
+// (without the others: the lift waits for whoever walks under it)
+const withPower = () => { const s = start(state(1, 0, { flags: { power: true } })); for (const p of Object.values(s.r.people)) s.w.humans.delete(p.id); s.up = s.r.at('yard').y; s.floor = s.r.at('table').y; return s; };
 const settle = (s, to) => { s.r.lift.jump(to); s.r.tick(DT); };
 
 test('the lift carries whoever stands on it, down and up', () => {
@@ -227,6 +228,15 @@ test('jumping off half way ends on the floor of the hall', () => {
   r.lift.call('down'); step(LIFT.TIME * 0.6);
   h.input = { x: 1, z: 0 }; step(1.5); h.input = null; step(2);
   assert.ok(!h.dead && h.x > 3 && Math.abs(h.y - floor) < 0.1 && !w.isSolid(h.x, h.z, false, false, h.y), `${h.x} ${h.y}`);
+});
+
+test('nobody chooses the lift as a place to stand about', () => {
+  const { r } = start(state(1, 0, { flags: { power: true } })), p = r.people.miriam;
+  for (let i = 0; i < 400; i++) {
+    Object.assign(p, { x: 3.6, y: r.lift.down, z: -14, rest: 0, away: 0, order: { type: 'post', x: 3.6, y: r.lift.down, z: -14 } });
+    r._live(p, DT);
+    assert.ok(!(p.order.x > -3 && p.order.x < 3 && p.order.z > -17 && p.order.z < -11), `${p.order.x},${p.order.z}`);
+  }
 });
 
 test('coming back at any goal the lift is at rest and the player stands on something', () => {

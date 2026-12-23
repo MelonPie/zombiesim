@@ -441,7 +441,7 @@ export class StoryRunner {
     if (!wanted && g.kind !== 'hold' && haunts.length && Math.random() < 0.45) mid = this.at(haunts[Math.floor(Math.random() * haunts.length)]);
     for (let t = 0; t < 8; t++) {
       const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 2.2, x = mid.x + Math.sin(a) * r, z = mid.z + Math.cos(a) * r;
-      if (!bodyOpenAt(w, x, z, false, mid.y) || !laneClear(w, { ...mid }, x, z, mid.y)) continue;
+      if (this.lift.over(x, z) || !bodyOpenAt(w, x, z, false, mid.y) || !laneClear(w, { ...mid }, x, z, mid.y)) continue;
       stopWalking(p);
       p.order = { type: 'post', x, y: mid.y, z, calm: true };
       return;

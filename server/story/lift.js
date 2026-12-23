@@ -37,8 +37,8 @@ export class Lift {
     return null;
   }
 
-  _in(e) { const r = SILO.LIFT; return e.x > r.x0 && e.x < r.x1 && e.z > r.z0 && e.z < r.z1; }
-  _bodies() { return [...this.world.humans.values(), ...this.world.zombies.values()].filter((e) => !e.dead && e.hp > 0 && e.y !== undefined && this._in(e)); }
+  over(x, z) { const r = SILO.LIFT; return x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1; }
+  _bodies() { return [...this.world.humans.values(), ...this.world.zombies.values()].filter((e) => !e.dead && e.hp > 0 && e.y !== undefined && this.over(e.x, e.z)); }
   riders() { return this.y === undefined ? [] : this._bodies().filter((e) => Math.abs(e.y - this.y) < 0.6); }
 
   tick(dt) {
