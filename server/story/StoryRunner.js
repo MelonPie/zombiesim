@@ -106,12 +106,13 @@ export class StoryRunner {
       // the first cell carries the look of the whole thing, `at` is its middle
       put(`st-f${k}-${n}`, 'wall', x, z, { ...steel, high: t.high, rot: t.rot, ...(t.floor === 'surface' ? {} : { y: ys[t.floor] }), look: n ? 'none' : t.look, ...(n ? {} : { at: [t.x, t.z] }) });
     }
-    for (const [x, z, turn, moves] of BARS) put(`st-bars${x},${z}`, 'wall', x, z, { ...steel, y: ys[0], rot: (turn * Math.PI) / 2, look: 'bars', ...(moves ? { shutter: moves } : {}) });
-    for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });
+    const row = { long: 1 }; // no slit to the next piece (#16)
+    for (const [x, z, turn, moves] of BARS) put(`st-bars${x},${z}`, 'wall', x, z, { ...steel, ...row, y: ys[0], rot: (turn * Math.PI) / 2, look: 'bars', ...(moves ? { shutter: moves } : {}) });
+    for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, ...row, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });
     if (!this.flight) this.fillCaves(CAVE.N);
     const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
     this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, gateIn: GATES.inner, gateOut: GATES.outer });
-    for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { rot: p.rot, ...(p.gate ? {} : { look: 'chainlink' }) });
+    for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { ...row, rot: p.rot, ...(p.gate ? {} : { look: 'chainlink' }) });
     put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
     for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
     for (const [k, [x, z, rot]] of YARD.floods.entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });

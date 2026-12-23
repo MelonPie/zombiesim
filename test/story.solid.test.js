@@ -1,0 +1,76 @@
+// Bars, cave gates and the fence of "Quiet Hours" hold the player at every spot (#16): the pieces
+// stand a metre apart and are 0.7 m wide, and one walked through the slits between them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { STORIES } from '../shared/stories/index.js';
+import { generateStoryWorld } from '../shared/worldgen.js';
+import { World } from '../server/World.js';
+import { StoryRunner } from '../server/story/StoryRunner.js';
+import { FENCE, GATES } from '../server/story/dressing.js';
+
+const DT = 1 / 15, story = STORIES[0];
+const w = new World(story.seed, { wanderers: false, migration: false, water: false, populate: false, layout: generateStoryWorld(story.seed) });
+const r = new StoryRunner(w, story, { state: null, onSave() {} });
+r.spawnPlayer('c1', 'juna');
+const below = r.at('pen').y;
+
+// Pushes from (x, z) along (dx, dz) for a while. Did the player ever get to where `beyond` says?
+const WAYS = { walk: {}, sprint: { sprint: true }, jump: { sprint: true, jump: true }, crouch: { crouch: true } };
+function gets(x, z, y, dx, dz, how, beyond) {
+  const h = r.player;
+  Object.assign(h, { x, z, y, vy: 0, grounded: true, leapt: false, crouch: !!how.crouch, sprint: !!how.sprint, stamina: 100, input: { x: dx, z: dz } });
+  for (let t = 0; t < 1.6; t += DT) {
+    h.jump = !!how.jump;
+    const { x: px, y: py, z: pz } = h;
+    w.applyControlledInput(h, DT);
+    if (beyond(h)) return true;
+    if (h.x === px && h.y === py && h.z === pz && h.grounded) return false; // pinned: the next tick is the same one
+  }
+  return false;
+}
+
+// A barrier across `axis` at `at`, tried from the side `from` (-1 or 1) between a and b.
+function leaks(axis, at, from, a, b, y, beyond = (h) => (h[axis] - at) * from < -0.1) {
+  const out = [];
+  for (let s = a; s <= b + 1e-9; s += 0.05) {
+    for (const [name, how] of Object.entries(WAYS)) for (const slant of [0, 0.4, -0.4, 1, -1]) {
+      const p = axis === 'x' ? [at + from * 0.9, s] : [s, at + from * 0.9];
+      const d = axis === 'x' ? [-from, slant] : [slant, -from];
+      if (gets(...p, y(...p), ...d, how, beyond)) out.push(`${name} ${s.toFixed(2)} slant ${slant}`);
+    }
+  }
+  return out;
+}
+const none = (what, l) => assert.equal(l.length, 0, `${what}: ${l.length} ways through, such as ${l.slice(0, 4).join(', ')}`);
+const deep = () => below, ground = (x, z) => w.surfaceY(x, z);
+const lock = (state) => { Object.assign(r.lock, state); r.lock.apply(); };
+
+test('nobody gets through the bars of the cage', () => {
+  for (const from of [-1, 1]) none(`from ${from}`, leaks('x', 6.5, from, 11.35, 14.65, deep));
+});
+
+test('nobody gets through a shut cave gate', () => {
+  for (const gate of ['inner', 'outer']) for (const from of [-1, 1]) none(`${gate} from ${from}`, leaks('x', GATES[gate], from, 11.35, 14.65, deep));
+});
+
+test('nobody gets through the fence of the yard, on any side, or past its shut gate', () => {
+  const { x0, x1, z0, z1 } = FENCE;
+  const inside = (h) => h.x > x0 + 0.1 && h.x < x1 - 0.1 && h.z > z0 + 0.1 && h.z < z1 - 0.1;
+  const outside = (h) => h.x < x0 - 0.1 || h.x > x1 + 0.1 || h.z < z0 - 0.1 || h.z > z1 + 0.1; // round a corner is no way in
+  for (const [name, axis, at, out, a, b] of [['west', 'x', x0, -1, z0, z1], ['east', 'x', x1, 1, z0, z1], ['north', 'z', z0, -1, x0, x1], ['south', 'z', z1, 1, x0, x1]]) {
+    none(`${name}, in`, leaks(axis, at, out, a + 0.5, b - 0.5, ground, inside));
+    none(`${name}, out`, leaks(axis, at, -out, a + 0.5, b - 0.5, ground, outside));
+  }
+});
+
+test('an open gate lets the player through, and so does a hole in the fence', () => {
+  const mid = 13, through = (at) => gets(at - 0.9, mid, below, 1, 0, {}, (h) => h.x > at + 0.5);
+  assert.ok(!through(GATES.inner)); lock({ inner: true, outer: true, cage: true });
+  assert.ok(through(GATES.inner) && through(GATES.outer) && through(6.5));
+  lock({ inner: false, outer: false, cage: false });
+  const { gate, z1, z0 } = FENCE, south = w.structures.get('st-gate');
+  const out = (x, z, d) => gets(x, z - d * 0.9, ground(x, z - d * 0.9), 0, d, {}, (h) => (h.z - z) * d > 0.5);
+  south.open = true; assert.ok(out(gate, z1, 1)); south.open = false;
+  const piece = [...w.structures.values()].find((s) => s.look === 'chainlink' && s.z === z0 && s.x === 10.5);
+  assert.ok(!out(10.5, z0, -1)); w.structures.delete(piece.id); assert.ok(out(10.5, z0, -1), 'one bitten piece is enough');
+});

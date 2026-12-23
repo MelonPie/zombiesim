@@ -100,6 +100,10 @@ const treeCell = (x, z) => Math.floor(x / 4) * 100003 + Math.floor(z / 4);
 // The settlers' walls fill their square for bodies, but they are boards: sight and shots
 // only meet them in the middle, or nobody could hit what is gnawing at the piece next door.
 const missesBoards = (s, x, z) => STRUCTURES[s.type]?.opaque && Math.abs((x - s.x) * Math.sin(s.rot || 0) + (z - s.z) * Math.cos(s.rot || 0)) > 0.16;
+// Half of what it fills along its own line, for the body of a player. `long` closes the slits in a row of
+// pieces (bars, cave gates and fence of story mode, one a metre). Only solidSpan asks: the dead, their
+// path search and shots go by the square, as with every wall.
+const halfAlong = (s) => (s.long ? s.long / 2 : structHalf(s.type));
 const heightOf = (s) => s.high ?? STRUCTURES[s.type]?.height ?? STRUCT_HEIGHT[s.type] ?? 2;
 // Placed structures a melee swing knocks loose again: type -> item dropped.
 const RECLAIMABLE_STRUCT = { torch: 'torch' };
@@ -1083,8 +1087,8 @@ export class World {
     }
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s)) continue;
-      const half = structHalf(s.type);
-      if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half) continue;
+      const half = structHalf(s.type), along = halfAlong(s), turned = Math.abs(Math.sin(s.rot || 0)) > 0.7;
+      if (Math.abs(x - s.x) > (turned ? half : along) || Math.abs(z - s.z) > (turned ? along : half)) continue;
       const base = this.baseOf(s);
       const top = base + heightOf(s);
       if (base < yHead && top > yFeet) return true;
