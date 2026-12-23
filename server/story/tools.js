@@ -42,7 +42,7 @@ export class Tools {
 
   steer(z, dt) {
     if (z.held) return true;
-    if (this.world.story?.lock.steer(z, dt)) return true;
+    if (!this.world.story?.flight && this.world.story?.lock.steer(z, dt)) return true;
     const r = this.repel?.h;
     if (r && dist2(z.x, z.z, r.x, r.z) < TOOL.REPEL_RANGE ** 2 && Math.abs((z.y ?? 0) - r.y) < 2) {
       z.state = 'chase'; z.path = null;

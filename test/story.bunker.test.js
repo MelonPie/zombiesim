@@ -250,3 +250,81 @@ test('the lid of the shaft holds, and no way leads through it', () => {
   assert.ok(findHumanPath(w, { kind: 'human', ...foot }, top.x, top.z, top.y).done, 'open');
   step(8); assert.ok(Math.abs(r.player.y - top.y) < 0.3, `${r.player.y}: climbed out`);
 });
+
+// ---- the flight ----
+import { check } from '../shared/stories/index.js';
+
+const LAST = { off: { power: true, decided: true, off: true, stopped: true }, loud: { power: true, decided: true, loud: true, stopped: true }, stay: { power: true, decided: true, stay: true, alltrials: true, subject: true } };
+const quiet = story.chapters.findIndex((c) => c.id === 'quiet'), numberOf = (id) => story.chapters[quiet].goals.findIndex((g) => g.id === id);
+const fleeing = (how) => start(state(quiet, numberOf('flee'), { flags: LAST[how] }));
+
+test('a story whose flight starts or gathers nowhere is found out', () => {
+  assert.deepEqual(check(story), []);
+  const bad = structuredClone(story), g = bad.chapters[quiet].goals.find((x) => x.id === 'walk');
+  g.from = 'nowhere'; g.start.push({ gather: 'nirvana' });
+  assert.equal(check(bad).filter((l) => /nowhere|nirvana/.test(l)).length, 2);
+});
+
+test('the flight: eight on the lift, everything open, a way out', () => {
+  for (const how of ['off', 'loud']) {
+    const { w, r, step } = fleeing(how);
+    assert.equal(r.goal.id, 'flee');
+    const dead = [...w.zombies.values()], riders = dead.filter((z) => Math.abs(z.y - r.lift.up) < 0.1);
+    assert.equal(riders.length, 8); assert.equal(dead.length, 13); assert.ok(dead.every((z) => !z.cave));
+    assert.ok(r.lock.outer && r.lock.inner && r.lock.cage);
+    const top = r.at('shafttop'), here = { kind: 'human', x: r.player.x, y: r.player.y, z: r.player.z };
+    assert.ok(findHumanPath(w, here, top.x, top.z, top.y).done || findHumanPath(w, { kind: 'human', ...r.at('levers') }, top.x, top.z, top.y).done);
+    assert.ok(![...w.structures.values()].some((s) => s.look === 'chainlink' && s.z === -20 && Math.abs(s.x) < 4), 'a hole in the fence');
+    r.player.god = true; step(30);
+    assert.equal(r.lift.at, 'down');
+    assert.ok(riders.every((z) => !z.held && z.y < r.lift.up - 2), 'and off they go');
+  }
+});
+
+test('dying in the flight: it starts again, with as many of the dead as before', () => {
+  const { w, r, step } = fleeing('off');
+  step(20); applyDamage(r.player, 1e6); step(5);
+  assert.equal(r.goal.id, 'flee'); assert.ok(!r.player.dead);
+  assert.equal([...w.zombies.values()].length, 13); assert.ok(r.lock.outer && r.lock.cage && r.lift.at === 'up');
+});
+
+test('up the ladder: the goal is done, everybody is there and the shaft is shut behind them', () => {
+  const { w, r, step } = fleeing('loud'), h = r.player, foot = r.at('caves3'), top = r.at('shafttop');
+  for (const z of [...w.zombies.keys()]) w.zombies.delete(z);
+  Object.assign(h, { x: 35.25, y: foot.y, z: 21, input: { x: 0, z: -1 } });
+  for (let t = 0; t < 15 && r.goal.id === 'flee'; t += 0.1) step(0.1);
+  assert.equal(r.goal.id, 'leave');
+  for (const p of Object.values(r.people)) assert.ok(Math.hypot(p.x - top.x, p.z - top.z) < 6 && Math.abs(p.y - top.y) < 0.3 && bodyOpenAt(w, p.x, p.z, false, p.y), `${p.cast} ${p.x} ${p.y} ${p.z}`);
+  step(2); assert.ok(h.y > top.y - 0.1, 'not shut on the last one');
+  h.input = null; assert.ok(!findHumanPath(w, { kind: 'human', ...foot }, top.x, top.z, top.y).done);
+});
+
+test('saves of the old map: they begin at a goal that fits their ending, and end in it', () => {
+  for (const [how, goal, id, ending] of [['off', 3, 'flee', 'walkers'], ['loud', 4, 'leave', 'lighthouse'], ['stay', 5, 'listenagain', 'silence']]) {
+    const { r, step, put } = start(state(quiet, goal, { flags: LAST[how] }));
+    assert.equal(r.goal.id, id); r.player.god = true;
+    for (let i = 0; i < 4 && r.goal; i++) {
+      if (r.goal.sprint) { put(r.at('ramp')); step(0.2); }
+      if (r.goal.kind === 'go') { const p = r.at(r.goal.to); Object.assign(r.player, { x: p.x, y: p.y, z: p.z }); step(0.2); } else r.complete();
+    }
+    assert.equal(r.ending?.id, ending);
+  }
+});
+
+test('whoever stays never opens the caves', () => {
+  const { w, r } = start(state(quiet, numberOf('siege'), { flags: LAST.stay }));
+  r.complete();
+  assert.equal(r.goal.id, 'listenagain'); assert.ok(!r.flight && !r.lock.outer && !r.lock.cage);
+  assert.ok([...w.zombies.values()].filter((z) => !z.held).every((z) => z.cave));
+});
+
+test('over the snow to the shaft is no way out: it goes through the caves, and the marker says so', () => {
+  const { r, step, put } = fleeing('loud'), near = (id) => { const t = r.target(), p = r.at(id); return Math.hypot(t.x - p.x, t.z - p.z) < 0.1 && t.y === p.y; };
+  r.player.god = true;
+  put(r.at('yard')); step(0.1); assert.ok(near('hatch'));
+  put(r.at('shafttop')); step(0.3);
+  assert.equal(r.goal.id, 'flee'); assert.match(r.message.text, /caves/);
+  put(r.at('table')); step(0.1); assert.ok(near('ramp'));
+  put(r.at('ramp')); step(0.1); assert.ok(near('shafttop'));
+  put(r.at('shafttop')); step(0.3); assert.equal(r.goal.id, 'leave');
+});

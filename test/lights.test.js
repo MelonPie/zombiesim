@@ -8,7 +8,7 @@ import { vctx, EMITTERS, squares, eyeAt, missing } from './lightsHelpers.js';
 // The halls and the cavern show more than 6 lights at once from many places, so some are always
 // left out there: what counts is that they are the ones that give the least.
 test('downstairs in the bunker hardly any of the light in view is left out', () => {
-  assert.equal(squares(0).length, 2248);
+  assert.equal(squares(0).length, 2246);
   const { share, of } = missing(0, 11);
   assert.ok(of > 180 && share < 0.2, `${share} of the light in view left out, ${of} squares`);
 });

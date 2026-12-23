@@ -123,7 +123,9 @@ export class Pilot {
     if (this.asking) { this.stop(); return; }
     if (r.talk) { this.stop(); this.converse(); return; }
 
-    const t = this.threat(r.tools.repel ? 5 : g.kind === 'hold' ? 22 : 11);
+    const t = this.threat(r.tools.repel ? 5 : g.kind === 'hold' ? 22 : g.sprint ? 3 : 11);
+    // running away: the repeller for whatever gets close, and on
+    if (g.sprint && r.state.tools.repeller && !r.tools.repel && this.toolT <= 0 && this.threat(4)) { this.toolT = 60; this.do({ action: 'tool', tool: 'repeller' }); }
     if (t) {
       if (t.d < 7 && m.hp < 45 && r.state.tools.repeller && !r.tools.repel && this.toolT <= 0) { this.toolT = 12; this.do({ action: 'tool', tool: 'repeller' }); }
       if (!r.using || t.d < 3) { this.fight(t); return; }
@@ -160,7 +162,7 @@ export class Pilot {
   go(dt, g) {
     const r = this.runner;
     if (r.state.tools.lure && !r.tools.lures.length && this.toolT <= 0 && this.threat(16)) { this.toolT = 25; this.do({ action: 'tool', tool: 'lure' }); }
-    this.walk(r.at(g.to), g.r * 0.6, dt);
+    this.walk(g.sprint ? r.target() : r.at(g.to), g.r * 0.6, dt, !!g.sprint);
   }
 
   use(dt, g) { this.useObject(g.object, dt); }

@@ -7,14 +7,17 @@
 //   lock     one of the dead in the pen        trial    an experiment solved
 //   find     the one object that matches       hold     waves survived
 // `if` leaves a goal out, `start` and `do` are effects at its beginning and end. Conditions are
-// flag names, `!flag` for not, `has_item` for the bag.
+// flag names, `!flag` for not, `has_item` for the bag. `from` is where the player starts when
+// restored at that goal (otherwise the chapter's `start`), `sprint` tells the pilot to run.
+// Effects are at effects(); the two large ones: `flight: n` opens the caves and sends n of the dead
+// down on the lift, `gather: place` puts everybody there and shuts the shaft.
 //
 // The saved state is small because the world follows from it: dress() builds everything from the
 // flags. It is saved whenever a goal begins; dying or coming back starts that goal again.
 
 import { getItem } from '../../shared/items.js';
 import { DAYCYCLE } from '../../shared/constants.js';
-import { placeXYZ } from '../../shared/worldgen.js';
+import { placeXYZ, SILO } from '../../shared/worldgen.js';
 import { makeHuman, addToBelt, newBelt } from '../Survivor.js';
 import { spawnZombie } from '../Zombie.js';
 import { dist2 } from '../combat.js';
@@ -24,7 +27,7 @@ import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
 import { Lift } from './lift.js';
-import { LAMPS, TORCHES, POWERED, FURNITURE, BARS, GATES, YARD, fence, lampAt } from './dressing.js';
+import { LAMPS, TORCHES, POWERED, FURNITURE, BARS, GATES, YARD, FENCE, fence, lampAt } from './dressing.js';
 import { ceilingY } from '../../shared/voxel.js';
 
 export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35 };
@@ -47,6 +50,7 @@ export class StoryRunner {
   // ---- small helpers ----
   get chapter() { return this.story.chapters[this.state.ch]; }
   get goal() { return this.ending ? null : this.chapter?.goals[this.state.goal]; }
+  get startPlace() { return this.goal?.from || this.chapter.start; }
   at(place) { return placeXYZ(this.world.layout, this.story.places[place]); }
   cond(c) {
     return [].concat(c || []).every((f) => {
@@ -65,6 +69,7 @@ export class StoryRunner {
     for (const m of [w.zombies, w.projectiles, w.droppedItems, w.structures, w.destroyed, w.voxHealth]) m.clear();
     for (const h of [...w.humans.values()]) w.humans.delete(h.id);
     w.risers.length = 0;
+    this.flight = null;
     for (const l of this.ladders ||= [...w.layoutLadders()]) w.structures.set(l.id, { ...l });
     for (const d of w.doors.values()) Object.assign(d, { open: false, broken: false, hp: d.hp > 0 ? d.hp : 150 });
     this.tools = new Tools(w);
@@ -73,7 +78,7 @@ export class StoryRunner {
     w.globalInventory = { ...this.state.wood };
     this.dress();
     this.lift = new Lift(w, { power: () => !!this.state.flags.power });
-    if (this.story.places[this.chapter.start].floor === 'surface') this.lift.jump('up');
+    if (this.story.places[this.startPlace].floor === 'surface') this.lift.jump('up');
     for (const [id, c] of Object.entries(this.story.cast)) {
       const at = this.at(this.chapter.people[id] || c.home);
       const h = makeHuman(w, { name: c.name, x: at.x, z: at.z, faction: true });
@@ -129,7 +134,7 @@ export class StoryRunner {
   // ---- the player ----
   spawnPlayer(connId, username = this.username) {
     this.connId = connId; this.username = username;
-    const s = this.state.body, at = this.at(this.chapter.start);
+    const s = this.state.body, at = this.at(this.startPlace);
     const h = makeHuman(this.world, { x: at.x, z: at.z, faction: true, belt: s ? structuredClone(s.belt) : newBelt(), inventory: s ? { ...s.inventory } : {} });
     Object.assign(h, { y: at.y, controller: connId, username, mags: s ? { ...s.mags } : {}, equipped: s?.equipped ?? -1 });
     if (!s) addToBelt(h, 'flashlight', 1, getItem('flashlight'));
@@ -208,6 +213,8 @@ export class StoryRunner {
       if (e.wood) this.world.addMaterial('wood', e.wood);
       if (e.zombies) this.spawn(e.zombies, e.at, { lone: e.lone });
       if (e.follow) for (const p of Object.values(this.people)) { p.follows = true; p.order = { type: 'follow', leader: this.username || this.player?.id, x: p.x, y: p.y, z: p.z }; }
+      if (e.flight) this.flee(e.flight);
+      if (e.gather) this.gather(e.gather);
       if (e.kit && this.player) {
         for (const [id, n] of Object.entries(e.kit)) {
           const left = addToBelt(this.player, id, n, getItem(id));
@@ -216,6 +223,44 @@ export class StoryRunner {
         this.world.pushBeltUpdate(this.player);
       }
     }
+  }
+
+  // Everybody out through the caves: the fence gives way, the gates and the cage stand open, what
+  // lives in the caves hunts, and `n` more wait on the lift until it brings them down (_flight).
+  flee(n) {
+    const w = this.world, { x0, x1, z0, z1 } = SILO.LIFT;
+    for (const s of [...w.structures.values()]) if (s.look === 'chainlink' && s.z === FENCE.z0 && Math.abs(s.x) < 4) w.structures.delete(s.id);
+    Object.assign(this.lock, { outer: true, inner: true, cage: true, hornUntil: 0 }); this.lock.apply();
+    this.lift.shaft = true; this.lift.jump('up'); this.lift.locked = true;
+    for (const z of w.zombies.values()) if (z.cave) Object.assign(z, { cave: false, lane: false, path: null, relentless: true });
+    const riders = Array.from({ length: n }, (_, i) => {
+      const z = spawnZombie(w, null, x0 + 0.9 + (i % 4) * ((x1 - x0 - 1.8) / 3), z0 + 1.2 + Math.floor(i / 4) * Math.min(1.6, z1 - z0 - 2));
+      return Object.assign(z, { y: this.lift.y, held: true });
+    });
+    this.flight = { wait: 15, riders };
+    w.dirty = true;
+  }
+
+  _flight(dt) {
+    const f = this.flight, h = this.player, l = this.lift;
+    if (h.y < l.down + 1.5 && h.x > this.lock.places.gateOut && h.z > 2) f.through = true; // in the caves
+    if (!f.riders) return;
+    f.wait -= dt;
+    if (l.to === 'up' && (f.wait <= 0 || (h.y < l.down + 1.5 && dist2(h.x, h.z, 0, -14) < 14 ** 2))) l.send('down');
+    if (l.at === 'down') { for (const z of f.riders) Object.assign(z, { held: false, relentless: true }); f.riders = null; }
+  }
+
+  // Everybody to a place, on open spots around it. Whoever was still on the way counts as there.
+  gather(place) {
+    const c = this.at(place), taken = [];
+    const free = (x, z) => bodyOpenAt(this.world, x, z, false, c.y) && this.world.supportHeight(x, z, c.y + 0.3) > c.y - 0.3 && taken.every((t) => dist2(t.x, t.z, x, z) > 0.8);
+    for (const p of Object.values(this.people)) {
+      let at = c;
+      for (let t = 0; t < 200; t++) { const a = t * 2.4, r = 1.2 + t * 0.022, x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r; if (free(x, z)) { at = { x, z }; break; } }
+      taken.push(at); stopWalking(p);
+      Object.assign(p, { x: at.x, y: c.y, z: at.z, climb: null, knocked: false, outUntil: 0 });
+    }
+    this.lock.cage = false; this.lock.apply();
   }
 
   spend(item) { const b = this.state.bag; if (b[item] > 1) b[item]--; else delete b[item]; }
@@ -354,7 +399,11 @@ export class StoryRunner {
     }
     const g = this.goal;
     if (!g) return;
-    if (g.kind === 'go' && this.near(h, this.at(g.to), g.r)) this.complete();
+    if (this.flight) this._flight(dt);
+    if (g.kind === 'go' && this.near(h, this.at(g.to), g.r) && Math.abs(h.y - this.at(g.to).y) < 0.8) {
+      if (!g.sprint || this.flight?.through) this.complete();
+      else if (!this.flight.told) { this.flight.told = true; this.say('The others are still below. They need you in the caves.'); }
+    }
     else if (g.kind === 'carry' && (this.supplies >= this.story.carry || (this.supplies && this.near(h, this.at('yard'), 6)))) this.complete();
     else if (g.kind === 'lock') this._lock();
     else if (g.kind === 'trial') this._trial(dt);
@@ -444,7 +493,10 @@ export class StoryRunner {
     if (!g) return null;
     if (g.kind === 'talk') { const p = this.people[g.who]; return { x: p.x, y: p.y, z: p.z }; }
     if (g.kind === 'use') return this.at(this.story.objects[g.object].at);
-    if (g.kind === 'go') return this.at(g.to);
+    if (g.kind === 'go') { // in the flight one stretch after the other: down the stairs, into the caves, up the shaft
+      const f = this.flight, h = this.player;
+      return this.at(g.sprint && f && !f.through && h ? (h.y > this.lift.up - 2 ? 'hatch' : 'ramp') : g.to);
+    }
     if (g.kind === 'trial') return this.at('desk');
     if (g.kind === 'hold') return this.at('yard');
     if (g.kind === 'lock') return this.at('levers');

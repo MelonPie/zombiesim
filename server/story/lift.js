@@ -13,7 +13,7 @@ export class Lift {
   // power(): is there any
   constructor(world, { power = () => true } = {}) {
     const y = (floor) => placeXYZ(world.layout, { x: 0, z: 0, floor }).y;
-    Object.assign(this, { world, power, up: y('surface'), down: y(0), locked: false, shaft: false });
+    Object.assign(this, { world, power, up: y('surface'), down: y(0), locked: false, shaft: false, open: false });
     this.jump('down');
   }
 
@@ -28,6 +28,9 @@ export class Lift {
   call(to) {
     if (!this.power()) return 'No power. The stairs are on the east side.';
     if (this.locked) return 'Not while they are at the fence.';
+    return this.send(to);
+  }
+  send(to) {
     if (this.to === to) return null;
     this.to = to; this.at = null;
     this.world.events.push({ kind: 'doorToggle', x: 0, z: (SILO.LIFT.z0 + SILO.LIFT.z1) / 2, open: true });
@@ -56,9 +59,12 @@ export class Lift {
     const w = this.world, lid = (r) => ({ ...r, y: this.up });
     w.platforms = [{ ...SILO.LIFT, y: this.y }];
     if (this.y < this.up - LIFT.OPEN) w.platforms.push(lid(SILO.LIFT));
-    if (!this.shaft) w.platforms.push(lid(SILO.SHAFT));
-    for (const s of w.structures.values()) if (s.type === 'ladder' && !!s.shut === this.shaft) { s.shut = !this.shaft; w.structures.version = (w.structures.version || 0) + 1; }
+    // (nobody is shut in while still on the ladder)
+    const r = SILO.SHAFT, out = (h) => h.dead || h.x < r.x0 || h.x > r.x1 || h.z < r.z0 || h.z > r.z1 || h.y > this.up - 0.1 || h.y < this.down + 1;
+    if (!this.shaft && (!this.open || [...w.humans.values()].every(out))) this.open = false; else if (this.shaft) this.open = true;
+    if (!this.open) w.platforms.push(lid(SILO.SHAFT));
+    for (const s of w.structures.values()) if (s.type === 'ladder' && !!s.shut === this.open) { s.shut = !this.open; w.structures.version = (w.structures.version || 0) + 1; }
   }
 
-  view() { return { y: +this.y.toFixed(2), to: +this[this.to].toFixed(2), shaft: this.shaft }; }
+  view() { return { y: +this.y.toFixed(2), to: +this[this.to].toFixed(2), shaft: this.open }; }
 }
