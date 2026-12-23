@@ -292,6 +292,18 @@ test('the caught one stands in the cell of the laboratory, and outside its bars 
   assert.ok(!z.held && z.x < 34.5 && z.x > 24 && !w.isSolid(z.x, z.z, false, false, z.y));
 });
 
+test('a gate does not come down on anybody, not even at its edge', () => {
+  const { r, w, put } = start(at(2, 1)), { pen, gateOut, gateIn } = r.lock.places;
+  put(r.at('levers'));
+  for (const [what, x] of [['outer', gateOut], ['inner', gateIn]]) for (const z of [11.6, 13.25, 14.6]) {
+    r.lock[what] = true; r.lock.apply();
+    const body = Object.assign(spawnZombie(w, null, x, z), { y: pen.y, lane: true });
+    assert.match(String(r.lock.pull(what)), /right under it/, `${what} at ${z}`);
+    w.zombies.delete(body.id);
+    assert.equal(r.lock.pull(what), null);
+  }
+});
+
 test('nobody gets out of the caves while a gate or the cage is shut', () => {
   const { r, w } = start(at(2, 1)), from = { kind: 'human', ...r.at('ramp') }, to = r.at('levers');
   const way = (outer, inner, cage) => { Object.assign(r.lock, { outer, inner, cage }); r.lock.apply(); return findHumanPath(w, from, to.x, to.z, to.y).done; };

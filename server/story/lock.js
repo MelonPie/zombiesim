@@ -39,7 +39,7 @@ export class Lock {
     if (what !== 'outer' && what !== 'inner') return null;
     if (this[what]) {
       const x = what === 'outer' ? this.places.gateOut : this.places.gateIn;
-      for (const z of this.world.zombies.values()) if (Math.abs(z.y - this.places.pen.y) < 2 && Math.abs(z.x - x) < 0.8 && Math.abs(z.z - this.places.pen.z) < 1.5) return 'One of them stands right under it. Wait a moment.';
+      for (const z of this.world.zombies.values()) if (Math.abs(z.y - this.places.pen.y) < 2 && Math.abs(z.x - x) < 0.8 && Math.abs(z.z - this.places.pen.z) < 2.4) return 'One of them stands right under it. Wait a moment.';
     }
     this[what] = !this[what];
     this.world.events.push({ kind: 'doorToggle', x: this.places.chamber.x, z: this.places.chamber.z, open: this[what] });
