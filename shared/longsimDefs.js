@@ -21,7 +21,7 @@ export const SIM = {
   // attacks come from TOWN.SPAWN (shared/town.js), beyond the last houses
   SIZE: 7, PER_WAVE: 2.2, MAX: 170, ALIVE: 40, // first attack, more each time, at most, at once
   // the dead in a building at the start: fewer in the houses of the centre, many where there is much to find
-  LURK: { centre: [1, 3], house: [2, 4], supermarket: [10, 14], school: [13, 18], bakery: [1, 3], pharmacy: [2, 3], hardware: [2, 4], police: [4, 6], farm: [1, 3], barn: [2, 4] },
+  LURK: { centre: [1, 3], house: [2, 4], supermarket: [10, 14], school: [13, 18], bakery: [1, 3], pharmacy: [2, 3], hardware: [2, 4], police: [4, 6], farm: [1, 3], barn: [2, 4], church: [1, 3], lodge: [0, 2], lonely: [0, 2], next: [0, 0] }, // next: the two houses beside the home
   RUNNERS: 8, BRUTES: 14, TOUGHER: 18, // attack from which they come, and from which all get tougher
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch
   LIMIT: 300, // s after which the last stragglers lose interest (the town is wide)
