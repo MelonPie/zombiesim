@@ -267,7 +267,7 @@ export class WorldView {
         for (const cm of Object.values(bv.containers)) cm.visible = vis;
       }
     }
-    if (this.layout.bounds) for (const { mesh, x, z } of this._landmarks) mesh.visible = (pos.x - x) ** 2 + (pos.z - z) ** 2 < (this._drawDist + 10) ** 2; // only Survival is wide enough to need it
+    if (this.bounds) for (const { mesh, x, z } of this._landmarks) mesh.visible = (pos.x - x) ** 2 + (pos.z - z) ** 2 < (this._drawDist + 10) ** 2; // only Survival is wide enough to need it
     const rs2 = detail * detail;
     for (const mesh of Object.values(this.structures)) {
       const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
