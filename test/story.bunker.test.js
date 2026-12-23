@@ -256,6 +256,8 @@ import { check } from '../shared/stories/index.js';
 
 const LAST = { off: { power: true, decided: true, off: true, stopped: true }, loud: { power: true, decided: true, loud: true, stopped: true }, stay: { power: true, decided: true, stay: true, alltrials: true, subject: true } };
 const quiet = story.chapters.findIndex((c) => c.id === 'quiet'), numberOf = (id) => story.chapters[quiet].goals.findIndex((g) => g.id === id);
+// it waits for whoever walks under it, so not always 27 s
+const arrived = ({ r, step }) => { for (let t = 0; t < 90 && r.lift.at !== 'down'; t++) step(1); };
 const fleeing = (how) => start(state(quiet, numberOf('flee'), { flags: LAST[how] }));
 
 test('a story whose flight starts or gathers nowhere is found out', () => {
@@ -275,7 +277,7 @@ test('the flight: eight on the lift, everything open, a way out', () => {
     const top = r.at('shafttop'), here = { kind: 'human', x: r.player.x, y: r.player.y, z: r.player.z };
     assert.ok(findHumanPath(w, here, top.x, top.z, top.y).done || findHumanPath(w, { kind: 'human', ...r.at('levers') }, top.x, top.z, top.y).done);
     assert.ok(![...w.structures.values()].some((s) => s.look === 'chainlink' && s.z === -20 && Math.abs(s.x) < 4), 'a hole in the fence');
-    r.player.god = true; step(30);
+    r.player.god = true; arrived({ r, step }); step(3);
     assert.equal(r.lift.at, 'down');
     assert.ok(riders.every((z) => !z.held && z.y < r.lift.up - 2), 'and off they go');
   }
@@ -286,7 +288,7 @@ test('nobody stops the lift in the flight', () => {
   Object.assign(r.player, { x: 4.6, y: r.lift.up, z: -14, god: true });
   r.handle(r.player, { action: 'use', id: 'lift' });
   assert.equal(r.lift.to, 'up'); assert.ok(r.lift.locked && r.message);
-  step(29); assert.equal(r.lift.at, 'down', 'it comes by itself');
+  arrived({ r, step }); assert.equal(r.lift.at, 'down', 'it comes by itself');
   r.handle(r.player, { action: 'use', id: 'lift' }); assert.equal(r.lift.to, 'down');
 });
 
@@ -348,4 +350,21 @@ test('attackers find their way through the fence without searching everything ar
     assert.ok(Math.hypot(end.x - t.x, end.z - t.z) < 1 && Math.abs(end.y - t.y) < 1, `${from} to ${to}: ends at ${end.x},${end.y},${end.z}`);
     assert.ok(pathStats.expansions - before < 3200, `${from} to ${to}: ${pathStats.expansions - before} cells`);
   }
+});
+
+import { chaseMove } from '../server/path.js';
+import { walkTo } from '../server/humanNav.js';
+test('the dead and the living walk up the inner stairs step by step', () => {
+  const { w, r } = start(), foot = r.at('ringeast'), top = r.at('hatch');
+  for (const z of [...w.zombies.keys()]) w.zombies.delete(z);
+  const z = Object.assign(spawnZombie(w, null, 11.5, -11), { y: foot.y }), h = makeHuman(w, { x: 9.5, z: -11.2, faction: true });
+  Object.assign(h, { y: foot.y, order: { type: 'post', ...top } });
+  const was = { z: z.y, h: h.y };
+  for (let t = 0; t < 14; t += DT) {
+    w.time += DT; w.pathBudget = 3; w.humanPathBudget = 1;
+    chaseMove(w, z, top, DT); w.groundEntity(z);
+    walkTo(w, h, top.x, top.z, 2.6, DT, 0.6, top.y); w.groundEntity(h);
+    for (const [k, e] of [['z', z], ['h', h]]) { assert.ok(Math.abs(e.y - was[k]) < 0.8, `${k}: ${was[k]} -> ${e.y} at ${e.x.toFixed(1)},${e.z.toFixed(1)}`); was[k] = e.y; }
+  }
+  assert.ok(Math.abs(z.y - top.y) < 0.1 && Math.abs(h.y - top.y) < 0.1, `${z.y} ${h.y}`);
 });

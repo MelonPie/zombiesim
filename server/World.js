@@ -1121,7 +1121,10 @@ export class World {
     // ground under the floor with its head poking out (report 7t495). Lift it
     // back to its column's ground level (floor slab inside a building).
     if (this.buriedAt(e.x, e.y, e.z)) {
-      const g = groundSupportY(this.vctx, e.x, e.z);
+      const g = groundSupportY(this.vctx, e.x, e.z), up = this.supportHeight(e.x, e.z, e.y + PLAYER.STEP);
+      // on the stairs of a buried building that is only the next step, and "ground level" would be
+      // the surface nine metres above
+      if (up > e.y && up < g && buildingAtCell(this.vctx, Math.floor(e.x / V), Math.floor(e.z / V))?.vox.plan && !this.solidSpan(e.x, e.z, up + 0.05, up + (e.crawl ? ZOMBIE.CRAWL_HEIGHT : PLAYER.HEIGHT))) { e.y = up; return; }
       if (g > e.y) { e.y = g; return; }
     }
     const y = this.supportHeight(e.x, e.z, e.y + PLAYER.STEP);
