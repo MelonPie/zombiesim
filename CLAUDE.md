@@ -303,6 +303,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     caves (`z.cave`) stroll near their `home`, hunt nobody and are nobody's target; the horn calls one
     every `GAP` seconds onto `z.lane`. The cage holds one, the rest breaks out. The caught one is then
     chained in the cell of the laboratory.
+    The goal text is worked out from gates, horn and dead (`Lock.hint`) and must lead out of every mistake
+    by itself; a test does nothing but obey it.
   - *Bars, gates and fence are rows of `wall` pieces a metre apart, each 0.7 m wide.* `long: 1` on the record closes
     the slits for players (`fills` in `solidSpan`) and in the ways people plan (`rowAt` in `findHumanPath`; without it
     they walk at a slit forever, and without `yardWay.js`, which leads the search

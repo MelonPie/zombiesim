@@ -103,5 +103,27 @@ export class Lock {
     return true;
   }
 
+  // The next step, as the goal says it: whoever does just that has one in the cage in the end, also
+  // after a mistake. `loose`: one has broken out of the cage.
+  hint(loose = false) {
+    const { outer, inner, horn } = this, { tunnel, chamber, pen } = this.count();
+    if (loose) return pen && inner ? 'One has broken out: inner gate down, then kill it' : 'One has broken out: kill it';
+    if (pen) return 'It is in the cage: inner gate down';
+    if (inner) {
+      if (outer) return `Both gates are up: ${chamber === 1 ? 'outer' : 'inner'} gate down`;
+      if (chamber === 1) return 'Wait until it is in the cage';
+      return `${chamber ? 'More than one is in the chamber' : 'The chamber is empty'}: inner gate down`;
+    }
+    if (chamber > 1) {
+      if (horn) return 'More than one is in the chamber: silence the horn';
+      return outer ? 'Wait until only one is left in the chamber' : 'More than one is in the chamber: outer gate up, let them leave';
+    }
+    if (chamber) return outer ? 'One is in the chamber: outer gate down' : 'Inner gate up';
+    // those just let out still stand together at the gate: called now, they would all come back at once
+    if (tunnel && !horn) return 'Wait until they have gone back into the caves';
+    if (outer) return horn ? 'Wait until one of them is in the chamber' : 'Sound the horn';
+    return horn ? 'Raise the outer gate' : 'Sound the horn and raise the outer gate';
+  }
+
   view() { return { outer: this.outer, inner: this.inner, horn: this.horn, ...this.count() }; }
 }

@@ -207,6 +207,7 @@ export class StoryRunner {
         this.world.zombies.delete(this.subject.id); this.subject = null;
       }
       if (e.note) this.note(e.note);
+      if (e.say) this.say(e.say);
       if (e.give) s.bag[e.give] = (s.bag[e.give] || 0) + 1;
       if (e.take) this.spend(e.take);
       if (e.trust) s.trust[e.trust] = (s.trust[e.trust] || 0) + e.n;
@@ -417,13 +418,16 @@ export class StoryRunner {
     else if (g.kind === 'hold') this._hold(dt);
   }
 
+  // Somebody broke out of the cage and is still about.
+  get brokenOut() { return [...this.world.zombies.values()].some((z) => z.freed && z.hp > 0); }
+
   // One in the cage with the gate down behind it. More than it holds, and the rest gets out.
   _lock() {
     const w = this.world, l = this.lock, inPen = [...w.zombies.values()].filter((z) => z.hp > 0 && l.where(z) === 'pen');
     if (inPen.length > 1) {
       for (const z of inPen.slice(1)) Object.assign(z, { lane: false, cave: false, freed: true, relentless: true, path: null, x: this.at('pen').x - 4.5 });
       this.say('Too many! The bars bend, and one is through!');
-    } else if (inPen.length === 1 && !l.inner && ![...w.zombies.values()].some((z) => z.freed && z.hp > 0)) {
+    } else if (inPen.length === 1 && !l.inner && !this.brokenOut) {
       w.zombies.delete(inPen[0].id);
       this.complete();
       return;
@@ -517,7 +521,7 @@ export class StoryRunner {
     if (this.ending) return { story: s.story, ending: { id: this.ending.id, title: this.ending.title, text: this.ending.text, lines: this.ending.lines.filter((l) => this.cond(l.if)).map((l) => l.t) }, endings: s.endings };
     return {
       story: s.story, you: this.story.you, chapter: { n: s.ch + 1, of: this.story.chapters.length, title: this.chapter.title, intro: this.chapter.intro }, time: this.chapter.time,
-      goal: { id: this.goal.id, kind: this.goal.kind, text: this.goal.text, at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
+      goal: { id: this.goal.id, kind: this.goal.kind, text: this.goal.kind === 'lock' ? this.lock.hint(this.brokenOut) : this.goal.text, at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
       notes: s.notes, bag: Object.entries(s.bag).map(([id, n]) => ({ id, n, name: this.story.items[id].name, text: this.story.items[id].text })),
       tools: { ...(s.tools.lure ? { lure: s.tools.lure } : {}), ...(s.tools.repeller ? { repeller: 1 } : {}) },
       people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),

@@ -240,6 +240,89 @@ test('the lock lets one through, and only as far as the shutters allow', () => {
   assert.equal(r.goal.id, 'threshold'); assert.ok(r.subject?.held);
 });
 
+// Somebody who knows nothing about the gates and only does what the goal text says.
+const LEVER_WORDS = [[/horn/i, 'horn'], [/outer gate/i, 'outer'], [/inner gate/i, 'inner']];
+function obey(r, text) {
+  if (/^Wait/.test(text)) return;
+  const order = text.split(': ').at(-1), l = r.lock;
+  for (const [re, what] of LEVER_WORDS) if (re.test(order)) {
+    const up = what === 'horn' ? /sound/i.test(order) : new RegExp(`raise the ${what}|${what} gate up`, 'i').test(order);
+    if (l[what] !== up) r.handle(r.player, { action: 'lock', what });
+  }
+}
+function follow({ r, step }, secs = 240) {
+  const seen = [];
+  for (let t = 0; t < secs && r.goal.id === 'catch'; t += 0.5) {
+    const { text } = r.view().goal;
+    if (seen.at(-1) !== text) seen.push(text);
+    for (const z of r.world.zombies.values()) if (z.freed && /broken out: kill it/.test(text)) applyDamage(z, 1e6);
+    obey(r, text); step(0.5);
+  }
+  return seen;
+}
+const atLevers = () => { const s = start(at(2, 1)); s.put(s.r.at('levers')); s.r.player.god = true; return s; };
+
+test('the catch: whoever only follows the goal text catches one, and is told what becomes of it', () => {
+  const s = atLevers(), seen = follow(s);
+  assert.equal(s.r.goal.id, 'threshold', seen.join(' | '));
+  const steps = ['Sound the horn and raise the outer gate', 'One is in the chamber: outer gate down', 'Inner gate up', 'It is in the cage: inner gate down'];
+  assert.deepEqual(seen.filter((t) => steps.includes(t)), steps, seen.join(' | '));
+  assert.equal(s.r.view().message.text, 'Henning and Emre take it to the laboratory on a chain.');
+  assert.ok(![...s.w.zombies.values()].some((z) => z.freed));
+});
+
+test('the catch: the goal text names the next step in every state of gates, horn and dead', () => {
+  const { r, w } = atLevers(), l = r.lock, { chamber, pen, wait } = l.places;
+  const text = (levers, inChamber, inPen, loose = 0, outside = 0) => {
+    w.zombies.clear();
+    Object.assign(l, { outer: levers.includes('o'), inner: levers.includes('i'), hornUntil: levers.includes('h') ? w.time + 30 : 0 });
+    for (const [n, p] of [[inChamber, chamber], [inPen, pen], [outside, wait]]) for (let k = 0; k < n; k++) Object.assign(spawnZombie(w, null, p.x, p.z), { y: p.y, lane: true });
+    for (let k = 0; k < loose; k++) Object.assign(spawnZombie(w, null, pen.x - 4.5, pen.z), { y: pen.y, freed: true });
+    return r.view().goal.text;
+  };
+  for (const [levers, c, p, want, loose, outside] of [
+    ['', 0, 0, 'Sound the horn and raise the outer gate'],
+    ['h', 0, 0, 'Raise the outer gate'],
+    ['o', 0, 0, 'Sound the horn'],
+    ['ho', 0, 0, 'Wait until one of them is in the chamber'],
+    ['ho', 0, 0, 'Wait until one of them is in the chamber', 0, 2],
+    ['o', 0, 0, 'Wait until they have gone back into the caves', 0, 2],
+    ['', 0, 0, 'Wait until they have gone back into the caves', 0, 2],
+    ['ho', 1, 0, 'One is in the chamber: outer gate down'],
+    ['o', 1, 0, 'One is in the chamber: outer gate down'],
+    ['', 1, 0, 'Inner gate up'],
+    ['h', 1, 0, 'Inner gate up'],
+    ['i', 1, 0, 'Wait until it is in the cage'],
+    ['i', 0, 1, 'It is in the cage: inner gate down'],
+    ['oi', 0, 1, 'It is in the cage: inner gate down'],
+    ['i', 0, 0, 'The chamber is empty: inner gate down'],
+    ['oi', 0, 0, 'Both gates are up: inner gate down'],
+    ['hoi', 1, 0, 'Both gates are up: outer gate down'],
+    ['hoi', 2, 0, 'Both gates are up: inner gate down'],
+    ['i', 2, 0, 'More than one is in the chamber: inner gate down'],
+    ['ho', 2, 0, 'More than one is in the chamber: silence the horn'],
+    ['h', 2, 0, 'More than one is in the chamber: silence the horn'],
+    ['', 2, 0, 'More than one is in the chamber: outer gate up, let them leave'],
+    ['o', 2, 0, 'Wait until only one is left in the chamber'],
+    ['', 0, 1, 'One has broken out: kill it', 1],
+    ['oi', 0, 1, 'One has broken out: inner gate down, then kill it', 1],
+  ]) assert.equal(text(levers, c, p, loose, outside), want, `${levers || 'all down'}, chamber ${c}, cage ${p}, loose ${loose || 0}`);
+});
+
+test('the catch: after a mistake the goal text still leads to one in the cage', () => {
+  const mistakes = {
+    'both gates up': (r) => { for (const what of ['horn', 'outer', 'inner']) r.handle(r.player, { action: 'lock', what }); return 40; },
+    'more than one in the chamber': (r) => { for (const what of ['horn', 'outer']) r.handle(r.player, { action: 'lock', what }); return 35; },
+    'the horn silenced too early': (r, step) => { for (const what of ['horn', 'outer']) r.handle(r.player, { action: 'lock', what }); for (let i = 0; i < 80 && !r.lock.count().chamber; i++) step(0.5); r.handle(r.player, { action: 'lock', what: 'horn' }); return 3; },
+  };
+  for (const [name, make] of Object.entries(mistakes)) {
+    const s = atLevers();
+    s.step(make(s.r, s.step));
+    const seen = follow(s);
+    assert.equal(s.r.goal.id, 'threshold', `${name}: ${seen.join(' | ')}`);
+  }
+});
+
 test('too many in the pen: the rest gets out, and the goal stays open until they are dealt with', () => {
   const { r, w, step } = start(at(2, 1));
   r.player.god = true;
