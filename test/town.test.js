@@ -111,3 +111,9 @@ for (const part of [0, 1, 2, 3]) test(`village: every container and every place 
     streets.edges.forEach((l, a) => l.forEach(([k]) => { if (k > a) assert.ok(endsAt(w, streets.nodes[a], streets.nodes[k].x, streets.nodes[k].z) < 0.8, `${seed} street ${JSON.stringify(streets.nodes[a])} -> ${JSON.stringify(streets.nodes[k])}`); }));
   }
 });
+
+test('the village left the worlds of all other modes alone', async () => {
+  const W = await import('../shared/worldgen.js'), { createHash } = await import('node:crypto');
+  // hashes from before it was drawn. When one of these worlds is changed on purpose, change its hash
+  for (const [make, args, hash] of [["generateWorld",[7],"de232abd6b"],["generateHordeWorld",[7],"6c75c2acda"],["generateBattleWorld",[],"deaa23bf43"],["generateStoryWorld",[],"4e6cb5529a"],["generatePathDebugWorld",["maze"],"aeab68ed91"],["generateSurvivorWorld",["help"],"4474453b26"]]) assert.equal(createHash('sha1').update(JSON.stringify(W[make](...args))).digest('hex').slice(0, 10), hash, make);
+});

@@ -534,7 +534,7 @@ export function courseWallStructures(course) {
 export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PATHDEBUG_SCENARIOS[0]) {
   // flat plateau: the hill mod's full-height disc (h > noise max ±2.5) levels
   // every cell the courses touch
-  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
   const buildings = [];
   const floors = floorCourse(scenario);
   const course = floors ? { spawn: floors.spawn, goal: floors.goal, zombies: floors.walkers || 1, walls: [], doors: [] } : buildCourse(scenario);
@@ -611,7 +611,7 @@ export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PAT
 // The survivor test tab (/survivors): the same flat plateau, with a furnished house
 // for the scenes that need one.
 export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', house = false) {
-  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
   const buildings = [];
   if (house) {
     const b = {
@@ -636,7 +636,7 @@ export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', hou
 // The horde fortress's ground plan and spawn ring, so orders behave exactly as they do
 // there, but one storey high: the page leaves the roof off and looks in from above.
 export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
-  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
   const size = 22;
   const b = {
     id: 'bt-b0', cityId: 'bt', name: 'Haus', street: 'Testgelände',
@@ -767,7 +767,7 @@ export function siloPlan() {
 
 export function generateStoryWorld(seed = 4107) {
   const rng = makeRng(seed);
-  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
   const shell = (b) => { b.vox = computeBuildingVox(b, seed, terrain); b.baseY = b.vox.baseVy * VOXEL; return b; };
   const rows = 2 * SILO.ROWS + 1;
   const box = (type, lx, lz, level, i) => ({ id: `silo:c${i}`, type, lx, lz, level, searched: false });
