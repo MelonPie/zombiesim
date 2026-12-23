@@ -12,7 +12,7 @@
 // around is the expensive part (sight lines), so it happens four times a second per
 // survivor, staggered, and everything in between acts on what was last seen.
 
-import { tickClimb } from './floors.js';
+import { tickClimb, floorsApart } from './floors.js';
 import { SURVIVOR, PLAYER, ZOMBIE, WEAPONS, ANIMAL } from '../shared/constants.js';
 import { dist, dist2, applyDamage, pushFrom, tryMove } from './combat.js';
 import { magRounds, usesMag, ammoCount, equippedWeaponId } from './Survivor.js';
@@ -498,7 +498,7 @@ function holdPost(world, h, threat, dt) {
   if (h.hp < h.maxHp * 0.6 && h.attackCd <= 0 && !threat && healSelf(world, h)) return;
   const id = equippedWeaponId(h), w = id ? WEAPONS[id] : WEAPONS.fists;
   const d = threat ? dist(h.x, h.z, threat.x, threat.z) : Infinity;
-  const away = dist(h.x, h.z, o.x, o.z);
+  const away = o.y !== undefined && floorsApart(world, h, o) ? Infinity : dist(h.x, h.z, o.x, o.z); // right below it is not there
   if (d < KEEP_AWAY && away < 5) { fight(world, h, threat, dt); return; }
   // `calm`: going about their day (story mode), not running to a post
   if (away > (o.calm ? 0.5 : 1)) { walkTo(world, h, o.x, o.z, o.calm ? 1.35 : SURVIVOR.RUN_SPEED, dt, o.calm ? 0.4 : 0.6, o.y); return; }

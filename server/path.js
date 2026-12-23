@@ -621,7 +621,21 @@ export function inGate(world, x, z, deep = 1.2, wide = 0.6) {
   return null;
 }
 
-export function waypointAim(world, wp) {
+// Would `ent`, walking straight at (x, z) and sliding along what is in the way, get there?
+function slidesTo(world, ent, x, z) {
+  const e = { x: ent.x, y: ent.y, z: ent.z, crawl: ent.crawl };
+  for (let i = Math.ceil(Math.hypot(x - e.x, z - e.z) / 0.1) + 6; i > 0; i--) {
+    const px = e.x, pz = e.z;
+    if (dist2(px, pz, x, z) < 0.1 * 0.1) return true;
+    moveToward(world, e, x, z, 0.1, 1);
+    if (e.x === px && e.z === pz) return false;
+  }
+  return dist2(e.x, e.z, x, z) < 0.1 * 0.1;
+}
+
+// Of the places beside a waypoint the first that `ent` gets to: at the end of a wall the first that
+// takes a body lies past the corner, and whoever walks at that hangs on the wall for good (#17).
+export function waypointAim(world, wp, ent) {
   if (wp.ax === undefined) {
     wp.ax = wp.x;
     wp.az = wp.z;
@@ -629,13 +643,9 @@ export function waypointAim(world, wp) {
     const gate = !wp.chew && inGate(world, wp.x, wp.z);
     if (gate) { wp.ax = wp.x - gate.al.x * gate.across; wp.az = wp.z - gate.al.z * gate.across; return wp; }
     if (!wp.chew && !bodyOpenAt(world, wp.x, wp.z, wp.crawl, wp.y)) {
-      for (const [ox, oz] of NUDGE) {
-        if (bodyOpenAt(world, wp.x + ox, wp.z + oz, wp.crawl, wp.y)) {
-          wp.ax = wp.x + ox;
-          wp.az = wp.z + oz;
-          break;
-        }
-      }
+      const fit = NUDGE.map(([ox, oz]) => [wp.x + ox, wp.z + oz]).filter(([x, z]) => bodyOpenAt(world, x, z, wp.crawl, wp.y));
+      const to = fit.find(([x, z]) => slidesTo(world, ent, x, z)) || fit[0];
+      if (to) [wp.ax, wp.az] = to;
     }
   }
   return wp;
@@ -668,7 +678,7 @@ export function followPath(world, z, dt, pace = 0) {
     return true;
   }
   while (path.length) {
-    const wp = waypointAim(world, path[0]);
+    const wp = waypointAim(world, path[0], z);
     if (Math.abs((z.y ?? 0) - wp.y) > STOREY && !wp.chew) break; // still to fall onto: through a hatch, off an edge
     if (dist2(z.x, z.z, wp.ax, wp.az) < WAYPOINT_RADIUS2) { path.shift(); continue; }
     // crowd shove can push a body PAST its waypoint — turning back into a
