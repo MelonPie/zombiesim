@@ -77,3 +77,5 @@ body[data-mode='story'] #help { left: auto; right: 18px; top: 12px; transform: n
 .story-end small { color: #e0a84a; }
 .story-end p { margin-bottom: 12px; font-size: 16px; }
 @media (prefers-reduced-motion: reduce) { .story-card.go { animation: none; } }
+/* what a lever answers must not disappear behind the levers */
+#uiroot:has(.story-lock:not(.hidden)) .story-line { bottom: 236px; }
