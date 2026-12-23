@@ -77,8 +77,9 @@ The names in `places` stay, only their positions change, so most of the story fi
 - **Fans** stand in their own room off the cavern, reachable without passing the dead.
 - **Edda's Bench.** Four to six of the dead wander in the caves **(call)**; they are nobody's target
   and hunt nobody while the gates are shut. Levers and horn are beside the pen. The horn calls them to
-  the far gate one at a time, as the ramp does today; outer gate up, one in, down, inner gate up. The rules
-  of `lock.js` stay, the lane now leads caves - pen. "In the pen" is what completes the goal.
+  the outer gate one at a time, as the ramp does today; outer gate up, one into the chamber, down, inner
+  gate up, and it stands in the cage behind the bars. The rules of `lock.js` stay, the lane now leads
+  caves - chamber - cage. One in the cage is what completes the goal.
 - **The trials** happen in the laboratory. With the flag `subject` the caught one stands there, chained to
   the wall behind bars, and the trial desk faces it. If it breaks out, another follows, as today.
 - **Sieges** are fought in the compound. The fence is longer than the old ring and the lock no longer
@@ -91,7 +92,7 @@ that a saved goal number still means a goal that fits.
 
 1. `loud` holds the yard first, as today; `off` comes here right after the switch.
 2. The fence gives way and the lift comes down with about eight of the dead on it **(call)**. Goal: get to
-   the shaft. Both gates of the pen open, everybody follows Juna.
+   the shaft. Both gates and the bars of the cage open, everybody follows Juna.
 3. Through the dark caves, with those that live there in the way and the others behind.
 4. Up the ladder. Reaching the top completes the goal; the followers count as safe **(call)**.
 5. Then `walk` to the ridge or `leave` to the bend, as today.
@@ -145,9 +146,9 @@ for r in [(-9,-22,9,-5),(-28,-22,-11,-8),(-11,-14,-9,-12),(-38,-22,-30,-12),(-30
  (-26,-5,-16,1),(-16,-3,-3,-1),(-26,3,-16,7),(-22,1,-20,3),(-14,1,-6,6),(-11,-1,-9,1),(-38,9,-33,17),(-33,12,-31,14)]: rect(low,*r)
 rect(low,-3,-5,3,8,'c')
 blob(-18,18,14.5,8.5,1); blob(0,13,6.5,6,2); rect(low,-6,13,-3,18,'c')
-rect(low,6,11,16,15,'c')                    # pen
-for b in [(21,13,6.5,7,0),(31,8,6,5,2),(32,21,6,6,1),(20,24,8,4,3),(27,15,8,3,1)]: blob(*b)
-for p in [(20,12),(26,17),(31,8),(21,20),(30,14)]:
+rect(low,6,11,18,15,'c')                    # cage and chamber
+for b in [(24,13,6.5,7,0),(31,8,6,5,2),(32,21,6,6,1),(20,24,8,4,3),(27,15,8,3,1)]: blob(*b)
+for p in [(22,12),(26,17),(31,8),(21,20),(30,14)]:
     for x in range(p[0],p[0]+2):
         for z in range(p[1],p[1]+2): low[z+30][x+40]='#'
 # upper floor
