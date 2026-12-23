@@ -679,12 +679,12 @@ export class World {
     for (const s of this.structures.values()) {
       if (s.type === 'tower') {
         s.cooldown = (s.cooldown || 0) - dt;
+        if (s.cooldown > 0) continue;
         const def = STRUCTURES.tower;
-        const zombies = [...this.zombies.values()];
-        const target = closestTarget(s.x, s.z, zombies, def.range, (z) =>
+        const target = closestTarget(s.x, s.z, this.zombies.values(), def.range, (z) =>
           !z.dead && z.hp > 0 &&
           !this.losBlocked(s.x, this.baseOf(s) + 2.8, s.z, z.x, (z.y ?? 0) + 1.2, z.z));
-        if (target && s.cooldown <= 0) {
+        if (target) {
           applyDamage(target, def.damage, pushFrom(target.x - s.x, target.z - s.z, def.damage));
           // a manned tower (garrisoned survivor) fires twice as fast
           s.cooldown = s.garrison ? def.cooldown * 0.5 : def.cooldown;

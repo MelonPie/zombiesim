@@ -87,14 +87,14 @@ export function pushFrom(dx, dz, damage, h = 1.2) {
   return { x: r((dx / d) * v), y: 0.4, z: r((dz / d) * v), h: r(h) };
 }
 
-// Find the closest entity in `list` within `range` of (x,z) passing `filter`.
+// Find the closest entity in `list` within `range` of (x,z) passing `filter`. The filter is asked
+// last: it may be a line of sight, which costs more the further away somebody is.
 export function closestTarget(x, z, list, range, filter) {
   let best = null;
   let bestD = range * range;
   for (const e of list) {
-    if (filter && !filter(e)) continue;
     const d = dist2(x, z, e.x, e.z);
-    if (d < bestD) {
+    if (d < bestD && (!filter || filter(e))) {
       bestD = d;
       best = e;
     }

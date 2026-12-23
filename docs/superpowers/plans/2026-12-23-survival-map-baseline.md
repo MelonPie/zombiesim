@@ -22,6 +22,10 @@ Old and new code run at the same time, each on a core of its own (the machine wa
 Making the world takes about 0.6 s, boot after that 0.4 s instead of 0.15 s. The highest single ticks near a player are path
 searches in the houses, 30 to 36 ms of the 67 a tick may take.
 
+These worlds have no sentry towers, and that hid something: a server starts with three (`placeDebugStructures`), and each
+drew a line of sight to every one of the dead on the map, every tick, before asking whether it was in range. On prod that was
+60 % of a core. Seed 31802 with the towers, 600 ticks, the same outcome to the last digit: 40.1 → 2.2 ms per tick.
+
 The spec names 8.4 ms, measured on another day; the bar used here is the lower one of this table.
 The script is at the end of this file.
 

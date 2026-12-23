@@ -14,7 +14,7 @@ import { joinWorld, rebindOnDeath } from '../server/Player.js';
 import { terrainHeight } from '../shared/terrain.js';
 import { surfaceVyTerrain, groundSupportY, makeVoxContext, V, parseVkey } from '../shared/voxel.js';
 import { initWater, activateAround } from '../server/water.js';
-import { WATER, SAFETY } from '../shared/constants.js';
+import { WATER, SAFETY, STRUCTURES } from '../shared/constants.js';
 import { planLand, landProblems } from '../shared/survivalLand.js';
 import { inWater, gapToLanes, apart, laneGap, lineDist } from '../shared/lanes.js';
 import { drawHamlet, drawVillage, drawTown } from '../shared/survivalPlaces.js';
@@ -454,4 +454,28 @@ test('the dead of a big house are at home in its last corner too', () => {
   const n = [Math.sign(b.pos.x - corner[0]), Math.sign(b.pos.z - corner[1])], h = body(w, corner[0] + n[0] * 3.4, corner[1] + n[1] * 2);
   w.tick(1 / 15); // at once, not only after strolling nearer to the middle
   assert.equal(z.target, h.id, `${Math.hypot(z.x - b.pos.x, z.z - b.pos.z).toFixed(1)} m from the middle it does not see somebody 4 m away: ${z.state}`);
+});
+
+test('a tower only looks along lines it could shoot: in range, and with a round ready', () => {
+  const w = new World(7);
+  w.placeDebugStructures();
+  const towers = [...w.structures.values()].filter((s) => s.type === 'tower');
+  assert.ok(towers.length && w.zombies.size > 50);
+  const far = [];
+  let looks = 0;
+  const los = w.losBlocked.bind(w);
+  w.losBlocked = (...a) => { looks++; const d = Math.hypot(a[3] - a[0], a[5] - a[2]); if (d > STRUCTURES.tower.range) far.push(d); return los(...a); };
+  w.tickStructures(1 / 15);
+  assert.equal(far.length, 0, `${far.length} rays beyond its range`);
+  // one that stands in front of it is still shot, and nobody is looked for while it reloads
+  const s = towers[0], z = [...w.zombies.values()][0];
+  Object.assign(z, { x: s.x + 3, z: s.z, y: w.baseOf(s), hp: 100 });
+  w.losBlocked = () => { looks++; return false; };
+  for (const t of towers) if (t !== s) w.structures.delete(t.id);
+  s.cooldown = 0;
+  w.tickStructures(1 / 15);
+  assert.ok(z.hp < 100, 'the near one is hit');
+  looks = 0;
+  w.tickStructures(1 / 15);
+  assert.equal(looks, 0, 'reloading');
 });
