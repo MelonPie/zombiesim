@@ -170,6 +170,7 @@ test('pushed too hard it breaks out, and the trial can be run again', () => {
 
 test('a lure calls zombies, the repeller keeps them off and wears out', () => {
   const { r, w, step, put } = start(at(3, 1, { tools: { lure: 1, repeller: 1 } }));
+  for (const p of Object.values(r.people)) w.humans.delete(p.id); // the lookouts would shoot it
   r.waves.wait = 999;
   const yard = r.at('road');
   Object.assign(r.player, { x: yard.x, y: yard.y, z: yard.z, yaw: 0, god: true });
