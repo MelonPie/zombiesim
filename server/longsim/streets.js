@@ -6,6 +6,7 @@
 
 import { STEP } from '../../shared/town.js';
 import { yardOfWorld, gateAt } from './plans.js';
+import { insidePoly, polyDist } from './defence.js';
 
 const FAR = 30; // m: closer than this, straight on (the path search does the rest)
 const REACHED = 3.5; // m: a corner one is this close to is behind one
@@ -25,10 +26,11 @@ export class Streets {
     this.yard = yardOfWorld({ layout });
     this.gates = [];
   }
-  // The gates of the wall (plans.js), where they come out on the ring road.
+  at(x, z) { return insidePoly(this.yard.plot, x, z); } // on their own ground
+  // The gates of the wall (plans.js), where they come out: 2 m off the plot.
   setGates(gates) {
-    const RC = this.yard.edge + 3;
-    this.gates = this.nodes.length ? gates.map((g) => { let d = 0, p = g; while (Math.max(Math.abs(p.x), Math.abs(p.z)) < RC && d < 40) p = gateAt(g, ++d); return this.nearest(p.x, p.z); }) : [];
+    const on = (p) => this.at(p.x, p.z) || polyDist(this.yard.plot, p.x, p.z) < 2;
+    this.gates = this.nodes.length ? gates.map((g) => { let d = 0, p = g; while (on(p) && d < 40) p = gateAt(g, ++d); return this.nearest(p.x, p.z); }) : [];
   }
 
   nearest(x, z) {
@@ -60,10 +62,10 @@ export class Streets {
   // Where somebody at h going to (tx, tz) heads for next, or null: close enough to go
   // straight, or still inside the walls (the gates come first: Sim.gateOnTheWay).
   via(h, tx, tz) {
-    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < FAR || Math.max(Math.abs(h.x), Math.abs(h.z)) < this.yard.edge - 1) return null;
+    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < FAR || this.at(h.x, h.z)) return null;
     const a = this.nearest(h.x, h.z);
     // home: by the gate that is on the way
-    const b = Math.max(Math.abs(tx), Math.abs(tz)) < this.yard.edge && this.gates.length ? this.gates.reduce((p, q) => (this.length(a, q) < this.length(a, p) ? q : p)) : this.nearest(tx, tz);
+    const b = this.at(tx, tz) && this.gates.length ? this.gates.reduce((p, q) => (this.length(a, q) < this.length(a, p) ? q : p)) : this.nearest(tx, tz);
     if (a === b) return null;
     // a corner is behind one once one is close to it, or already on the way to the next:
     // without the second, they turned back to it at REACHED and forth again, for ever

@@ -2,6 +2,18 @@
 import { squarePlan } from '../server/longsim/defence.js';
 import { POLITICS } from '../server/longsim/politics.js';
 import { PEOPLE, SIM } from '../shared/longsimDefs.js';
+import { generateVillageWorld } from '../shared/worldgen.js';
+import { DEFAULT_YARD } from '../shared/gardens.js';
+import { LongSim } from '../server/longsim/Sim.js';
+
+// the home alone on open ground, streets as a square at 31 m with four arms: for tests of walls,
+// gates and posts, which need no village
+export function bareLayout(seed = 7, yard = DEFAULT_YARD) {
+  const L = generateVillageWorld(seed), home = L.buildings['ls-home'], R = 31, E = 92;
+  const streets = [[-R, -R, 0, -R], [0, -R, R, -R], [R, -R, R, 0], [R, 0, R, R], [R, R, 0, R], [0, R, -R, R], [-R, R, -R, 0], [-R, 0, -R, -R], [R, 0, E, 0], [-R, 0, -E, 0], [0, R, 0, E], [0, -R, 0, -E]];
+  return { seed: L.seed, mode: L.mode, terrain: L.terrain, trees: [], paint: [], lamps: [], props: [], lanes: [], waters: [], fixtures: [], areas: [], yard, streets, cities: [{ ...L.cities[0], buildings: [home] }], buildings: { 'ls-home': home } };
+}
+export const bareSim = (seed = 7, more = {}) => new LongSim({ seed, layout: bareLayout(seed), ...more });
 
 // the raw plan squarePlan checks, to add to
 export const squareRaw = (r = 15, gates = [[0, -r], [0, r]]) => ({ wall: { corners: [[-r, -r], [r, -r], [r, r], [-r, r]], gates, loopholes: 3 }, traps: { sides: ['all'], rows: 2 }, outer: { distance: 4, sides: ['all'] }, order: ['wall', 'gates', 'traps', 'outer'] });

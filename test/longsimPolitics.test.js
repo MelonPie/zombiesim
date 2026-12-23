@@ -413,7 +413,7 @@ test('a whole run of a leader nobody trusts: orders refused, sulking, punishment
 });
 
 // ---- leaders draw; walls per side in the prompt ----
-import { DEFENCE_SYSTEM, parseFoundVote } from '../server/longsim/prompts.js';
+import { defenceSystem, parseFoundVote } from '../server/longsim/prompts.js';
 import { checkPlan } from '../server/longsim/defence.js';
 
 test('no answer from the plan model: the instinct plan is only proposed if the leader would change it', async () => {
@@ -428,6 +428,7 @@ test('the founding counts as the last plan: no replan offered the next morning',
   assert.ok(Number.isFinite(sim.politics.lastPlan) && sim.politics.lastPlan <= sim.t);
 });
 test('the defence prompt offers a wall per side or none and says what dropping costs', () => {
+  const DEFENCE_SYSTEM = defenceSystem();
   assert.match(DEFENCE_SYSTEM, /"sides"/); assert.match(DEFENCE_SYSTEM, /no wall|none/i); assert.match(DEFENCE_SYSTEM, /140/); assert.match(DEFENCE_SYSTEM, /torn down|tear/i);
   assert.doesNotMatch(DEFENCE_SYSTEM, /a closed wall with loopholes/);
 });

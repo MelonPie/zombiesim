@@ -5,7 +5,6 @@
 // nobody watching; without an answer the autopilot goes on.
 
 import { BARREL } from '../../shared/yard.js';
-import { HOME } from '../../shared/homeplan.js';
 import { SIM, PER_BARREL, BUILD, CRAFT, SIDES, clockOf, dayOf, isNight } from '../../shared/longsimDefs.js';
 import { ammoCount } from '../Survivor.js';
 import { leaderName } from '../../shared/zombieNames.js';
@@ -17,7 +16,7 @@ import { checkPlan, describePlan } from './defence.js';
 import {
   LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, VOTE_SYSTEM, parseVote, DIARY_SYSTEM,
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
-  ELECT_SYSTEM, parseElect, DEFENCE_SYSTEM, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
+  ELECT_SYSTEM, parseElect, defenceSystem, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
   GROUP_SYSTEM, parseGroup, RULE_SYSTEM, parseRuleAnswer, REWRITE_SYSTEM, parseRewrite, RULEJUDGE_SYSTEM, parseRuleJudge,
 } from './prompts.js';
 import { RULE_KINDS, ROUNDS } from './rules.js';
@@ -173,7 +172,7 @@ export class Minds {
       `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
       `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${PER_BARREL.toFixed(1)} people; it waters the strawberries as well.`,
       `HOUSES NEARBY: ${houses.join(', ')}.${s.map.drops.size ? ` Somebody saw ${words(s.map.drops.size, 3, 8, 20)} things lying around outside.` : ''}`,
-      `HOUSE: ${Object.keys(s.plans.rooms()).join(', ')}; ${s.countOf('bed')} beds.${Object.keys(HOME.annexes).some((k) => !s.plans.annexDone(k)) ? ' It can get new rooms (do annex): plank walls in the yard, a doorway knocked through.' : ''} Anything can be torn down (do demolish, what) for half its material.`,
+      `HOUSE: ${Object.keys(s.plans.rooms()).join(', ')}; ${s.countOf('bed')} beds.${Object.keys(s.plans.annexes).some((k) => !s.plans.annexDone(k)) ? ' It can get new rooms (do annex): plank walls in the yard, a doorway knocked through.' : ''} Anything can be torn down (do demolish, what) for half its material.`,
       `LIGHT AT NIGHT: ${s.countOf('torch')} torches${s.darkSides().length ? `; DARK at the ${s.darkSides().join(', ')} wall: at night they are only seen when they are already there.` : '.'}`,
       s.wave >= SIM.RUNNERS ? `They get worse with every attack: ${s.wave >= SIM.BRUTES ? 'runners, and brutes that tear a wooden wall down in seconds. Plates (reinforce), traps and towers stop them.' : 'some of them run now.'}` : '',
       last.length ? `LAST ATTACKS: ${last.join(' | ')}` : 'There has been no attack yet. The first one will come tonight.',
@@ -299,9 +298,9 @@ export class Minds {
     let errors = [], plan = null;
     try {
       for (let i = 0; i < 2 && !plan && sim.boss() === b; i++) {
-        const raw = await this._call('defence', DEFENCE_SYSTEM, this.defencePrompt(b, why, errors), { big: true, tokens: 1300, timeoutMs: 60000, as: b });
+        const raw = await this._call('defence', defenceSystem(sim.plans.yard), this.defencePrompt(b, why, errors), { big: true, tokens: 1300, timeoutMs: 60000, as: b });
         if (!raw) break;
-        const r = checkPlan(readJson(raw));
+        const r = checkPlan(readJson(raw), { yard: sim.plans.yard });
         if (r.plan) plan = r.plan; else errors = r.errors || ['the answer was not a plan'];
         this._came(b, 'defence', r.plan ? `a plan: ${describePlan(r.plan)}${r.notes?.length ? `\nchanged on the way: ${r.notes.join('; ')}` : ''}` : `could not be built: ${errors.join('; ')}`);
       }
@@ -328,9 +327,9 @@ export class Minds {
     const drawn = await Promise.all(crew.map(async (h) => {
       let errors = [];
       for (let i = 0; i < 2; i++) {
-        const raw = await this._call('defence', DEFENCE_SYSTEM, this.defencePrompt(h, why, errors, { founding: true }), { tokens: 1300, timeoutMs: 60000, who: h }).catch(() => null);
+        const raw = await this._call('defence', defenceSystem(sim.plans.yard), this.defencePrompt(h, why, errors, { founding: true }), { tokens: 1300, timeoutMs: 60000, who: h }).catch(() => null);
         if (!raw) return null;
-        const r = checkPlan(readJson(raw));
+        const r = checkPlan(readJson(raw), { yard: sim.plans.yard });
         this._came(h, 'defence', r.plan ? `a plan: ${describePlan(r.plan)}` : `could not be built: ${(r.errors || ['no plan']).join('; ')}`);
         if (r.plan) return { by: h, plan: r.plan };
         errors = r.errors || ['the answer was not a plan'];

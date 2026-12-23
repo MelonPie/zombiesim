@@ -12,6 +12,7 @@
 // The frame is then turned to where the door looks.
 
 import { computeBuildingVox, V } from './voxel.js';
+import { DEFAULT_YARD } from './gardens.js';
 import { carContainer, carFits, parkCars, CAR } from './cars.js';
 
 export const TOWN = {
@@ -22,9 +23,8 @@ export const TOWN = {
   Q: [50, 92], // the land between the main streets, from the middle out
 };
 
-// The ground the town leaves free round the home: the settlers wall it in as their leader
-// plans it (server/longsim/defence.js), the ring road begins at `edge`.
-export function yardOf() { return { edge: 28 }; }
+const EDGE = 28; // where the ring road round the yard begins
+export const yardOf = () => DEFAULT_YARD;
 
 const NAMES = ['Becker', 'Hoffmann', 'Schulz', 'Weber', 'Krüger', 'Lange', 'Vogel', 'Brandt', 'Seidel', 'Fuchs', 'Kühn', 'Roth', 'Peters', 'Haas', 'Busch', 'Graf'];
 const rangeOf = (rng, a, b) => a + rng() * (b - a);
@@ -282,12 +282,13 @@ const SHOPS = { bakery: 'the bakery', pharmacy: 'the pharmacy', hardware: 'the h
 // are the lines walkers follow (server/longsim/streets.js), [x0, z0, x1, z1] that meet at
 // their ends.
 export function generateTown(rng, seed, terrain, yard) {
+  void yard;
   const { ST, WALK, END } = TOWN, buildings = [], paint = [], lamps = [], props = [], streets = [];
   const rect = (kind) => (x0, z0, x1, z1) => paint.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), kind]);
   const G = rect('gravel'), P = rect('paving'), A = rect('asphalt'), LINE = rect('line'), SOIL = rect('soil');
   const sides = [['north', 0, -1], ['south', 0, 1], ['east', 1, 0], ['west', -1, 0]];
   // the ring road round the yard, its pavement, the line where the centre begins
-  const R0 = yard.edge, R1 = R0 + 2 * ST, RC = (R0 + R1) / 2, P1 = R1 + WALK, F = P1 + 1;
+  const R0 = EDGE, R1 = R0 + 2 * ST, RC = (R0 + R1) / 2, P1 = R1 + WALK, F = P1 + 1;
   let number = 0;
   const put = (o) => { const n = ++number, b = townBuilding(rng, { ...o, number: n, id: o.id || `ls-h${n}` }, seed, terrain); if (o.area) b.area = o.area; buildings.push(b); return b; };
   // a building whose front wall stands on line `f` of a street running along `axis`, centred

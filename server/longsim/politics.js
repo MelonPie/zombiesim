@@ -11,8 +11,8 @@
 // told all of it in words (minds.js); without a model these numbers decide by themselves.
 
 import { SIM, SIDES, dayOf, phaseOf } from '../../shared/longsimDefs.js';
-import { HOME } from '../../shared/homeplan.js';
-import { checkPlan, describePlan, CORE, MAX_WALL } from './defence.js';
+import { DEFAULT_YARD } from '../../shared/gardens.js';
+import { checkPlan, describePlan, footprintsOf, coreOf, MAX_WALL } from './defence.js';
 
 export const POLITICS = {
   ELECT_DAY: 2, // the first election, at dusk of this day
@@ -376,33 +376,38 @@ const fit = (h, plan) => -Math.abs(caution(plan) - (1 - h.persona.boldness)) + (
 export const WALL_A_HEAD = 30;
 export function planOf(h, sim, own = false) {
   const p = h.persona || personaOf(h.name), seed = hash(`${h.name}${sim.seed}${own ? 'lead' : ''}`), r = (k) => hash(`${seed}:${k}`);
+  const yard = sim.plans?.yard || DEFAULT_YARD, g = yard.garden === 'north' ? -1 : 1, core = coreOf(footprintsOf(yard.garden)), deep = g > 0 ? core.z1 : -core.z0;
   // how careful, in this run: the same four found every village, and what they saw on the way
   // there (the seed) moves them a little, or every run would build the same
   const careful = Math.max(0, Math.min(1, 1 - p.boldness + (r(0) - 0.5) * 0.5));
   // a wall the few of them can close and hold: 30 m a head (four held the old 30 m square), never
-  // past MAX_WALL; how it is shared between width and depth is their own idea
-  const half = Math.floor(Math.min(MAX_WALL, Math.max(4 * 27, WALL_A_HEAD * sim.crew().length)) / 4);
-  const top = Math.min(20, half - 15), hx = 12 + Math.min(top - 12, Math.floor(r(1) * (top - 11))), hz = Math.min(20, half - hx);
-  let corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
-  if (r(3) < 0.4 && hx >= 15 && hz >= 18) { // a corner left out: the wall around the house, not around the empty yard
-    const c = Math.floor(r(4) * 4), sx = c === 1 || c === 2 ? 1 : -1, sz = c >= 2 ? 1 : -1, nx = Math.min(hx - CORE.x1 - 1, 4 + Math.round(r(5) * 3)), nz = Math.min(hz - CORE.z1 - 1, 3 + Math.round(r(6) * 3));
-    if (nx >= 3 && nz >= 3) {
-      const X = sx * hx, Z = sz * hz, ix = sx * (hx - nx), iz = sz * (hz - nz);
-      corners = corners.flatMap(([x, z]) => (x === X && z === Z ? (sx * sz > 0 ? [[X, iz], [ix, iz], [ix, Z]] : [[ix, Z], [ix, iz], [X, iz]]) : [[x, z]]));
-    }
-  }
-  const sides = [...SIDES].sort((a, b) => r(`s${a}`) - r(`s${b}`)), n = 1 + (p.boldness > 0.5) + (r(7) < 0.3);
-  const gates = sides.slice(0, n).map((s, i) => {
-    const t = Math.round((r(`g${i}`) - 0.5) * 2 * ((s === 'north' || s === 'south' ? hx : hz) - 5));
-    return s === 'north' ? [t, -hz] : s === 'south' ? [t, hz] : s === 'east' ? [hx, t] : [-hx, t];
-  });
+  // past MAX_WALL. The front line runs close to the house, the lane is there; what is not width
+  // goes into the gardens. How it is shared is their own idea.
+  const half = Math.floor(Math.min(MAX_WALL, Math.max(4 * 27, WALL_A_HEAD * sim.crew().length)) / 2), front = 10 + Math.round(r(2));
+  const widest = Math.min(38, half - front - (deep + 3)), wide = 24 + Math.round(r(1) * Math.max(0, widest - 24)), aside = Math.round((r(9) - 0.5) * Math.max(0, wide - 26));
+  const sides = [...SIDES].sort((a, b) => r(`s${a}`) - r(`s${b}`)), n = 1 + (p.boldness > 0.5) + (r(7) < 0.3), lane = g > 0 ? 'north' : 'south';
+  // the way to the lane is the one most of them think of first
+  const chance = (s) => (s === lane ? Math.min(r(`s${s}`), r(`t${s}`)) : r(`s${s}`)), doors = [...SIDES].sort((a, b) => chance(a) - chance(b)).slice(0, n);
   const rows = careful > 0.6 ? 2 : 1, trapSides = careful > 0.5 ? ['all'] : sides.slice(0, 2);
   const outer = careful > 0.55 ? { distance: 4, sides: ['all'] } : careful > 0.4 ? { distance: 4, sides: sides.slice(1, 3) } : null;
-  const HX = HOME.w / 2, HZ = HOME.d / 2, ns = (r(8) < 0.4 && hz >= 19) || hx < HX + 6; // beside the house only where there is room for them
-  const gardens = ns ? [-6.6, -3.4, 3.4, 6.6].flatMap((x) => [[x, -(HZ + 4)], [x, HZ + 4]]) : [-6.3, -2.1, 2.1, 6.3].flatMap((z) => [[-(HX + 3), z], [HX + 3, z]]);
-  const towers = p.boldness > 0.6 ? [[hx - 2.5, hz - 2.5], [-(hx - 2.5), -(hz - 2.5)]] : [];
   const order = h.role === 'farmer' ? ['gardens', 'barrels', 'wall', 'gates', 'traps', 'outer'] : careful > 0.55 ? ['wall', 'gates', 'traps', 'outer', 'barrels', 'gardens'] : p.boldness > 0.65 ? ['wall', 'gates', 'towers', 'gardens', 'barrels', 'traps'] : ['wall', 'gates', 'barrels', 'gardens', 'traps', 'outer'];
   const why = careful > 0.55 ? 'traps and barricades all round, we cannot be careful enough' : p.boldness > 0.65 ? 'a tight wall we can hold, towers, and we hit back' : h.role === 'farmer' ? 'food first, the wall round it' : 'a sound wall first, the rest after';
-  const out = checkPlan({ wall: { corners, sides: ['all'], gates, loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens, towers: towers.map(([x, z]) => [Math.round(x), Math.round(z)]), order, why });
-  return out.plan || null;
+  for (let less = 0; less <= 10; less++) { // a plot nothing of this size fits into: a metre narrower
+    const W = Math.max(24, wide - less), x0 = -Math.round(W / 2) + aside, x1 = x0 + W, back = Math.max(deep + 3, half - W - front - Math.max(0, less - (wide - 24)));
+    // counted into the garden: -front is the line at the lane, `back` the far end; turned round for a garden in the north
+    let corners = [[x0, -front], [x1, -front], [x1, back], [x0, back]];
+    if (r(3) < 0.4 && W >= 30 && back >= deep + 4) { // a corner left out: the wall around the house, not around the empty yard
+      const e = r(4) < 0.5 ? 1 : -1, nx = Math.min((e > 0 ? x1 - core.x1 : core.x0 - x0) - 1, 4 + Math.round(r(5) * 3)), nz = Math.min(back - deep - 1, 3 + Math.round(r(6) * 3));
+      if (nx >= 3 && nz >= 3) corners = e > 0 ? [[x0, -front], [x1, -front], [x1, back - nz], [x1 - nx, back - nz], [x1 - nx, back], [x0, back]] : [[x0, -front], [x1, -front], [x1, back], [x0 + nx, back], [x0 + nx, back - nz], [x0, back - nz]];
+    }
+    const at = (k, a, b) => Math.round(a + r(k) * (b - a));
+    const gates = doors.map((s, i) => (s === lane ? [at(`g${i}`, -8, 8), -front] : s === 'east' ? [x1, at(`g${i}`, 8, back - 3)] : s === 'west' ? [x0, at(`g${i}`, 8, back - 3)] : [at(`g${i}`, x0 + 4, x1 - 4), back]));
+    const beds = [18.2, 21.6].flatMap((z) => [-3.4, 3.4, -6.7, 6.7].map((x) => [x, z]));
+    const gardens = r(8) < 0.4 || back < 21 ? [] : beds; // none of their own: where defence.js finds room
+    const towers = p.boldness > 0.6 ? [[x1 - 3, back - 3], [x0 + 3, back - 3]] : [];
+    const turn = (l) => l.map(([x, z]) => [Math.round(x), Math.round(z) * g]);
+    const out = checkPlan({ wall: { corners: turn(corners), sides: ['all'], gates: turn(gates), loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens: turn(gardens), towers: turn(towers), order, why }, { yard });
+    if (out.plan) return out.plan;
+  }
+  return null;
 }

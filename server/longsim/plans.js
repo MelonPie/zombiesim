@@ -7,34 +7,36 @@
 
 import { SIM, SIDES } from '../../shared/longsimDefs.js';
 import { STRUCTURES } from '../../shared/constants.js';
-import { HOME, inRoom } from '../../shared/homeplan.js';
+import { HOME, annexesOf, inRoom } from '../../shared/homeplan.js';
+import { DEFAULT_YARD } from '../../shared/gardens.js';
+import { boundsOf } from '../../shared/poly.js';
 import { V } from '../../shared/voxel.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
-import { perimeterOf, squarePlan, insidePoly, polyDist, AREA } from './defence.js';
+import { perimeterOf, squarePlan, checkPlan, insidePoly, polyDist } from './defence.js';
 
 // The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
 // that can be added are knocked through. Nothing is put in front of one (report: a tool shed
 // in the doorway of the living room shut everybody out of the food, and four of them starved).
-const DOORWAYS = (() => {
+const DOORWAYS = Object.fromEntries(['north', 'south'].map((garden) => {
   const out = [[0, HOME.d / 2], [0, -HOME.d / 2]], has = new Set(HOME.inner.map(([x, z]) => `${x},${z}`));
   for (const [x, z] of HOME.inner) for (const [dx, dz] of [[0, 1], [1, 0]]) {
     // a gap is a stretch of missing boards between two of the same wall line
     for (let k = 1; k <= 2; k++) if (has.has(`${x + dx * (k + 1)},${z + dz * (k + 1)}`) && ![...Array(k)].some((_, i) => has.has(`${x + dx * (i + 1)},${z + dz * (i + 1)}`))) out.push([x + (dx * (k + 1)) / 2, z + (dz * (k + 1)) / 2]);
   }
-  for (const a of Object.values(HOME.annexes)) out.push([(a.door.x0 + a.door.x1) / 2, a.door.side * HOME.d / 2]);
-  return out;
-})();
-const byDoorway = (x, z, pad = 1.4) => DOORWAYS.some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < pad);
+  for (const a of Object.values(annexesOf(garden))) if (a.door) out.push([(a.door.x0 + a.door.x1) / 2, a.door.side * HOME.d / 2]);
+  return [garden, out];
+}));
+const byDoorway = (garden, x, z, pad = 1.4) => DOORWAYS[garden].some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < pad);
 
 const HX = HOME.w / 2, HZ = HOME.d / 2;
 const CELL = 0.5; // m, the grid what stands of the wall is flooded on
 export { sideVec };
-export const sideAt = (x, z) => sideOfPoint(0, 0, x, z);
 const dist = (a, b, x, z) => Math.hypot(a - x, b - z);
-// The yard of a run (shared/town.js yardOf): how far from the middle the town leaves room.
-export const DEFAULT_YARD = { edge: 28 };
-export const yardOfWorld = (world) => ({ ...DEFAULT_YARD, ...(world?.layout?.yard || {}) });
+// The ground of a run (shared/gardens.js): the plot they may build on, the side the gardens are on.
+export const yardOfWorld = (world) => world?.layout?.yard || DEFAULT_YARD;
+// a yard with nothing planned in it
+export const emptyPlan = (yard) => checkPlan({ wall: { sides: [] }, traps: { sides: [] }, outer: null, why: 'nothing decided yet' }, { yard }).plan;
 // Where a gate is, `d` metres out of it (in, with d < 0).
 export function gateAt(g, d) { return { x: g.x + g.n.x * d, z: g.z + g.n.z * d }; }
 const at = (x, z, rot = 0) => ({ x, z, rot });
@@ -46,11 +48,31 @@ const ROOM = {
 
 export class Plans {
   // `plan`: the defence plan (defence.js); without one the old square
-  constructor(world, plan = null) { this.world = world; this._windows = null; this.setPlan(plan || squarePlan()); }
+  constructor(world, plan = null) {
+    this.world = world; this._windows = null;
+    this.yard = yardOfWorld(world); this.annexes = annexesOf(this.yard.garden);
+    this.setPlan(plan || squarePlan(15, undefined, this.yard) || emptyPlan(this.yard));
+  }
   setPlan(plan) {
-    const g = perimeterOf(plan);
-    Object.assign(this, { plan, g, slots: g.slots, front: g.front, outer: g.outer, Y: g.Y, gates: g.gates, R: g.half });
+    const g = perimeterOf(plan), stands = (l) => l.filter((s) => !this._taken(s.x, s.z)); // the plan itself knows no neighbours
+    Object.assign(this, { plan, g, slots: g.slots, front: stands(g.front), outer: stands(g.outer), Y: g.Y, gates: g.gates, box: g.box });
     this._spots = null; this._reach = null; this._wall = null;
+  }
+  // Ground outside the wall where no trap or barricade can go: a house, a car, a lamp, water.
+  _taken(x, z) {
+    const w = this.world, L = w.layout || {};
+    return Object.values(w.buildings).some((b) => b.number && Math.abs(x - b.pos.x) < b.size.w / 2 + 0.6 && Math.abs(z - b.pos.z) < b.size.d / 2 + 0.6)
+      || !!w.carAt?.(x, z, 0.6) || !!w.waterAt?.(x, z, 0.5) || [...(L.lamps || []), ...(L.props || [])].some((q) => Math.abs(q.x - x) < 0.9 && Math.abs(q.z - z) < 0.9);
+  }
+  // Which side of the yard a point lies on, counted from the middle of the plot, not from the house.
+  sideAt(x, z) { return sideOfPoint(this.yard.centre[0], this.yard.centre[1], x, z); }
+  onPlot(x, z) { return insidePoly(this.yard.plot, x, z); }
+  // The point `d` metres outside the plot on a side, straight out from the middle of the wall there.
+  offPlot(side, d) {
+    const a = this.sideAnchor(side), v = sideVec(side);
+    let x = a.x, z = a.z, k = 0;
+    while (this.onPlot(x, z) && k++ < 80) { x += v.x; z += v.z; }
+    return { x: x + v.x * d, z: z + v.z * d };
   }
   // inside the wall; how far outside it; which ring one is in (0 inside the wall, 1 between it
   // and the barricades further out, 2 beyond)
@@ -108,8 +130,8 @@ export class Plans {
   _standing() {
     if (this._wall) return this._wall;
     const pieces = [...this.world.structures.values()].filter((s) => s.id.startsWith('ring:') && (s.type === 'palisade' || s.type === 'loophole' || s.type === 'gate'));
-    const N = Math.ceil((AREA + 6) * 2 / CELL) + 1, O = (AREA + 6), grid = new Int32Array(N * N).fill(-1);
-    const cell = (x, z) => { const i = Math.floor((x + O) / CELL), j = Math.floor((z + O) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? -1 : i * N + j; };
+    const b = boundsOf(this.yard.plot), X = b.x0 - 6, Z = b.z0 - 6, M = Math.ceil((b.x1 - b.x0 + 12) / CELL) + 1, N = Math.ceil((b.z1 - b.z0 + 12) / CELL) + 1, grid = new Int32Array(M * N).fill(-1);
+    const cell = (x, z) => { const i = Math.floor((x - X) / CELL), j = Math.floor((z - Z) / CELL); return i < 0 || j < 0 || i >= M || j >= N ? -1 : i * N + j; };
     // every piece blocks the square metre centred on it (four cells; a reach past it would take the inner strip of the north and west walls from the yard)
     pieces.forEach((p, k) => { for (const a of [-0.25, 0.25]) for (const b of [-0.25, 0.25]) { const c = cell(p.x + a, p.z + b); if (c >= 0) grid[c] = k; } });
     // stretches: pieces a metre apart (or round a corner) belong together; how far each is from an end of its stretch
@@ -122,12 +144,12 @@ export class Plans {
     next.forEach((n, k) => { if (n.length < 2) { toEnd[k] = 0; queue.push(k); } });
     while (queue.length) { const k = queue.shift(); for (const m of next[k]) if (toEnd[m] > toEnd[k] + 1) { toEnd[m] = toEnd[k] + 1; queue.push(m); } }
     // the flood from the house: enclosed when it never reaches the edge
-    const seen = new Uint8Array(N * N), start = cell(0, 0), stack = [start];
+    const seen = new Uint8Array(M * N), start = cell(0, 0), stack = [start];
     let open = false;
     seen[start] = 1;
     while (stack.length && !open) {
       const c = stack.pop(), i = Math.floor(c / N), j = c % N;
-      if (i === 0 || j === 0 || i === N - 1 || j === N - 1) { open = true; break; }
+      if (i === 0 || j === 0 || i === M - 1 || j === N - 1) { open = true; break; }
       for (const d of [N, -N, 1, -1]) { const q = c + d; if (!seen[q] && grid[q] < 0) { seen[q] = 1; stack.push(q); } }
     }
     let enclosed = null;
@@ -167,31 +189,35 @@ export class Plans {
     return [...HOME.inner.map(([x, z]) => ({ type: 'partition', x, z, rot: Math.abs(x) === 2 ? Math.PI / 2 : 0, id: `inner:${x}:${z}` })),
       ...HOME.props.map(([look, x, z, rot], i) => ({ type: 'prop', look, x, z, rot, id: `prop:${i}` }))];
   }
-  rooms() { return { ...HOME.rooms, ...Object.fromEntries(Object.entries(HOME.annexes).filter(([k]) => this.annexDone(k)).map(([k, a]) => [k, a.room])) }; }
+  rooms() { return { ...HOME.rooms, ...Object.fromEntries(Object.entries(this.annexes).filter(([k]) => this.annexDone(k)).map(([k, a]) => [k, a.room])) }; }
   roomAt(x, z) { return Object.entries(this.rooms()).find(([, r]) => inRoom(r, x, z))?.[0] || null; }
   indoors(x, z) { return !!this.roomAt(x, z); }
 
   // A room they can add to the house: boards in the yard, then a doorway knocked into the wall.
-  annexWalls(k) { return HOME.annexes[k].walls.map(([x, z]) => ({ id: `annex:${k}:${x}:${z}`, type: 'partition', x, z, rot: Math.abs(x) === 8 || Math.abs(x) === 2 ? Math.PI / 2 : 0 })); }
+  annexWalls(k) { return this.annexes[k].walls.map(([x, z]) => ({ id: `annex:${k}:${x}:${z}`, type: 'partition', x, z, rot: Math.abs(x) === 8 || Math.abs(x) === 2 ? Math.PI / 2 : 0 })); }
   annexDone(k) { return this.annexWalls(k).every((s) => this.at(s)) && this.doorwayOpen(k); }
   doorCells(k) {
-    const a = HOME.annexes[k], v = this.world.buildings['ls-home'].vox, gz = a.door.side > 0 ? v.gz0 + v.nz - 1 : v.gz0, out = [];
+    const a = this.annexes[k], v = this.world.buildings['ls-home'].vox, gz = a.door?.side > 0 ? v.gz0 + v.nz - 1 : v.gz0, out = [];
+    if (!a.door) return out; // a back room: the way in is the yard doorway of the one before it
     for (let gx = Math.floor(a.door.x0 / V); gx < Math.floor(a.door.x1 / V); gx++) for (let k2 = 1; k2 <= 5; k2++) out.push(`${gx},${v.baseVy + k2},${gz}`);
     return out;
   }
   doorwayOpen(k) { return this.doorCells(k).every((c) => this.world.destroyed.has(c)); }
   // What is in the way of an annex, so that it would have to be moved first.
   annexBlockers(k) {
-    const r = HOME.annexes[k].room, pad = 1;
-    return [...this.world.structures.values()].filter((s) => !s.id.startsWith('annex:') && !s.id.startsWith('ring:') && s.x > r.x0 - pad && s.x < r.x1 + pad && s.z > r.z0 - pad && s.z < r.z1 + pad);
+    const r = this.annexes[k].room, pad = (s) => 0.5 + Math.max(0.5, STRUCTURES[s.type]?.half ?? 0.5); // up to the middle of its walls
+    return [...this.world.structures.values()].filter((s) => !s.id.startsWith('annex:') && !s.id.startsWith('ring:') && inRoom(r, s.x, s.z, pad(s) + 0.45));
   }
+
+  // Whether there is room for it inside the outline (the back rooms: a tighter yard has none).
+  annexFits(k) { const r = this.annexes[k].room; return [r.x0, r.x1].every((x) => [r.z0, r.z1].every((z) => this.inside(x, z) && this.depth(x, z) > 1.2)); }
 
   // ---- where a new thing goes ----
 
   // { x, z, rot, why } or null. `effect` is what an invention does; plain things go by type.
   place(type, effect = null, sim = null) {
     const half = type === 'garden' ? 1.5 : type === 'bed' ? 0.5 : 0.45;
-    const ok = (p) => this.free(p.x, p.z, half) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(p.x, p.z, half + 0.95));
+    const ok = (p) => this.free(p.x, p.z, half) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this.yard.garden, p.x, p.z, half + 0.95));
     // the best few by their score, and of those the first that shuts nobody off from anything
     const pick = (list) => list.find((p) => !this.cutsOff(p, half)) || null;
     const first = (list, why) => { const p = pick(list.filter(ok)); return p && { ...p, why }; };
@@ -205,15 +231,15 @@ export class Plans {
       case 'bed': return first([...ROOM.bed, ...room()], 'in the bedroom') || first(yard, 'in the yard, the house is full');
       case 'chest': return first([...ROOM.chest, ...room('living'), ...room()], 'with the other stores') || best(yard, (p) => -near(['chest'], p), 'in the yard, the house is full');
       case 'bench': return first(ROOM.bench, 'in the living room') || best(yard, (p) => -Math.hypot(p.x, p.z), 'close to the house');
-      case 'tower': return best(YARD.tower, (p) => (sim ? sim.threatOf(sideAt(p.x, p.z)) : 0), (p) => `at the ${sideAt(p.x, p.z)} wall, where they come from`);
+      case 'tower': return best(YARD.tower, (p) => (sim ? sim.threatOf(this.sideAt(p.x, p.z)) : 0), (p) => `at the ${this.sideAt(p.x, p.z)} wall, where they come from`);
       case 'torch': case 'light': return best([...YARD.torch, ...yard], (p) => Math.min(near(['torch', 'light'], p), 12) + (YARD.torch.includes(p) ? 3 : 0), 'where it is still dark');
       case 'water': case 'grow': return best([...YARD.beside, ...yard], (p) => -near(['garden'], p) + (YARD.beside.includes(p) ? 2 : 0), 'right beside the strawberry beds');
       case 'rainbarrel': return first(YARD.barrels, 'where the plan has it') || best([...yard, ...YARD.beside], (p) => (sim ? sim.trafficAt(p.x, p.z) : 0) * 2 - near(['garden'], p) * 0.15 - near(['rainbarrel'], p) * -0.1, 'where people pass most, close to the beds');
-      case 'alarm': return best(yard, (p) => (sim ? sim.threatOf(sideAt(p.x, p.z)) : 0) * 3 - Math.min(Math.abs(p.x), Math.abs(p.z)) * 0.2, (p) => `by the ${sideAt(p.x, p.z)} wall, where they come from`);
+      case 'alarm': return best(yard, (p) => (sim ? sim.threatOf(this.sideAt(p.x, p.z)) : 0) * 3 - Math.min(Math.abs(p.x), Math.abs(p.z)) * 0.2, (p) => `by the ${this.sideAt(p.x, p.z)} wall, where they come from`);
       case 'heal': case 'comfort': return first(room('bedroom'), 'in the bedroom') || best(yard, (p) => -Math.hypot(p.x, p.z), 'next to the house');
       case 'workshop': return best([...room('living'), ...yard], (p) => -near(['bench'], p), 'next to the workbench');
       case 'storage': return best([...room(), ...yard], (p) => -near(['chest'], p), 'with the other stores');
-      case 'cook': return best([...room('kitchen'), ...yard], (p) => -dist(p.x, p.z, 0, HZ + 1), 'by the kitchen');
+      case 'cook': return best([...room('kitchen'), ...yard], (p) => -dist(p.x, p.z, 0, (this.yard.garden === 'north' ? -1 : 1) * (HZ + 1)), 'by the kitchen');
       default: return best(yard, (p) => -Math.hypot(p.x, p.z) * 0.3, 'in the yard');
     }
   }
@@ -225,7 +251,7 @@ export class Plans {
       if (name === 'hall') continue;
       for (let x = r.x0 + 0.6; x <= r.x1 - 0.5; x += 1.1) for (let z = r.z0 + 0.6; z <= r.z1 - 0.5; z += 1.1) {
         const edge = x < r.x0 + 1.2 || x > r.x1 - 1.2 || z < r.z0 + 1.2 || z > r.z1 - 1.2; // along the walls only
-        if (edge && !byDoorway(x, z)) out.push(at(+x.toFixed(2), +z.toFixed(2)));
+        if (edge && !byDoorway(this.yard.garden, x, z)) out.push(at(+x.toFixed(2), +z.toFixed(2)));
       }
     }
     return (this._spots = out);
@@ -236,17 +262,17 @@ export class Plans {
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
   // a few cells less are what it stands on, more is a room nobody gets into any more.
   cutsOff(p, half) {
-    const lim = this.R + 0.5, cells = Math.ceil((2 * lim) / V), key = (i, j) => i * cells + j;
+    const X = this.box.x0 - 0.5, Z = this.box.z0 - 0.5, M = Math.ceil((this.box.x1 + 0.5 - X) / V), N = Math.ceil((this.box.z1 + 0.5 - Z) / V), key = (i, j) => i * N + j;
     const reach = (blocked) => {
-      const seen = new Uint8Array(cells * cells), q = [[Math.floor((0.25 + lim) / V), Math.floor((0.25 + lim) / V)]];
+      const seen = new Uint8Array(M * N), q = [[Math.floor((0.25 - X) / V), Math.floor((0.25 - Z) / V)]];
       let n = 0;
       seen[key(...q[0])] = 1;
       while (q.length) {
         const [i, j] = q.pop(); n++;
         for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const a = i + di, b = j + dj;
-          if (a < 0 || b < 0 || a >= cells || b >= cells || seen[key(a, b)]) continue;
-          const x = -lim + (a + 0.5) * V, z = -lim + (b + 0.5) * V;
+          if (a < 0 || b < 0 || a >= M || b >= N || seen[key(a, b)]) continue;
+          const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
           seen[key(a, b)] = 1;
           if (!bodyOpenAt(this.world, x, z) || (blocked && Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35)) continue;
           q.push([a, b]);
@@ -258,14 +284,19 @@ export class Plans {
     if (this._reach?.sig !== sig) this._reach = { sig, ...reach(false) };
     // what it stands on, of what could be walked to: the rest that is lost is cut off
     let foot = 0;
-    for (let a = 0; a < cells; a++) for (let b = 0; b < cells; b++) {
-      const x = -lim + (a + 0.5) * V, z = -lim + (b + 0.5) * V;
+    for (let a = 0; a < M; a++) for (let b = 0; b < N; b++) {
+      const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
       if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && bodyOpenAt(this.world, x, z)) foot++;
     }
     this._last = reach(true).n;
     return this._last < this._reach.n - foot - 2;
   }
-  _inAnnexToBe(p, type) { return type !== 'partition' && Object.values(HOME.annexes).some((a) => inRoom(a.room, p.x, p.z, 0.6)) && !Object.keys(HOME.annexes).some((k) => this.annexDone(k) && inRoom(HOME.annexes[k].room, p.x, p.z)); }
+  // (a back room only once the one before it stands: until then its ground is for beds)
+  _inAnnexToBe(p, type) {
+    if (type === 'partition') return false;
+    const near = Object.entries(this.annexes).filter(([, a]) => inRoom(a.room, p.x, p.z, 0.6));
+    return near.length > 0 && !near.some(([k, a]) => inRoom(a.room, p.x, p.z) && this.annexDone(k)) && near.some(([k, a]) => !a.after || (this.annexDone(a.after) && this.annexFits(k)));
+  }
 
   // Places to stand and shoot from on a side, best first: behind the loopholes once the ring
   // is closed, the windows of the house before that.

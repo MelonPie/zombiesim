@@ -6,7 +6,6 @@
 import * as THREE from 'three';
 import { createScene } from '../render/scene.js';
 import { WorldView } from '../render/world.js';
-import { setYard } from '../render/settlement.js';
 import { EntityView } from '../render/entities.js';
 import { Net, S2C, C2S } from '../net.js';
 import { loadAssetConfig } from '../render/assetConfig.js';
@@ -338,7 +337,6 @@ net.on(S2C.WELCOME, (m) => {
   connected = true; seed = m.seed;
   entityView.setLocalId(m.id);
   entityView.setSeed(m.seed);
-  setYard(m.layout.yard); // before the walls are drawn: their corners depend on it
   if (!worldView.vctx) worldView.buildLayout(m.layout);
   for (const b of Object.values(worldView.buildings)) b.marker.removeFromParent();
   worldView.setDrawDistance(140); // the whole town, out to the woods round it

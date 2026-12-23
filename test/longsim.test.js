@@ -10,12 +10,13 @@ import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
 import { Streets } from '../server/longsim/streets.js';
 import { squarePlan, checkPlan } from '../server/longsim/defence.js';
-import { clearTown, closeRing, square, squareRaw, leaderCamp, stockFood, pageManager } from './longsimHelpers.js';
+import { clearTown, closeRing, square, squareRaw, leaderCamp, stockFood, pageManager, bareLayout, bareSim } from './longsimHelpers.js';
 import { propose, planStep } from '../server/longsim/autopilot.js';
 import { makeJob as makeJobNow } from '../server/longsim/jobs.js';
 const { LongSim } = await import('../server/longsim/Sim.js');
 
 export const village = (seed = 7) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
+const bare = (seed = 7) => new World(seed, { layout: bareLayout(seed), wanderers: false, migration: false, water: false, populate: false });
 export const put = (w, id, type, x, z, more = {}) => { w.structures.set(id, { id, type, x, z, rot: 0, hp: STRUCTURES[type].health, ...more }); return w.structures.get(id); };
 
 test('town: a centre round the yard, shops, suburbs, a farm; every container can be walked to', () => {
@@ -25,8 +26,8 @@ test('town: a centre round the yard, shops, suburbs, a farm; every container can
     for (const k of ['supermarket', 'school', 'bakery', 'pharmacy', 'hardware', 'police', 'farm', 'barn']) assert.ok(bs.some((b) => b.kind === k), k);
     assert.ok(bs.filter((b) => b.kind === 'house').every((b) => b.rooms.length >= 4 && b.vox.inner.length >= 3), 'rooms in every house');
     // the centre is right across the ring road from the yard; further out they stand apart
-    const centre = bs.filter((b) => b.area === 'centre'), y = w.layout.yard;
-    assert.ok(centre.length >= 10 && centre.every((b) => Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) < y.edge + 25), 'a centre round the home');
+    const centre = bs.filter((b) => b.area === 'centre');
+    assert.ok(centre.length >= 10 && centre.every((b) => Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) < 28 + 25), 'a centre round the home');
     assert.ok(bs.some((b) => b.area === 'suburb' && Math.hypot(b.pos.x, b.pos.z) > 70), 'and houses far out');
     assert.ok(w.trees.length > 150 && w.cars.length > 10 && w.layout.lamps.length > 20, `${w.trees.length} trees ${w.cars.length} cars`);
     for (const b of bs) for (const c of b.containers) {
@@ -50,7 +51,7 @@ test('no two runs plan the same: their founding plans differ by seed, and have t
 });
 
 test('a moved gate is built, and walked through meanwhile by the one that stands', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const sim = bareSim(7); clearTown(sim);
   square(sim, 15, [[0, -15]]); closeRing(sim); // the old gate stands north
   sim.setPlan(squarePlan(15, [[15, 0]]), 'test', 'voted'); // the plan wants it east
   assert.ok(!sim.plans.at(sim.plans.gates[0].slot), 'the palisade east does not count as the gate');
@@ -65,7 +66,7 @@ test('a moved gate is built, and walked through meanwhile by the one that stands
 });
 
 test('old pieces the new plan does not use are torn down for wood when it is short', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const sim = bareSim(7); clearTown(sim);
   square(sim, 15); closeRing(sim);
   sim.setPlan(squarePlan(16), 'test', 'voted'); // a new ring one metre further out: none of the old pieces fit
   assert.ok(sim.obsolete.size > 50);
@@ -87,7 +88,7 @@ test('a palisade blocks sight and shots, a loophole lets both through', () => {
 });
 
 test('a finished ring leaves no way in but the gates', () => {
-  const w = village(), p = new Plans(w);
+  const w = bare(), p = new Plans(w);
   const g = p.gates[0], inside = gateAt(g, -3), outside = gateAt(g, 3); // through one of the gates of this yard
   for (const s of p.slots) put(w, s.id, s.kind, s.x, s.z);
   assert.ok(p.closed());
@@ -189,7 +190,7 @@ test('inventions: numbers are clamped, strong things are dear, nonsense is nothi
 });
 
 test('an invention is built, and gone when it is taken back', () => {
-  const book = new IdeaBook(), sim = new LongSim({ seed: 3, book });
+  const book = new IdeaBook(), sim = bareSim(3, { book });
   const def = shapeIdea({ name: 'Cooking fire', effect: 'cook', amount: 30, look: 'campfire', cost: { wood: 4 } });
   book.add({ name: def.name, status: 'built-in', def });
   sim.adopt(def);
@@ -273,7 +274,7 @@ test('felled planted trees are forgotten, the first ones stay felled', () => {
 const { makeJob, standBy, cellFor } = await import('../server/longsim/jobs.js');
 const { bodyOpenAt } = await import('../server/combat.js');
 test('a worn trap right in front of the closed wall gets mended', () => {
-  const sim = new LongSim({ seed: 7 });
+  const sim = bareSim(7);
   sim.next.t = Infinity;
   for (const s of sim.plans.slots) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.kind === 'gate' ? { slim: true } : {}) });
   for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
@@ -296,17 +297,17 @@ test('later attacks bring runners and brutes, the first ones do not', () => {
 });
 
 test('bleeding behind the closed wall, they bandage although something scratches outside', () => {
-  const sim = new LongSim({ seed: 7 }); square(sim);
+  const sim = bareSim(7); square(sim);
   for (const s of sim.plans.slots) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.kind === 'gate' ? { slim: true } : {}) });
   for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
   sim.wave = 4; sim.next = { t: sim.t + 1, size: 3, plan: { side: 'east', tactic: 'breach', text: 'Go.' }, asked: true };
   run(sim, 8 / 900);
   const h = sim.crew()[0];
-  Object.assign(h, { x: sim.R - 0.95, z: -6, bleeding: true, hp: 24 });
-  const z = spawnZombie(sim.world, null, sim.R + 1.2, -6);
+  Object.assign(h, { x: sim.plans.box.x1 - 0.95, z: -6, bleeding: true, hp: 24 });
+  const z = spawnZombie(sim.world, null, sim.plans.box.x1 + 1.2, -6);
   Object.assign(z, { god: true });
   assert.ok(sim.wallBetween(h, z));
-  run(sim, 45 / 900, () => { z.x = sim.R + 1.2; z.z = -6; z.attackCd = 9; });
+  run(sim, 45 / 900, () => { z.x = sim.plans.box.x1 + 1.2; z.z = -6; z.attackCd = 9; });
   assert.equal(h.bleeding, false);
 });
 
@@ -447,14 +448,14 @@ test('they see what is in front of them, not what is behind or behind a wall', (
 });
 
 test('a piece of wall they did not see fall is not mended; once seen, it is', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim);
   const id = sim.plans.slots.find((s) => s.side === 'east' && s.z === 5).id;
   for (const h of sim.crew()) Object.assign(h, { x: -6.5, z: -1, yaw: Math.PI }); // in the bedroom, looking at the wall
   sim._snapStanding();
   sim.world.structures.delete(id);
   sim._damage(); sim._look();
   assert.ok(sim.map.unseen.has(id) && !sim.lost.has(id));
-  const h = sim.crew()[0]; Object.assign(h, { x: sim.R - 3, z: 5, yaw: Math.PI / 2 });
+  const h = sim.crew()[0]; Object.assign(h, { x: sim.plans.box.x1 - 3, z: 5, yaw: Math.PI / 2 });
   sim._look();
   assert.ok(sim.lost.has(id), 'Greta saw it');
 });
@@ -477,12 +478,12 @@ test('the house grows: walls in the yard, a doorway knocked through, a room more
   for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
   sim.stock.put(sim.stock.chests()[0], 'wood', 200); sim.stock.put(sim.stock.chests()[0], 'nails', 90); // the others build too
   const h = sim.crew()[1];
-  for (let i = 0; i < 8 && !sim.plans.annexDone('northeast'); i++) { const r = makeJob(sim, h, { do: 'annex', where: 'northeast' }); assert.ok(r.job, r.no); sim.give(h, r.job); for (let t = 0; t < 90 * 15 && h.job; t++) { sim.step(1 / 15); sim.world.events.length = 0; } }
-  assert.ok(sim.plans.annexDone('northeast'));
+  for (let i = 0; i < 8 && !sim.plans.annexDone('southeast'); i++) { const r = makeJob(sim, h, { do: 'annex', where: 'southeast' }); assert.ok(r.job, r.no); sim.give(h, r.job); for (let t = 0; t < 90 * 15 && h.job; t++) { sim.step(1 / 15); sim.world.events.length = 0; } }
+  assert.ok(sim.plans.annexDone('southeast'));
   assert.equal(sim.holes.length, 0, 'their own doorway is no hole to patch');
-  const [x, z] = cellFor(sim.world, 5, -8.5);
+  const [x, z] = cellFor(sim.world, 5, 8.5);
   assert.ok(findHumanPath(sim.world, { x: 0.25, z: 0.25, y: h.y }, x, z).done, 'and it can be walked into');
-  assert.equal(sim.plans.roomAt(5, -8.5), 'northeast');
+  assert.equal(sim.plans.roomAt(5, 8.5), 'southeast');
 });
 
 test('an idea that was taken back is remembered: nothing like it comes again, in no later run', async () => {
@@ -519,7 +520,7 @@ test('the last of them dies of the bites even in armour, and the run ends by its
 });
 
 test('the plan\'s order decides what is built first, but never at the cost of water', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const sim = bareSim(7); clearTown(sim);
   const h = sim.crew()[0], top = (l) => l.find((o) => o.spec.do === 'build' && ['garden', 'palisade'].includes(o.spec.what));
   sim.setPlan(checkPlan({ ...squareRaw(), order: ['gardens', 'wall'] }).plan, 'test', 'voted');
   assert.equal(top(propose(sim, h)).spec.what, 'garden', 'gardens first');
@@ -606,7 +607,7 @@ test('a corner just passed stays passed: nobody shuttles at the ring road on the
 
 test('a step of the plan once done stays done: a wall a few pieces short after a night does not hold the traps back for ever', async () => {
   const { planStep } = await import('../server/longsim/autopilot.js');
-  const sim = new LongSim({ seed: 802 }); clearTown(sim);
+  const sim = bareSim(802); clearTown(sim);
   closeRing(sim);
   assert.notEqual(planStep(sim).step?.step, 'wall', 'closed: the next step');
   const ring = [...sim.world.structures.values()].filter((s) => /^ring:/.test(s.id));
@@ -619,7 +620,7 @@ test('a step of the plan once done stays done: a wall a few pieces short after a
 
 test('outside the wall the way to its far side goes round the corners: one gate, a trap on the other side', async () => {
   const { walkTo } = await import('../server/humanNav.js');
-  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const sim = bareSim(7); clearTown(sim);
   square(sim, 15, [[0, 15]]); closeRing(sim);
   const h = sim.crew()[0];
   for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
@@ -638,7 +639,7 @@ test('nothing planned on a side: share 1, never NaN, and the side knows it has n
   assert.equal(sim.plans.side('north').walled, false);
 });
 test('the standing wall: a closed ring is enclosed, a gap is not, the old ring still counts after a new plan', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim);
   assert.ok(sim.plans.enclosed()?.inside(0, 10));
   assert.equal(sim.plans.enclosed().inside(0, -20), false);
   sim.setPlan(squarePlan(17, [[0, -17]]), 'test', 'voted'); sim.plans.refresh();
@@ -647,13 +648,13 @@ test('the standing wall: a closed ring is enclosed, a gap is not, the old ring s
   assert.equal(sim.plans.enclosed(), null);
 });
 test('wallCut: across a long stretch yes, past its end no', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const sim = bareSim(7); clearTown(sim);
   sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north'] } }).plan, 'test', 'voted'); closeRing(sim); sim.plans.refresh();
   assert.equal(sim.plans.wallCut(0, -13, 0, -18), true);
   assert.equal(sim.plans.wallCut(14, -13, 14, -18), false, '1 m from the end: one steps round it');
 });
 test('night posts: loopholes where the wall stands, windows on a side without one', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim);
+  const sim = bareSim(7); clearTown(sim);
   sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north'] } }).plan, 'test', 'voted'); closeRing(sim); sim.plans.refresh();
   assert.ok(sim.plans.posts('north').length && sim.plans.posts('north').every((p) => p.at === 'wall'));
   assert.ok(sim.plans.posts('south').length && sim.plans.posts('south').every((p) => p.at === 'house'));
@@ -661,7 +662,7 @@ test('night posts: loopholes where the wall stands, windows on a side without on
 
 // ---- protections from what stands ----
 test('a new wall line: the old wall keeps protecting until it is torn down (review #3)', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim);
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim);
   const h = sim.crew()[0]; Object.assign(h, { x: 0, z: 10 });
   const z = { x: 0, z: -30 };
   sim.setPlan(squarePlan(17, [[0, -17]]), 'test', 'voted'); sim.plans.refresh();
@@ -671,7 +672,7 @@ test('a new wall line: the old wall keeps protecting until it is torn down (revi
 });
 test('two days without a wall: nobody walks to a gate, nothing is NaN, they build traps and barricades', () => {
   const sim = new LongSim({ seed: 801 });
-  sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: ['all'], rows: 1 }, outer: { distance: 4, sides: ['all'] } }).plan, 'test', 'voted');
+  sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: ['all'], rows: 1 }, outer: { distance: 4, sides: ['all'] } }, { yard: sim.plans.yard }).plan, 'test', 'voted');
   let gated = 0;
   run(sim, 2, () => { for (const h of sim.crew()) if (h.gate) gated++; });
   assert.equal(gated, 0, 'nobody walks to a gate');
@@ -680,13 +681,13 @@ test('two days without a wall: nobody walks to a gate, nothing is NaN, they buil
 });
 test('a wall on two sides: they go out and come home, nobody gives up on the way', () => {
   const sim = new LongSim({ seed: 804 });
-  sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north', 'east'] } }).plan, 'test', 'voted');
+  sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north', 'east'] } }, { yard: sim.plans.yard }).plan, 'test', 'voted');
   run(sim, 1.5);
   assert.ok(sim.rows.filter((r) => r.kind === 'loot').length > 0, 'loot runs came home');
   assert.ok((sim.tallies.failed || 0) < 40, `failed jobs ${sim.tallies.failed}`);
 });
 test('dropping the wall: its pieces come down soon, not "once the new wall is closed"', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim); stockFood(sim, 6);
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim); stockFood(sim, 6);
   sim.setPlan(checkPlan({ wall: { sides: [] }, traps: { sides: [] }, outer: null }).plan, 'test', 'voted');
   const before = sim.obsolete.size; assert.ok(before >= 120, `${before}`);
   run(sim, 1);
@@ -705,21 +706,21 @@ test('the page shows per side what is walled', async () => {
 // ---- final review of walls per side ----
 const posted = (sim) => sim.crew().filter((h) => h.order).map((h) => ({ name: h.name, x: h.order.x, z: h.order.z }));
 test('the house stance with a closed wall sends the gunners to the windows, not the loopholes', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim); stockFood(sim, 6); sim.plans.refresh();
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim); stockFood(sim, 6); sim.plans.refresh();
   sim.stance = 'house'; sim._defence();
   const l = posted(sim);
   assert.ok(l.length >= 2);
   for (const p of l) assert.ok(Math.abs(p.x) < 9 && Math.abs(p.z) < 7, `${p.name} at ${p.x},${p.z}: not in the house`);
 });
 test('half a wall is manned where it stands: the walled side from its loopholes', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); stockFood(sim, 6);
+  const sim = bareSim(7); clearTown(sim); stockFood(sim, 6);
   sim.setPlan(checkPlan({ ...squareRaw(15, []), wall: { ...squareRaw(15, []).wall, sides: ['north'] } }).plan, 'test', 'voted'); closeRing(sim); sim.plans.refresh();
   for (let i = 0; i < 6; i++) spawnZombie(sim.world, null, i * 2 - 5, -32);
   sim._defence();
   assert.ok(posted(sim).some((p) => p.z < -13.5), `nobody at the north wall: ${JSON.stringify(posted(sim))}`);
 });
 test('the standing wall encloses right up to its inner face on every side', () => {
-  const sim = new LongSim({ seed: 7 }); clearTown(sim); square(sim); closeRing(sim); sim.plans.refresh();
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim); sim.plans.refresh();
   const E = sim.plans.enclosed();
   for (const [x, z] of [[0, -14.05], [0, 14.05], [-14.05, 0], [14.05, 0]]) assert.ok(E.inside(x, z), `${x},${z} is inside`);
   for (const [x, z] of [[0, -15.9], [0, 15.9], [-15.9, 0], [15.9, 0]]) assert.equal(E.inside(x, z), false, `${x},${z} is outside`);

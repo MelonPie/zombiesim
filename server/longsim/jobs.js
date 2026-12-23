@@ -14,7 +14,8 @@ import { giveGear, takeGear } from '../survivorGear.js';
 import { sizeOfAll } from './stock.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sameIdea as sameName } from './ideas.js';
-import { sideAt, sideVec } from './plans.js';
+import { sideVec } from './plans.js';
+import { polyDist, boundsOf } from '../../shared/poly.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
@@ -69,6 +70,8 @@ export function cellFor(world, x, z) {
   }
   return best || [x, z];
 }
+// Beside a strawberry bed, where nothing else stands.
+const bedside = (sim, bed, h) => standBy(sim, bed, h, [2.1, 2.4, 2.8]) || [bed.x - Math.sign(bed.x) * 2.1, bed.z];
 const outside = (s, sim) => sim.plans.beyond(s.x, s.z, 0.6);
 
 // Enough in the stores, not counting what others are already on their way to fetch?
@@ -164,7 +167,7 @@ const MAKE = {
       const gap = sim.plans.openSlots(side, sim.lost).find((s) => sim.lost.has(s.id) && !claimedBy(sim, h, s.id));
       if (gap) { const j = MAKE.build(sim, h, { what: gap.kind, where: gap.side, count: 4 }); if (j.steps) j.label = `closing holes in the ${gap.side} wall`; return j; }
     }
-    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s, sim) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
+    const hurt = [...sim.world.structures.values()].filter((s) => s.maxHp && s.hp < s.maxHp * 0.85 && s.type !== 'sapling' && (!side || sim.plans.sideAt(s.x, s.z) === side) && !claimedBy(sim, h, s.id) && (!outside(s, sim) || sim.safeOut()) && !(sim.avoid.get(`mend:${s.id}`) > sim.t))
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
     if (!hurt.length) return no(side ? `nothing on the ${side} side is damaged` : 'nothing is damaged');
     // one trip stays on one side of the wall
@@ -178,7 +181,7 @@ const MAKE = {
       steps.push({ go: at, stop: 0.45, soft: `mend:${s.id}`, skip: 2 }, { work: sim.workTime(h, 2.5, 'builder'), face: [s.x, s.z] }, { do: 'mend', id: s.id });
     }
     steps.push({ do: 'spend', cost: needs });
-    return { out: outside(mine[0].s, sim), needs, claims: mine.map((m) => m.s.id), label: `repairing ${plural(mine.length, 'damaged part')} (${sideAt(mine[0].s.x, mine[0].s.z)})`, steps };
+    return { out: outside(mine[0].s, sim), needs, claims: mine.map((m) => m.s.id), label: `repairing ${plural(mine.length, 'damaged part')} (${sim.plans.sideAt(mine[0].s.x, mine[0].s.z)})`, steps };
   },
 
   reinforce(sim, h, { where }) {
@@ -216,9 +219,11 @@ const MAKE = {
 
   planttree(sim, h, { count = 2 }) {
     const spots = [], n = Math.max(1, Math.min(4, count || 2, sim.stock.count('sapling')));
-    for (let i = 0; i < 60 && spots.length < n; i++) {
-      const a = Math.random() * Math.PI * 2, r = 19 + Math.random() * 12, x = Math.round(Math.sin(a) * r), z = Math.round(Math.cos(a) * r);
-      if (Math.max(Math.abs(x), Math.abs(z)) < 17.5 || !bodyOpenAt(sim.world, x, z) || !rootsIn(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
+    // on their own ground outside the wall; where that is full, on the land within 60 m of it
+    const b = boundsOf(sim.plans.yard.plot), between = (lo, hi) => Math.round(lo + Math.random() * (hi - lo));
+    for (let i = 0; i < 160 && spots.length < n; i++) {
+      const near = i < 80, x = near ? between(b.x0, b.x1) : between(b.x0 - 60, b.x1 + 60), z = near ? between(b.z0, b.z1) : between(b.z0 - 60, b.z1 + 60);
+      if ((near ? !sim.plans.onPlot(x, z) : polyDist(sim.plans.yard.plot, x, z) > 60) || !sim.plans.beyond(x, z, 3) || !bodyOpenAt(sim.world, x, z) || !rootsIn(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
       if (sim.world.trees.some((t) => !sim.world.destroyedTrees.has(t.id) && dist(t.x, t.z, x, z) < 2.6)) continue;
       if ([...sim.world.structures.values(), ...spots].some((s) => dist(s.x, s.z, x, z) < 2.6)) continue;
       if (Object.values(sim.world.buildings).some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 2 && Math.abs(z - b.pos.z) < b.size.d / 2 + 2)) continue;
@@ -235,15 +240,15 @@ const MAKE = {
     if (!bed) return no('every strawberry bed is planted');
     const needs = { seed: 1 }, short = shortOf(sim, h, needs);
     if (short) return no(short);
-    const x = bed.x - Math.sign(bed.x) * 2.1;
-    return { needs, claims: [bed.id], label: 'planting strawberries', steps: [{ fetch: needs }, { go: [x, bed.z], stop: 0.5 }, { work: sim.workTime(h, 6, 'farmer'), face: [bed.x, bed.z] }, { do: 'sow', id: bed.id }] };
+    const at = bedside(sim, bed, h);
+    return { needs, claims: [bed.id], label: 'planting strawberries', steps: [{ fetch: needs }, { go: at, stop: 0.5 }, { work: sim.workTime(h, 6, 'farmer'), face: [bed.x, bed.z] }, { do: 'sow', id: bed.id }] };
   },
 
   harvest(sim, h) {
     const bed = sim.gardens().find((g) => g.sown && (g.crop || 0) >= 3 && !claimedBy(sim, h, g.id));
     if (!bed) return no('nothing is ripe yet');
-    const x = bed.x - Math.sign(bed.x) * 2.1;
-    return { claims: [bed.id], label: 'picking strawberries', steps: [{ go: [x, bed.z], stop: 0.5 }, { work: sim.workTime(h, 5, 'farmer'), face: [bed.x, bed.z] }, { do: 'pickBerries', id: bed.id }, { store: 1 }] };
+    const at = bedside(sim, bed, h);
+    return { claims: [bed.id], label: 'picking strawberries', steps: [{ go: at, stop: 0.5 }, { work: sim.workTime(h, 5, 'farmer'), face: [bed.x, bed.z] }, { do: 'pickBerries', id: bed.id }, { store: 1 }] };
   },
 
   loot(sim, h, { where }) {
@@ -345,9 +350,13 @@ const MAKE = {
   },
 
   // A new room: plank walls in the yard against the house, then a doorway knocked into it.
+  // The ones behind it later, where the outline leaves room.
   annex(sim, h, { where }) {
-    const P = sim.plans, keys = Object.keys(HOME.annexes).filter((k) => !P.annexDone(k));
-    const k = keys.find((x) => x === where || String(where || '').includes(x)) || keys.sort((a, b) => P.annexBlockers(a).length - P.annexBlockers(b).length || sim.annexStarted(b) - sim.annexStarted(a))[0];
+    const P = sim.plans, open = Object.keys(P.annexes).filter((k) => !P.annexDone(k)), ready = (k) => !P.annexes[k].after || P.annexDone(P.annexes[k].after);
+    const asked = open.find((x) => x === where) || open.find((x) => String(where || '').includes(x)), keys = open.filter((k) => ready(k) && P.annexFits(k));
+    if (asked && !ready(asked)) return no(`the ${P.annexes[asked].after} room comes first`);
+    if ((asked && !P.annexFits(asked)) || (!keys.length && open.some(ready))) return no('there is no room for it inside the wall');
+    const k = asked || keys.sort((a, b) => P.annexBlockers(a).length - P.annexBlockers(b).length || sim.annexStarted(b) - sim.annexStarted(a))[0];
     if (!k) return no('the house has all the rooms it can have');
     const blocker = P.annexBlockers(k)[0];
     if (blocker) { const r = MAKE.demolish(sim, h, { what: blocker.id, why: `in the way of the new room` }); if (r.steps) return { ...r, annex: k }; return r; }
@@ -357,7 +366,7 @@ const MAKE = {
       if (short) return no(short);
       return { needs, annex: k, claims: walls.map((s) => s.id), label: `building the walls of a new room (${k})`, steps: [{ fetch: needs }, ...walls.flatMap((s) => [{ go: standBy(sim, s, h) || [s.x, s.z], stop: 0.5 }, { work: sim.workTime(h, 4, 'builder'), face: [s.x, s.z] }, { do: 'place', site: { ...s, why: '' } }])] };
     }
-    const a = HOME.annexes[k], inside = { x: (a.door.x0 + a.door.x1) / 2, z: a.door.side * (HOME.d / 2 - 1.1) };
+    const a = P.annexes[k], inside = { x: (a.door.x0 + a.door.x1) / 2, z: a.door.side * (HOME.d / 2 - 1.1) };
     return { annex: k, claims: [`knock:${k}`], label: `knocking a doorway into the house for the new room (${k})`, steps: [{ go: [inside.x, inside.z], stop: 0.6 }, { work: sim.workTime(h, 12, 'builder'), face: [inside.x, a.door.side * 9] }, { do: 'knock', k }] };
   },
 
@@ -414,8 +423,9 @@ const MAKE = {
   train(sim, h) {
     if (!sim.gunOf(h)) return no('that needs a gun');
     if ((h.drill || 0) >= 20) return no(`${h.name} cannot get much better`);
-    const x = -9 + (sim.crew().indexOf(h) % 6) * 3.5;
-    return { label: 'practising to aim', steps: [{ go: [x, 11], stop: 0.8 }, { work: 22, face: [x, 30] }, { do: 'drill' }] };
+    // at the back of the yard, aiming into the gardens
+    const x = -9 + (sim.crew().indexOf(h) % 6) * 3.5, s = sim.plans.yard.garden === 'north' ? -1 : 1, z = s * Math.max(12, Math.min(18, (s > 0 ? sim.plans.box.z1 : -sim.plans.box.z0) - 2));
+    return { label: 'practising to aim', steps: [{ go: [x, z], stop: 0.8 }, { work: 22, face: [x, z + s * 19] }, { do: 'drill' }] };
   },
 
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },

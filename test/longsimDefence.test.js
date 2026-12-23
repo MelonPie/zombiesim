@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkPlan, perimeterOf, squarePlan, describePlan, footprintsOf } from '../server/longsim/defence.js';
-import { squareRaw } from './longsimHelpers.js';
+import { squareRaw, bareLayout, clearTown } from './longsimHelpers.js';
+import { insidePoly, polyDist, clipToPlot, edgesOf } from '../shared/poly.js';
+import { planOf } from '../server/longsim/politics.js';
+import { PEOPLE } from '../shared/longsimDefs.js';
+import { LongSim } from '../server/longsim/Sim.js';
+import { makeJob } from '../server/longsim/jobs.js';
+import { pointInBuilding } from '../shared/worldgen.js';
 
 test('defence: the old square is what it was', () => {
   const p = perimeterOf(squarePlan());
@@ -82,4 +88,67 @@ test('defence: an outline drawn right on the line the prompt names (x ±11, z ±
   const r = checkPlan({ wall: { corners: [[-11, -14], [-11, 14], [11, 14], [11, -14]], sides: ['north', 'west'], gates: [[0, -14]], loopholes: 6 }, traps: { sides: ['south', 'east'], rows: 1 }, outer: null });
   assert.ok(r.plan, r.errors?.join());
   assert.match(checkPlan({ ...squareRaw(10) }).errors.join(), /inside/, 'smaller still is refused');
+});
+
+// ---- a plot of any shape ----
+const TEE = { garden: 'south', centre: [0, 12], plot: [[-11, -12], [11, -12], [11, 8], [24, 8], [24, 38], [-20, 38], [-20, 8], [-11, 8]] };
+const TEE_N = { garden: 'north', centre: [0, -12], plot: TEE.plot.map(([x, z]) => [x, -z]).reverse() };
+const within = (plot, x, z) => insidePoly(plot, x, z) || polyDist(plot, x, z) < 0.01;
+test('defence: what is trimmed to a plot stays in it, has no short runs and goes round the home', () => {
+  assert.deepEqual(clipToPlot(TEE.plot, [[-18, -10], [18, -10], [18, 9], [-18, 9]]), [[-11, -10], [11, -10], [11, 9], [-11, 9]], 'a shoulder of one metre is cut back');
+  assert.equal(clipToPlot(TEE.plot, [[12, 10], [20, 10], [20, 20], [12, 20]]), null, 'not round the home');
+  const r = clipToPlot(TEE.plot, [[-40, -40], [40, -40], [40, 60], [-40, 60]]);
+  assert.ok(r.every(([x, z]) => within(TEE.plot, x, z)) && edgesOf(r).every(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) >= 3));
+});
+test('defence: a rectangle through the neighbours is trimmed to the plot, with a note', () => {
+  const r = checkPlan({ wall: { corners: [[-18, -10], [18, -10], [18, 20], [-18, 20]], gates: [[18, 0], [0, 20]] }, traps: { sides: [] }, outer: null }, { yard: TEE });
+  assert.ok(r.plan, r.errors?.join());
+  assert.ok(r.notes.some((n) => /neighbours/.test(n)));
+  for (const [x, z] of r.plan.wall.corners) assert.ok(within(TEE.plot, x, z), `${x},${z}`);
+  assert.equal(r.plan.wall.gates.length, 2, 'the gate east moved onto the trimmed wall');
+});
+test('defence: an outline that leaves the house out is refused, with the corners of the plot', () => {
+  assert.match(checkPlan({ wall: { corners: [[-18, 10], [18, 10], [18, 30], [-18, 30]], gates: [[0, 30]] } }, { yard: TEE }).errors.join(), /house.*\[24,38\]/);
+});
+test('defence: every character draws a plan that fits a plot, garden south or north', () => {
+  for (const yard of [TEE, TEE_N]) for (const [name, role] of PEOPLE) for (const people of [2, 4, 9]) {
+    const plan = planOf({ name, role }, { seed: 3, crew: () => Array(people).fill({}), plans: { yard } });
+    assert.ok(plan, `${name} ${yard.garden} ${people}`);
+    assert.equal(plan.garden, yard.garden);
+    assert.ok(perimeterOf(plan).Y.garden.length >= 2, `${name} ${yard.garden} ${people}: beds`);
+  }
+});
+test('sides count from the middle of the yard', () => {
+  const sim = new LongSim({ seed: 7, layout: bareLayout(7, TEE) });
+  assert.equal(sim.plans.sideAt(20, 14), 'east'); // from the house this was the south
+});
+test('traps and barricades never stand in a house or a car: for every founding plan', () => {
+  for (const seed of [1, 2, 3]) {
+    const { plans: P, world: w } = new LongSim({ seed });
+    for (const s of [...P.front, ...P.outer]) assert.ok(!Object.values(w.buildings).some((b) => pointInBuilding(b, s.x, s.z)) && !w.carAt(s.x, s.z), `${seed} ${s.id}`);
+  }
+});
+for (const yard of [TEE, TEE_N]) test(`all four rooms get built, the back ones after the front ones (garden ${yard.garden})`, () => {
+  const sim = new LongSim({ seed: 7, layout: bareLayout(7, yard) }); clearTown(sim);
+  const s = yard.garden === 'south' ? 1 : -1;
+  sim.setPlan(checkPlan({ wall: { corners: [[-14, -10], [14, -10], [14, 22], [-14, 22]].map(([x, z]) => [x, z * s]), sides: [] }, traps: { sides: [] }, outer: null }, { yard }).plan, 'test', 'voted');
+  for (const [id, n] of [['wood', 400], ['nails', 200]]) sim.stock.put(sim.stock.chests()[0], id, n);
+  const h = sim.crew()[1], first = [];
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  assert.match(makeJob(sim, h, { do: 'annex', where: `far${yard.garden}west` }).no || '', /first/);
+  for (let i = 0; i < 60; i++) {
+    const r = makeJob(sim, h, { do: 'annex' });
+    if (r.no) break;
+    Object.assign(h, { hunger: 100, thirst: 100, rest: 100 });
+    sim.give(h, r.job); for (let t = 0; t < 100 * 15 && h.job; t++) { sim.step(1 / 15); sim.world.events.length = 0; }
+    for (const k of Object.keys(sim.plans.annexes)) if (sim.plans.annexDone(k) && !first.includes(k)) first.push(k);
+  }
+  assert.deepEqual(Object.keys(sim.plans.rooms()).sort(), ['bathroom', 'bedroom', 'hall', 'kitchen', 'living', ...['east', 'west'].flatMap((e) => [`${yard.garden}${e}`, `far${yard.garden}${e}`])].sort());
+  for (const e of ['east', 'west']) assert.ok(first.indexOf(`${yard.garden}${e}`) < first.indexOf(`far${yard.garden}${e}`), first.join());
+});
+test('a back room that does not fit inside the outline is refused', () => {
+  const sim = new LongSim({ seed: 7, layout: bareLayout(7, TEE) }); clearTown(sim);
+  sim.setPlan(checkPlan({ wall: { corners: [[-11, -10], [11, -10], [11, 15], [-11, 15]], sides: [] }, traps: { sides: [] }, outer: null }, { yard: TEE }).plan, 'test', 'voted');
+  sim.plans.annexDone = (k) => k === 'southwest'; // as if the first room stood
+  assert.match(makeJob(sim, sim.crew()[1], { do: 'annex', where: 'farsouthwest' }).no || '', /no room for it inside/);
 });

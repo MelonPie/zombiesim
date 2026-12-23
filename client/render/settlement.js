@@ -89,10 +89,6 @@ const MAKE = {
 // the pine's origin is the middle of its crown, not its foot
 function rootTree(g) { const b = new THREE.Box3().setFromObject(g); const y = (b.min.y - g.getWorldPosition(new THREE.Vector3()).y) / g.scale.y; for (const c of g.children) c.position.y -= y; }
 
-// The yard of the run on screen (shared/town.js yardOf), from its layout.
-let YARD = { R: SIM.RING, OUTER: SIM.OUTER };
-export function setYard(y) { if (y) YARD = y; }
-
 // The corner piece of a ring belongs to one side; boards in only that direction left a gap
 // at every corner you could see through. It gets them crosswise as well.
 function corner(g, s, again) {

@@ -17,7 +17,7 @@ import { makeHuman, addToBelt, ammoCount, newBelt } from '../Survivor.js';
 import { dist, bodyOpenAt } from '../combat.js';
 import { stopWalking } from '../humanNav.js';
 import { Stock, sizeOfAll } from './stock.js';
-import { Plans, sideAt, sideVec, gateAt, yardOfWorld } from './plans.js';
+import { Plans, sideVec, gateAt, emptyPlan } from './plans.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sees } from '../survivorAI.js';
 import { makeJob, runJob, cellFor } from './jobs.js';
@@ -27,9 +27,7 @@ import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH, foodDays } from './politics.js';
 import { Rules } from './rules.js';
-import { describePlan, insidePoly, checkPlan } from './defence.js';
-// a yard with nothing planned in it yet: while they talk about it at the founding
-const EMPTY_PLAN = () => checkPlan({ wall: { sides: [] }, traps: { sides: [] }, outer: null, why: 'nothing decided yet' }).plan;
+import { describePlan, insidePoly, polyDist } from './defence.js';
 const FOUNDING = 120; // s of game time the founding talk may take
 import { takeGear, giveGear } from '../survivorGear.js';
 import { TOWN } from '../../shared/town.js';
@@ -44,19 +42,18 @@ const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // The town and its plans as of this version: a run saved before it cannot go on in it.
 export const TOWN_V = 3;
-const newWorld = (seed) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
+const newWorld = (seed, layout = null) => new World(seed, { layout: layout || generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
 
 export class LongSim {
   // minds: the models (minds.js) or null; book: IdeaBook; onLog: every log row as it comes
   // founding: 'models' when minds will be attached (manager.js): they draw the first plan, not instinct
-  constructor({ seed = Math.floor(Math.random() * 1e6), id = `run-${Date.now().toString(36)}`, book = null, onLog = null, saved = null, founding = null } = {}) {
+  constructor({ seed = Math.floor(Math.random() * 1e6), id = `run-${Date.now().toString(36)}`, book = null, onLog = null, saved = null, founding = null, layout = null } = {}) {
     this.foundBy = founding; this.founding = null;
     this.id = id; this.seed = saved?.seed ?? seed;
-    this.world = newWorld(this.seed);
+    this.world = newWorld(this.seed, layout); // layout: another place than the seed's, for tests
     this.world.sim = this;
     this.stock = new Stock(this.world);
     this.plans = new Plans(this.world);
-    Object.defineProperty(this, 'R', { get: () => this.plans.R }); // how far the wall reaches (the plan's, defence.js)
     this.streets = new Streets(this.world.layout);
     this.politics = new Politics(this);
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
@@ -97,14 +94,14 @@ export class LongSim {
     const [cx, cz, cr] = HOME.chests[0];
     this.add('chest', cx, cz, { items: { ...START }, rot: cr, label: 'building' });
     this.add('bench', HOME.bench[0], HOME.bench[1], { rot: HOME.bench[2] });
-    this.add('rainbarrel', 2.4, HOME.d / 2 + 2.6, { water: 60 }); // somebody before them put it there
+    this.add('rainbarrel', 2.4, (this.plans.yard.garden === 'north' ? 1 : -1) * (HOME.d / 2 + 2.6), { water: 60 }); // somebody before them put it there
     for (let i = 0; i < SIM.CREW; i++) {
       const [name, role, trait] = PEOPLE[i];
       this.newPerson({ name, role, trait, x: i % 2 ? 0.6 : -0.6, z: -2 + i, kit: KIT[i] });
     }
     // nobody leads at first: a plan they agree on, an election later. With minds each draws one with
     // their own model (Minds.found); meanwhile nothing is planned, and after FOUNDING s it is instinct
-    if (this.foundBy === 'models') { for (const h of this.crew()) this.politics.join(h); this.setPlan(EMPTY_PLAN(), '', 'agreed'); this.founding = { t: this.t }; }
+    if (this.foundBy === 'models') { for (const h of this.crew()) this.politics.join(h); this.setPlan(emptyPlan(this.plans.yard), '', 'agreed'); this.founding = { t: this.t }; }
     else this.politics.found();
     // the town as it was left: street lamps (some still burn), benches, the furniture of the houses
     const L = w.layout;
@@ -622,7 +619,7 @@ export class LongSim {
   _alarm(who, how, z = null) {
     this.state = 'fight';
     if (this.fight) this.fight.noticed = this.t;
-    const from = z ? sideAt(z.x, z.z) : null, ago = this.fight ? Math.round(this.t - this.fight.t0) : 0;
+    const from = z ? this.plans.sideAt(z.x, z.z) : null, ago = this.fight ? Math.round(this.t - this.fight.t0) : 0;
     this.log('alarm', who ? `${who.name} ${how} them ${from ? `in the ${from}` : ''}: zombies are coming!` : 'Scratching at the walls: zombies are here!', who, { after: ago });
     if (who) this.world.events.push({ kind: 'say', id: who.id, text: 'They are coming!' });
     for (const h of this.crew()) { this.drop(h); h.todo = []; h.next = null; h.sulk = null; if (h.punished?.how === 'disarm') this.rearm(h); } // nobody sulks when they come, and everybody gets a gun
@@ -662,14 +659,14 @@ export class LongSim {
   _order(z) {
     const f = this.fight, v = sideVec(z.zside), t = f.plan.tactic, w = this.world;
     if (t === 'swarm' && !f.gone) {
-      z.order = { x: v.x * 33, z: v.z * 33, hold: true };
+      const g = this.plans.offPlot(z.zside, 10); z.order = { x: g.x, z: g.z, hold: true };
     } else {
       const decoy = !z.fooled && [...w.structures.values()].find((s) => s.effect === 'decoy');
       let s = null;
       if (decoy && Math.random() < 0.4) { z.fooled = true; const d = Math.hypot(decoy.x, decoy.z) || 1; s = { x: decoy.x, z: decoy.z, v: { x: decoy.x / d, z: decoy.z / d } }; }
       else {
         // what stands on their side, of this plan or an older one, not too far off the middle
-        const v2 = sideVec(z.zside), off = (q) => Math.abs(v2.x ? q.z : q.x);
+        const mid = this.plans.sideAnchor(z.zside), off = (q) => Math.abs((q.x - mid.x) * mid.along.x + (q.z - mid.z) * mid.along.z);
         const spots = this.plans._standing().pieces.filter((q) => q.id.split(':')[1] === z.zside && off(q) < 9), gate = t === 'rush' && spots.find((q) => q.type === 'gate');
         const target = (f.target ||= {}), weak = () => { const w2 = this.plans.weakest(z.zside); return w2 && this.plans.at(w2) ? w2 : spots.slice().sort((a, b) => a.hp - b.hp)[0]; };
         const q = gate || (t === 'breach' ? (target[z.zside] ||= weak()) : spots[Math.floor(Math.random() * spots.length)]);
@@ -717,10 +714,10 @@ export class LongSim {
     const w = this.world, count = Object.fromEntries(SIDES.map((s) => [s, 0]));
     let inside = 0;
     for (const z of w.zombies.values()) {
-      if (!alive(z) || Math.max(Math.abs(z.x), Math.abs(z.z)) > 48) continue;
+      if (!alive(z) || (!this.plans.onPlot(z.x, z.z) && polyDist(this.plans.yard.plot, z.x, z.z) > 34)) continue;
       const deep = this.plans.depth(z.x, z.z) > 0.6;
       if (deep) inside++;
-      count[sideAt(z.x, z.z)] += deep ? 2 : 1;
+      count[this.plans.sideAt(z.x, z.z)] += deep ? 2 : 1;
     }
     if (!SIDES.some((s) => count[s])) for (const s of this.fight?.sides || [this.worstSide()]) count[s] = 1;
     const crew = this.crew(), walled = !!this.ring(), guns = [], rest = [];
@@ -842,7 +839,7 @@ export class LongSim {
       const now = w.structures.get(id);
       if (now) { if (now.items) s.items = now.items; continue; }
       this.standing.delete(id);
-      const side = /^(ring|front|outer):/.test(id) ? id.split(':')[1] : sideAt(s.x, s.z);
+      const side = /^(ring|front|outer):/.test(id) ? id.split(':')[1] : this.plans.sideAt(s.x, s.z);
       if (id.startsWith('ring:')) { this.map.unseen.add(id); (this._gone ||= new Map()).set(id, s); this.ringDone = false; }
       if (this.fight) this.fight.broke++;
       if (s.items && Object.keys(s.items).length) this.spill(s.x, s.z, Object.entries(s.items));
