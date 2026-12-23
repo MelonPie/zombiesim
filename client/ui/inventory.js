@@ -20,6 +20,7 @@ export class Inventory {
     this.beltGrid = document.getElementById('belt-grid');
     this.quickbar = document.getElementById('quickbar');
     this.open = false;
+    this.hungry = false; // does one get hungry here? Then food can be eaten out of the grids
 
     // the bag of the survivor you are talking to: a third column, there only while open
     this.crew = null; // { id, name, items: {id: qty} }
@@ -60,6 +61,12 @@ export class Inventory {
     this.open = !this.open;
     this.panel.classList.toggle('hidden', !this.open);
     if (this.open) this.render();
+  }
+
+  setHungry(on) {
+    if (on === this.hungry) return;
+    this.hungry = on;
+    this.renderIfOpen();
   }
 
   setGlobal(g) {
@@ -128,6 +135,13 @@ export class Inventory {
         const def = getItem(id);
         cell.innerHTML = this._cellInner(def, qty);
         cell.addEventListener('mousedown', (e) => this._beginDrag(e, { zone, id, qty }));
+        if (this.hungry && def?.feeds && zone !== 'crew') {
+          const eat = document.createElement('button');
+          eat.className = 'eat'; eat.textContent = 'Eat';
+          // on the way down: the grid is drawn anew whenever the stash changes, a click might get lost
+          eat.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); if (e.button === 0) this.net.eat(id); });
+          cell.appendChild(eat);
+        }
       }
       gridEl.appendChild(cell);
     }

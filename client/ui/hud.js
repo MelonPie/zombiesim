@@ -1,10 +1,13 @@
-import { PLAYER, WEAPONS } from '@shared/constants.js';
+import { PLAYER, WEAPONS, HUNGER } from '@shared/constants.js';
 
 // HUD: health, ammo, weapon name, interaction prompt, toasts, mode banner.
 export class HUD {
   constructor() {
     this.fill = document.getElementById('healthfill');
     this.htext = document.getElementById('healthtext');
+    this.hungerEl = document.getElementById('hungerbar'); // normal world only: guard every use
+    this.hungerFill = document.getElementById('hungerfill');
+    this.hungerText = document.getElementById('hungertext');
     this.ammoEl = document.getElementById('ammo');
     this.promptEl = document.getElementById('prompt');
     this.bannerEl = document.getElementById('modebanner');
@@ -69,6 +72,17 @@ export class HUD {
     const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
     this.fill.style.width = pct + '%';
     this.htext.textContent = `${Math.round(hp)} / ${maxHp}`;
+  }
+
+  // 0..100, or undefined where nobody gets hungry.
+  setHunger(v) {
+    if (!this.hungerEl || v === this.hunger) return;
+    this.hunger = v;
+    this.hungerEl.classList.toggle('hidden', v === undefined);
+    this.hungerEl.classList.toggle('weak', v < HUNGER.WEAK);
+    if (v === undefined) return;
+    this.hungerFill.style.width = `${v}%`;
+    this.hungerText.textContent = v <= 0 ? 'STARVING' : v < HUNGER.WEAK ? 'hungry' : `food ${v}`;
   }
 
   // The equipped weapon name is no longer shown as text — the active tool-belt

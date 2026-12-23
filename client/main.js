@@ -100,7 +100,7 @@ function closeBag() {
 
 // Non-weapon items with a first-person viewmodel of their own (see PLACEMENTS in
 // render/viewmodel.js).
-const HELD_ITEMS = new Set(['torch', 'strawberry', 'medkit', 'flashlight']);
+const HELD_ITEMS = new Set(['torch', 'strawberry', 'medkit', 'flashlight', 'food', 'meat', 'rawmeat']);
 
 // One pass over the streamed humans (the server broadcasts all of them, so these
 // counts are world-wide, not just what is on screen):
@@ -287,12 +287,13 @@ net.on(S2C.CREW_BAG, (m) => {
 
 net.on(S2C.SERVERSTATS, (m) => { game.serverStats = m; });
 
-net.on(S2C.DEATH, () => {
+net.on(S2C.DEATH, (m) => {
   const horde = document.body.dataset.mode === 'horde';
   // In the main world RESPAWN follows in the same tick (you take over a
   // survivor), so the lock lifts again before the next frame is drawn.
-  setDead(true, horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
-  if (!story) hud.toast(horde ? 'You are down — back when this wave is cleared' : 'You died!', '#e74c3c');
+  const starved = m.cause === 'hunger';
+  setDead(true, starved ? 'YOU STARVED' : horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
+  if (!story) hud.toast(horde ? 'You are down — back when this wave is cleared' : starved ? 'You starved.' : 'You died!', '#e74c3c');
   sfx.zombieDie();
 });
 net.on(S2C.RESPAWN, (m) => {
@@ -319,6 +320,8 @@ function updateLocalHud(players) {
   if (!me) return;
   game.maxHp = me.maxHp;
   hud.setHealth(me.hp, me.maxHp);
+  hud.setHunger(me.hunger);
+  inventory.setHungry(me.hunger !== undefined);
   // server is authoritative on which belt slot is equipped
   if (typeof me.equipped === 'number') inventory.setEquipped(me.equipped);
   const { weapon, ammo, mag } = inventory.equippedAmmo();
@@ -372,6 +375,9 @@ function handleEvents(events) {
       case 'holdEnd': if (e.target === game.localId) stopSearch(); break;
       case 'noMeat': if (e.target === game.localId) { stopSearch(); hud.toast('You have no raw meat with you', '#999'); sfx.error(); } break;
       case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
+      case 'weak': if (e.target === game.localId) { hud.toast('You are getting weak. Eat something.', '#e74c3c'); sfx.error(); } break;
+      case 'needFood': if (e.target === game.localId) { hud.toast('You need food first.', '#e74c3c'); sfx.error(); } break;
+      case 'full': if (e.target === game.localId) { hud.toast('You are full.', '#999'); sfx.error(); } break;
       case 'mustCook': if (e.target === game.localId) { hud.toast('It has to be cooked first.', '#e74c3c'); sfx.error(); } break;
       case 'arrowHit':
         if (e.head && e.by === game.localId) { sfx.headshot(); hud.headshotMarker(); }
@@ -400,7 +406,7 @@ function handleEvents(events) {
       case 'eat': {
         const heal = e.item === 'medkit' ? () => sfx.heal() : () => sfx.eat();
         if (e.target === game.localId) {
-          hud.toast(e.by && e.by !== game.localId ? `${e.name || 'Someone'} healed you +${e.heal} HP` : `+${e.heal} HP`, '#2ecc71');
+          hud.toast(e.by && e.by !== game.localId ? `${e.name || 'Someone'} healed you +${e.heal} HP` : [e.fed && `+${e.fed} food`, (e.heal || !e.fed) && `+${e.heal} HP`].filter(Boolean).join(', '), '#2ecc71');
           heal();
         } else if (e.by === game.localId) {
           hud.toast(`Healed ${e.name || 'ally'} +${e.heal} HP`, '#2ecc71');
@@ -526,7 +532,8 @@ window.addEventListener('mousedown', (e) => {
   // attacking — a medkit goes to the hurt ally in front of you, the server picks
   // the target the same way updatePrompt does
   const consumable = getItem(inventory.equippedItemId());
-  if (consumable?.category === 'consumable') {
+  // (raw meat goes the same way: the server says that it has to be cooked)
+  if (consumable && (consumable.category === 'consumable' || consumable.id === 'rawmeat' || (consumable.feeds && inventory.hungry))) {
     if (gate.ready()) {
       net.consume();
       gate.hold(consumable.useTime || CROP.EAT_TIME);

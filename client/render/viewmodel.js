@@ -52,7 +52,28 @@ export const PLACEMENTS = {
   strawberry: { pos: [0.2, -0.2, -0.32], rot: [0.2, 0, 0.2], scale: 0.8, anim: 'swing' },
   // turned so its front cross faces the camera, swung forward as it is applied
   medkit: { pos: [0.27, -0.34, -0.55], rot: [0.12, -0.3, 0.08], scale: 1.0, anim: 'swing' },
+  // food, made in code (HELD): held up and brought to the mouth
+  food: { pos: [0.24, -0.24, -0.48], rot: [0.1, 0.4, 0.05], scale: 0.8, anim: 'swing' },
+  meat: { pos: [0.24, -0.22, -0.45], rot: [0.3, 0.5, 0.35], scale: 1.0, anim: 'swing' },
+  rawmeat: { pos: [0.24, -0.22, -0.45], rot: [0.3, 0.5, 0.35], scale: 1.0, anim: 'swing' },
   flashlight: { pos: [0.26, -0.22, -0.42], rot: [0.06, 0.12, 0], scale: 1.0, anim: 'swing' },
+};
+
+// Held things without a model of their own.
+const part = (geo, color, more = {}) => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...more }));
+const drumstick = (color, fat) => () => {
+  const g = new THREE.Group();
+  g.add(part(new THREE.SphereGeometry(0.06, 14, 10).scale(1, 1.25, 0.85).translate(0, 0.05, 0), color), part(new THREE.SphereGeometry(0.045, 12, 8).scale(1, 1, 0.8).translate(0.02, 0.085, 0.012), fat),
+    part(new THREE.CylinderGeometry(0.011, 0.013, 0.12, 8).translate(0, -0.06, 0), 0xe8dfcb), part(new THREE.SphereGeometry(0.018, 8, 6).translate(0.008, -0.12, 0), 0xe8dfcb), part(new THREE.SphereGeometry(0.018, 8, 6).translate(-0.008, -0.12, 0), 0xe8dfcb));
+  return g;
+};
+const HELD = {
+  food: () => {
+    const g = new THREE.Group(), tin = { metalness: 0.7, roughness: 0.35 };
+    g.add(part(new THREE.CylinderGeometry(0.045, 0.045, 0.115, 20), 0xa9afb3, tin), part(new THREE.CylinderGeometry(0.0458, 0.0458, 0.08, 20, 1, true), 0xb5432e), part(new THREE.CylinderGeometry(0.0462, 0.0462, 0.02, 20, 1, true), 0xe7d9b0), part(new THREE.TorusGeometry(0.044, 0.003, 6, 20).rotateX(Math.PI / 2).translate(0, 0.057, 0), 0xc9ced1, tin));
+    return g;
+  },
+  meat: drumstick(0x7b4a2b, 0x95603a), rawmeat: drumstick(0xb3423f, 0xd98a80),
 };
 
 // logical weapon action -> candidate clip names in the GLB (first match wins),
@@ -143,7 +164,7 @@ export class ViewModel {
     this.mixer = null;   // only for weapon GLBs that ship clips
     this.actions = {};
     // warm the caches so switching weapons shows the model instantly
-    for (const id of Object.keys(PLACEMENTS)) loadGLTF(modelFor(id) || id).catch(() => {});
+    for (const id of Object.keys(PLACEMENTS)) if (!HELD[id]) loadGLTF(modelFor(id) || id).catch(() => {});
   }
 
   setWeapon(id) {
@@ -157,7 +178,7 @@ export class ViewModel {
     if (!p) return; // no model for this weapon — empty hands
     // in-hand weapons follow the same /debug model override as the world models
     const name = modelFor(id) || id;
-    loadGLTF(name).then((gltf) => {
+    (HELD[id] ? Promise.resolve({ scene: HELD[id](), animations: [] }) : loadGLTF(name)).then((gltf) => {
       if (this.current !== id) return; // switched again while loading
       const m = gltf.scene.clone(true);
       // the old grenade GLB has no pin — add the procedural one so the

@@ -17,7 +17,7 @@ const HIGH = { deer: 1.6, rabbit: 0.42 }; // m, what a GLB is scaled to
 // animals share one material.
 let fur = null;
 const material = () => (fur ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-const C = { coat: 0x8a6240, back: 0x6f4c30, belly: 0xc9b393, dark: 0x2a211b, bone: 0xb7a27e, hare: 0x8d7a62, hareBack: 0x6d5c48, tail: 0xe9e2d4, ear: 0xb98f7b };
+const C = { coat: 0x967450, back: 0x785a3e, belly: 0xc9b393, dark: 0x2a211b, bone: 0xb7a27e, hare: 0x8d7a62, hareBack: 0x6d5c48, tail: 0xe9e2d4, ear: 0xb98f7b };
 function paint(g, color) {
   const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) c.toArray(a, i * 3);

@@ -45,6 +45,22 @@ body {
   position: absolute; width: 100%; text-align: center; line-height: 22px;
   font-size: 13px; font-weight: bold; text-shadow: 1px 1px 2px #000;
 }
+/* Hunger: the same bar, a little lower. It blinks once one is weak. */
+#hungerbar {
+  position: relative; width: 220px; height: 18px; box-sizing: border-box;
+  background: #2a1c0a; border: 2px solid #000; border-radius: 3px; overflow: hidden;
+}
+#hungerbar.hidden { display: none; }
+#hungerfill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 100%;
+  background: linear-gradient(90deg, #b9770e, #e59866); transition: width .3s;
+}
+#hungertext {
+  position: absolute; width: 100%; text-align: center; line-height: 14px;
+  font-size: 11px; font-weight: bold; text-shadow: 1px 1px 2px #000;
+}
+#hungerbar.weak { border-color: #e74c3c; animation: hunger-blink 1s ease-in-out infinite; }
+@keyframes hunger-blink { 50% { opacity: .45; } }
 #ammo { font-size: 18px; font-weight: bold; color: #f1c40f; }
 #weapon { font-size: 13px; color: #aaa; }
 
@@ -137,6 +153,12 @@ body {
   display: flex; align-items: center; justify-content: center; text-align: center;
   padding: 2px; overflow: hidden;
 }
+/* Eat, on whatever feeds a hungry player */
+.cell .eat {
+  position: absolute; left: 1px; top: 1px; padding: 1px 4px; font: bold 10px inherit; font-family: inherit;
+  color: #111; background: #e59866; border: 0; border-radius: 3px; cursor: pointer;
+}
+.cell .eat:hover { background: #f1c40f; }
 .cell.empty { cursor: default; opacity: 0.5; }
 .cell .qty {
   position: absolute; right: 3px; bottom: 2px; font-size: 11px;
