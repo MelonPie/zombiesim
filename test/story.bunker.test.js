@@ -89,3 +89,67 @@ test('nothing but trees stands on the surface over the bunker', () => {
     assert.ok(Math.hypot(t.x - (SHAFT.x0 + SHAFT.x1) / 2, t.z - (SHAFT.z0 + SHAFT.z1) / 2) > 4, 'at the shaft');
   }
 });
+
+// ---- what stands in it ----
+import { StoryRunner, freshState } from '../server/story/StoryRunner.js';
+import { LAMPS, TORCHES, FURNITURE } from '../server/story/dressing.js';
+import { isPowered } from '../shared/power.js';
+import { bodyOpenAt } from '../server/combat.js';
+
+const DT = 1 / 15;
+const state = (ch, goal, more = {}) => ({ ...freshState(story), ch, goal, ...more });
+function start(from = null) {
+  const w = new World(story.seed, { ...DRY, layout: generateStoryWorld(story.seed) });
+  const r = new StoryRunner(w, story, { state: from });
+  r.spawnPlayer('c1', 'juna');
+  const step = (secs, each = () => {}) => { for (let t = 0; t < secs; t += DT) { each(t); w.tick(DT); r.tick(DT); for (const h of w.deadHumans) w.humans.delete(h.id); w.events.length = 0; } };
+  const put = (p, dx = 0) => Object.assign(r.player, { x: p.x + dx, y: p.y, z: p.z, vy: 0 });
+  return { w, r, step, put };
+}
+
+test('with power every lamp is lit, without it none', () => {
+  const { w, r } = start(), all = [...w.structures.values()], lights = all.filter((s) => s.type === 'lamp' || s.type === 'floodlight');
+  assert.ok(lights.length > 20);
+  assert.equal(lights.filter((s) => isPowered(all, s.x, s.z)).length, 0);
+  r.effects([{ set: 'power' }]);
+  assert.deepEqual(lights.filter((s) => !isPowered(w.structures.values(), s.x, s.z)).map((s) => s.id), []);
+});
+
+test('the caves of the dead are dark, the way through the first night is not', () => {
+  for (const list of [LAMPS[0], TORCHES[0]]) assert.deepEqual(list.filter(([x, z]) => x > 16.5 && z > 2), []);
+  for (const p of ['camp', 'table', 'engine', 'tooldesk', 'levers']) assert.ok(TORCHES[0].some(([x, z]) => Math.hypot(x - story.places[p].x, z - story.places[p].z) < 9), p);
+});
+
+test('furniture blocks, and nothing is cut off by it', () => {
+  const { w, r } = start();
+  for (const d of w.doors.values()) d.open = true;
+  const camper = r.at('camp');
+  assert.ok(w.isSolid(-23.5, 17.5, false, false, camper.y), 'the camper');
+  const cells = FURNITURE.flatMap((f) => f.cells.map((c) => [f.look, f.floor, ...c]));
+  for (const [id, p] of Object.entries(story.places)) for (const [look, floor, x, z] of cells) if (floor === p.floor) assert.ok(Math.hypot(x - p.x, z - p.z) >= 1, `${look} stands on ${id}`);
+  const yard = r.at('yard'), dead = ['ramp', 'fieldedge', 'caves1', 'caves2', 'caves3', 'pen', 'cell'];
+  for (const id of Object.keys(story.places)) {
+    const p = r.at(id);
+    if (!dead.includes(id)) assert.ok(findHumanPath(w, { kind: 'human', ...yard }, p.x, p.z, p.y).done, `the way to ${id}`);
+  }
+});
+
+// Everywhere a body gets to from (x,z) at the height y, in steps of half a metre.
+function flood(w, x, z, y, far = 60) {
+  const seen = new Set([`${x},${z}`]), todo = [[x, z]];
+  while (todo.length) {
+    const [a, b] = todo.pop();
+    for (const [dx, dz] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) {
+      const n = [a + dx, b + dz], k = `${n}`;
+      if (seen.has(k) || Math.hypot(n[0] - x, n[1] - z) > far || !bodyOpenAt(w, a + dx / 2, b + dz / 2, false, y) || !bodyOpenAt(w, ...n, false, y)) continue;
+      seen.add(k); todo.push(n);
+    }
+  }
+  return [...seen].map((k) => k.split(',').map(Number));
+}
+
+test('the compound is closed', () => {
+  const { w, r } = start(), all = flood(w, 0, -8, r.at('yard').y);
+  assert.ok(all.length > 800, `${all.length}`);
+  assert.deepEqual(all.filter(([x, z]) => x < -15 || x > 19 || z < -20 || z > -4), []);
+});

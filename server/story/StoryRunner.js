@@ -23,20 +23,10 @@ import { Lock } from './lock.js';
 import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
+import { LAMPS, TORCHES, POWERED, FURNITURE, BARS, GATES, YARD, fence, lampAt } from './dressing.js';
+import { ceilingY } from '../../shared/voxel.js';
 
 export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35 };
-
-// Where there is light, floor by floor: lamps need the generator, torches burn anyway.
-export const LAMPS = [
-  [[7.75, 10.75], [17.75, 9.75], [17.75, -4.75], [-4.25, -10.75], [-9.75, 7.25], [-12.75, -0.75], [0.25, -0.75], [9.25, -0.75]],
-  [[-16.25, -0.75], [-16.75, 8.25], [-6.75, 10.25], [-8.75, -10.75], [17.75, -9.75], [17.75, -0.75], [8.75, -10.75], [13.25, -6.75], [-9.75, 0.25], [4.75, 10.25], [-18.25, -8.75]],
-];
-export const TORCHES = [
-  [[12.25, 10.25], [4.75, 12.25], [20.25, 6.75], [-17.25, -12.25], [-6.25, -12.25], [1.75, 0.75], [-19.25, -0.25], [15.75, 0.25],
-    [-2.25, -6.75], [-1.25, 4.75], [5.75, -4.25]], // the last three of each floor: the corridor round the shaft
-  [[-12.75, 2.25], [-20.25, -3.25], [-10.25, -12.25], [-13.75, 12.25], [-10.25, 12.25], [12.25, -12.25], [5.75, 1.25], [20.25, -5.25 - 1.5], [15.75, 3.25], [-16.75, -5.75],
-    [-1.25, -6.75], [-5.25, 2.75], [7.75, -0.25]],
-];
 
 export const freshState = (story) => ({
   v: 1, story: story.id, ch: 0, goal: 0, flags: {}, trust: {}, bag: {}, got: {}, notes: [], tools: {}, worn: 0,
@@ -97,26 +87,25 @@ export class StoryRunner {
     const w = this.world, f = this.state.flags, put = (id, type, x, z, more = {}) => {
       if (!w.structures.has(id)) w.structures.set(id, { id, type, x, z, rot: 0, hp: 300, buildingId: null, ...more });
     };
-    const ys = [0, 1].map((floor) => placeXYZ(w.layout, { x: 0, z: 0, floor }).y);
-    for (const [floor, lamps] of LAMPS.entries()) for (const [k, [x, z]] of lamps.entries()) put(`st-lamp${floor}-${k}`, 'lamp', x, z, { y: ys[floor] + 3 });
+    const ys = [0, 1].map((floor) => placeXYZ(w.layout, { x: 0, z: 0, floor }).y), steel = { hp: 1e9 };
+    for (const [floor, lamps] of LAMPS.entries()) for (const [k, [x, z]] of lamps.entries()) put(`st-lamp${floor}-${k}`, 'lamp', x, z, lampAt(ys[floor], ceilingY(w.vctx, x, z, 9, ys[floor])));
     for (const [floor, torches] of TORCHES.entries()) for (const [k, [x, z]] of torches.entries()) put(`st-torch${floor}-${k}`, 'torch', x, z, { y: ys[floor] });
-    if (f.power) { // the big set, and the small one beside the pumps that comes on with it
+    if (f.power) { // the big set, and the boxes it feeds
       put('st-generator', 'generator', this.story.places.engine.x, this.story.places.engine.z, { y: ys[0] });
-      put('st-generator2', 'generator', -7.25, 10.75, { y: ys[0] });
+      for (const [k, [x, z, floor]] of POWERED.entries()) put(`st-switch${k}`, 'generator', x, z, { ...steel, y: ys[floor], look: 'switchbox' });
     }
-    const steel = { y: ys[1], hp: 1e9, rot: Math.PI / 2 };
-    for (const z of [8.5, 9.5, 10.5, 11.5]) put(`st-pen${z}`, 'wall', -2.5, z, { ...steel, look: 'bars' });
-    for (const [side, x] of [['inner', 2.5], ['outer', 7.5]]) for (const z of [9.5, 10.5]) put(`st-${side}${z}`, 'wall', x, z, { ...steel, look: 'shutter', shutter: side });
-    const pen = this.at('pen');
-    this.lock = new Lock(w, { ramp: this.at('ramp'), wait: { x: 8.75, y: pen.y, z: pen.z }, chamber: { x: 5.25, y: pen.y, z: pen.z }, pen, gateIn: 2.5, gateOut: 7.5 });
-    // the yard around the hatch: a ring of boards with a gate to the south
-    for (let x = -8.25; x <= 8.25; x += 1) { put(`st-n${x}`, 'wall', x, -14.75); if (Math.abs(x - 0.25) > 0.6) put(`st-s${x}`, 'wall', x < 0.25 ? x - 0.2 : x + 0.2, -0.75); }
-    for (let z = -13.75; z <= -1.75; z += 1) { put(`st-w${z}`, 'wall', -8.45, z, { rot: Math.PI / 2 }); put(`st-e${z}`, 'wall', 8.45, z, { rot: Math.PI / 2 }); }
-    put('st-gate', 'gate', 0.25, -0.75);
-    put('st-barrel', 'rainbarrel', -5.25, -13.75, { water: 50 });
-    for (const [k, [x, z]] of [[-7.25, -13.75], [7.25, -13.75], [-7.25, -1.75], [7.25, -1.75]].entries()) put(`st-yard${k}`, 'torch', x, z);
-    // they run off the generator below, so there is light up here once that is mended
-    for (const [k, [x, z, rot]] of [[-7.25, -13.75, 0.9], [7.25, -13.75, -0.9], [7.25, -2.75, -2.1]].entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });
+    for (const [k, t] of FURNITURE.entries()) for (const [n, [x, z]] of t.cells.entries()) {
+      // the first cell carries the look of the whole thing, `at` is its middle
+      put(`st-f${k}-${n}`, 'wall', x, z, { ...steel, high: t.high, rot: t.rot, ...(t.floor === 'surface' ? {} : { y: ys[t.floor] }), look: n ? 'none' : t.look, ...(n ? {} : { at: [t.x, t.z] }) });
+    }
+    for (const [x, z, turn, moves] of BARS) put(`st-bars${x},${z}`, 'wall', x, z, { ...steel, y: ys[0], rot: (turn * Math.PI) / 2, look: 'bars', ...(moves ? { shutter: moves } : {}) });
+    for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });
+    const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
+    this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, gateIn: GATES.inner, gateOut: GATES.outer });
+    for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { rot: p.rot, ...(p.gate ? {} : { look: 'chainlink' }) });
+    put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
+    for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
+    for (const [k, [x, z, rot]] of YARD.floods.entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });
     if (f.subject && !f.stopped && !this.subject) this.cage();
     w.dirty = true;
   }

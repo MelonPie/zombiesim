@@ -3,10 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { missing, squares } from './lightsHelpers.js';
 
-test('upstairs one is left out only where more than 6 are in view, and hardly any of the light', () => {
-  assert.equal(squares(1).length, 630);
-  const { all, withRoom, share } = missing(1);
+test('upstairs next to every light one can see the effect of is among the first 6', () => {
+  assert.equal(squares(1).length, 339);
+  const { withRoom, share } = missing(1, 2);
   assert.ok(share < 0.1, `${share} of the light in view left out`);
-  assert.ok(all <= 280, `${all} squares miss one`); // 456 before
-  assert.ok(withRoom <= 6, `${withRoom} of them had room`);
+  assert.equal(withRoom, 0);
 });

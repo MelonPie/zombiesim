@@ -1,15 +1,16 @@
-// Which lamps and torches are lit (client/render/lightpick.js), over the plan of the silo (#10).
+// Which lamps and torches are lit (client/render/lightpick.js), over the plan of the bunker (#10).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVoxContext, raycastVoxel, computeBuildingVox, solidVoxel, vkey, V as VOXEL } from '../shared/voxel.js';
 import { LightRanker, LightSlots, FADE } from '../client/render/lightpick.js';
 import { vctx, EMITTERS, squares, eyeAt, missing } from './lightsHelpers.js';
 
-test('downstairs in the silo next to every light one can see the effect of is among the first 6', () => {
-  assert.equal(squares(0).length, 484);
-  const { all, share } = missing(0);
-  assert.ok(share < 0.05, `${share} of the light in view left out`);
-  assert.ok(all <= 10, `${all} squares miss one`); // 163 with the old rule
+// The halls and the cavern show more than 6 lights at once from many places, so some are always
+// left out there: what counts is that they are the ones that give the least.
+test('downstairs in the bunker hardly any of the light in view is left out', () => {
+  assert.equal(squares(0).length, 2248);
+  const { share, of } = missing(0, 11);
+  assert.ok(of > 180 && share < 0.2, `${share} of the light in view left out, ${of} squares`);
 });
 
 // A house on open ground, a lamp in it and the eye outside behind its back wall.
@@ -46,7 +47,7 @@ test('digging far from a light does not throw its samples away', () => {
 });
 
 test('from above the roof the nearest come first', () => {
-  const r = new LightRanker(vctx), eye = { x: 5, y: 30, z: 3 };
+  const r = new LightRanker(vctx), eye = { x: -20, y: 30, z: 0 }; // away from the two shafts
   r.setEmitters(EMITTERS);
   r.scan(eye, true);
   const ranked = r.ranked(), up = ranked.filter((x) => x.e.floor === 1), d = (e) => Math.hypot(e.x - eye.x, e.y - eye.y, e.z - eye.z);
@@ -67,13 +68,13 @@ test('200 emitters cost no more per frame than 24', () => {
 });
 
 test('a light not looked at yet ranks by distance, another floor last', () => {
-  const r = new LightRanker(vctx, { perFrame: 0 }), eye = eyeAt(1, { x: -16.5, z: -0.5 });
+  const r = new LightRanker(vctx, { perFrame: 0 }), eye = eyeAt(1, { x: 20.5, z: -21.5 });
   r.setEmitters(EMITTERS);
   r.scan(eye);
   const ranked = r.ranked();
   assert.equal(ranked.length, EMITTERS.length);
   assert.ok(ranked.every((x) => x.score < 0));
-  assert.deepEqual(new Set(ranked.slice(0, 21).map((x) => x.e.floor)), new Set([1]));
+  assert.deepEqual(new Set(ranked.slice(0, EMITTERS.filter((e) => e.floor === 1).length).map((x) => x.e.floor)), new Set([1]));
 });
 
 // ---- slots ----
@@ -172,7 +173,7 @@ test('from above open roofs the nearest are lit, and nothing is looked at', () =
   let rays = 0;
   const r = new LightRanker(vctx, { raycast: (...a) => { rays++; return raycastVoxel(...a); } });
   r.setEmitters(EMITTERS); r.sight = false;
-  r.scan(eyeAt(0, { x: 17.5, z: -8.5 }), true);
+  r.scan(eyeAt(0, { x: 36.5, z: -5.5 }), true); // in the medbay
   assert.equal(rays, 0);
-  assert.equal(r.ranked()[0].e.id, 'lamp0-2');
+  assert.equal(r.ranked()[0].e.id, 'lamp0-13');
 });
