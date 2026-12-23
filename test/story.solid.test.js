@@ -86,3 +86,14 @@ test('the way people plan out of the yard leads through its gate, never through 
     assert.ok(at.length && at.every((p) => Math.abs(p.x - gate) < 0.6) && !sides.length, `from ${x},${z} over the fence at ${JSON.stringify([...at, ...sides])}`);
   }
 });
+
+test('from everywhere outside people find home to the posts in the yard, and out again', () => {
+  for (const d of w.doors.values()) d.open = true;
+  const lost = [];
+  for (const post of ['yard', 'yardnorth', 'yardeast', 'yardwest']) for (const far of ['north', 'east', 'south', 'west', 'bend', 'road', 'village', 'garage', 'bakery', 'farmyard', 'pharmacy', 'clinic', 'clinicroom', 'shafttop']) {
+    const a = r.at(post), b = r.at(far);
+    if (Math.hypot(a.x - b.x, a.z - b.z) > 68) continue; // further than one search
+    for (const [from, to, name] of [[a, b, `${post} to ${far}`], [b, a, `${far} to ${post}`]]) if (!findHumanPath(w, { ...from, kind: 'human' }, to.x, to.z, to.y).done) lost.push(name);
+  }
+  assert.deepEqual(lost, []);
+});

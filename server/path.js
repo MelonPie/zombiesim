@@ -9,6 +9,7 @@
 // square can be crossed on several floors; costs are SECONDS. Between floors lead the
 // ladders (floors.js) and, for whoever dares, the edges.
 
+import { yardWay } from './yardWay.js';
 import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR, SURVIVOR, LADDER } from '../shared/constants.js';
 import { styledAim } from './moveStyle.js';
 import {
@@ -415,6 +416,14 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
   return { path: r.path, done: r.done };
 }
 
+// How far apart two places are at least, in cells: as the crow flies, but for people in story mode round
+// the fence of the yard (`way`). The bunker lies under it, down there it is no hindrance.
+function measure(world, way) {
+  if (!way) return (ax, az, ay, bx, bz) => octile(ax, az, bx, bz);
+  const mid = (g) => (g + 0.5) * V, below = (gx, gz, y) => world.underground(mid(gx), mid(gz), y);
+  return (ax, az, ay, bx, bz, by) => (below(ax, az, ay) || below(bx, bz, by) ? octile(ax, az, bx, bz) : way(mid(ax), mid(az), mid(bx), mid(bz)) / V);
+}
+
 // What a search has to know about floors, or null when only the square matters: there are
 // no ladders here, or none that leads to the goal (then everybody gathers below or above
 // it, as they always did, instead of looking everywhere for a way that does not exist).
@@ -460,8 +469,9 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
   }
   // ends that stand on the ground: where a way in from outside begins, whatever the slope
   for (const e of ends) e.low = Math.abs(e.y - groundSupportY(world.vctx, (e.gx + 0.5) * V, (e.gz + 0.5) * V)) < STOREY;
-  const flat = (a, b) => octile(a.gx, a.gz, b.gx, b.gz) * WALK;
-  const goal = { gx: tgx, gz: tgz };
+  const yard = !zombie && world.story?.yard(), way = yard ? yardWay(yard, octile) : undefined, apart = measure(world, way);
+  const flat = (a, b) => apart(a.gx, a.gz, a.y, b.gx, b.gz, b.y) * WALK;
+  const goal = { gx: tgx, gz: tgz, y: goalY };
   for (const e of ends) e.left = Math.abs(e.y - goalY) < STOREY ? flat(e, goal) : Infinity;
   for (let again = true; again;) {
     again = false;
@@ -484,16 +494,16 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
     }
   }
   const level0 = Math.abs(startY - groundSupportY(world.vctx, ent.x, ent.z)) < STOREY; // setting out from the ground
-  const rooms = planGuess(world, { x: ent.x, y: startY, z: ent.z }, { x: tx, y: goalY, z: tz });
+  const rooms = planGuess(world, { x: ent.x, y: startY, z: ent.z }, { x: tx, y: goalY, z: tz }, way);
   const guess = (gx, gz, y) => {
-    const direct = octile(gx, gz, tgx, tgz), known = rooms?.(gx, gz, y);
+    const direct = apart(gx, gz, y, tgx, tgz, goalY), known = rooms?.(gx, gz, y);
     if (known != null) return Math.max(direct, known);
     // on the slope outside one is far below the goal and still on its floor
     if (!upstairs && level0 && y < goalY + STOREY) return direct;
     if (Math.abs(y - goalY) < STOREY) return direct;
     let best = Infinity;
-    for (const e of ends) if (Math.abs(e.y - y) < STOREY) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
-    if (best === Infinity) for (const e of ends) if (e.low || Math.abs(e.y - y) < 4) best = Math.min(best, octile(gx, gz, e.gx, e.gz) + e.left / WALK);
+    for (const e of ends) if (Math.abs(e.y - y) < STOREY) best = Math.min(best, apart(gx, gz, y, e.gx, e.gz, e.y) + e.left / WALK);
+    if (best === Infinity) for (const e of ends) if (e.low || Math.abs(e.y - y) < 4) best = Math.min(best, apart(gx, gz, y, e.gx, e.gz, e.y) + e.left / WALK);
     return best === Infinity ? direct : Math.max(direct, best);
   };
   return { goalY, edges, guess };

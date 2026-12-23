@@ -75,7 +75,8 @@ function fieldOf(world, b, grid, goal) {
 }
 
 // Lower bound in path cells from a place to the goal, or null where no plan is involved.
-export function planGuess(world, start, goal) {
+// `far(ax, az, bx, bz)`: metres between two places above ground.
+export function planGuess(world, start, goal, far = flat) {
   const under = (p) => { const b = buildingAtCell(world.vctx, Math.floor(p.x / V), Math.floor(p.z / V)); return b?.vox.plan && b.vox.buried && p.y < (b.vox.surfaceVy + 1) * V - 0.3 ? b : null; };
   const to = under(goal), b = to || under(start);
   if (!b) return null;
@@ -99,8 +100,8 @@ export function planGuess(world, start, goal) {
       d = f.at(x, z, y);
       // beside a wall the metre one stands in may count as the wall
       if (d === Infinity) for (const [ox, oz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) d = Math.min(d, f.at(x + ox, z + oz, y));
-    } else if (!to) d = flat(x, z, goal.x, goal.z);
-    else for (const e of f.out) d = Math.min(d, flat(x, z, e.x, e.z) + e.d);
+    } else if (!to) d = far(x, z, goal.x, goal.z);
+    else for (const e of f.out) d = Math.min(d, far(x, z, e.x, e.z) + e.d);
     return d === Infinity ? null : d * SCALE;
   };
 }

@@ -226,6 +226,12 @@ export class StoryRunner {
     }
   }
 
+  // The yard as the ways of people see it (path.js): its outline, its gate and where the fence is gone.
+  yard() {
+    const gaps = fence().filter((p, k) => p.gate || !this.world.structures.has(`st-fence${k}`)).map((p) => [p.x, p.z]);
+    return { ...FENCE, gaps };
+  }
+
   // Everybody out through the caves: the fence gives way, the gates and the cage stand open, what
   // lives in the caves hunts, and `n` more wait on the lift until it brings them down (_flight).
   flee(n) {
