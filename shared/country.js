@@ -7,7 +7,8 @@
 // whatever is to live there later.
 
 import { rangeOf, townBuilding, housePlan, barnPlan, lodgePlan, lonelyPlan } from './townBuildings.js';
-import { TOWN, stretches, lineDist, laneGap, gapToLanes, inWater } from './town.js';
+import { TOWN } from './town.js';
+import { stretches, lineDist, laneGap, gapToLanes, inWater, planter, woodShape } from './lanes.js';
 import { insidePoly, polyDist } from './poly.js';
 
 const SECTOR = Math.PI / 4;
@@ -103,7 +104,7 @@ function drawPlaces(rng, V) {
 // ---- building it ----
 
 function settle(rng, V, { areas, lots, lake, tracks }, seed, terrain) {
-  const buildings = [], paint = [], trees = [];
+  const buildings = [], paint = [];
   let number = V.buildings.length;
   const DRAW = { farm: (a, b) => housePlan(rng, a, b), barn: barnPlan, lonely: (a, b) => lonelyPlan(a, b, rng), lodge: lodgePlan };
   for (const l of lots) { const n = ++number, b = townBuilding(rng, { id: `ls-h${n}`, number: n, kind: l.kind, name: l.name, x: l.x, z: l.z, W: l.W, D: l.D, door: l.door, wall: 'wood', draw: DRAW[l.kind] }, seed, terrain); b.place = l.name; buildings.push(b); }
@@ -116,26 +117,21 @@ function settle(rng, V, { areas, lots, lake, tracks }, seed, terrain) {
 
   // ---- trees: thick in the forests, a few everywhere else ----
   const all = [...V.buildings, ...buildings], roads = [...V.lanes, ...lanes].filter((l) => l.kind !== 'line'), cars = V.buildings.flatMap((b) => b.containers.filter((c) => c.car).map((c) => c.car));
-  const near = new Map(), cell = (x, z) => `${Math.floor(x / 6)},${Math.floor(z / 6)}`;
-  const close = (x, z, gap) => { for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of near.get(cell(x + i * 6, z + k * 6)) || []) if (Math.hypot(t.x - x, t.z - z) < gap) return true; return false; };
-  const note = (t) => { const k = cell(t.x, t.z); if (near.has(k)) near.get(k).push(t); else near.set(k, [t]); };
-  for (const t of V.trees) note(t);
   const covered = [...V.paint, ...paint];
-  const free = (x, z, gap) => Math.abs(x) < 248 && Math.abs(z) < 248 && !close(x, z, gap) && !insidePoly(V.yard.plot, x, z) && polyDist(V.yard.plot, x, z) > 2.5
+  const free = (x, z) => Math.abs(x) < 248 && Math.abs(z) < 248 && !insidePoly(V.yard.plot, x, z) && polyDist(V.yard.plot, x, z) > 2.5
     && !all.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 2.6 && Math.abs(z - b.pos.z) < b.size.d / 2 + 2.6)
     && roads.every((l) => lineDist(l.p, x, z) > l.w / 2 + l.walk + 1.6) && !covered.some(([x0, z0, x1, z1]) => x > x0 - 1.6 && x < x1 + 1.6 && z > z0 - 1.6 && z < z1 + 1.6)
     && !inWater(lake, x, z, 2) && !V.waters.some((w) => inWater(w, x, z, 2)) && !cars.some((c) => Math.hypot(c.x - x, c.z - z) < 4) && !V.lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 2) && !V.props.some((q) => !q.b && Math.hypot(q.x - x, q.z - z) < 2.2);
-  const plant = (n, at, gap, more = {}, tries = n * 14) => { for (let k = 0, t = 0; k < n && t < tries; t++) { const [x, z] = at(); if (!free(x, z, gap)) continue; const tree = { x: +x.toFixed(2), z: +z.toFixed(2), scale: +rangeOf(rng, 0.65, 1.15).toFixed(2), ...more }; trees.push(tree); note(tree); k++; } };
+  const { trees, plant, note } = planter(rng, free);
+  for (const t of V.trees) note(t);
   const ring = (r0, r1) => () => { const a = rng() * Math.PI * 2, r = rangeOf(rng, r0, r1); return [Math.cos(a) * r, Math.sin(a) * r]; };
-  // a forest has no smooth edge: bays and tongues, and it thins out towards the outside
-  const wood = (o) => { const [p, q] = [rng() * 6.3, rng() * 6.3]; return () => { const a = rng() * Math.PI * 2, r = rng() ** 0.62 * (0.86 + 0.16 * Math.sin(2 * a + p) + 0.12 * Math.sin(5 * a + q)); return [o.x + Math.cos(a) * r * o.rx, o.z + Math.sin(a) * r * o.rz]; }; };
   const houses = V.buildings.filter((b) => b.area && b.area !== 'next');
   for (const b of houses) { const d = b.vox.doors[0], n = d.axis === 'z' ? [0, -d.side] : [-d.side, 0], half = d.axis === 'z' ? b.size.d / 2 : b.size.w / 2, wide = d.axis === 'z' ? b.size.w / 2 : b.size.d / 2; plant(3, () => { const o = half + rangeOf(rng, 3, 7), q = rangeOf(rng, -wide, wide); return [b.pos.x + n[0] * o + n[1] * q, b.pos.z + n[1] * o + n[0] * q]; }, 3.2, {}, 40); } // behind the houses
   { const xs = V.green.map((p) => p[0]), zs = V.green.map((p) => p[1]); plant(18, () => { for (;;) { const x = rangeOf(rng, Math.min(...xs), Math.max(...xs)), z = rangeOf(rng, Math.min(...zs), Math.max(...zs)); if (insidePoly(V.green, x, z)) return [x, z]; } }, 5); } // on the common
   const copse = areas.find((a) => a.kind === 'copse');
-  plant(46, wood(copse), 3.1);
+  plant(46, woodShape(rng, copse), 3.1);
   plant(70, ring(TOWN.END - 6, 175), 7); plant(150, () => [rangeOf(rng, -248, 248), rangeOf(rng, -248, 248)], 5, {}, 900);
   const forests = areas.filter((a) => a.kind === 'forest'), total = Math.floor(rangeOf(rng, ...TREES.all)), sum = forests.reduce((n, a) => n + a.rx * a.rz, 0), left = total - trees.length - V.trees.length;
-  for (const a of forests) plant(Math.round((left * a.rx * a.rz) / sum), wood(a), TREES.gap, { wood: 1 });
+  for (const a of forests) plant(Math.round((left * a.rx * a.rz) / sum), woodShape(rng, a), TREES.gap, { wood: 1 });
   return { buildings, lanes, streets: tracks.flatMap((p) => stretches(p).map(([a, b]) => [...a, ...b])), waters: [lake], trees, paint, areas };
 }

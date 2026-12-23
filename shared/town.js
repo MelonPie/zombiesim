@@ -12,7 +12,9 @@
 import { rangeOf, townBuilding, housePlan, centrePlan, shopPlan, marketPlan, marketShelves, schoolPlan, churchPlan, churchPews } from './townBuildings.js';
 import { carContainer, carFits, parkCars, CAR } from './cars.js';
 import { drawYard, drawGardens } from './gardens.js';
-import { insidePoly, polyDist, segDist, boundsOf } from './poly.js';
+import { insidePoly, polyDist, boundsOf } from './poly.js';
+import { DEG, stretches, lineDist, laneGap, gapToLanes, inWater, apart, around, wander, lotAt, kerbsOf, middleLines, doorPath, streetNodes } from './lanes.js';
+export { STEP, streetNodes, stretches, lineDist, laneGap, gapToLanes, inWater } from './lanes.js';
 
 export const TOWN = {
   SPAWN: 112, // attacks come from this far out
@@ -25,77 +27,9 @@ const NAMES = ['Becker', 'Hoffmann', 'Schulz', 'Weber', 'Krüger', 'Lange', 'Vog
 const SHOPS = { bakery: 'the bakery', pharmacy: 'the pharmacy', hardware: 'the hardware store', police: 'the police station' };
 const TRIES = 4000; // most fall at the first look, at the lanes
 
-// The corners walkers go by along `streets`: the ends of every line and points on it at most
-// 12 m apart. server/longsim/streets.js links them.
-export const STEP = 12;
-export function streetNodes(streets) {
-  const out = new Map();
-  for (const [x0, z0, x1, z1] of streets) {
-    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / STEP));
-    for (let k = 0; k <= n; k++) { const x = +(x0 + ((x1 - x0) * k) / n).toFixed(2), z = +(z0 + ((z1 - z0) * k) / n).toFixed(2); out.set(`${x},${z}`, [x, z]); }
-  }
-  return [...out.values()];
-}
-
-// ---- lines ----
-
-export const stretches = (p) => p.slice(1).map((b, i) => [p[i], b]);
-export const lineDist = (p, x, z) => { let d = Infinity; for (let i = 1; i < p.length; i++) d = Math.min(d, segDist(x, z, p[i - 1], p[i])); return d; };
-// How near the edge of any lane is to a point (below 0: on it).
-export const laneGap = (lanes, x, z) => { let d = Infinity; for (const l of lanes) if (l.kind !== 'line') d = Math.min(d, lineDist(l.p, x, z) - l.w / 2); return d; };
-const around = (b, step = 1) => { // points along the walls of a building { x, z, w, d }
-  const out = [];
-  for (let u = -b.w / 2; u <= b.w / 2; u += step) out.push([b.x + u, b.z - b.d / 2], [b.x + u, b.z + b.d / 2]);
-  for (let v = -b.d / 2; v <= b.d / 2; v += step) out.push([b.x - b.w / 2, b.z + v], [b.x + b.w / 2, b.z + v]);
-  return out;
-};
-// How far a building { x, z, w, d } stays off the edge of the nearest lane; below 0 it stands on one.
-export const gapToLanes = (b, lanes) => {
-  const x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2;
-  const toBox = ([x, z]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
-  let best = Infinity;
-  for (const l of lanes) {
-    if (l.kind === 'line') continue;
-    for (let i = 1; i < l.p.length; i++) {
-      const a = l.p[i - 1], c = l.p[i], far = Math.max(Math.min(a[0], c[0]) - x1, x0 - Math.max(a[0], c[0]), Math.min(a[1], c[1]) - z1, z0 - Math.max(a[1], c[1])) - l.w / 2;
-      if (far >= best) continue;
-      let d = crossesBox(a, c, x0, x1, z0, z1) ? 0 : Math.min(toBox(a), toBox(c));
-      if (d > 0) for (const x of [x0, x1]) for (const z of [z0, z1]) d = Math.min(d, segDist(x, z, a, c));
-      best = Math.min(best, d - l.w / 2);
-    }
-  }
-  return best;
-};
-function crossesBox([ax, az], [bx, bz], x0, x1, z0, z1) {
-  let t0 = 0, t1 = 1;
-  for (const [a, d, lo, hi] of [[ax, bx - ax, x0, x1], [az, bz - az, z0, z1]]) {
-    if (Math.abs(d) < 1e-9) { if (a < lo || a > hi) return false; continue; }
-    const u = (lo - a) / d, v = (hi - a) / d;
-    t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
-  }
-  return t0 <= t1;
-}
-const apart = (a, b) => Math.max(Math.abs(a.x - b.x) - (a.w + b.w) / 2, Math.abs(a.z - b.z) - (a.d + b.d) / 2);
-export const inWater = (w, x, z, pad = 0) => ((x - w.x) / (w.rx + pad)) ** 2 + ((z - w.z) / (w.rz + pad)) ** 2 < 1;
 const turnOf = (a, b, c) => { let t = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI; return t; };
-const DEG = Math.PI / 180;
 
 // ---- the plan of the village: lanes, lots, water, the plot. No building is drawn yet ----
-
-// An open lane from `from`, heading `a` (0 east, 90 south), `length` metres in stretches of `seg`,
-// never turning more than 50 degrees and always back towards its heading.
-function wander(rng, from, a, length, seg, sway) {
-  const p = [from];
-  let dir = a + rangeOf(rng, -sway, sway) * 0.5, left = length;
-  while (left > 0) {
-    const L = Math.min(left, rangeOf(rng, ...seg)), q = p.at(-1);
-    p.push([Math.round(q[0] + Math.cos(dir) * L), Math.round(q[1] + Math.sin(dir) * L)]);
-    left -= L;
-    const next = a + rangeOf(rng, -sway, sway);
-    dir += Math.max(-45 * DEG, Math.min(45 * DEG, next - dir));
-  }
-  return p;
-}
 
 function drawPlan(rng) {
   const int = (a, b) => Math.floor(rangeOf(rng, a, b + 1)), even = (a, b) => 2 * int(a / 2, b / 2), F = -TOWN.LANE;
@@ -140,18 +74,6 @@ function drawPlan(rng) {
   }
   // the ground behind the home is kept: nothing is built where the gardens will be
   const keep = { x: 0, z: 23, w: 43, d: 30 }, free = (l, gap) => apart(keep, l) >= 0 && !inWater(pond, l.x, l.z, Math.hypot(l.w, l.d) / 2) && !insidePoly(green, l.x, l.z) && fits(l, gap);
-  // A lot at distance t along a stretch, on one side of it: squared to the axis the stretch mostly
-  // follows, its front 3 m from the pavement's lane, moved back until it is clear of every lane.
-  const lotAt = (lane, [a, b], t, s, W, D) => {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L, x = a[0] + dx * t, z = a[1] + dz * t;
-    const nx = -dz * s, nz = dx * s, alongX = Math.abs(dx) >= Math.abs(dz), out = Math.sign(alongX ? nz : nx) || s;
-    for (let off = 3; off <= 9; off++) {
-      const c = lane.w / 2 + off + D / 2;
-      const l = alongX ? { x: Math.round(x), z: Math.round(z + out * c), w: W, d: D, door: { axis: 'z', side: -out } } : { x: Math.round(x + out * c), z: Math.round(z), w: D, d: W, door: { axis: 'x', side: -out } };
-      if (gapToLanes(l, lanes) >= 2.9) return l;
-    }
-    return null;
-  };
   // the big ones at the corners of the common, the car park beside the supermarket
   const outer = lanes.filter((l) => l.name !== 'lane').flatMap((l) => stretches(l.p).map((e) => ({ l, e, len: Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]) })));
   let park = null;
@@ -160,7 +82,7 @@ function drawPlan(rng) {
     for (let k = 0; k < 120 && !done; k++) {
       const { l, e, len } = outer[int(0, outer.length - 1)], s = l.name === 'common' ? null : rng() < 0.5 ? 1 : -1, t = rangeOf(rng, 0, len);
       for (const q of s ? [s] : [1, -1]) {
-        const lot = lotAt(l, e, t, q, W, D), r = lot && Math.hypot(lot.x, lot.z);
+        const lot = lotAt(lanes, l, e, t, q, W, D), r = lot && Math.hypot(lot.x, lot.z);
         if (!lot || r < 48 || r > 100 || !free({ ...lot, w: lot.w + 2, d: lot.d + 2 }, 3)) continue;
         if (kind === 'supermarket') { // 14 m of asphalt with bays, at one end of it
           for (const g of [1, -1]) {
@@ -192,7 +114,7 @@ function drawPlan(rng) {
     for (let t = rangeOf(rng, 2, 6); t < len - 1; ) {
       const W = even(8, 12), D = even(8, 12), x = e[0][0] + ((e[1][0] - e[0][0]) * (t + W / 2)) / len, z = e[0][1] + ((e[1][1] - e[0][1]) * (t + W / 2)) / len, r = Math.hypot(x, z);
       if (r > TOWN.END) break;
-      const lot = rng() < (r < 45 ? 1 : 1 - (0.5 * (r - 45)) / (TOWN.END - 45)) ? lotAt(l, e, t + W / 2, s, W, D) : null;
+      const lot = rng() < (r < 45 ? 1 : 1 - (0.5 * (r - 45)) / (TOWN.END - 45)) ? lotAt(lanes, l, e, t + W / 2, s, W, D) : null;
       if (lot && free(lot, r < 60 ? 2 : 4)) { lots.push({ ...lot, kind: 'house', area: Math.hypot(lot.x, lot.z) <= 60 ? 'centre' : 'suburb' }); t += W + (r < 45 ? 2 : int(2, 5)); } else t += r < 45 ? 2 : 3;
     }
   }
@@ -303,12 +225,8 @@ export function generateTown(rng, seed, terrain) {
   // ---- the ground: a path from every front door to its lane, the car park ----
   const doorsteps = [];
   for (const b of [{ pos: { x: 0, z: 0 }, size: { w: 16, d: 12 }, vox: { doors: [{ axis: 'z', side: -s }] } }, ...buildings]) {
-    const d = b.vox.doors[0], n = d.axis === 'z' ? [0, d.side] : [d.side, 0], half = d.axis === 'z' ? b.size.d / 2 : b.size.w / 2, fx = b.pos.x + n[0] * half, fz = b.pos.z + n[1] * half;
-    let t = 1;
-    while (t < 14 && laneGap(lanes, fx + n[0] * t, fz + n[1] * t) > 1.8) t += 0.5;
-    if (t >= 14) t = 3;
-    rect('paving', fx - 0.75 * Math.abs(n[1]), fz - 0.75 * Math.abs(n[0]), fx + n[0] * t + 0.75 * Math.abs(n[1]), fz + n[1] * t + 0.75 * Math.abs(n[0]));
-    for (let k = 0.5; k <= t; k += 1) doorsteps.push([fx + n[0] * k, fz + n[1] * k]);
+    const w = doorPath(b, lanes);
+    rect('paving', ...w.rect); doorsteps.push(...w.steps);
   }
   const clear = (x, z, pad = 1) => !buildings.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + pad && Math.abs(z - b.pos.z) < b.size.d / 2 + pad) && !doorsteps.some((q) => Math.hypot(q[0] - x, q[1] - z) < 1.6) && !waters.some((w) => inWater(w, x, z, 1)) && !onPlot(x, z);
   const bays = [];
@@ -325,12 +243,7 @@ export function generateTown(rng, seed, terrain) {
   }
 
   // ---- along the lanes: lamps, benches, bins, a bus stop, hydrants ----
-  const lit = () => rng() < 0.7, kerbs = [];
-  // the places between two corners walkers turn at, with the way the lane runs there
-  for (const l of lanes) for (const [a, b] of stretches(l.p)) {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / STEP)), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-    if (L / n > 8) for (let k = 0; k < n; k++) { const t = (L * (k + 0.5)) / n; kerbs.push({ l, x: a[0] + d[0] * t, z: a[1] + d[1] * t, d, r: Math.hypot(a[0] + d[0] * t, a[1] + d[1] * t) }); }
-  }
+  const lit = () => rng() < 0.7, kerbs = kerbsOf(lanes);
   const at = (k, side, out) => ({ x: +(k.x - k.d[1] * side * (k.l.w / 2 + out)).toFixed(2), z: +(k.z + k.d[0] * side * (k.l.w / 2 + out)).toFixed(2), rot: +Math.atan2(k.d[1] * side, -k.d[0] * side).toFixed(3) });
   const taken = (x, z, gap = 2.6) => lamps.some((o) => Math.hypot(o.x - x, o.z - z) < gap) || props.some((o) => Math.hypot(o.x - x, o.z - z) < gap);
   let alt = 1;
@@ -361,11 +274,8 @@ export function generateTown(rng, seed, terrain) {
   // ---- the gardens behind the home ----
   const G = drawGardens(rng, yard, { buildings });
   paint.push(...G.paint);
-  // the middle lines of the wide ones
-  const lines = [];
-  for (const l of lanes) if (l.w >= 6) for (const [a, b] of stretches(l.p)) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; for (let t = 2; t + 3 < L; t += 6) lines.push({ kind: 'line', w: 0.5, walk: 0, p: [[+(a[0] + d[0] * t).toFixed(1), +(a[1] + d[1] * t).toFixed(1)], [+(a[0] + d[0] * (t + 3)).toFixed(1), +(a[1] + d[1] * (t + 3)).toFixed(1)]] }); }
   const ends = lanes.filter((l) => l.name === 'lane').map((l) => l.p.at(-1));
-  return { buildings, paint, lanes: [...lanes, ...lines], waters, lamps, props, trees: G.trees, streets, yard, fixtures: G.fixtures, ends, green: P.green };
+  return { buildings, paint, lanes: [...lanes, ...middleLines(lanes)], waters, lamps, props, trees: G.trees, streets, yard, fixtures: G.fixtures, ends, green: P.green };
 }
 // the same village with the common in the south
 function flip(P) {
