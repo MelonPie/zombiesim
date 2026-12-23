@@ -214,7 +214,7 @@ export class LongSim {
     return (this._ringShut = E || (P.g.edges.every((e) => e.walled) && P.share() > 0.85 ? { inside: (x, z) => P.inside(x, z), gates: P.openGates() } : null));
   }
   gateOnTheWay(h, tx, tz) {
-    const R = this.ring(), P = this.plans;
+    const P = this.plans, R = this.ring() || this._openRing(h, tx, tz);
     if (!R || !R.gates.length) { h.gate = null; return null; } // no ring: the path search finds the way
     const outer = this._outerShut ??= P.outer.length > 0 && P.outerShare() > 0.97; // while there are gaps the path search finds them
     const zone = (x, z) => (R.inside(x, z) ? 0 : outer && P.g.outerPoly && insidePoly(P.g.outerPoly, x, z) ? 1 : outer ? 2 : 1);
@@ -228,10 +228,27 @@ export class LongSim {
     }
     const g = h.gate.g, out = to > from, D = P.plan.outer?.distance || 4;
     const spot = (d) => gateAt(g, d), dx = h.x - g.x, dz = h.z - g.z, side = dx * g.al.x + dz * g.al.z, r = dx * g.n.x + dz * g.n.z;
+    // Right in front of the opening, on either side of the wall: it is a metre wide and a body 0.7, so
+    // whoever comes at a slant catches on the piece beside it. Sideways first, until they stand square.
+    if (Math.abs(r) > 0.5 && Math.abs(r) < 1.4 && Math.abs(side) > 0.12 && Math.abs(side) < 1.2) { const s = -Math.sign(side) * 0.6, k = Math.sign(r) * Math.max(0.95, Math.abs(r)), p = gateAt(g, k); return { x: p.x + g.al.x * s, z: p.z + g.al.z * s }; }
     if (out) return from === 0 ? spot(1.5) : spot(D + 1.5);
     // coming home: line up in front of the gate first
     const front = from === 2 ? D + 1.6 : 1.5, through = from === 2 ? 1.5 : -1.5;
     return Math.abs(side) < 0.9 && Math.abs(r - front) < 1.6 || (Math.abs(side) < 0.6 && r < front + 0.5 && r > through) ? spot(through) : spot(front);
+  }
+  // A wall still being built, or one on some sides only: where a long stretch of it stands between
+  // somebody and where they are going, every opening is a gate (pieces not built yet, sides without a
+  // wall). The way round a deep yard to the one gap left is further than a path search reaches.
+  _openRing(h, tx, tz) {
+    const P = this.plans;
+    if (!P.slots.length || P.inside(h.x, h.z) === P.inside(tx, tz) || (!h.gate && !P.wallCut(h.x, h.z, tx, tz))) return null;
+    if (!this._openings) {
+      const way = (x, z, n, slot = null) => ({ x, z, n, al: { x: -n.z, z: n.x }, slot }), out = P.openGates().filter((g) => this.world.structures.has(g.slot.id));
+      for (const s of P.slots) if (!s.corner && !this.world.structures.has(s.id)) out.push(way(s.x, s.z, sideVec(s.side), s));
+      for (const e of P.g.edges) if (!e.walled) for (let k = 2; k < e.L - 1; k += 4) out.push(way(e.a[0] + e.d.x * k, e.a[1] + e.d.z * k, e.n));
+      this._openings = out;
+    }
+    return { inside: (x, z) => P.inside(x, z), gates: this._openings };
   }
   // Outside, to the far side of the wall: round its corners, 3.4 m out (between the traps and
   // the barricades). With one gate, the way round is longer than a path search reaches, and the
@@ -947,7 +964,7 @@ export class LongSim {
     for (const s of this.world.structures.values()) if (/^(ring|front|outer):/.test(s.id) && !now.has(s.id) && before.has(s.id)) this.obsolete.add(s.id);
     for (const id of this.obsolete) if (now.has(id) || !this.world.structures.has(id)) this.obsolete.delete(id);
     this.streets.setGates(this.plans.gates);
-    this._ringShut = this._outerShut = undefined; this.ringDone = false;
+    this._ringShut = this._outerShut = this._openings = undefined; this.ringDone = false;
     for (const h of this.crew()) h.gate = null;
     this.world.dirty = true;
   }
@@ -1040,7 +1057,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);

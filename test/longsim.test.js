@@ -731,3 +731,33 @@ test('a plan without gates does not flip between steps', () => {
   const steps = [1, 2, 3, 4].map(() => planStep(sim).step?.step);
   assert.deepEqual(steps, Array(4).fill('traps'));
 });
+test('outside a wall that is nearly closed they are led to the opening on its far side, and in through it', async () => {
+  const { walkTo } = await import('../server/humanNav.js');
+  const sim = bareSim(7); clearTown(sim);
+  sim.setPlan(checkPlan({ wall: { corners: [[-13, -10], [13, -10], [13, 22], [-13, 22]], gates: [[-13, 16]] }, traps: { sides: [] }, outer: null }).plan, 'test', 'voted');
+  closeRing(sim);
+  for (const s of sim.plans.slots) if (s.side === 'west' || (s.side === 'south' && s.x < 0)) sim.world.structures.delete(s.id); // two thirds stand, no gate yet
+  sim.plans.refresh(); sim._ringShut = undefined;
+  const h = sim.crew()[0];
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  h.x = 14.3; h.z = 1.2;
+  let t = 0;
+  while (t < 60 && !walkTo(sim.world, h, 6.25, 1.25, 3, 1 / 15, 0.5)) { t += 1 / 15; sim.world.humanPathBudget = 10; sim.world.time = (sim.world.time || 0) + 1 / 15; }
+  assert.ok(t < 45, `still at ${h.x.toFixed(1)}, ${h.z.toFixed(1)} after ${t.toFixed(0)} s`);
+});
+test('nobody catches on the wall beside an opening: from any slant they line up and go through, in and out', async () => {
+  const { walkTo } = await import('../server/humanNav.js');
+  const sim = bareSim(7); clearTown(sim); square(sim, 15, [[-7, -15]]); closeRing(sim);
+  sim.world.structures.delete(sim.plans.gates[0].slot.id); // the gate itself is not hung yet: a metre of nothing
+  for (const s of sim.plans.slots) if (s.side === 'west' && Math.abs(s.i) < 5) sim.world.structures.delete(s.id); // a wider gap elsewhere, where the path search would rather go
+  sim.plans.refresh();
+  const h = sim.crew()[0], slow = [];
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  for (const [x, z, tx, tz] of [[-7.44, -15.62, 2.25, -11.75], [-8.21, -16.23, 5.75, 1.25], [-6.4, -15.9, 5.75, 1.25], [-5.8, -16.4, -12.25, 3.25], [-7.4, -13.9, -3.25, -20.25], [-6.2, -13.8, -12.25, -20.25]]) {
+    Object.assign(h, { x, z, nav: null, gate: null, round: null, passed: null }); sim._ringShut = undefined;
+    let t = 0;
+    while (t < 20 && !walkTo(sim.world, h, tx, tz, 3, 1 / 15, 0.5)) { t += 1 / 15; sim.world.humanPathBudget = 10; sim.world.time += 1 / 15; }
+    if (t > 11) slow.push(`${x},${z} -> ${tx},${tz}: ${t.toFixed(0)} s, at ${h.x.toFixed(1)},${h.z.toFixed(1)}`);
+  }
+  assert.deepEqual(slow, []);
+});
