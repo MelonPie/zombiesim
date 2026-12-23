@@ -129,7 +129,30 @@ listed in `vite.config.js` `rollupOptions.input`).
   pointer lock and the movement keys alone (walk while reading; the first click puts it
   away), so anything that opens a panel must call `map.close()`. North is -z.
 
-- **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in the normal world, in
+- **Survival's map** — the main mode (`/`) is called Survival: `layout.mode`, room id and the bug reports say
+  `survival` (`modeOf` in `server/modes.js` still takes `main` from old pages). `generateWorld` in
+  `shared/survival.js`: a hamlet and a village on one side of a ridge, a town on the other, a road through the
+  one gap, a track over the top, three houses far out. Four files, each drawn again until no rule is broken:
+  `survivalLand.js` (ridge, hills, lakes, roads, woods; `landProblems`), `survivalPlaces.js` (streets and lots),
+  `survival.js` (buildings from `townBuildings.js`, lamps, cars, trees; `survivalProblems`), and `lanes.js`,
+  shared with `/longsim`, whose villages hang on the order in which it asks `rng`.
+  - *The ground is described, not only noise*: `layout.terrain.land`, worked out once on a 2 m grid (`landHeight` in
+    `terrain.js`). Server and browser must agree to the voxel: only `+ - * /` and `Math.sqrt` in there. Who
+    calls `terrainHeight` has to pass the terrain. Level places are multiples of 0.5 plus 0.25.
+  - *`MAP_VERSION`*: raise it when a seed no longer gives the same world. A save with another number is renamed to
+    `world.<date>.json` and a new world begins (`server/reset.js`); when that fails, or the save cannot be read,
+    the server does not start. Players keep what they carry. The old world is `test/oldTown.js`, a plain world for tests.
+  - *Lakes are voxel water* (`shared/lakes.js` fills them, in the browser as well), only what changed is saved
+    and sent; the village pond is in `layout.waters`, a surface like those of `/longsim`.
+  - *The dead sleep* while nobody is within 40 m, follow no further than `LEASH`, then walk home (`World.sleepers`,
+    `moveHouse` in `Zombie.js`). `World.town` (a layout with `lanes`) switches on the path rules for trees, lamp
+    posts and cars. In rooms a cell no body fits squarely into costs `TIGHT` more: before, 73 of 120 hung in
+    the doorways between two rooms. `/longsim` does without.
+  - Lamps, benches and furniture are structures with `town: true` (`server/furnish.js`); a WORLD update leaves out
+    those nothing has happened to and names the fallen in `gone`.
+  - Look at it: `test/survival.test.js` walks to everything in twelve seeds. Tick times: the baseline file beside the plan.
+
+- **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in Survival, in
   `/longsim` and in the story (`opts.animals` of `World`), nowhere else. They are a kind of their own,
   `world.animals`, on purpose: dozens of places loop over `world.zombies`, and one of them that forgot
   "but not deer" makes a house unsafe or a wave endless. What knows them: `weaponTargets` (shots, blows),
@@ -143,7 +166,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   `server/hunting.js`: holding `E` at a carcass or a campfire (`world.holds`). Raw meat, hide and vest are not in
   `MATERIALS`, or the starting gear would hand out 99 of each.
 
-- **Hunger** (`server/hunger.js`, numbers in `HUNGER`) — only players of the normal world (`opts.hunger`): not on the
+- **Hunger** (`server/hunger.js`, numbers in `HUNGER`) — only players of Survival (`opts.hunger`): not on the
   horde hill (no food there), not in the story (it must stay winnable). Kept with the account. Below 25 nothing
   heals by itself: every new way to heal has to ask `isWeak`. Food is what has `feeds` in `shared/items.js`. Gardens
   there make a can in 200 s and only while somebody plays; day and night they had once filled the stash
@@ -158,7 +181,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   `containerState`, report pnr2s). It never refills. Contents live in `world.containerItems`, NOT on the container record: the
   layout goes to every client, the loot must only reach players with that container open.
 
-- **Cars** — in every mode (normal towns, the horde hill, story mode, the town of /longsim),
+- **Cars** — in every mode (Survival, the horde hill, story mode, the town of /longsim),
   `shared/cars.js`. A car is a container (`type: 'car'`, loot `LOOT_TABLES.car`) of the
   building it stands nearest to, so searching, saving and every loot job work unchanged; the
   record carries its body (`car: { x, z, rot, y, look }`) and where its boot is opened
@@ -343,6 +366,15 @@ listed in `vite.config.js` `rollupOptions.input`).
   stalls on the model. `server/hordePlans.js` holds the prompts + parsers (pure, tested),
   `server/HordeBrain.js` the per-room controller. **No LLM call is ever awaited in a
   tick** — answers land in controller state whenever they arrive.
+
+  *The hill* (`shared/hordeHill.js`): four roads, 10 to 14 abandoned houses 46 to 66 m out, trees behind. The slope
+  stays open, only wrecks within 44 m. The dead start at the twelve `spawnRing.points`, picked so that
+  each is free. The fortress is `layout.fortress` (`fortressOf`), not "the first building" or "any door": the
+  houses have doors too, and stand open. Its ground floor has a cross of halls and a room in each corner;
+  keep walls and containers off the outer walls 3.5 to 6.5 m from the middle, breaches and tunnels
+  come out there (`BREACH_OFFSET`). Whoever runs into a car or trunk and finds every way shut steps aside
+  first (`z.wedge` in `path.js`): without it one in four waves left somebody hanging. `test/horde.test.js` tries
+  every order from every side; after touching the hill run whole waves over some dozens of seeds.
 
   A plan reaches a zombie as `z.order = { x, z, hold, chew?, through? }`, consumed at the
   top of `tickZombie`. `chaseMove` only reads `target.x/target.z`, so an order doubles as
