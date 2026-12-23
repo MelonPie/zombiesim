@@ -82,6 +82,8 @@ export class Net {
   station(survivorId, buildingId) { this.send(C2S.STATION, { survivorId, buildingId }); }
   useDoor(doorId) { this.send(C2S.USE_DOOR, { doorId }); }
   harvest(structureId) { this.send(C2S.HARVEST, { structureId }); }
+  hold(what, id) { this.send(C2S.HOLD, { what, id }); }
+  holdStop() { this.send(C2S.HOLD_STOP, {}); }
   use(structureId) { this.send(C2S.USE, { structureId }); }
   consume() { this.send(C2S.CONSUME, {}); }
 }

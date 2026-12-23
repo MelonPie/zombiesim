@@ -80,6 +80,7 @@ function actionDetail(msg) {
     case C2S.RECRUIT: return { survivorId: msg.survivorId };
     case C2S.USE_DOOR: return { doorId: msg.doorId };
     case C2S.USE: return { structureId: msg.structureId };
+    case C2S.HOLD: return { what: msg.what, id: msg.id };
     case C2S.HARVEST: return { structureId: msg.structureId };
     default: return null;
   }
@@ -891,6 +892,8 @@ wss.on('connection', async (ws, req) => {
         case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
         case C2S.HARVEST: w.handleHarvest(h, msg); break;
         case C2S.USE: w.handleUse(h, msg); break;
+        case C2S.HOLD: w.handleHold(h, msg); break;
+        case C2S.HOLD_STOP: w.handleHoldStop(h); break;
         case C2S.CONSUME: w.handleConsume(h); break;
         case C2S.LONGSIM: {
           if (msg.action === 'mind') { send(ws, S2C.LONGSIM, { mind: longsim.mindOf(String(msg.id)) }); break; } // what the models were asked for one of them

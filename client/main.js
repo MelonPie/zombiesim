@@ -32,7 +32,7 @@ import { sfx } from './audio/sfx.js';
 import { logClient, installErrorCapture } from './clientLog.js';
 import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
-import { PLAYER, STRUCTURES, CROP, DAYCYCLE } from '@shared/constants.js';
+import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
 
 installErrorCapture();
@@ -367,6 +367,12 @@ function handleEvents(events) {
       case 'doorBlockedBy': if (e.target === game.localId) { hud.toast('Something is in the way', '#e74c3c'); sfx.error(); } break;
       case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push); sfx.zombieDie(); break;
       case 'animalDie': sfx.meleeHit(); break; // its body stays: EntityView hears of it in the state
+      case 'cutUp': if (e.target === game.localId) { stopSearch(); hud.toast(`Got ${e.got.map(([id, n]) => `${n} ${getItem(id).name.toLowerCase()}`).join(', ')}`, '#2ecc71'); sfx.scavenge(); } break;
+      case 'cooked': if (e.target === game.localId) { stopSearch(); hud.toast(`Cooked ${e.n} ${e.n > 1 ? 'pieces' : 'piece'} of meat`, '#2ecc71'); sfx.craft(); } break;
+      case 'holdEnd': if (e.target === game.localId) stopSearch(); break;
+      case 'noMeat': if (e.target === game.localId) { stopSearch(); hud.toast('You have no raw meat with you', '#999'); sfx.error(); } break;
+      case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
+      case 'mustCook': if (e.target === game.localId) { hud.toast('It has to be cooked first.', '#e74c3c'); sfx.error(); } break;
       case 'arrowHit':
         if (e.head && e.by === game.localId) { sfx.headshot(); hud.headshotMarker(); }
         else sfx.arrowHit();
@@ -838,8 +844,17 @@ function bestInteraction() {
       consider(m.position.x, m.position.y, m.position.z, `<b>E</b> Pick up ${name}`, () => net.pickupItem(id), 2.2);
     }
   }
+  for (const [id, a] of entityView.animals) {
+    if (!a.dead) continue;
+    const type = a.type === 'd' ? 'deer' : 'rabbit', p = a.group.position;
+    consider(p.x, p.y + 0.3, p.z, `Hold <b>E</b> to cut up the ${type}`, () => startHold('cut', id, p, ANIMAL[type].cut, `Cutting up the ${type}…`));
+  }
   for (const mesh of Object.values(worldView.structures)) {
-    if (mesh.userData.type === 'bench') {
+    if (mesh.userData.type === 'campfire') {
+      const id = mesh.userData.id, p = mesh.position, raw = carried('rawmeat');
+      consider(p.x, p.y + 0.5, p.z, raw ? `Hold <b>E</b> to cook (${raw} raw meat)` : 'Campfire: bring raw meat',
+        () => { if (raw) startHold('cook', id, p, COOK.TIME, 'Cooking…'); });
+    } else if (mesh.userData.type === 'bench') {
       consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use workbench', () => useWorkbench(), STRUCTURES.bench.craftRange);
     } else if (mesh.userData.type === 'gate') {
       const id = mesh.userData.id, open = worldView.structureData[id]?.open;
@@ -893,16 +908,26 @@ function startSearch(cp, hold) {
   game.searching = cp;
   loot.startRing();
 }
+// Cutting up a carcass, cooking at a fire: the same ring, for as long as that takes.
+function startHold(what, id, { x, z }, time, label) {
+  net.hold(what, id);
+  game.holding = { x, z, label };
+  loot.startRing(time);
+}
+// How many of an item one has with one: belt and own inventory.
+const carried = (id) => (inventory.player?.[id] || 0) + (inventory.belt || []).reduce((n, s) => n + (s?.id === id ? s.qty : 0), 0);
+
 // The search ended by itself (finished, or we are in no state to continue).
 function stopSearch() {
-  game.searching = null;
+  game.searching = game.holding = null;
   loot.stopRing();
 }
 // E released or the window lost focus before it was done.
 function cancelSearch() {
-  if (!game.searching) return;
+  if (!game.searching && !game.holding) return;
+  const held = game.holding;
   stopSearch();
-  net.searchStop();
+  if (held) net.holdStop(); else net.searchStop();
 }
 
 function doInteract() {
@@ -942,6 +967,11 @@ function updatePromptThrottled(dt) {
 }
 
 function updatePrompt() {
+  if (game.holding) {
+    const me = entityView.getLocal()?.group.position, o = game.holding;
+    if (!me || Math.hypot(me.x - o.x, me.z - o.z) > PLAYER.INTERACT_RANGE * 1.2) cancelSearch(); // the server's reach
+    else { hud.setPrompt(o.label); return; }
+  }
   if (game.searching) {
     const me = entityView.getLocal()?.group.position, c = game.searching;
     const gone = !me || Math.hypot(me.x - c.x, me.z - c.z) > PLAYER.INTERACT_RANGE * 1.22; // the server's reach

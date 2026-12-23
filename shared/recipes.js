@@ -102,6 +102,13 @@ export const CRAFT_RECIPES = {
     requiresBench: true,
     about: 'you bring home 25% more material while you own one',
   },
+  vest: {
+    label: 'Leather Vest',
+    cost: { hide: 3, cloth: 2 },
+    output: { item: 'vest', qty: 1 },
+    requiresBench: true,
+    about: 'bites hurt 20% less while you own one',
+  },
 };
 
 // Buildables are placed in build mode on a safe area. They become world structures.
@@ -159,6 +166,7 @@ export const BUILD_RECIPES = {
     structure: 'floodlight',
     footprint: { w: 1, d: 1 },
   },
+  campfire: { label: 'Campfire', cost: { wood: 6, metal: 2 }, structure: 'campfire', footprint: { w: 1, d: 1 }, about: 'cook raw meat on it; gives light' },
   // Thought up by the survivors of the long time simulation (shared/yard.js has the effects).
   rainbarrel: { label: 'Rain Barrel', cost: { wood: 6, metal: 4 }, structure: 'rainbarrel', footprint: { w: 1, d: 1 }, about: 'fills slowly; drink from it to heal, gardens nearby grow faster' },
   compostbin: { label: 'Compost Bin', cost: { wood: 6, nails: 2, food: 3 }, structure: 'compostbin', footprint: { w: 1, d: 1 }, about: 'gardens nearby grow 25% faster' },

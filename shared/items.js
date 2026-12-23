@@ -34,6 +34,13 @@ export const ITEMS = {
   // Placeables (equipped like a tool; left-click plants one in the world)
   torch: { id: 'torch', name: 'Torch', category: 'placeable', stack: 5, color: 0xff8a3d },
 
+  // What animals give (server/hunting.js). Not in MATERIALS: the starting gear hands those out.
+  rawmeat: { id: 'rawmeat', name: 'Raw Meat', category: 'material', stack: 20, color: 0xb3423f }, // cook it first
+  hide: { id: 'hide', name: 'Hide', category: 'material', stack: 20, color: 0x9b7653 },
+  meat: { id: 'meat', name: 'Cooked Meat', category: 'consumable', stack: 20, color: 0x7b4a2b, heal: 15 },
+  // owning one (belt or own inventory) is enough, like the hand cart
+  vest: { id: 'vest', name: 'Leather Vest', category: 'tool', stack: 1, color: 0x7a5230, fx: { armor: 20 } },
+
   // Consumables (equipped like a tool; left-click eats one). Harvested off a
   // garden plot — see CROP.
   strawberry: { id: 'strawberry', name: 'Strawberry', category: 'consumable', stack: 20, color: 0xe53935, heal: CROP.HEAL },

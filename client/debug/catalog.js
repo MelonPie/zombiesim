@@ -44,6 +44,7 @@ export const CATALOG = [
       { id: 'floodlight', label: 'Floodlight', type: 'floodlight' },
       { id: 'generator', label: 'Generator', type: 'generator' },
       { id: 'rainbarrel', label: 'Rain Barrel', type: 'rainbarrel' },
+      { id: 'campfire', label: 'Campfire', type: 'campfire' },
       { id: 'compostbin', label: 'Compost Bin', type: 'compostbin' },
       { id: 'scarecrow', label: 'Scarecrow', type: 'scarecrow' },
       { id: 'medcabinet', label: 'Medicine Cabinet', type: 'medcabinet' },

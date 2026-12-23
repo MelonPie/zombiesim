@@ -243,6 +243,7 @@ export const STRUCTURES = {
   stakedtrench: { health: 100, half: 0.49, walk: true, hurts: 4 },
   tanglewire: { health: 100, half: 0.49, walk: true, hurts: 3 },
   spikewall: { health: 140, half: 0.49, height: 0.95 },
+  campfire: { health: 80, half: 0.4, height: 0.6 }, // higher than a step, or one walks through the flames
 
   // Only built by the settlers of /longsim (shared/longsimDefs.js). They stand on whole
   // metres, so neighbours close up without a slit. `opaque` blocks sight, except through
@@ -386,6 +387,9 @@ export const ANIMAL = {
   AWAKE: 80, REST_EVERY: 10, // nobody within 80 m: only every tenth tick
   COUNT: { main: { deer: 24, rabbit: 36 }, longsim: { deer: 10, rabbit: 14 }, story: { deer: 4, rabbit: 6 } },
 };
+
+// Holding E at a campfire: s for up to so many pieces, and the wood for it.
+export const COOK = { TIME: 4, PIECES: 3, WOOD: 1 };
 
 // Horde (wave-survival) mode tuning — the /llmzombie arena.
 export const HORDE = {

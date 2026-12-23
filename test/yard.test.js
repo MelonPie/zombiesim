@@ -16,7 +16,7 @@ const go = (w, s) => { for (let i = 0; i < s * 15; i++) w.tick(1 / 15); };
 
 test('every invention that was kept can be built, stands, and has a description', () => {
   const w = make(), h = player(w), kept = Object.entries(BUILD_RECIPES).filter(([, r]) => r.about);
-  assert.equal(kept.length, 16);
+  assert.equal(kept.length, 17);
   kept.forEach(([id, r], i) => {
     assert.ok(STRUCTURES[r.structure]?.health, id);
     assert.ok(build(w, h, id, 24 + (i % 4) * 3, 20 + Math.floor(i / 4) * 3), `${id} was not placed`);

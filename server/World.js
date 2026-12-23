@@ -68,6 +68,7 @@ import {
   tickReload,
 } from './Survivor.js';
 import { updateSafety, tickMigration } from './safety.js';
+import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as yard from './yard.js';
 import { help, cheaper, BARREL } from '../shared/yard.js';
@@ -127,6 +128,7 @@ export class World {
     this.openContainers = new Map();
     this.containerItems = new Map();
     this.containerUpdates = new Map();
+    this.holds = new Map(); // cutting up, cooking (hunting.js documents it)
     // players talking to survivors (crew.js documents these)
     this.crewViewers = new Map();
     this.crewUpdates = new Map();
@@ -417,6 +419,7 @@ export class World {
 
     // containers being searched / loot windows
     this.tickSearches(dt);
+    tickHolds(this, dt);
     crew.tickCrew(this);
 
     // structures (towers fire, gardens produce)
@@ -1705,7 +1708,9 @@ export class World {
   handleTake(h, msg) { takeFromContainer(this, h, msg); }
   handleCloseContainer(h) { closeContainer(this, h.id); }
   tickSearches(dt) { tickSearches(this, dt); }
-  leaveContainers(h) { leaveContainers(this, h); }
+  leaveContainers(h) { leaveContainers(this, h); stopHold(this, h); }
+  handleHold(h, msg) { startHold(this, h, msg); }
+  handleHoldStop(h) { stopHold(this, h); }
   containerState(c) { return containerState(this, c); }
 
   // ---- giving survivors orders and gear (see crew.js) ----
@@ -1872,6 +1877,7 @@ export class World {
     const slot = h.belt[h.equipped];
     if (!slot || slot.qty <= 0) return;
     const def = getItem(slot.id);
+    if (slot.id === 'rawmeat') { this.events.push({ kind: 'mustCook', target: h.id }); return; }
     if (!def || def.category !== 'consumable') return;
     const target = (def.assist && this.healTarget(h)) || h;
     if (def.cups && !(h.cups?.[def.id] > 0)) { this.events.push({ kind: 'flaskEmpty', target: h.id }); return; }

@@ -29,6 +29,8 @@ export const C2S = {
   CHEAT: 'cheat', // { action } gear|heal|god|clear|day|night, once unlocked (server/cheats.js)
   USE_DOOR: 'useDoor', // { doorId } toggle a door (or a placed gate, by its structure id)
   HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
+  HOLD: 'hold', // { what: 'cut'|'cook', id } start (hold) cutting up a carcass / cooking at a campfire
+  HOLD_STOP: 'holdStop', // { } let go of E before it was done
   USE: 'use', // { structureId } drink from a rain barrel, take from an ammo crate or weapon rack
   CONSUME: 'consume', // { } eat the equipped consumable (heals)
   LONGSIM: 'longsim', // { action: start|stop|speed|approve|revert, value?, id? } the long time simulation

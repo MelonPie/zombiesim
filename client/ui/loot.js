@@ -31,11 +31,11 @@ export class LootWindow {
   get open() { return this.containerId !== null; }
 
   // ---- hold E ----
-  startRing() {
+  startRing(seconds = SEARCH.TIME) {
     this.ring.classList.remove('hidden');
     this.ring.style.animation = 'none';
     void this.ring.offsetWidth; // restart the CSS animation
-    this.ring.style.animation = `searchfill ${SEARCH.TIME}s linear forwards`;
+    this.ring.style.animation = `searchfill ${seconds}s linear forwards`;
   }
 
   stopRing() { this.ring.classList.add('hidden'); }

@@ -161,6 +161,11 @@ const LOOKS = {
 // The inventions that became part of the game (shared/recipes.js) each look like themselves.
 const sheet = (w, h, x, y, color) => mesh(new THREE.BoxGeometry(w, h, 0.02).translate(x, y, 0), flat(color));
 const KEPT = {
+  campfire: () => {
+    const g = group(stones(), frame('fire', [[0.62, 0.11, 0.11, 0, 0.09, 0.06, 0.12], [0.11, 0.11, 0.62, 0.03, 0.12, 0], [0.52, 0.1, 0.1, 0, 0.2, -0.05, -0.25], [0.1, 0.1, 0.5, -0.05, 0.22, 0.02, 0, 0.2]]), mesh(geo('embers', () => new THREE.CylinderGeometry(0.27, 0.3, 0.05, 12).translate(0, 0.03, 0)), flat(0x35160a, { emissive: 0xff4a10, emissiveIntensity: 0.9 })), fire(0.12, 0.75));
+    g.userData.flameAt = new THREE.Vector3(0, 0.75, 0); // where its light is: lower than that of a torch
+    return g;
+  },
   rainbarrel() {
     const staves = new THREE.CylinderGeometry(0.36, 0.33, 0.95, 14, 1, true).translate(0, 0.475, 0);
     const g = group(mesh(staves, flat(0x6b4a2c, { side: THREE.DoubleSide })), cyl(0.375, 0.05, 0.22, 0x39424a), cyl(0.39, 0.05, 0.74, 0x39424a), cyl(0.32, 0.04, 0.03, 0x3b2a1a), frame('spout', [[0.1, 0.07, 0.5, 0, 1.12, -0.28, 0, 0.35], [0.07, 1.15, 0.07, 0, 0.57, -0.44]]));
@@ -187,7 +192,7 @@ const KEPT = {
   spikewall: () => frame('spikewall', [[1.02, 0.14, 0.1, 0, 0.3, -0.08], [1.02, 0.14, 0.1, 0, 0.62, -0.08], ...[-0.42, -0.21, 0, 0.21, 0.42].map((x, i) => [0.13, 1 + (i % 2) * 0.08, 0.1, x, 0.48, 0.05, 0, 0.28])]),
 };
 const OWN = Object.fromEntries(Object.keys(KEPT).map((k) => [BUILD_RECIPES[k].label.toLowerCase(), k]));
-function OWN_MAKE(type) { const g = KEPT[type](); if (type === 'lanterns' || type === 'smokehouse') g.userData.glows = true; return g; }
+function OWN_MAKE(type) { const g = KEPT[type](); if (type === 'lanterns' || type === 'smokehouse' || type === 'campfire') g.userData.glows = true; return g; }
 
 // null: not one of these, the normal game draws it.
 export function makeSettlerStructure(type, s) {
