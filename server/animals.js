@@ -20,6 +20,12 @@ const EDGE = 245; // m: the village of /longsim ends at 250
 const TURNS = [0, 1, -1, 2, -2, 3, -3].map((n) => (n * Math.PI) / 6);
 const WAYS = Array.from({ length: 12 }, (_, i) => (i * Math.PI) / 6);
 
+// All of them with the same fields in the same order from the start: added one by one as they came
+// up, every look at an animal was slow, and the loop over them was the dearest part of it all.
+const animal = ({ id, type, x, y, z, yaw, hp, herd, home, dead = false, rot = 0 }) => ({
+  id, kind: 'animal', type, x, y, z, yaw, hp, maxHp: ANIMAL[type].health, herd, home, dead, rot, state: dead ? 'dead' : 'graze',
+  at: null, far: false, rest: 2, look: null, was: hp, leap: 0, dug: null, alarm: 0, from: null, run: 0, way: null, wait: 0, stuck: 0, t: null, to: null, houses: null, push: null, by: null,
+});
 export const livingAnimals = (world) => [...world.animals.values()].filter((a) => !a.dead && a.hp > 0);
 // Dice of their own, so that nothing else in the world falls differently because animals are in it.
 const dice = makeRng((Date.now() ^ 0xa41) >>> 0);
@@ -67,7 +73,7 @@ export function populateAnimals(world, count) {
       herd++;
       for (let i = 0; i < n; i++) {
         const [x, z] = (i && find(() => { const a = rng() * Math.PI * 2, r = between([1.2, 4], rng()); return [home[0] + Math.cos(a) * r, home[1] + Math.sin(a) * r]; }, ANIMAL.FROM_HOUSE)) || home;
-        const def = ANIMAL[type], a = { id: `a${id++}`, kind: 'animal', type, x, y: groundSupportY(world.vctx, x, z), z, yaw: rng() * Math.PI * 2, hp: def.health, maxHp: def.health, herd: `h${herd}`, home: { x: home[0], z: home[1] }, state: 'graze' };
+        const def = ANIMAL[type], a = animal({ id: `a${id++}`, type, x, y: groundSupportY(world.vctx, x, z), z, yaw: rng() * Math.PI * 2, hp: def.health, herd: `h${herd}`, home: { x: home[0], z: home[1] } });
         world.animals.set(a.id, a);
       }
     }
@@ -191,8 +197,9 @@ function stroll(world, a, dt) {
 // `people`: whom they fear (World.prey)
 export function tickAnimals(world, dt, people) {
   const n = (world._animalTick = (world._animalTick || 0) + 1);
+  const now = (world._animalTime = (world._animalTime || 0) + dt);
   let i = 0;
-  for (const a of world.animals.values()) {
+  for (const a of world.animals.values()) { // nothing is written on those whose turn it is not
     i++;
     if (a.dead) {
       if ((a.rot -= dt) <= 0) removeAnimal(world, a.id);
@@ -203,10 +210,9 @@ export function tickAnimals(world, dt, people) {
       world.events.push({ kind: 'animalDie', id: a.id, type: a.type, x: +a.x.toFixed(2), y: +a.y.toFixed(2), z: +a.z.toFixed(2), push: a.push, ...(a.by ? { by: a.by } : {}) });
       continue;
     }
-    a.owed = (a.owed || 0) + dt;
-    // nobody near to see it: every tenth tick. Near, but in no hurry: every other one
-    if ((n + i) % (a.far ? ANIMAL.REST_EVERY : a.state === 'run' ? 1 : 2)) continue;
-    const t = a.owed; a.owed = 0;
+    // nobody within AWAKE to see it: every tenth tick; within half of that: every other one; between: every fifth
+    if ((n + i) % (a.far ? ANIMAL.REST_EVERY : a.state === 'run' ? 1 : a.rest || 2)) continue;
+    const t = now - (a.at ?? now - dt); a.at = now;
     if ((a.look = (a.look ?? (i % 5) * 0.08) - t) <= 0) { a.look = LOOK_EVERY; look(world, a, people); }
     if (a.hp < (a.was ?? a.maxHp)) scare(world, a, ...hurtFrom(a, people));
     a.was = a.hp;
@@ -220,10 +226,10 @@ export function tickAnimals(world, dt, people) {
 function look(world, a, people) {
   const notice = ANIMAL[a.type].notice;
   let near = null, nd = Infinity;
-  a.far = true;
+  a.far = true; a.rest = 5;
   for (const p of people) {
     const d = far(a, p.x, p.z);
-    if (d < ANIMAL.AWAKE) a.far = false;
+    if (d < ANIMAL.AWAKE) { a.far = false; if (d < ANIMAL.AWAKE / 2) a.rest = 2; }
     if (d < nd && d < notice * (p.crouch || p.sneak ? 0.5 : 1)) { nd = d; near = p; }
   }
   if (near && !world.losBlocked(near.x, (near.y ?? a.y) + 1.2, near.z, a.x, a.y + 0.6, a.z)) {
@@ -264,5 +270,5 @@ export const saveAnimals = (world) => [...world.animals.values()].map(({ id, typ
 export function loadAnimals(world, list) {
   if (!Array.isArray(list) || !world.opts.animals) return;
   world.animals.clear(); world._animalsAll = true;
-  for (const s of list) if (ANIMAL[s?.type]) world.animals.set(s.id, { ...s, kind: 'animal', maxHp: ANIMAL[s.type].health, state: s.dead ? 'dead' : 'graze' });
+  for (const s of list) if (ANIMAL[s?.type]) world.animals.set(s.id, animal(s));
 }

@@ -642,6 +642,9 @@ listed in `vite.config.js` `rollupOptions.input`).
   written by `_look`. The score has to stand up to everyday work, which runs at 70-77 all day: at 44, as first
   planned, nobody went once in four days. Capped below `URGENT`, which would send them out at any hour. Raw meat is no
   food in any sum (`foodPoints`), it has to be cooked at the campfire.
+  Hunting costs rounds twice, those shot and the hours nobody makes bullets in: at first they had 190 of them at the
+  tenth attack in place of 300 and fell days earlier. Hence `spare` in `autopilot.js`. After touching the score compare
+  the rounds at the attacks, twenty days take half an hour a run and vary by days.
 
   `node scripts/longsim.mjs reset-ideas` empties Ideas for the next run (a copy is kept);
   what is part of the game already stays buildable (`base`), and what the watcher took back
