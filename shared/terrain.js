@@ -86,7 +86,7 @@ const along = (x, z, a, b) => {
   return t < 0 ? 0 : t > 1 ? 1 : t;
 };
 
-function landHeight(x, z, seed, land) {
+export function landHeight(x, z, seed, land) {
   const s = TERRAIN.SCALE;
   const n = 0.65 * valueNoise(x / s, z / s, seed) + 0.35 * valueNoise(x / (s * 0.45) + 11.7, z / (s * 0.45) - 4.3, seed ^ 0x5bd1e995);
   let h = land.base + (n - 0.5) * land.amp;
@@ -111,9 +111,9 @@ function landHeight(x, z, seed, land) {
     for (let i = 1; i < r.p.length; i++) {
       const a = r.p[i - 1], b = r.p[i], reach = flat + ROAD_OUT;
       if ((x < a[0] - reach && x < b[0] - reach) || (x > a[0] + reach && x > b[0] + reach) || (z < a[1] - reach && z < b[1] - reach) || (z > a[1] + reach && z > b[1] + reach)) continue;
-      const t = along(x, z, a, b), k = ramp(1 - (far(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t) - flat) / ROAD_OUT);
+      const t = along(x, z, a, b), d = far(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t), k = ramp(1 - (d - flat) / ROAD_OUT);
       if (k <= 0) continue;
-      const pull = k / (1.002 - k);
+      const pull = k / ((d * d + 0.25) * (d * d + 0.25));
       sum += pull * (r.y[i - 1] + (r.y[i] - r.y[i - 1]) * t); all += pull;
       if (k > most) most = k;
     }
