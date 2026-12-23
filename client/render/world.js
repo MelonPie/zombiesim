@@ -23,6 +23,7 @@ import { VIEWMODEL_LAYER } from './viewmodel.js';
 import { tickFlames } from './flame.js';
 import { structHalf, STRUCTURES, POWER } from '@shared/constants.js';
 import { isPowered } from '@shared/power.js';
+import { initWater } from '@shared/lakes.js';
 import { LightRanker, LightSlots } from './lightpick.js';
 
 const DRAW_DIST_DEFAULT = 80; // metres of ground streaming radius (≈ old RENDER_RADIUS 10)
@@ -98,7 +99,10 @@ export class WorldView {
   // Full water state from WELCOME.
   setWater(list) {
     this.water.clear();
-    for (const [k, f] of list || []) this.water.set(k, f);
+    if (list?.changed) { // the lakes as they were made, then what has changed since
+      for (const [k, f] of initWater(this.vctx, this.seed, this.bounds)) this.water.set(k, f);
+      for (const [k, f] of list.changed) if (f > 0) this.water.set(k, f); else this.water.delete(k);
+    } else for (const [k, f] of list || []) this.water.set(k, f);
     if (this.voxelWorld) this.voxelWorld.markDirtyByKeys(this.water.keys());
   }
 
@@ -115,7 +119,7 @@ export class WorldView {
   }
 
   buildLayout(layout) {
-    this.seed = layout.seed;
+    this.seed = layout.seed; this.bounds = layout.bounds;
     this._cars = [];
     for (const city of layout.cities) {
       for (const b of city.buildings) {

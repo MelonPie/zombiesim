@@ -72,7 +72,7 @@ export function drawLand(rng, seed) {
   for (const o of pads) {
     let l = null;
     for (let t = 0; t < 60 && !l; t++) {
-      const long = range(24, o === town ? 42 : 36), wide = long * range(0.62, 0.9), a = range(0, 360) * DEG, turned = rng() < 0.5, rx = Math.round(turned ? wide : long), rz = Math.round(turned ? long : wide);
+      const long = range(24, o === town ? 38 : 32), wide = long * range(0.62, 0.9), a = range(0, 360) * DEG, turned = rng() < 0.5, rx = Math.round(turned ? wide : long), rz = Math.round(turned ? long : wide);
       const reach = 1 / Math.hypot(Math.cos(a) / rx, Math.sin(a) / rz), [x, z] = polar(o, a, o.r + range(18, 30) + reach), q = { x, z, rx, rz };
       if (Math.abs(x) + rx > EDGE - 8 || Math.abs(z) + rz > EDGE - 8 || ridge.p.some((p) => false) || lineDist(ridge.p, x, z) < ridge.w + Math.max(rx, rz) * 1.15) continue;
       if (pads.some((e) => circle(q, 1.42).some((c) => dist(c, [e.x, e.z]) < e.r + 4)) || roads.some((r) => !dry(r, q, 1.42, 12)) || lakes.some((e) => dist([e.x, e.z], [x, z]) < 100)) continue;
@@ -209,7 +209,7 @@ export function landProblems(P, seed) {
   for (const r of P.roads) if (steep(r) > 0.16) out.push('a steep road');
   for (const r of P.tracks) if (steep(r) > 0.47) out.push('a steep track');
   for (const r of P.roads) for (let i = 2; i < r.length; i++) { const t = Math.abs(Math.atan2(r[i][1] - r[i - 1][1], r[i][0] - r[i - 1][0]) - Math.atan2(r[i - 1][1] - r[i - 2][1], r[i - 1][0] - r[i - 2][0])); if (Math.min(t, 2 * Math.PI - t) > 50 * DEG) out.push('a sharp turn'); }
-  for (const l of lakes) if (h(l.x, l.z) > -4.5) out.push('a shallow lake');
+  for (const l of lakes) if (h(l.x, l.z) > -4.2) out.push('a shallow lake');
   for (const o of Object.values(places)) if (Math.abs(h(o.x, o.z) - o.y) > 1e-6) out.push('a place that is not level');
   if (h(...land.ridge.gap) > 3.4) out.push('no gap');
   if (out.length) return out;

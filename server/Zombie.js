@@ -4,7 +4,7 @@ import { ZOMBIE, HORDE_LLM } from '../shared/constants.js';
 import { V, CRAWL_BODY_K, solidVoxel } from '../shared/voxel.js';
 import { makeRng } from '../shared/worldgen.js';
 import { dist, dist2, applyDamage, pushFrom, moveToward, bodyOpenAt } from './combat.js';
-import { chaseMove, setCrawl } from './path.js';
+import { chaseMove, setCrawl, followPath, findHumanPath } from './path.js';
 import { laneClear } from './humanNav.js';
 import { owns } from './yard.js';
 import { tickClimb } from './floors.js';
@@ -42,6 +42,13 @@ export function populateZombies(world, seed, safeBuildingIds = new Set()) {
   for (const b of Object.values(world.buildings)) {
     if (safeBuildingIds.has(b.id)) {
       b.safety = 'safe';
+      continue;
+    }
+    if (b.dead) { // so many, each in a place of its own in one of the rooms
+      const [lo, hi] = b.dead, spots = [], n = lo + Math.floor(rng() * (hi - lo + 1));
+      for (const [, s] of b.spots.map((q) => [rng(), q]).sort((p, q) => p[0] - q[0])) if (spots.length < n && spots.every((q) => dist(...q, ...s) > 0.9)) spots.push(s); // not into each other
+      for (const [x, z] of spots) spawnZombie(world, b.id, x, z);
+      b.safety = spots.length ? 'unsafe' : 'safe';
       continue;
     }
     const count = Math.floor(rng() * 4); // 0-3 zombies
@@ -367,9 +374,37 @@ function followOrder(world, z, dt, humans) {
   return true;
 }
 
-// The dead in the houses of /longsim: how far they notice somebody they see, and how far
-// from their house they follow.
-const NOTICE = 10, LEASH = 18;
+// The dead in the houses of a town (World.sleepers): how far they notice somebody they see, how far
+// from their house they follow, and how near somebody has to come to one that is out there all the same.
+const NOTICE = 10, LEASH = 18, TOUCH = 3;
+
+// From one house of a town to another, or home again: on foot and round everything, nothing is gnawed.
+// z.migrateTo = { x, z, until, home?, from? }. Whoever does not get there in MOVING s, or is stuck again
+// and again, stays where it is and belongs to no house any more.
+const MOVING = 90;
+export function setOut(world, z, x, zz, more = {}) { z.migrateTo = { x, z: zz, until: world.time + MOVING, ...more }; z.state = 'migrate'; z.path = null; }
+function moveHouse(world, z, dt) {
+  const to = z.migrateTo, end = (stray) => {
+    if (stray) z.buildingId = to.from && indoorsOf(world.buildings[to.from], z) ? to.from : null;
+    z.state = 'idle'; z.migrateTo = null; z.path = null; z.wx = z.x; z.wz = z.z;
+  };
+  if (dist2(z.x, z.z, to.x, to.z) < 0.6 * 0.6) return end(false);
+  if (world.time > to.until || to.stuck > 2) return end(true);
+  if (z.pathTarget !== to) z.path = null; // still the one after somebody
+  if (!z.path) {
+    if (world.pathBudget < 3) return undefined; // one such search a tick, and none when somebody hunts
+    world.pathBudget = 0;
+    const r = findHumanPath(world, z, to.x, to.z);
+    if (!r.done) return end(true);
+    z.path = r.path; z.pathTarget = to;
+  }
+  followPath(world, z, dt, ZOMBIE.MOVE_SPEED);
+  if (world.time < (to.next ?? 0)) return undefined;
+  if (to.at && dist2(z.x, z.z, ...to.at) < 0.4 * 0.4) { to.stuck = (to.stuck || 0) + 1; z.path = null; }
+  to.at = [z.x, z.z]; to.next = world.time + 2;
+  return undefined;
+}
+const indoorsOf = (b, z) => !!b && Math.abs(z.x - b.pos.x) <= b.size.w / 2 && Math.abs(z.z - b.pos.z) <= b.size.d / 2;
 
 // Targets = living humans (players + faction survivors).
 export function tickZombie(world, z, dt, humans) {
@@ -387,14 +422,14 @@ export function tickZombie(world, z, dt, humans) {
   // nearest human across the whole map instead of the short aggro radius.
   let target = null;
   let bestD = z.relentless ? Infinity : ZOMBIE.AGGRO_RANGE * ZOMBIE.AGGRO_RANGE;
-  // The dead in the houses of /longsim stay in their rooms until they see somebody, or hear
+  // The dead in the houses of a town stay in their rooms until they see somebody, or hear
   // one close by: a whole house coming out at the first step through the door killed looters.
   // And they do not go far from it: past LEASH they lose interest and wander back in.
-  const home = world.sim && !z.relentless && z.buildingId && world.buildings[z.buildingId];
-  const leashed = home && dist2(z.x, z.z, home.pos.x, home.pos.z) > LEASH * LEASH;
-  const blind = world.sim && !z.relentless && !z.target;
+  const home = world.sleepers && !z.relentless && z.buildingId && world.buildings[z.buildingId];
+  const leashed = home && !(z.migrateTo && !z.migrateTo.home) && dist2(z.x, z.z, home.pos.x, home.pos.z) > (z.migrateTo ? LEASH / 2 : LEASH) ** 2; // on its way home it is not turned round again at the end of the leash
+  const blind = world.sleepers && !z.relentless && !z.target;
   for (const h of humans) {
-    if (h.dead || h.hp <= 0 || leashed) continue;
+    if (h.dead || h.hp <= 0 || (leashed && (world.sim || dist2(z.x, z.z, h.x, h.z) > TOUCH * TOUCH))) continue;
     const dy = Math.abs((h.y ?? 0) - (z.y ?? 0)); // a floor up is a long way round
     const d = dist2(z.x, z.z, h.x, h.z) + (dy > 2 ? (dy * 2) ** 2 : 0);
     if (d < bestD) {
@@ -444,6 +479,7 @@ export function tickZombie(world, z, dt, humans) {
   setCrawl(world, z, false); // crawling only happens along a chase path
 
   // migration toward another building
+  if (world.sleepers && !world.sim && z.migrateTo) { z.state = 'migrate'; z.target = null; moveHouse(world, z, dt); return; }
   if (z.state === 'migrate' && z.migrateTo) {
     const arrived = moveToward(world, z, z.migrateTo.x, z.migrateTo.z, ZOMBIE.MOVE_SPEED, dt);
     if (arrived) {
@@ -465,8 +501,11 @@ export function tickZombie(world, z, dt, humans) {
     z.wz = b.pos.z + (Math.random() - 0.5) * b.size.d * 0.6;
     z.wanderTimer = 2 + Math.random() * 3;
   }
-  // out in the street (it followed somebody): it stays there, walking straight at its rooms
-  // would only press it against the outside of the wall
-  if (world.sim && b && (Math.abs(z.x - b.pos.x) > b.size.w / 2 || Math.abs(z.z - b.pos.z) > b.size.d / 2)) return;
+  // out in the street (it followed somebody): in /longsim it stays there, walking straight at its
+  // rooms would only press it against the outside of the wall. In Survival it finds its way back.
+  if (world.sleepers && b && !indoorsOf(b, z)) {
+    if (!world.sim) { const [x, y] = b.spots?.[Math.floor(Math.random() * b.spots.length)] || [b.pos.x, b.pos.z]; setOut(world, z, x, y, { home: true }); }
+    return;
+  }
   moveToward(world, z, z.wx, z.wz, ZOMBIE.MOVE_SPEED * 0.5, dt);
 }

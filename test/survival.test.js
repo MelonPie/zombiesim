@@ -5,17 +5,22 @@ import { World } from '../server/World.js';
 import { modeOf } from '../server/modes.js';
 import { createHash } from 'node:crypto';
 import { terrainHeight } from '../shared/terrain.js';
-import { surfaceVyTerrain, makeVoxContext, V, parseVkey } from '../shared/voxel.js';
-import { initWater } from '../server/water.js';
-import { WATER } from '../shared/constants.js';
+import { surfaceVyTerrain, groundSupportY, makeVoxContext, V, parseVkey } from '../shared/voxel.js';
+import { initWater, activateAround } from '../server/water.js';
+import { WATER, SAFETY } from '../shared/constants.js';
 import { planLand, landProblems } from '../shared/survivalLand.js';
-import { inWater, gapToLanes, apart, laneGap } from '../shared/lanes.js';
+import { inWater, gapToLanes, apart, laneGap, lineDist } from '../shared/lanes.js';
 import { drawHamlet, drawVillage, drawTown } from '../shared/survivalPlaces.js';
 import { generateSurvivalWorld, survivalProblems } from '../shared/survival.js';
 import { furnishTown } from '../server/furnish.js';
 import { lootOf } from '../shared/items.js';
 import { Streets } from '../server/longsim/streets.js';
 import { bodyOpenAt } from '../server/combat.js';
+import { maybeSpawnWanderer, makeHuman } from '../server/Survivor.js';
+import { spawnZombie, setOut } from '../server/Zombie.js';
+import { setOrder } from '../server/survivorAI.js';
+import { tickMigration } from '../server/safety.js';
+import { pointInBuilding } from '../shared/worldgen.js';
 import { findHumanPath } from '../server/path.js';
 import { cellFor } from '../server/longsim/jobs.js';
 
@@ -231,7 +236,6 @@ test('world: every place holds nine cans on average', () => {
 for (const seed of SEEDS) test(`world: every door, container and place of the dead is reached on foot from the street, seed ${seed}`, () => {
   const w = furnished(layoutOf(seed)), streets = new Streets({ streets: w.layout.streets, yard: { plot: [], centre: [0, 0], garden: 'south' } }), Y = (x, z) => w.supportHeight(x, z, 60);
   const endsAt = (from, x, z) => { const r = findHumanPath(w, from, x, z), e = r.path?.at(-1) || from; return Math.hypot(e.x - x, e.z - z); };
-  w.sim = { streetOnTheWay: () => null };
   const stand = streets.nodes.filter((n) => bodyOpenAt(w, n.x, n.z)); // a wreck stands across the road on some
   for (const b of Object.values(w.buildings)) {
     const floor = b.baseY + V, d = [...w.doors.values()].find((q) => q.buildingId === b.id), n = d.axis === 'z' ? { x: 0, z: d.side } : { x: d.side, z: 0 }, x0 = d.x + n.x * 1.6, z0 = d.z + n.z * 1.6, from = { x: x0, z: z0, y: Y(x0, z0) };
@@ -248,4 +252,111 @@ for (const seed of SEEDS) test(`world: every door, container and place of the de
   // and the three places hang together along the streets, over the ridge as well
   const D = streets.from(0).dist;
   assert.ok(D.every((v) => v < Infinity), 'a street apart');
+});
+
+// ---- who lives in it ----
+
+const worldOf = (seed, more = {}) => new World(seed, { layout: structuredClone(layoutOf(seed)), wanderers: false, migration: false, water: false, ...more });
+const body = (w, x, z, more = {}) => { const h = makeHuman(w, { x, z, name: 'P', faction: true, hp: 1e9 }); h.controller = 'c'; h.maxHp = 1e9; h.input = {}; h.belt = []; Object.assign(h, { y: groundSupportY(w.vctx, x, z), ...more }); return h; };
+const outOf = (w, b, m) => { const d = [...w.doors.values()].find((q) => q.buildingId === b.id); return d.axis === 'z' ? [d.x, d.z + d.side * m] : [d.x + d.side * m, d.z]; };
+
+test('the dead: as many as the place says, in their rooms, none in the safe houses', () => {
+  for (const seed of [3, 6]) {
+    const w = worldOf(seed), n = {};
+    for (const z of w.zombies.values()) { n[z.buildingId] = (n[z.buildingId] || 0) + 1; assert.ok(w.buildings[z.buildingId].spots.some(([x, y]) => x === z.x && y === z.z)); }
+    for (const b of Object.values(w.buildings)) assert.ok((n[b.id] || 0) <= b.dead[1] && ((n[b.id] || 0) >= b.dead[0] || b.spots.length < 8), `${b.name}: ${n[b.id]} of ${b.dead}`);
+    for (const id of w.safeSpawnBuildings) { assert.ok(!n[id]); assert.equal(w.buildings[id].safety, 'safe'); }
+    assert.ok(w.zombies.size > 60, `${w.zombies.size}`);
+  }
+});
+test('the dead sleep while nobody is near, and come for whom they see', () => {
+  const w = worldOf(3), all = [...w.zombies.values()], was = all.map((z) => [z.x, z.z]), run = (n) => { for (let i = 0; i < n; i++) w.tick(1 / 15); };
+  run(100);
+  all.forEach((z, i) => assert.deepEqual([z.x, z.z], was[i]));
+  const b = Object.values(w.buildings).find((q) => q.area === 'town' && q.kind === 'house' && q.dead[1]), [x, z] = outOf(w, b, 9);
+  for (const o of all) w.zombies.delete(o.id);
+  const one = spawnZombie(w, b.id, ...outOf(w, b, 1)); w.groundEntity(one); body(w, x, z);
+  run(60);
+  assert.ok(Math.hypot(one.x - x, one.z - z) < 3, `still ${Math.hypot(one.x - x, one.z - z)} m away`);
+});
+test('the dead: whoever followed somebody out goes home again, and does not follow for ever', () => {
+  const w = worldOf(3); w.zombies.clear();
+  const b = Object.values(w.buildings).find((q) => q.area === 'village' && q.kind === 'house' && q.dead[1]), z = spawnZombie(w, b.id, ...outOf(w, b, 1)); w.groundEntity(z);
+  const h = body(w, ...outOf(w, b, 6)), [ax, az] = outOf(w, b, 1), [bx, bz] = outOf(w, b, 6), n = [(bx - ax) / 5, (bz - az) / 5];
+  let far = 0, back = false;
+  for (let i = 0; i < 15 * 90; i++) { if (i < 200) { h.x += n[0] * 0.25; h.z += n[1] * 0.25; } h.y = w.supportHeight(h.x, h.z, 60); w.tick(1 / 15); far = Math.max(far, Math.hypot(z.x - b.pos.x, z.z - b.pos.z)); if (i === 200) { h.x = b.pos.x - n[0] * 30; h.z = b.pos.z - n[1] * 30; } if (far > 9 && pointInBuilding(b, z.x, z.z)) back = true; }
+  assert.ok(far > 9 && far < 24, `it went ${far.toFixed(1)} m from its house`);
+  assert.ok(back, `it stands at ${Math.hypot(z.x - b.pos.x, z.z - b.pos.z).toFixed(1)} m, ${z.state}`);
+});
+test('the dead move house: they arrive or give up, and never stand pressed against anything', () => {
+  let arrived = 0;
+  for (let k = 0; k < 20; k++) {
+    const w = worldOf([1, 2, 3, 4][k % 4]), full = Object.values(w.buildings).filter((b) => b.area !== 'country' && b.spots.length && !w.safeSpawnBuildings.includes(b.id)), b = full[(k * 13) % full.length];
+    w.zombies.clear();
+    const z = spawnZombie(w, b.id, ...b.spots[0]); w.groundEntity(z); body(w, b.pos.x + 70, b.pos.z + 40, { spectator: true });
+    const next = full.filter((o) => o !== b).sort((p, q) => Math.hypot(p.pos.x - b.pos.x, p.pos.z - b.pos.z) - Math.hypot(q.pos.x - b.pos.x, q.pos.z - b.pos.z))[k % 3];
+    z.buildingId = next.id; setOut(w, z, ...next.spots[0], { from: b.id });
+    let since = 0, at = [z.x, z.z], worst = 0;
+    for (let i = 0; i < 15 * 95 && z.migrateTo; i++) { w.tick(1 / 15); if (Math.hypot(z.x - at[0], z.z - at[1]) > 0.5) { at = [z.x, z.z]; since = i; } worst = Math.max(worst, (i - since) / 15); }
+    assert.ok(!z.migrateTo && z.state === 'idle', `try ${k}: still on its way`); assert.ok(worst < 10, `try ${k}: stood for ${worst} s`);
+    if (pointInBuilding(next, z.x, z.z)) arrived++;
+  }
+  assert.ok(arrived >= 17, `${arrived} of 20 arrived`);
+});
+test('the dead set out near a player only, and never for a safe house', () => {
+  const w = worldOf(4), c = w.cities[2].center, go = () => { w._migrationTimer = SAFETY.MIGRATION_INTERVAL; tickMigration(w, 0.1); return [...w.zombies.values()].filter((z) => z.migrateTo); };
+  assert.equal(go().length, 0);
+  body(w, c.x, c.z);
+  let out; for (let i = 0; i < 12; i++) out = go(); // twelve rounds, one every 20 s
+  assert.ok(out.length > 5, `${out.length}`);
+  for (const z of out) { assert.ok(Math.hypot(z.x - c.x, z.z - c.z) < 121); assert.ok(!w.safeSpawnBuildings.includes(z.buildingId)); }
+});
+test('wanderers appear on a street of a place', () => {
+  const w = worldOf(5), roads = w.layout.lanes, dice = Math.random;
+  for (let i = 0; i < 20; i++) {
+    let n = 0; Math.random = () => (n++ ? dice() : 0); // the first throw is whether anybody comes at all
+    try { maybeSpawnWanderer(w); } finally { Math.random = dice; }
+    const [h] = [...w.humans.values()]; w.humans.clear();
+    assert.ok(h, `nobody at ${i}`); assert.ok(laneGap(roads, h.x, h.z) < 0.1 && bodyOpenAt(w, h.x, h.z) && w.cities.some((c) => Math.hypot(c.center.x - h.x, c.center.z - h.z) < 80));
+  }
+});
+test('the dead find their way from room to room', () => {
+  const late = [];
+  for (let k = 0; k < 24; k++) {
+    const w = worldOf([1, 2, 3][k % 3]), houses = Object.values(w.buildings).filter((b) => b.spots.length > 3), b = houses[(k * 7) % houses.length], far = b.spots.map((s) => [Math.hypot(s[0] - b.spots[0][0], s[1] - b.spots[0][1]), s]).sort((p, q) => q[0] - p[0])[0][1];
+    w.zombies.clear();
+    const z = spawnZombie(w, b.id, ...b.spots[0]); w.groundEntity(z); z.relentless = true; body(w, ...far);
+    let i = 0; while (i < 15 * 30 && Math.hypot(z.x - far[0], z.z - far[1]) > 1.6) { w.tick(1 / 15); i++; }
+    if (i >= 15 * 30 || w.destroyed.size) late.push(`${k}: ${b.kind} ${b.id}, ${w.destroyed.size} gnawed, ${Math.hypot(z.x - far[0], z.z - far[1]).toFixed(1)} m left`);
+  }
+  assert.deepEqual(late, []);
+});
+for (const [seed, over] of [[1, false], [1, true], [2, false], [2, true]]) test(`a survivor follows from the ${over ? 'town over the ridge to the hamlet' : 'hamlet through the gap to the town'}, seed ${seed}`, () => {
+  const w = worldOf(seed, { populate: false }), L = w.layout, [hx, tx] = [L.cities[0].center, L.cities[2].center], [gx, gz] = L.terrain.land.ridge.gap;
+  const not = over ? (l) => lineDist(l.p, gx, gz) < 3 : (l) => l === L.lanes[0]; // the way that is not to be taken
+  const S = new Streets({ streets: L.lanes.filter((l) => l.kind !== 'line' && !not(l)).flatMap((l) => l.p.slice(1).map((b, i) => [...l.p[i], ...b])), yard: { plot: [], centre: [0, 0], garden: 'south' } });
+  const free = (c) => S.nodes.map((n, i) => [Math.hypot(n.x - c.x, n.z - c.z), i]).filter(([, i]) => bodyOpenAt(w, S.nodes[i].x, S.nodes[i].z)).sort((a, b) => a[0] - b[0])[0][1];
+  const way = S.route(...(over ? [free(tx), free(hx)] : [free(hx), free(tx)])).map((i) => S.nodes[i]);
+  assert.ok(way.length > 25, `${way.length} corners`);
+  const h = body(w, way[0].x, way[0].z), f = makeHuman(w, { x: way[0].x + 1.5, z: way[0].z, faction: true, hp: 100, name: 'F' }); f.y = h.y; assert.ok(setOrder(w, h, f, 'follow'));
+  let worst = 0;
+  for (let i = 1; i < way.length; i++) { const a = way[i - 1], b = way[i], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (2.6 / 15)); for (let k = 1; k <= n; k++) { h.x = a.x + ((b.x - a.x) * k) / n; h.z = a.z + ((b.z - a.z) * k) / n; h.y = w.supportHeight(h.x, h.z, h.y + 1.2); w.tick(1 / 15); worst = Math.max(worst, Math.hypot(f.x - h.x, f.z - h.z)); } }
+  for (let i = 0; i < 60; i++) w.tick(1 / 15);
+  assert.ok(Math.hypot(f.x - h.x, f.z - h.z) < 10, `${Math.hypot(f.x - h.x, f.z - h.z).toFixed(0)} m behind at the end`);
+  assert.ok(worst < 25, `once ${worst.toFixed(0)} m behind`);
+});
+test('water: a lake that is dug into runs out, and only what has changed is sent', () => {
+  const w = new World(2, { layout: structuredClone(layoutOf(2)), wanderers: false, migration: false, populate: false }), full = w.water.size, l = w.layout.areas.find((a) => a.kind === 'lake');
+  for (let i = 0; i < 30; i++) w.tick(1 / 15);
+  assert.equal(w.water.size, full); assert.deepEqual(w.netWater(), { changed: [] }); assert.equal(w.waterActive.size, 0);
+  // a shaft in the bed of the lake
+  const gx = Math.floor(l.x / V), gz = Math.floor(l.z / V);
+  for (let gy = -9; gy > -20; gy--) for (let d = 0; d < 9; d++) { const [x, z] = [gx + (d % 3), gz + Math.floor(d / 3)]; w.destroyed.add(`${x},${gy},${z}`); activateAround(w, x, gy, z); }
+  for (let i = 0; i < 400; i++) w.tick(1 / 15);
+  const { changed } = w.netWater(), seen = new Map(initWater(w.vctx, 2, w.layout.bounds)); // what the browser makes of it
+  assert.ok(changed.length > 50 && changed.length < full);
+  for (const [k, f] of changed) if (f > 0) seen.set(k, f); else seen.delete(k);
+  assert.equal(seen.size, w.water.size); for (const [k, f] of w.water) assert.equal(seen.get(k), f);
+  const sum = (m) => { let n = 0; for (const f of m.values()) n += f; return n; };
+  assert.equal(sum(w.water), full * WATER.MAX, 'none is lost');
 });

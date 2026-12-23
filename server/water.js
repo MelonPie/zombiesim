@@ -4,51 +4,15 @@
 // nearby block lets it equalize into the hole (the lake level drops).
 
 import { WATER } from '../shared/constants.js';
-import { terrainHeight } from '../shared/terrain.js';
 import {
   V,
   vkey,
   parseVkey,
-  surfaceVyTerrain,
-  buildingAtCell,
   solidVoxel,
 } from '../shared/voxel.js';
 
-export const LEVEL_VY = Math.floor(WATER.LEVEL / V); // highest water cell gy
-
-const AREA = { x0: -250, x1: 470, z0: -250, z1: 536 };
-
-// Deterministically fill every terrain basin below the water table within the
-// playable area (terrain noise is infinite — the water table must be bounded).
-// Building columns are skipped at init; water may flow in through doors later.
-// A coarse pre-pass keeps this fast: the noise is smooth (SCALE 60 m), so an
-// 8-cell block can only contain water if its center is within ~1 m of the table.
-// `bounds`: the part of the world to fill (layout.bounds), without it that of the old towns.
-export function initWater(vctx, seed, bounds = AREA) {
-  const water = new Map(), { terrain } = vctx;
-  const { x0, x1, z0, z1 } = bounds;
-  const BLOCK = 8; // cells per coarse block (4 m)
-  const margin = terrain?.land ? 3 : 1; // max height change across half a block + safety (m): the shore of a drawn lake is steep
-  for (let bx = Math.floor(x0 / V / BLOCK); bx * BLOCK * V < x1; bx++) {
-    for (let bz = Math.floor(z0 / V / BLOCK); bz * BLOCK * V < z1; bz++) {
-      const cx = (bx * BLOCK + BLOCK / 2) * V;
-      const cz = (bz * BLOCK + BLOCK / 2) * V;
-      if (terrainHeight(cx, cz, seed, terrain) >= WATER.LEVEL + margin) continue;
-      // refine: per-cell fill inside this block
-      for (let gx = bx * BLOCK; gx < (bx + 1) * BLOCK; gx++) {
-        for (let gz = bz * BLOCK; gz < (bz + 1) * BLOCK; gz++) {
-          const tVy = surfaceVyTerrain(gx, gz, seed, terrain);
-          if (tVy >= LEVEL_VY) continue;
-          if (buildingAtCell(vctx, gx, gz)) continue;
-          for (let gy = tVy + 1; gy <= LEVEL_VY; gy++) {
-            water.set(vkey(gx, gy, gz), WATER.MAX);
-          }
-        }
-      }
-    }
-  }
-  return water;
-}
+// Where the lakes are when a world is made (the browser works that out as well).
+export { initWater, LEVEL_VY } from '../shared/lakes.js';
 
 // Wake a water cell (it will be re-simulated next water tick).
 function activate(world, k) {
@@ -82,12 +46,13 @@ const POUR_SCAN = 12; // max cells to scan down a neighbor column when pouring
 // 1-unit steps can chain into long staircases ("water hills"). Once the CA
 // quiesces, solve each connected water body exactly (communicating vessels):
 // total volume vs. per-column bed heights → one flat level, redistributed.
-export function levelWater(world) {
+// `from`: cells to start at, one body of water that nothing happened to need not be looked at again.
+export function levelWater(world, from = world.water.keys()) {
   const { water, vctx } = world;
   const visited = new Set();
   let changed = false;
-  for (const seedKey of water.keys()) {
-    if (visited.has(seedKey)) continue;
+  for (const seedKey of from) {
+    if (visited.has(seedKey) || !water.has(seedKey)) continue;
     // 1) flood-fill the 6-connected component
     visited.add(seedKey);
     const comp = [];
@@ -149,6 +114,9 @@ export function levelWater(world) {
       for (const r of runs) s += Math.min(Math.max(mid - r.bedU, 0), r.capUnits);
       if (s <= total) lo = mid; else hi = mid - 1;
     }
+    // always in the same order, wherever the flood began: else the remainder below went to other columns
+    // each time and the water never came to rest
+    runs.sort((a, b) => a.gx - b.gx || a.gz - b.gz || a.bedGy - b.bedGy);
     let assigned = 0;
     for (const r of runs) {
       r.target = Math.min(Math.max(lo - r.bedU, 0), r.capUnits);
@@ -195,7 +163,9 @@ export function tickWater(world) {
     // quiet tick re-levels — a fixed point is reached after one extra pass.
     if (world._waterUnsettled) {
       world._waterUnsettled = false;
-      levelWater(world);
+      const touched = world._waterTouched;
+      world._waterTouched = new Set();
+      levelWater(world, touched);
     }
     return;
   }
@@ -205,8 +175,10 @@ export function tickWater(world) {
     batch.push(k);
     if (batch.length >= WATER.BUDGET) break;
   }
+  world._waterTouched ||= new Set();
   for (const k of batch) {
     world.waterActive.delete(k);
+    world._waterTouched.add(k);
     let f = world.water.get(k);
     if (!f) continue;
     const [gx, gy, gz] = parseVkey(k);

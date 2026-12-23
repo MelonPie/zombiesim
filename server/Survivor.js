@@ -3,6 +3,8 @@
 
 import { SURVIVOR, PLAYER, WEAPONS } from '../shared/constants.js';
 import { makeRng } from '../shared/worldgen.js';
+import { streetNodes } from '../shared/lanes.js';
+import { bodyOpenAt } from './combat.js';
 
 let humanSeq = 0;
 const FIRST_NAMES = ['Klaus', 'Greta', 'Hans', 'Ingrid', 'Lukas', 'Anna', 'Otto', 'Petra', 'Max', 'Heidi'];
@@ -166,10 +168,18 @@ export function maybeSpawnWanderer(world) {
   if (wanderers.length >= SURVIVOR.MAX_WANDERING) return;
   if (Math.random() > SURVIVOR.WANDER_SPAWN_CHANCE) return;
   const city = world.cities[Math.floor(Math.random() * world.cities.length)];
-  makeHuman(world, {
-    x: city.center.x + (Math.random() - 0.5) * 60,
-    z: city.center.z + (Math.random() - 0.5) * 60,
-    wandering: true,
-    faction: false,
-  });
+  const at = placeToAppear(world, city);
+  if (at) makeHuman(world, { ...at, wandering: true, faction: false });
+}
+
+// Out on one of the streets round the middle of the place, where one can stand and is dry.
+function placeToAppear(world, city) {
+  if (!world.layout.streets) return { x: city.center.x + (Math.random() - 0.5) * 60, z: city.center.z + (Math.random() - 0.5) * 60 };
+  world._corners ||= streetNodes(world.layout.streets);
+  const near = world._corners.filter(([x, z]) => Math.hypot(x - city.center.x, z - city.center.z) < 80);
+  for (let t = 0; t < 20 && near.length; t++) {
+    const [x, z] = near[Math.floor(Math.random() * near.length)];
+    if (bodyOpenAt(world, x, z)) return { x, z };
+  }
+  return null;
 }

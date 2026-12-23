@@ -122,7 +122,7 @@ export function landHeight(x, z, seed, land, near = stretchesOf(land)) {
   if (all > 0) h += (sum / all - h) * most;
   for (const o of land.lakes) {
     const q = far((x - o.x) / o.rx, (z - o.z) / o.rz);
-    if (q < 1) h = -5 + 3 * q * q; else if (q < 1.4) h = -2 + (h + 2) * ramp((q - 1) / 0.4);
+    if (q < 1) h = -4.3 + 2.3 * q * q; else if (q < 1.4) h = -2 + (h + 2) * ramp((q - 1) / 0.4);
   }
   return h;
 }

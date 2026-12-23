@@ -2,6 +2,7 @@
 
 import { SAFETY } from '../shared/constants.js';
 import { pointInBuilding } from '../shared/worldgen.js';
+import { setOut } from './Zombie.js';
 
 // Recompute occupancy: how many live zombies are inside each building.
 // A building with >=1 zombie that dwells past UNSAFE_DWELL flips to 'unsafe'.
@@ -44,6 +45,7 @@ export function tickMigration(world, dt) {
   world._migrationTimer = 0;
 
   const buildingList = Object.values(world.buildings);
+  if (world.layout.sleepers) { moveSleepers(world, buildingList); return; }
   for (const z of world.zombies.values()) {
     if (z.dead || z.state === 'chase') continue;
     if (Math.random() > SAFETY.MIGRATION_CHANCE) continue;
@@ -67,5 +69,23 @@ export function tickMigration(world, dt) {
       z.migrateTo = { x: nearest.pos.x, z: nearest.pos.z };
       z.state = 'migrate';
     }
+  }
+}
+
+// In Survival (dead that sleep in furnished houses) only those a player is not too far from set out: the
+// others would wake for nobody. They go to a place in one of the next houses, never to one kept safe.
+const AWAKE = 120; // m
+function moveSleepers(world, list) {
+  const players = [...world.humans.values()].filter((h) => h.controller && !h.dead && !h.spectator);
+  if (!players.length) return;
+  for (const z of world.zombies.values()) {
+    if (z.dead || z.state === 'chase' || z.migrateTo || Math.random() > SAFETY.MIGRATION_CHANCE / 3) continue; // each of them searches a way
+    const here = world.buildings[z.buildingId];
+    if (!here || !players.some((p) => (p.x - z.x) ** 2 + (p.z - z.z) ** 2 < AWAKE * AWAKE)) continue;
+    const next = list.filter((b) => b !== here && b.spots?.length && !world.safeSpawnBuildings.includes(b.id)).map((b) => [Math.hypot(b.pos.x - here.pos.x, b.pos.z - here.pos.z), b]).filter(([d]) => d < 45).sort((p, q) => p[0] - q[0]).slice(0, 3);
+    if (!next.length) continue;
+    const b = next[Math.floor(Math.random() * next.length)][1], [x, y] = b.spots[Math.floor(Math.random() * b.spots.length)];
+    z.buildingId = b.id;
+    setOut(world, z, x, y, { from: here.id });
   }
 }

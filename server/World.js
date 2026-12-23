@@ -67,6 +67,7 @@ import {
   beginReload,
   tickReload,
 } from './Survivor.js';
+import { furnishTown } from './furnish.js';
 import { updateSafety, tickMigration } from './safety.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
@@ -155,7 +156,10 @@ export class World {
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).
     this.water = opts.water === false ? new Map() : initWater(this.vctx, seed, layout.bounds); // vkey -> fill 1..WATER.MAX
-    this.waterActive = new Set(this.water.keys());
+    // a drawn landscape begins with its lakes level: nothing to settle, and what has changed since is
+    // all that has to be saved and sent
+    this.waterBase = this.water.size && layout.terrain?.land ? new Map(this.water) : null;
+    this.waterActive = new Set(this.waterBase ? [] : this.water.keys());
     this.waterChanges = new Map(); // delta buffer drained by the net layer
     this._waterTick = 0;
 
@@ -188,6 +192,7 @@ export class World {
     // pathdebug course walls + the ladders of multi-storey buildings
     for (const s of courseWallStructures(layout.course)) this.structures.set(s.id, s);
     for (const s of buildingLadderStructures(this.buildings)) this.structures.set(s.id, s);
+    if (layout.mode === 'survival') furnishTown(this, layout); // a loaded save brings its own (applySnapshot)
     // pre-authored course holes (crawl scenario): carved into `destroyed`
     for (const k of layout.course?.holes || []) this.destroyed.add(k);
 
@@ -274,6 +279,12 @@ export class World {
     for (const a of this.animals.values()) if (!a.dead && a.hp > 0) out.push(a);
     return out;
   }
+
+  // Its dead sleep in their houses while nobody is near, and stay close to them (Zombie.js): the maps
+  // with hundreds of them, /longsim and Survival.
+  get sleepers() { return !!this.sim || !!this.layout.sleepers; }
+  // A map with streets, and so with trees, lamp posts and cars along every way (path.js).
+  get town() { return !!this.sim || !!this.layout.lanes; }
 
   // ---- helpers ----
   // Everyone zombies hunt: players, crew and strangers alike.
@@ -393,8 +404,8 @@ export class World {
 
     // zombies (AI moves in 2D, then snap to the surface beneath them)
     for (const z of this.zombies.values()) {
-      // the town of /longsim is full of the dead in their houses: nobody near, nothing to do
-      if (this.sim && !z.relentless && !z.order && !z.climb && z.hp > 0 && (z.state === 'idle' || !z.state) && !targets.some((h) => (h.x - z.x) ** 2 + (h.z - z.z) ** 2 < 1600)) continue;
+      // a town is full of the dead in their houses: nobody near, nothing to do
+      if (this.sleepers && !z.relentless && !z.order && !z.climb && z.hp > 0 && (z.state === 'idle' || !z.state) && !targets.some((h) => (h.x - z.x) ** 2 + (h.z - z.z) ** 2 < 1600)) continue;
       tickZombie(this, z, dt, targets); this.groundEntity(z);
     }
 
@@ -2242,13 +2253,21 @@ export class World {
       terrain: this.layout.terrain,
       trees: this.layout.trees,
       mode: this.layout.mode,
+      bounds: this.layout.bounds,
       ...(this.layout.paint ? { paint: this.layout.paint, yard: this.layout.yard, lanes: this.layout.lanes, waters: this.layout.waters, areas: this.layout.areas } : {}), // roads and paving, the yard of the run (the town of /longsim)
     };
   }
 
   // Full water state ([[vkey, fill]]) — WELCOME only; runtime sync is deltas.
+  // With a drawn landscape { changed }: only what is no longer as shared/lakes.js fills it.
   netWater() {
-    return [...this.water];
+    return this.waterBase ? { changed: this._waterChanged() } : [...this.water];
+  }
+  _waterChanged() {
+    const out = [];
+    for (const [k, f] of this.water) if (this.waterBase.get(k) !== f) out.push([k, f]);
+    for (const k of this.waterBase.keys()) if (!this.water.has(k)) out.push([k, 0]);
+    return out;
   }
 
   // ---- persistence ----
@@ -2294,7 +2313,7 @@ export class World {
       destroyedTrees: [...this.destroyedTrees],
       voxDestroyed: [...this.destroyed],
       voxHealth: [...this.voxHealth],
-      water: [...this.water],
+      water: this.waterBase ? { changed: this._waterChanged(), active: [...this.waterActive] } : [...this.water],
       doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
     };
   }
@@ -2325,7 +2344,11 @@ export class World {
     for (const k of snap.voxDestroyed || []) this.destroyed.add(k);
     this.voxHealth = new Map(snap.voxHealth || []);
     // older snapshots have no water field — keep the fresh deterministic init
-    if (snap.water) {
+    if (snap.water?.changed) {
+      for (const [k, f] of snap.water.changed) if (f > 0) this.water.set(k, f); else this.water.delete(k);
+      this.waterActive = new Set(snap.water.active);
+      this._waterUnsettled = this.waterActive.size > 0;
+    } else if (snap.water) {
       this.water = new Map(snap.water);
       this.waterActive = new Set(this.water.keys());
     }

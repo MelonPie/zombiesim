@@ -53,6 +53,7 @@ const REPATH_AGE = 2.5; // s before an en-route path refresh is requested
 const RETARGET_DIST2 = 9; // refresh when the target moved > 3 m from the path goal
 const QUEUE2 = 5 * 5; // m²: this close to its ladder a zombie that cannot move is in the queue
 const WAYPOINT_RADIUS2 = 0.35 * 0.35;
+const TIGHT = 2; // s: what a cell costs in which a body does not fit squarely
 const STUCK_CHEW_DELAY = 0.9; // s of continuous stuck before the blind chew fallback
 const paceOf = (z) => (z.crawl ? ZOMBIE.CRAWL_SPEED : ZOMBIE.CHASE_SPEED * (z.pace || 1)); // `pace`: longsim's runners and brutes
 const CRAWL_CHEW_MULT = 1.5; // chewing from the ground is slower per bite-second
@@ -76,7 +77,7 @@ function chewSeconds(hp) {
 // cell -> blocking placed structures (one per floor at most), resolved once per search.
 const cellsOf = new WeakMap(); // structures -> { stamp, map }: the same for every search until something is built, falls or a gate moves
 function structureCells(world) {
-  const S = world.structures, stamp = world.sim && S.version ? `${S.version}:${S.gates.filter((g) => g.open).map((g) => g.id)}` : null, old = cellsOf.get(S); // (only /longsim has hundreds of them)
+  const S = world.structures, stamp = world.town && S.version ? `${S.version}:${S.gates.filter((g) => g.open).map((g) => g.id)}` : null, old = cellsOf.get(S); // (only towns have hundreds of them)
   if (stamp && old?.stamp === stamp) return old.map;
   const map = new Map();
   if (stamp) cellsOf.set(S, { stamp, map });
@@ -146,11 +147,11 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   if (world.treeAt(wx, wz)) return { cost: Infinity }; // zombies can't chew trees
   // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
   // look free one by one, and zombies got stuck on them for whole nights.
-  if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
-  if (world.carAt?.(wx, wz, world.sim ? 0.45 : 0.3)) return { cost: Infinity }; // nor cars: round them (in /longsim with room for a body between a car and the corner of a house)
+  if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
+  if (world.carAt?.(wx, wz, world.town ? 0.45 : 0.3)) return { cost: Infinity }; // nor cars: round them (in a town with room for a body between a car and the corner of a house)
   if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
   // a street lamp is thinner than a cell: one stood pushed against it for a whole attack
-  if (world.sim && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
+  if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;
@@ -178,6 +179,10 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // the row of the building's shell the feet are on, and the floor that belongs to it
   const feet = ci.b ? Math.round(fromY / V) - ci.b.vox.baseVy : 0;
   if (!dr && feet <= 2 && doorwaySet.has(key) && !bodyOpenAt(world, wx, wz, false, fromY)) return { cost: Infinity };
+  // In a house with rooms the doorways inside have edges too, and between a counter and the wall a cell
+  // looks free that a body only gets into, never past. Dear, not forbidden: somebody pressed into a
+  // corner still has to be reached, and got out of one. (/longsim plans its nights without it.)
+  const tight = !world.sim && feet >= 0 && feet <= 2 && !!ci.b?.vox.inner && !bodyOpenAt(world, wx, wz, false, fromY);
   // chew seconds of intact voxels in the vertical span [fromY+lo, fromY+hi]
   const spanChew = (lo, hi) => {
     let c = 0;
@@ -262,7 +267,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // stand height on arrival: normal step-up when open; a chewed-through cell
   // is entered at ~the height you chewed at
   const standY = chew ? fromY : supportOf(world, wx, wz, fromY + PLAYER.STEP);
-  return { cost: standCost, chew, crawl: false, standY };
+  return { cost: standCost + (tight && !chew ? TIGHT : 0), chew, crawl: false, standY };
 }
 
 // Minimal binary min-heap on node.f (lazy deletion: stale entries skipped on pop).
@@ -379,11 +384,11 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
   const doorless = { isSolid: (x, z, crawl, _, y) => world.isSolid(x, z, crawl, true, y) };
   const cell = (gx, gz, fromY) => {
     const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
-    if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
+    if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
     // a slanted car's corner, a thin post (a street lamp) poke out between the points a body
     // is tested at, and between two cells of the path: keep off them
     if (world.carAt?.(wx, wz, 0.45) || world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
-    if (world.sim && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
+    if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
     if (y === null || fromY - y > SURVIVOR.MAX_DROP) return { cost: Infinity };
     let cost = WALK;
@@ -396,8 +401,9 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     // gap in the wall line it may not (see cellEval: that way lies no way through)
     const b = columnInfo(world.vctx, gx, gz).b;
     // The settlers of /longsim only lean in their own gates, which are as narrow as a body:
-    // round the end of a row of barricades it left them hanging on the corner.
-    const lean = !world.sim || !!inGate(world, wx, wz);
+    // round the end of a row of barricades it left them hanging on the corner. Nor does anybody in
+    // Survival: the doorways between the rooms have edges as well.
+    const lean = !world.town || !!inGate(world, wx, wz);
     const fits = bodyOpenAt(doorless, wx, wz, false, y)
       || (lean && !d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz, false, true, y)
         && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz, false, y)));
@@ -637,7 +643,7 @@ export function climbNext(world, ent, path) {
 // falls back to straight steering). Sets the zombie's crawl mode from the
 // current waypoint: it drops to the ground for CRAWL cells (low profile, slow)
 // and stands back up on the next standing waypoint.
-function followPath(world, z, dt) {
+export function followPath(world, z, dt, pace = 0) {
   const path = z.path;
   if (!path || !path.length) return false;
   const ladder = climbNext(world, z, path);
@@ -669,7 +675,7 @@ function followPath(world, z, dt) {
   // raw waypoint is kept for the stuck test below
   z._aimRaw = { x: wp.ax, z: wp.az };
   const aim = styledAim(world, z, wp.ax, wp.az, z.pathTarget, world.time);
-  moveToward(world, z, aim.x, aim.z, paceOf(z), dt);
+  moveToward(world, z, aim.x, aim.z, pace || paceOf(z), dt);
   return true;
 }
 
