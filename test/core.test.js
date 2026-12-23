@@ -1,6 +1,7 @@
 // Core feature tests for the authoritative server logic. Run with `npm test`
 // (uses Node's built-in test runner — no socket/browser needed).
 
+import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -45,7 +46,7 @@ test('seeded RNG is reproducible', () => {
 });
 
 test('crafting deducts materials and yields the item; requires a bench', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   // stock materials for a bat
@@ -73,7 +74,7 @@ test('canAfford / payCost behave correctly', () => {
 });
 
 test('combat: damage kills at zero hp and bat balance is ~3 hits on a zombie', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const z = spawnZombie(w, Object.keys(w.buildings)[0], 0, 0);
   const hits = Math.ceil(z.hp / WEAPONS.bat.damage);
   assert.equal(hits, 3, 'bat takes 3 hits to kill a 60hp zombie');
@@ -84,7 +85,7 @@ test('combat: damage kills at zero hp and bat balance is ~3 hits on a zombie', (
 });
 
 test('a chasing zombie faces its target (yaw is set, not stuck at 0)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const z = spawnZombie(w, 'x', 0, 0);
   const human = makeHuman(w, { x: 6, z: 0, faction: true }); // due +x
   tickZombie(w, z, 0.1, [human]);
@@ -93,7 +94,7 @@ test('a chasing zombie faces its target (yaw is set, not stuck at 0)', () => {
 });
 
 test('meleeHit only connects within range and frontal cone', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const inFront = spawnZombie(w, 'x', 0, 1); // 1m ahead (yaw 0 faces +z)
   const behind = spawnZombie(w, 'x', 0, -1);
   const far = spawnZombie(w, 'x', 0, 10);
@@ -104,7 +105,7 @@ test('meleeHit only connects within range and frontal cone', () => {
 });
 
 test('a zombie attack flips a safe building to unsafe after the dwell time', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   spawnZombie(w, b.id, b.pos.x, b.pos.z);
   // simulate enough ticks for the dwell timer to elapse
@@ -114,7 +115,7 @@ test('a zombie attack flips a safe building to unsafe after the dwell time', () 
 });
 
 test('structures can be placed anywhere on open ground, but not on a solid cell', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   w.globalInventory = { wood: 50, metal: 50 };
@@ -130,7 +131,7 @@ test('structures can be placed anywhere on open ground, but not on a solid cell'
 });
 
 test('a ceiling lamp hangs from the roof indoors and is refused under open sky', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   w.globalInventory = { metal: 50, electronics: 50, plastic: 50 };
@@ -153,7 +154,7 @@ test('a ceiling lamp hangs from the roof indoors and is refused under open sky',
 });
 
 test('lights are powered by a generator within reach and go dark without one', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   w.globalInventory = { metal: 99, electronics: 99, plastic: 99 };
@@ -177,7 +178,7 @@ test('lights are powered by a generator within reach and go dark without one', (
 });
 
 test('belt move from global pulls a material stack into the private belt', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   w.globalInventory = { wood: 20 };
   w.handleBeltMove(h, { from: { zone: 'global', id: 'wood' }, to: { zone: 'belt', index: 0 }, qty: 5 });
@@ -186,7 +187,7 @@ test('belt move from global pulls a material stack into the private belt', () =>
 });
 
 test('belt moves between player inventory, global and belt', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   h.inventory = { metal: 10 };
   // player -> belt
@@ -208,7 +209,7 @@ test('belt moves between player inventory, global and belt', () => {
 });
 
 test('bullets in the private inventory feed the gun (belt spent first)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   addToBelt(h, 'pistol', 1, getItem('pistol'));
   addToBelt(h, 'bullet', 2, getItem('bullet'));
@@ -231,7 +232,7 @@ test('bullets in the private inventory feed the gun (belt spent first)', () => {
 });
 
 test('guns fire from a magazine that R refills from carried ammo', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   h.controller = 'conn-test'; // player-controlled: the tick advances its reload
   addToBelt(h, 'pistol', 1, getItem('pistol'));
@@ -273,7 +274,7 @@ test('guns fire from a magazine that R refills from carried ammo', () => {
 });
 
 test('crafting pays from the player inventory first, then global', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   w.structures.set('s0', { id: 's0', type: 'bench', x: b.pos.x, z: b.pos.z, buildingId: b.id });
@@ -292,7 +293,7 @@ test('crafting pays from the player inventory first, then global', () => {
 });
 
 test('hitting a planted torch drops it back as a pickable item', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   addToBelt(h, 'torch', 2, getItem('torch'));
   h.equipped = h.belt.findIndex((s) => s && s.id === 'torch');
@@ -320,14 +321,14 @@ test('hitting a planted torch drops it back as a pickable item', () => {
 });
 
 test('snapshot round-trips inventory, structures and searched state', () => {
-  const w = new World(4242);
+  const w = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   w.addMaterial('wood', 17);
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   b.containers[0].searched = true;
   w.structures.set('s0', { id: 's0', type: 'bench', x: b.pos.x, z: b.pos.z, rot: 0, hp: 150, buildingId: b.id });
 
   const snap = w.snapshot();
-  const w2 = new World(snap.seed);
+  const w2 = new World(snap.seed, { layout: oldTown(snap.seed), layout: oldTown(snap.seed) });
   w2.applySnapshot(snap);
 
   assert.equal(w2.seed, 4242);
@@ -337,20 +338,20 @@ test('snapshot round-trips inventory, structures and searched state', () => {
 });
 
 test('a fresh world opens in the morning; a persisted one keeps its clock (report a2gay)', () => {
-  const w = new World(4242);
+  const w = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   // 0.25 is sunrise, 0.5 noon — a fresh run must start between them
   assert.ok(w.dayPhase() > 0.25 && w.dayPhase() < 0.5, `fresh phase ${w.dayPhase()}`);
 
   // a night-time world stays at night across a save/load round trip
-  const night = new World(4242);
+  const night = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   night.dayOrigin = Date.now() - 0.9 * DAYCYCLE.LENGTH * 1000;
-  const w2 = new World(4242);
+  const w2 = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   w2.applySnapshot(night.snapshot());
   assert.ok(Math.abs(w2.dayPhase() - 0.9) < 0.01, `restored phase ${w2.dayPhase()}`);
 });
 
 test('garden strawberries ripen, are harvested by hand and eaten to heal (report 02lqt)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   w.zombies.clear();
   const b = Object.values(w.buildings)[0];
   b.safety = 'safe'; // an unsafe plot does not grow
@@ -387,7 +388,7 @@ test('garden strawberries ripen, are harvested by hand and eaten to heal (report
 });
 
 test('medkit heals the ally you look at, yourself otherwise (report a51yc)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   w.zombies.clear();
   const medic = makeHuman(w, { x: 0, z: 0, faction: true, hp: PLAYER.MAX_HEALTH - 40 });
   // hurt ally 2 m to the north (+z), a stranger the same distance to the south
@@ -426,7 +427,7 @@ test('medkit heals the ally you look at, yourself otherwise (report a51yc)', () 
 });
 
 test('tower garrison: assign mans the tower (cap 1), remove frees it', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const player = makeHuman(w, { x: 0, z: 0, faction: true });
   player.controller = 'conn0'; // the player issuing the command
   const tower = { id: 't1', type: 'tower', x: 5, z: 5, garrison: null };
@@ -449,7 +450,7 @@ test('tower garrison: assign mans the tower (cap 1), remove frees it', () => {
 });
 
 test('stationed survivors RUN to a distant post, then patrol around it on foot', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   w.zombies.clear(); // no distractions
   const b = Object.values(w.buildings)[0];
   const DT = 1 / 15;
@@ -490,7 +491,7 @@ test('terrain height is deterministic for a seed', () => {
 });
 
 test('building voxels: walls are solid, the door is a gap (with a floor under it)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   // a point just inside the -x wall
   const wall = localToWorld(b, -b.size.w / 2 + 0.25, 0);
@@ -504,7 +505,7 @@ test('building voxels: walls are solid, the door is a gap (with a floor under it
 });
 
 test('buildingMaterialAt: earth floor, wood roof/walls, hollow interior, door gap', () => {
-  const w = generateWorld(999);
+  const w = oldTown(999);
   const b = Object.values(w.buildings)[0];
   const v = b.vox;
   const midX = v.gx0 + Math.floor(v.nx / 2), midZ = v.gz0 + Math.floor(v.nz / 2);
@@ -522,7 +523,7 @@ test('buildingMaterialAt: earth floor, wood roof/walls, hollow interior, door ga
 });
 
 test('explosion carves global voxels and damages a nearby zombie', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const wall = localToWorld(b, -b.size.w / 2 + 0.25, 0);
   const z = _spawnZombie(w, b.id, wall.x, wall.z);
@@ -533,7 +534,7 @@ test('explosion carves global voxels and damages a nearby zombie', () => {
 });
 
 test('a shot to the head does HEADSHOT.MULT times the damage of a body shot', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const z = _spawnZombie(w, 'x', 600, 605);
   w.groundEntity(z);
   const feet = z.y;
@@ -558,7 +559,7 @@ test('a shot to the head does HEADSHOT.MULT times the damage of a body shot', ()
 });
 
 test('solidPointAt is 3D: true inside a wall voxel, false above the roof / after carving', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const wall = localToWorld(b, -b.size.w / 2 + 0.25, 0);
   assert.equal(w.solidPointAt(wall.x, b.baseY + 1.0, wall.z), true);
@@ -568,7 +569,7 @@ test('solidPointAt is 3D: true inside a wall voxel, false above the roof / after
 });
 
 test('a fast rocket detonates on the NEAR wall, not the back wall (no tunneling)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.rot === 0);
   const v = b.vox;
   // fire from outside the +x wall, straight along -x through the building
@@ -585,7 +586,7 @@ test('a fast rocket detonates on the NEAR wall, not the back wall (no tunneling)
 });
 
 test('a thrown grenade bounces off a wall and detonates on its fuse (report eklil)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.rot === 0);
   const faceX = b.pos.x + b.size.w / 2; // outer face of the +x wall
   // throw it flat into that wall from just outside, point blank
@@ -620,7 +621,7 @@ test('a thrown grenade bounces off a wall and detonates on its fuse (report ekli
 });
 
 test('pickaxe destroys the AIMED cell on a rotated building (no mirroring)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.rot > 1); // rot = π/2
   const v = b.vox;
   // aim at the +x wall from inside; the hit must land on gx0+nx-1, never gx0
@@ -640,7 +641,7 @@ test('action log records and recalls a player action', () => {
 });
 
 test('jump raises the player then gravity returns them to the ground', () => {
-  const w = new World(4242);
+  const w = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   const b = Object.values(w.buildings)[0];
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z + b.size.d / 2 + 6, faction: true });
   h.controller = 'c0';
@@ -654,7 +655,7 @@ test('jump raises the player then gravity returns them to the ground', () => {
 });
 
 test('AI entities spawned inside a building ground to the FLOOR, not the roof', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   // find a zombie whose building spawn point is on a footprint column
   let roofed = 0, total = 0;
   for (const z of w.zombies.values()) {
@@ -669,7 +670,7 @@ test('AI entities spawned inside a building ground to the FLOOR, not the roof', 
 });
 
 test('player spawns at floor level, not on the roof', () => {
-  const w = new World(4242);
+  const w = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   const b = Object.values(w.buildings)[0];
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   h.controller = 'c0';
@@ -679,14 +680,14 @@ test('player spawns at floor level, not on the roof', () => {
 });
 
 test('the door column is walkable across body height', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const dp = doorWorldPos(b);
   assert.equal(buildingBlockedAt(w.vctx, dp.x, dp.z), false);
 });
 
 test('a weapon-killed survivor is reaped: deadHumans + humanDie event fire', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const killer = makeHuman(w, { x: 600, z: 600, faction: true });
   killer.controller = 'c0';
   const victim = makeHuman(w, { x: 600, z: 601.2, faction: true });
@@ -703,7 +704,7 @@ test('a weapon-killed survivor is reaped: deadHumans + humanDie event fire', () 
 });
 
 test('a death says which way the body was knocked, for the ragdoll', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const me = makeHuman(w, { x: 600, z: 600, faction: true });
   me.controller = 'c0';
   const die = (kill, x = 600, z = 601.2) => {
@@ -726,7 +727,7 @@ test('a death says which way the body was knocked, for the ragdoll', () => {
 test('death events name the body that died (report hf0uu: death animation)', () => {
   // The client plays the death clip on the dying entity's OWN rig, which it can
   // only find by id — without it the body is swapped for the procedural corpse.
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const victim = makeHuman(w, { x: 600, z: 600, faction: true });
   const z = _spawnZombie(w, 'x', 600, 605);
   while (victim.hp > 0) applyDamage(victim, WEAPONS.bat.damage);
@@ -737,7 +738,7 @@ test('death events name the body that died (report hf0uu: death animation)', () 
 });
 
 test('zombies cannot bite through walls; players cannot melee through walls', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.rot === 0);
   const v = b.vox;
   // player just INSIDE the +x wall; zombie just OUTSIDE it (~1m apart, wall between)
@@ -771,7 +772,7 @@ test('zombies cannot bite through walls; players cannot melee through walls', ()
 });
 
 test('weapons can kill an NPC survivor but not a player body', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const npc = makeHuman(w, { x: 1, z: 0, faction: true });
   const player = makeHuman(w, { x: -1, z: 0, faction: true });
   player.controller = 'c0';
@@ -781,7 +782,7 @@ test('weapons can kill an NPC survivor but not a player body', () => {
 });
 
 test('trees are solid and clear after destruction', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const t = w.trees[0];
   assert.equal(w.isSolid(t.x, t.z), true);
   w.destroyedTrees.add(t.id);
@@ -789,7 +790,7 @@ test('trees are solid and clear after destruction', () => {
 });
 
 test('an RPG ground blast digs voxels and lowers support height', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   // pick open ground away from buildings
   const x = 80, z = -80;
   const before = w.supportHeight(x, z, Infinity);
@@ -800,7 +801,7 @@ test('an RPG ground blast digs voxels and lowers support height', () => {
 });
 
 test('digging is capped at the ABSOLUTE bedrock level (tunnel floor is constant)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const x = 90, z = -90;
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   const tVy = surfaceVyTerrain(gx, gz, w.seed);
@@ -831,7 +832,7 @@ test('crackStage worsens as health drops', () => {
 });
 
 test('damageVoxel: wood needs more pickaxe hits to break than earth', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const v = b.vox;
   const dmg = WEAPONS.pickaxe.blockDamage;
@@ -858,7 +859,7 @@ test('per-weapon blockDamage: pickaxe > bat > fists', () => {
 });
 
 test('a non-pickaxe weapon chips the aimed wall (no entity, building only)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings).find((x) => x.rot === 0);
   const origin = { x: b.pos.x + b.size.w / 2 + 0.6, y: b.baseY + 1.0, z: b.pos.z };
   const dir = { x: -1, y: 0, z: 0 };
@@ -868,7 +869,7 @@ test('a non-pickaxe weapon chips the aimed wall (no entity, building only)', () 
 });
 
 test('netWorld keeps building safety + container searched state alongside vox', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   b.containers[0].searched = true;
   const nw = w.netWorld();
@@ -879,13 +880,13 @@ test('netWorld keeps building safety + container searched state alongside vox', 
 });
 
 test('snapshot round-trips destroyed voxels and voxel health', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const wall = localToWorld(b, -b.size.w / 2 + 0.25, 0);
   w.explode(wall.x, b.baseY + 1.0, wall.z);
   assert.ok(w.destroyed.size > 0 && w.voxHealth.size > 0);
   const snap = JSON.parse(JSON.stringify(w.snapshot()));
-  const w2 = new World(snap.seed);
+  const w2 = new World(snap.seed, { layout: oldTown(snap.seed), layout: oldTown(snap.seed) });
   w2.applySnapshot(snap);
   assert.deepEqual([...w2.destroyed].sort(), [...w.destroyed].sort());
   assert.equal(w2.voxHealth.size, w.voxHealth.size);
@@ -893,7 +894,7 @@ test('snapshot round-trips destroyed voxels and voxel health', () => {
 });
 
 test('drop then pick up an item round-trips through the world', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 5, z: 5, faction: true });
   addToBelt(h, 'wood', 10, getItem('wood'));
   w.handleDropItem(h, { from: { zone: 'belt', index: 0 } });
@@ -925,8 +926,8 @@ function settleWater(w, max = 3000) {
 let waterModule;
 test('water init: deterministic, below the table, not inside buildings', async () => {
   waterModule = await import('../server/water.js');
-  const a = new World(1337);
-  const b = new World(1337);
+  const a = new World(1337, { layout: oldTown(1337), layout: oldTown(1337) });
+  const b = new World(1337, { layout: oldTown(1337), layout: oldTown(1337) });
   assert.ok(a.water.size > 500, `lakes exist (${a.water.size} cells)`);
   assert.equal(a.water.size, b.water.size, 'deterministic');
   const { WATER } = await import('../shared/constants.js');
@@ -946,7 +947,7 @@ test('water init: deterministic, below the table, not inside buildings', async (
 });
 
 test('a sea always exists near the spawn house', () => {
-  const w = new World(4242);
+  const w = new World(4242, { layout: oldTown(4242), layout: oldTown(4242) });
   const spawn = w.buildings[w.safeSpawnBuildings[0]];
   let near = 0;
   for (const k of w.water.keys()) {
@@ -962,7 +963,7 @@ test('a sea always exists near the spawn house', () => {
 });
 
 test('water equalizes into a dug hole and conserves total volume', () => {
-  const w = new World(1337);
+  const w = new World(1337, { layout: oldTown(1337), layout: oldTown(1337) });
   settleWater(w);
   w.waterChanges.clear();
   const before = totalFill(w);
@@ -986,7 +987,7 @@ test('water equalizes into a dug hole and conserves total volume', () => {
 });
 
 test('water spreads sideways to lower neighbors; thin puddles stop; empty cells vanish', () => {
-  const w = new World(1337);
+  const w = new World(1337, { layout: oldTown(1337), layout: oldTown(1337) });
   settleWater(w);
   // hand-place an isolated full cell on high, flat, open ground (far from lakes)
   const gx = Math.floor(500 / V), gz = Math.floor(500 / V);
@@ -1010,7 +1011,7 @@ test('water spreads sideways to lower neighbors; thin puddles stop; empty cells 
 test('lakes level globally: open-surface spread ≤ 1 unit after disturbances', async () => {
   const { tickWater } = waterModule;
   const { solidVoxel } = await import('../shared/voxel.js');
-  const w = new World(1337);
+  const w = new World(1337, { layout: oldTown(1337), layout: oldTown(1337) });
   const settle = () => {
     let n = 0;
     do { tickWater(w); n++; } while ((w.waterActive.size || w._waterUnsettled) && n < 30000);
@@ -1048,23 +1049,23 @@ test('lakes level globally: open-surface spread ≤ 1 unit after disturbances', 
 });
 
 test('water snapshot round-trips; old snapshots without water keep fresh init', () => {
-  const w = new World(1337);
+  const w = new World(1337, { layout: oldTown(1337), layout: oldTown(1337) });
   settleWater(w);
   const snap = JSON.parse(JSON.stringify(w.snapshot()));
-  const w2 = new World(snap.seed);
+  const w2 = new World(snap.seed, { layout: oldTown(snap.seed), layout: oldTown(snap.seed) });
   w2.applySnapshot(snap);
   assert.equal(w2.water.size, w.water.size);
   assert.equal(totalFill(w2), totalFill(w));
   // old snapshot (no water field): fresh init survives
   delete snap.water;
-  const w3 = new World(snap.seed);
+  const w3 = new World(snap.seed, { layout: oldTown(snap.seed), layout: oldTown(snap.seed) });
   const initSize = w3.water.size;
   w3.applySnapshot(snap);
   assert.equal(w3.water.size, initSize, 'fresh init kept when snapshot has no water');
 });
 
 test('debug loadout includes the RPG and rockets', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   grantDebugLoadout(w, h);
   assert.ok(h.belt.some((s) => s && s.id === 'rpg'), 'has rpg');
@@ -1073,7 +1074,7 @@ test('debug loadout includes the RPG and rockets', () => {
 });
 
 test('addToBelt stacks materials and reports overflow', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });
   const def = getItem('wood');
   const leftover = addToBelt(h, 'wood', 10, def);
@@ -1085,7 +1086,7 @@ test('wall-blocked zombies path around through the door and reach the target', (
   // With A* pathing (path.js), zombies behind a wall no longer press against
   // it gnawing — walking around through the door is far cheaper than the
   // ~27 s chew, so they route in and bite the target instead.
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   w.zombies.clear();
   for (const id of [...w.humans.keys()]) w.humans.delete(id);
   const b = Object.values(w.buildings)[0];
@@ -1115,7 +1116,7 @@ test('wall-blocked zombies path around through the door and reach the target', (
 
 
 test('your own rocket hurts you, not your friends; height counts (report fx81z)', () => {
-  const w = new World(999), y = 2;
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) }), y = 2;
   const mk = (x, c) => { const h = makeHuman(w, { x, z: 500, faction: true }); h.controller = c; h.y = y; return h; };
   const me = mk(500, 'c1'), mate = mk(501, 'c2');
   w.explode(500.5, y, 500, me.id);
@@ -1127,7 +1128,7 @@ test('your own rocket hurts you, not your friends; height counts (report fx81z)'
 });
 
 test('a gate opens, lets people and zombies through, and will not shut on anyone (report ig0ju)', () => {
-  const w = new World(999), h = makeHuman(w, { x: 500, z: 502, faction: true });
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) }), h = makeHuman(w, { x: 500, z: 502, faction: true });
   const g = { id: 'g1', type: 'gate', x: 500, z: 500, rot: 0, hp: 250 };
   w.structures.set('g1', g);
   assert.equal(w.isSolid(500, 500), true);
@@ -1146,7 +1147,7 @@ test('a gate opens, lets people and zombies through, and will not shut on anyone
 });
 
 test('a zombie on the floor below does not shove you (report wqkvc)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 600, z: 600, faction: true });
   const z = _spawnZombie(w, 'x', 600.2, 600);
   h.y = 6.5; z.y = 3;
@@ -1158,7 +1159,7 @@ test('a zombie on the floor below does not shove you (report wqkvc)', () => {
 });
 
 test('whoever hit a body is told, and whether it was the last hit (report i12bp)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const me = makeHuman(w, { x: 640, z: 650, faction: true });
   me.controller = 'c0';
   const shoot = (hp) => {
@@ -1180,7 +1181,7 @@ test('whoever hit a body is told, and whether it was the last hit (report i12bp)
 });
 
 test('a blast takes the door before the wall around it (report 8uu1d)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const d = [...w.doors.values()][0];
   for (const open of [false, true]) {
     Object.assign(d, { hp: 150, broken: false, open });
@@ -1194,7 +1195,7 @@ test('a blast takes the door before the wall around it (report 8uu1d)', () => {
 });
 
 test('raised beds are solid, can be jumped onto and nobody gets stuck in one (report 7siih)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   w.trees.length = 0; w.treeBuckets.clear();
   const at = { x: 650, z: 650 };
   for (const t of w.vctx.buildings) assert.ok(Math.hypot(t.pos.x - at.x, t.pos.z - at.z) > 30);
@@ -1216,7 +1217,7 @@ test('raised beds are solid, can be jumped onto and nobody gets stuck in one (re
 });
 
 test('a torch goes on the wall you look at, and falls when that wall goes (report k7lt6)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   h.controller = 'c';

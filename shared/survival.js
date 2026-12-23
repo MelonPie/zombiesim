@@ -3,7 +3,7 @@
 // streets and lots; here the buildings go up (townBuildings.js, as in /longsim) and the streets
 // get what stands in them. Everything is dead and dark: no lamp burns, no water runs.
 
-import { makeRng } from './worldgen.js';
+import { WORLD } from './constants.js';
 import { rangeOf, townBuilding, housePlan, centrePlan, shopPlan, marketPlan, marketShelves, schoolPlan, churchPlan, churchPews, lodgePlan, lonelyPlan, barnPlan } from './townBuildings.js';
 import { carContainer, carFits, parkCars, CAR } from './cars.js';
 import { insidePoly } from './poly.js';
@@ -26,7 +26,11 @@ const TOWNS = {
 const STREETS = ['Hauptstraße', 'Bahnhofstraße', 'Lindenweg', 'Schulstraße', 'Gartenweg', 'Kirchgasse', 'Mühlenweg', 'Ringstraße', 'Bergstraße', 'Seestraße'];
 const NAMES = { house: 'Wohnhaus', farm: 'Bauernhof', barn: 'Scheune', church: 'Kirche', supermarket: 'Supermarkt', school: 'Schule', police: 'Polizei', bakery: 'Bäckerei', pharmacy: 'Apotheke', hardware: 'Eisenwaren', lookout: 'Aussichtshütte', lodge: 'Jagdhütte', lonely: 'Einsames Haus' };
 
-export function generateSurvivalWorld(seed) {
+// The number of the map in a save. When this file or the two that draw for it change what an existing seed
+// looks like, saved worlds no longer fit: raise it, and the old one is put aside (server/reset.js).
+export const MAP_VERSION = 2;
+
+export function generateWorld(seed = WORLD.SEED_DEFAULT) {
   const why = {};
   for (let k = 0; k < TRIES; k++) {
     const P = planLand(k ? mixSeed(seed + k * 7919) : seed, seed), rng = P.rng, q = {};

@@ -1,4 +1,5 @@
 // Deer and rabbits: where they live, what they run from, and that nothing else takes notice of them.
+import { oldTown } from './oldTown.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
@@ -14,7 +15,7 @@ import { LongSim } from '../server/longsim/Sim.js';
 
 
 const DT = 1 / 15, DRY = { wanderers: false, migration: false, water: false, populate: false };
-const make = (animals = ANIMAL.COUNT.survival, more = {}) => new World(7, { animals, wanderers: false, migration: false, populate: false, ...more });
+const make = (animals = ANIMAL.COUNT.survival, more = {}) => new World(7, { layout: oldTown(7), animals, wanderers: false, migration: false, populate: false, ...more });
 const person = (w, x, z, more = {}) => { const h = makeHuman(w, { x, z, faction: true }); h.controller = 'c1'; w.groundEntity(h); return Object.assign(h, more); };
 // an open field: no house within 60 m, no tree, no water, nearly flat
 function field(w, r = 45) {
@@ -58,7 +59,7 @@ test('they live in the open', () => {
 });
 
 test('none where there are none to be, and they move nothing else', () => {
-  const plain = new World(7), w = new World(7, { animals: ANIMAL.COUNT.survival });
+  const plain = new World(7, { layout: oldTown(7), layout: oldTown(7) }), w = new World(7, { layout: oldTown(7), animals: ANIMAL.COUNT.survival });
   assert.equal(plain.animals.size, 0);
   assert.equal('animals' in plain.netState(), false);
   assert.deepEqual([...w.zombies.values()].map((z) => [z.x, z.z]), [...plain.zombies.values()].map((z) => [z.x, z.z]));

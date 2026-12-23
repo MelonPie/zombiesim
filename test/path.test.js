@@ -1,6 +1,7 @@
 // Tests for the A* zombie pathfinding (chew costs), the horde arena worldgen
 // and the wave controller. Run with `npm test`.
 
+import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -965,7 +966,7 @@ test('off-centre zombies still find their way out of an OPEN door (report 7t495)
   // The doorway gap is 3 cells wide but only its middle cell takes a 0.7 m
   // body. A zombie that reached the frame off-centre used to steer at an edge
   // cell, wedge against the frame and gnaw there for good.
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const door = [...w.doors.values()].find((d) => d.buildingId === b.id);
   door.open = true;
@@ -1000,7 +1001,7 @@ test('an entity that fell into a hole in the floor climbs back out (report 7t495
   // A shot-out/blasted floor is deeper than the auto-step, and horizontal
   // collision only tests the wall rows above the slab — a zombie down there
   // used to walk on through the earth under the floor, forever.
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const floorTop = (b.vox.baseVy + 1) * V;
   const gx = Math.floor(b.pos.x / V), gz = Math.floor(b.pos.z / V);
@@ -1030,7 +1031,7 @@ test('an entity that fell into a hole in the floor climbs back out (report 7t495
 // ---- main world regression ----
 
 test('classic world still boots with zombies, trees and water', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   assert.ok(w.zombies.size > 0, 'buildings populated with zombies');
   assert.ok(w.trees.length > 0, 'trees generated');
   assert.equal(w.layout.terrain, undefined, 'no terrain mod on the main world');

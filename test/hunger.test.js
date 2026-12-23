@@ -1,4 +1,5 @@
 // Players of the normal world get hungry; nobody else does.
+import { oldTown } from './oldTown.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { eat, isWeak } from '../server/hunger.js';
 import { claimBody, spawnFreshBody, rebindOnDeath, joinWorld, leaveBody, grantDebugLoadout } from '../server/Player.js';
 import { runCheat } from '../server/cheats.js';
 import { HUNGER, STRUCTURES, CROP } from '../shared/constants.js';
-import { LOOT_TABLES, getItem } from '../shared/items.js';
+import { lootOf, getItem } from '../shared/items.js';
 import { itemOf } from '../shared/inventions.js';
 import { generateBattleWorld } from '../shared/worldgen.js';
 import { makeHuman, addToBelt } from '../server/Survivor.js';
@@ -141,6 +142,6 @@ test('the starting gear has no food, and the cheat for health fills the bar', ()
   runCheat({ world: w }, h, 'heal'); assert.deepEqual([h.hp, h.hunger], [100, 100]);
 });
 test('every town holds nine cans', () => {
-  const cans = (type) => { const t = LOOT_TABLES[type] || LOOT_TABLES.crate, sum = t.reduce((n, e) => n + e[3], 0); return 1.5 * t.filter((e) => e[0] === 'food').reduce((n, [, lo, hi, w]) => n + ((lo + hi) / 2) * (w / sum), 0); };
+  const cans = (type) => { const t = lootOf(type), sum = t.reduce((n, e) => n + e[3], 0); return 1.5 * t.filter((e) => e[0] === 'food').reduce((n, [, lo, hi, w]) => n + ((lo + hi) / 2) * (w / sum), 0); };
   for (let seed = 1; seed <= 10; seed++) { const w = new World(seed, { populate: false, water: false }); for (const c of w.cities) { const n = c.buildings.flatMap((b) => b.containers).reduce((s, q) => s + cans(q.type), 0); assert.ok(n >= 9, `seed ${seed}: ${n.toFixed(1)}`); } }
 });

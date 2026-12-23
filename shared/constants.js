@@ -337,8 +337,6 @@ export const VOXEL = 0.5; // edge length of one voxel (m)
 export const WORLD = {
   SEED_DEFAULT: 1337,
   GRID: VOXEL, // build placement snaps to the voxel grid
-  CITY_SIZES: { small: 8, medium: 20, large: 40 },
-  CITY_GAP: 220, // distance between city centers
 };
 
 // Gentle rolling terrain heightfield tuning.

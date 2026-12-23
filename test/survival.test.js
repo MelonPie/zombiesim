@@ -4,6 +4,12 @@ import { generateWorld, makeRng } from '../shared/worldgen.js';
 import { World } from '../server/World.js';
 import { modeOf } from '../server/modes.js';
 import { createHash } from 'node:crypto';
+import { mkdtemp, writeFile, readFile, rm, chmod } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { takeSnapshot } from '../server/reset.js';
+import { joinWorld, rebindOnDeath } from '../server/Player.js';
 import { terrainHeight } from '../shared/terrain.js';
 import { surfaceVyTerrain, groundSupportY, makeVoxContext, V, parseVkey } from '../shared/voxel.js';
 import { initWater, activateAround } from '../server/water.js';
@@ -11,7 +17,7 @@ import { WATER, SAFETY } from '../shared/constants.js';
 import { planLand, landProblems } from '../shared/survivalLand.js';
 import { inWater, gapToLanes, apart, laneGap, lineDist } from '../shared/lanes.js';
 import { drawHamlet, drawVillage, drawTown } from '../shared/survivalPlaces.js';
-import { generateSurvivalWorld, survivalProblems } from '../shared/survival.js';
+import { survivalProblems, MAP_VERSION } from '../shared/survival.js';
 import { furnishTown } from '../server/furnish.js';
 import { lootOf } from '../shared/items.js';
 import { Streets } from '../server/longsim/streets.js';
@@ -184,7 +190,7 @@ test('places: the town is no chessboard', () => {
 // ---- the whole world (shared/survival.js) ----
 
 const layouts = new Map();
-const layoutOf = (seed) => { if (!layouts.has(seed)) layouts.set(seed, generateSurvivalWorld(seed)); return layouts.get(seed); };
+const layoutOf = (seed) => { if (!layouts.has(seed)) layouts.set(seed, generateWorld(seed)); return layouts.get(seed); };
 const furnished = (layout, more = {}) => {
   const w = new World(layout.seed, { layout, wanderers: false, migration: false, populate: false, ...more });
   if (!w.structures.has('town:prop:0')) furnishTown(w, layout);
@@ -212,7 +218,7 @@ for (const part of [0, 1, 2, 3]) test(`world: the rules hold, seeds ${SEEDS.filt
   }
 });
 test('world: the same seed gives the same one, quickly', () => {
-  const took = [], draw = () => { const t = performance.now(), s = JSON.stringify(generateSurvivalWorld(5)); took.push(performance.now() - t); return s; }, a = draw();
+  const took = [], draw = () => { const t = performance.now(), s = JSON.stringify(generateWorld(5)); took.push(performance.now() - t); return s; }, a = draw();
   assert.equal(draw(), a);
   assert.ok(Math.min(...took) < 1500, `${took.map(Math.round)} ms`);
 });
@@ -359,4 +365,65 @@ test('water: a lake that is dug into runs out, and only what has changed is sent
   assert.equal(seen.size, w.water.size); for (const [k, f] of w.water) assert.equal(seen.get(k), f);
   const sum = (m) => { let n = 0; for (const f of m.values()) n += f; return n; };
   assert.equal(sum(w.water), full * WATER.MAX, 'none is lost');
+});
+
+// ---- the old world put away, the new one kept (server/reset.js) ----
+
+const folder = async (f) => { const dir = await mkdtemp(join(tmpdir(), 'zs-reset-')); try { await f(dir, join(dir, 'world.json')); } finally { await rm(dir, { recursive: true, force: true }); } };
+const read = async (p) => JSON.parse(await readFile(p, 'utf8'));
+test('a save of the old map is renamed, never lost', () => folder(async (dir, p) => {
+  await writeFile(p, JSON.stringify({ seed: 5, globalInventory: { wood: 9 } }));
+  assert.equal(await takeSnapshot(p, 2, '2026-12-24'), null);
+  assert.equal((await read(join(dir, 'world.2026-12-24.json'))).globalInventory.wood, 9); assert.ok(!existsSync(p));
+  await writeFile(p, JSON.stringify({ seed: 6, map: 1 })); // a second one of the same day gets a name of its own
+  assert.equal(await takeSnapshot(p, 2, '2026-12-24'), null);
+  assert.equal((await read(join(dir, 'world.2026-12-24-2.json'))).seed, 6); assert.equal((await read(join(dir, 'world.2026-12-24.json'))).seed, 5);
+  assert.equal(await takeSnapshot(p, 2, '2026-12-24'), null); // none there
+}));
+test('a save of this map is loaded, and nothing is renamed', () => folder(async (dir, p) => {
+  await writeFile(p, JSON.stringify({ seed: 5, map: 2 }));
+  assert.deepEqual(await takeSnapshot(p, 2, '2026-12-24'), { seed: 5, map: 2 });
+  assert.ok(existsSync(p) && !existsSync(join(dir, 'world.2026-12-24.json')));
+}));
+test('a save that cannot be read, or not be put aside, stops the server and stays where it is', () => folder(async (dir, p) => {
+  await writeFile(p, '{"seed": 5, "globalInv');
+  await assert.rejects(takeSnapshot(p, 2), /cannot be read/); assert.equal(await readFile(p, 'utf8'), '{"seed": 5, "globalInv');
+  await writeFile(p, '{"seed":5}');
+  if (process.getuid?.() === 0) return; // root may write anywhere
+  await chmod(dir, 0o500);
+  try { await assert.rejects(takeSnapshot(p, 2)); assert.equal(await readFile(p, 'utf8'), '{"seed":5}'); } finally { await chmod(dir, 0o700); }
+}));
+test('what players did is still there after a restart', () => {
+  const opts = { wanderers: false, migration: false, animals: { deer: 2, rabbit: 2 }, hunger: true }, w = new World(3, opts), L = w.layout;
+  assert.equal(w.snapshot().map, MAP_VERSION);
+  w.structures.delete('town:lamp:3'); w.structures.get('town:prop:2').hp = 7;
+  const road = L.lanes.find((l) => l.name === 'country').p[1]; w.structures.set('s77', { id: 's77', type: 'wall', x: road[0], z: road[1], rot: 0, hp: 90 });
+  w.destroyedTrees.add('t5'); const b = L.cities[1].buildings[3], c = b.containers[0]; c.searched = true;
+  const lake = L.areas.find((a) => a.kind === 'lake'), gx = Math.floor(lake.x / V), gz = Math.floor(lake.z / V);
+  for (let gy = -9; gy > -20; gy--) for (let d = 0; d < 9; d++) { const [x, z] = [gx + (d % 3), gz + Math.floor(d / 3)]; w.destroyed.add(`${x},${gy},${z}`); activateAround(w, x, gy, z); }
+  for (let i = 0; i < 60; i++) w.tick(1 / 15); // saved while it still runs
+  const v = new World(3, opts); v.applySnapshot(JSON.parse(JSON.stringify(w.snapshot())));
+  assert.ok(!v.structures.has('town:lamp:3') && v.structures.has('town:lamp:4')); assert.equal(v.structures.get('town:prop:2').hp, 7); assert.equal(v.structures.get('s77').hp, 90);
+  assert.ok(v.destroyedTrees.has('t5')); assert.ok(v.buildings[b.id].containers[0].searched);
+  assert.equal(v.water.size, w.water.size); for (const [k, f] of w.water) assert.equal(v.water.get(k), f);
+  for (let i = 0; i < 400; i++) v.tick(1 / 15);
+  let sum = 0; for (const f of v.water.values()) sum += f;
+  assert.equal(sum, new World(3, opts).water.size * WATER.MAX, 'and it ran on without losing any');
+});
+test('whoever was in the old world wakes up in a safe house with their belt; who is new, in the hamlet', () => {
+  const w = new World(4, { wanderers: false, migration: false, hunger: true }), belt = new Array(10).fill(null); belt[2] = { id: 'pistol', qty: 1 };
+  const inHouse = (h) => w.safeSpawnBuildings.find((id) => pointInBuilding(w.buildings[id], h.x, h.z)), seen = new Set();
+  for (let i = 0; i < 40; i++) { const h = joinWorld(w, `c${i}`, { belt, inventory: { wood: 3 }, hunger: 70 }); seen.add(inHouse(h)); assert.equal(h.belt[2].id, 'pistol'); assert.equal(h.inventory.wood, 3); assert.ok(bodyOpenAt(w, h.x, h.z)); }
+  assert.deepEqual([...seen].sort(), ['hamlet-b0', 'town-b0', 'village-b0']);
+  const h = joinWorld(w, 'new', { belt: new Array(10).fill(null), inventory: {}, hunger: 100 }); assert.equal(inHouse(h), 'hamlet-b0');
+  for (const o of w.humans.values()) if (o !== h) o.faction = false;
+  assert.ok(inHouse(rebindOnDeath(w, 'new', h)));
+});
+test('the things put up round the first house stand free', () => {
+  for (const seed of SEEDS) {
+    const w = furnished(layoutOf(seed)); w.placeDebugStructures(); w.spawnDebugSurvivors(3);
+    const mine = [...w.structures.values()].filter((s) => s.id.startsWith('dbg-')); assert.equal(mine.length, 6, `seed ${seed}: ${mine.length}`);
+    for (const s of mine) { assert.ok(laneGap(w.layout.lanes, s.x, s.z) > 1, `seed ${seed}: ${s.id} on the road`); assert.ok(!Object.values(w.buildings).some((b) => pointInBuilding(b, s.x, s.z)), `seed ${seed}: ${s.id} in a house`); }
+    for (const h of w.humans.values()) assert.ok(bodyOpenAt(w, h.x, h.z), `seed ${seed}: ${h.name} stands in something`);
+  }
 });

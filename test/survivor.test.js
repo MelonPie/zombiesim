@@ -1,3 +1,4 @@
+import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
@@ -236,7 +237,7 @@ test('stepping back between two swings, they keep their eyes on the zombie', () 
 });
 
 test('orders and the whole bag survive a save', () => {
-  const w = new World(999), h = person(w, 'Greta', 5, 5, { pistol: 1 });
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) }), h = person(w, 'Greta', 5, 5, { pistol: 1 });
   h.inventory = { wood: 4 }; h.mags = { pistol: 7 };
   h.order = { type: 'follow', x: 1, z: 2, leader: 'You', extra: 1 };
   const s = JSON.parse(JSON.stringify(w.snapshot())).survivors.find((x) => x.name === 'Greta');

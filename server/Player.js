@@ -4,7 +4,7 @@
 import { PLAYER, MATERIALS, DEBUG, HUNGER } from '../shared/constants.js';
 import { makeHuman, newBelt, addToBelt } from './Survivor.js';
 import { getItem } from '../shared/items.js';
-import { dist2 } from './combat.js';
+import { dist2, bodyOpenAt } from './combat.js';
 import { inheritGear, strip } from './survivorGear.js';
 
 // A player steps into a crew member's body: whatever it was told to do ends.
@@ -24,7 +24,8 @@ function takeOver(world, h, connId) {
 // their account. The account's own objects, so changes persist; a crew member taken over adds
 // what they carried.
 export function joinWorld(world, connId, profile) {
-  const body = DEBUG ? spawnFreshBody(world, connId) : claimBody(world, connId);
+  const newcomer = !profile.belt?.some(Boolean) && !Object.keys(profile.inventory || {}).length; // they begin in the hamlet
+  const body = DEBUG ? spawnFreshBody(world, connId, newcomer) : claimBody(world, connId, newcomer);
   inheritGear({ belt: profile.belt, inventory: profile.inventory }, body);
   if (world.opts.hunger) body.hunger = profile.hunger;
   return body;
@@ -41,23 +42,23 @@ export function leaveBody(h) {
 // Pick a body for a newly connected browser:
 //   1. take over an unclaimed faction survivor, else
 //   2. spawn a fresh survivor in a guaranteed-safe building.
-export function claimBody(world, connId) {
+export function claimBody(world, connId, newcomer = false) {
   for (const h of world.humans.values()) {
     if (h.faction && !h.controller && !h.dead) {
       return takeOver(world, h, connId);
     }
   }
-  return spawnFreshBody(world, connId);
+  return spawnFreshBody(world, connId, newcomer);
 }
 
-export function spawnFreshBody(world, connId) {
-  // In debug, always spawn in the first house (where debug structures are placed).
-  const safeId = DEBUG
+// In one of the houses kept safe; `first`: in the first of them, in the hamlet.
+export function spawnFreshBody(world, connId, first = false) {
+  const safeId = first
     ? world.safeSpawnBuildings[0]
     : world.safeSpawnBuildings[Math.floor(Math.random() * world.safeSpawnBuildings.length)];
   const b = world.buildings[safeId];
-  const x = b ? b.pos.x : 0;
-  const z = b ? b.pos.z : 0;
+  // the middle of a house with rooms may be a wall
+  const [x, z] = b?.spots?.find(([p, q]) => bodyOpenAt(world, p, q)) || (b ? [b.pos.x, b.pos.z] : [0, 0]);
   const h = makeHuman(world, {
     x, z,
     faction: true,

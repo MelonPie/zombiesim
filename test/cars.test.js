@@ -1,5 +1,6 @@
 // Cars are solid for players (#12): nobody walks into one, a jump lands on it, and on top of it
 // one is not safe.
+import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -21,7 +22,7 @@ const { makeCar } = await import('../client/render/car.js');
 
 const DRY = { wanderers: false, migration: false, water: false, populate: false }, DT = 1 / 15;
 const WORLDS = {
-  normal: () => new World(999, DRY),
+  normal: () => new World(999, DRY), old: () => new World(999, { ...DRY, layout: oldTown(999) }),
   horde: () => new World(7, { ...DRY, layout: generateHordeWorld(7) }),
   story: () => new World(STORIES[0].seed, { ...DRY, layout: generateStoryWorld(STORIES[0].seed) }),
   village: () => new World(7, { ...DRY, layout: generateVillageWorld(7) }),

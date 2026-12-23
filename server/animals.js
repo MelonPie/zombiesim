@@ -39,7 +39,7 @@ function fromHouse(b, x, z) {
 }
 const housesNear = (world, x, z, r) => Object.values(world.buildings).filter((b) => !b.buried && fromHouse(b, x, z) < r);
 const wet = (world, x, z, y) => world.waterAt(x, z, 0.4) || (world.water.size > 0 && y < WATER.LEVEL + 0.01);
-const offMap = (world, x, z) => !!world.layout.areas && Math.max(Math.abs(x), Math.abs(z)) > EDGE;
+const offMap = (world, x, z) => !!world.layout.areas && (world.layout.bounds ? x < world.layout.bounds.x0 + 5 || x > world.layout.bounds.x1 - 5 || z < world.layout.bounds.z0 + 5 || z > world.layout.bounds.z1 - 5 : Math.max(Math.abs(x), Math.abs(z)) > EDGE);
 
 // ---- where they live ----
 

@@ -1,6 +1,7 @@
 // Tests for real doors: spawn, collision/LoS, interact, zombie chew-down,
 // pathfinding preference and persistence. Run with `npm test`.
 
+import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -151,13 +152,13 @@ test('broken doors stop blocking and stop costing chew time', () => {
 });
 
 test('main world doors spawn OPEN (idle AI must not be trapped)', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   assert.ok(w.doors.size > 0, 'main-world buildings have doors');
   for (const d of w.doors.values()) assert.equal(d.open, true);
 });
 
 test('netWorld carries doors; snapshot round-trips their state', () => {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const nd = w.netWorld().doors;
   assert.equal(nd.length, w.doors.size);
   assert.ok(nd[0].id && typeof nd[0].open === 'boolean');
@@ -166,7 +167,7 @@ test('netWorld carries doors; snapshot round-trips their state', () => {
   d.open = false;
   d.hp = 42;
   const snap = w.snapshot();
-  const w2 = new World(999);
+  const w2 = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   w2.applySnapshot(snap);
   const d2 = w2.doors.get(d.id);
   assert.equal(d2.open, false);

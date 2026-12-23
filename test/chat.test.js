@@ -1,3 +1,4 @@
+import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleChat, handleCheat, chatHello, cleanText, cheatState, CHAT } from '../server/chat.js';
@@ -7,7 +8,7 @@ import { spawnZombie } from '../server/Zombie.js';
 import { applyDamage } from '../server/combat.js';
 
 function room() {
-  const world = new World(999);
+  const world = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const r = { world, clients: new Map(), sent: [] };
   for (const id of ['a', 'b']) {
     const h = makeHuman(world, { x: 600, z: 600, faction: true });

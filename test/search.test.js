@@ -1,3 +1,4 @@
+import { oldTown } from './oldTown.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
@@ -9,7 +10,7 @@ import { SEARCH } from '../shared/constants.js';
 // (contents stay in the container until taken) or quick search (all at once).
 
 function setup({ players = 1, items = [['wood', 3], ['nails', 5]] } = {}) {
-  const w = new World(999);
+  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const b = Object.values(w.buildings)[0];
   const c = b.containers[0];
   const at = localToWorld(b, c.lx, c.lz);
@@ -153,14 +154,14 @@ test('leftovers survive a save; an old save with looted containers loads as empt
   wait(SEARCH.TIME + 0.2);
   w.handleTake(h, { containerId: c.id, itemId: 'wood' });
   const snap = JSON.parse(JSON.stringify(w.snapshot()));
-  const w2 = new World(snap.seed);
+  const w2 = new World(snap.seed, { layout: oldTown(snap.seed), layout: oldTown(snap.seed) });
   w2.applySnapshot(snap);
   const c2 = w2.buildings[b.id].containers.find((x) => x.id === c.id);
   assert.deepEqual(w2.containerState(c2), { id: c.id, searched: true, open: false, empty: false });
   assert.deepEqual(w2.containerItems.get(c.id), [['nails', 5]]);
 
   for (const x of Object.values(snap.buildings)) x.containers = x.containers.map(({ id }) => ({ id, looted: id === c.id }));
-  const w3 = new World(snap.seed);
+  const w3 = new World(snap.seed, { layout: oldTown(snap.seed), layout: oldTown(snap.seed) });
   w3.applySnapshot(snap);
   const c3 = w3.buildings[b.id].containers.find((x) => x.id === c.id);
   assert.deepEqual(w3.containerState(c3), { id: c.id, searched: true, open: true, empty: true });

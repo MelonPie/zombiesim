@@ -1,23 +1,16 @@
 // Debounced JSON snapshot persistence for the world.
 
-import { writeFile, readFile, mkdir } from 'fs/promises';
-import { existsSync } from 'fs';
+import { writeFile, mkdir } from 'fs/promises';
 import { dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { MAP_VERSION } from '../shared/survival.js';
+import { takeSnapshot } from './reset.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SAVE_PATH = `${__dirname}/../data/world.json`;
 
-export async function loadSnapshot() {
-  try {
-    if (!existsSync(SAVE_PATH)) return null;
-    const raw = await readFile(SAVE_PATH, 'utf8');
-    return JSON.parse(raw);
-  } catch (e) {
-    console.warn('[persistence] failed to load snapshot:', e.message);
-    return null;
-  }
-}
+// Throws when there is a save that can neither be used nor put aside: starting all the same would write over it.
+export const loadSnapshot = () => takeSnapshot(SAVE_PATH, MAP_VERSION);
 
 let saving = false;
 export async function saveSnapshot(world) {

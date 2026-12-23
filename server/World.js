@@ -67,6 +67,8 @@ import {
   beginReload,
   tickReload,
 } from './Survivor.js';
+import { laneGap } from '../shared/lanes.js';
+import { MAP_VERSION } from '../shared/survival.js';
 import { furnishTown } from './furnish.js';
 import { updateSafety, tickMigration } from './safety.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
@@ -207,31 +209,33 @@ export class World {
     if (opts.animals) populateAnimals(this, opts.animals);
   }
 
-  // Debug: pre-place every buildable inside the first spawn building, plus
-  // defensive towers just outside it. Idempotent (fixed ids), safe to re-run.
+  // Debug: pre-place a bench, a garden, a gate and defensive towers round the first spawn building. Idempotent (fixed ids), safe to re-run.
   placeDebugStructures() {
     const b = this.buildings[this.safeSpawnBuildings[0]];
     if (!b) return;
-    const cx = b.pos.x;
-    const cz = b.pos.z;
-    const hw = b.size.w / 2;
-    const hd = b.size.d / 2;
-    const put = (id, type, x, z, buildingId) => {
-      if (this.structures.has(id)) return;
-      const def = STRUCTURES[type];
-      this.structures.set(id, { id, type, x, z, rot: 0, hp: def?.health || 100, buildingId });
-    };
-    // The door is on the +z wall — keep that whole side clear so the player can
-    // walk straight out. Interior demo items go in the back (-z) corners.
-    put('dbg-bench', 'bench', cx - hw * 0.45, cz - hd * 0.4, b.id);
-    put('dbg-wall', 'wall', cx + hw * 0.45, cz - hd * 0.4, b.id);
-    // outside: the example garden + a gate + defensive towers (no building -> active)
-    put('dbg-garden', 'garden', cx + hw + 4, cz, null);
-    put('dbg-gate', 'gate', cx - hw - 4, cz, null);
-    put('dbg-tower-1', 'tower', cx + hw + 4, cz - hd - 2, null);
-    put('dbg-tower-2', 'tower', cx - hw - 4, cz - hd - 2, null);
-    put('dbg-tower-3', 'tower', cx, cz - hd - 4, null);
+    const put = (id, type, x, z) => { if (!this.structures.has(id)) this.structures.set(id, { id, type, x, z, rot: 0, hp: STRUCTURES[type]?.health || 100, buildingId: null }); };
+    // round the house, each where nothing else stands: off the street, the path to the door and the neighbours
+    const lanes = (this.layout.lanes || []).filter((l) => l.kind !== 'line'), used = [], reach = Math.max(b.size.w, b.size.d) / 2;
+    const free = (x, z, r) => laneGap(lanes, x, z) > r + 0.5 && !this.vctx.paint?.has(Math.floor(x / V) * 131071 + Math.floor(z / V)) && used.every((u) => Math.hypot(u[0] - x, u[1] - z) > r + u[2] + 1)
+      && [0, 1, 2, 3, 4, 5, 6, 7].every((i) => [r, r / 2].every((q) => { const px = x + Math.sin(i * Math.PI / 4) * q * 1.4, pz = z + Math.cos(i * Math.PI / 4) * q * 1.4; return !this.isSolid(px, pz) && !pointInBuilding(b, px, pz); }));
+    for (const [id, type, r] of [['dbg-bench', 'bench', 1], ['dbg-garden', 'garden', 1.8], ['dbg-gate', 'gate', 1.2], ['dbg-tower-1', 'tower', 1.3], ['dbg-tower-2', 'tower', 1.3], ['dbg-tower-3', 'tower', 1.3]]) {
+      let at = null;
+      for (let d = reach + 2; d < reach + 24 && !at; d += 1) for (let i = 0; i < 24 && !at; i++) { const x = Math.round(b.pos.x + Math.sin((i * Math.PI) / 12) * d) + V / 2, z = Math.round(b.pos.z + Math.cos((i * Math.PI) / 12) * d) + V / 2; if (free(x, z, r)) at = [x, z]; }
+      if (!at) continue;
+      used.push([...at, r]);
+      put(id, type, ...at);
+    }
     this.dirty = true;
+  }
+
+  // Where the k-th of some people can stand in front of the house b: near its door, not in a lamp or a car.
+  _doorstep(b, k) {
+    const d = b.vox.doors[0], along = d.axis === 'z', half = along ? b.size.d / 2 : b.size.w / 2, free = [];
+    for (const out of [2, 3, 1.2, 4]) for (const aside of [0, 1.1, -1.1, 2.2, -2.2]) {
+      const n = d.side * (half + out), at = along ? { x: b.pos.x + aside, z: b.pos.z + n } : { x: b.pos.x + n, z: b.pos.z + aside };
+      if (bodyOpenAt(this, at.x, at.z)) free.push(at);
+    }
+    return free[k % free.length] || { x: b.pos.x, z: b.pos.z };
   }
 
   // Debug: spawn a few recruited (faction) survivors near the first house so the
@@ -245,8 +249,7 @@ export class World {
       if (existing.has(name)) continue;
       makeHuman(this, {
         name,
-        x: b.pos.x + (i - 2) * 2.5,
-        z: b.pos.z + b.size.d / 2 + 4, // just outside the door
+        ...this._doorstep(b, i - 1),
         faction: true,
         hp: PLAYER.MAX_HEALTH,
       });
@@ -2302,6 +2305,7 @@ export class World {
       }
     }
     return {
+      map: MAP_VERSION, // reset.js
       seed: this.seed,
       dayOrigin: this.dayOrigin,
       ...(this.opts.hunger ? { hunger: 1 } : {}), // the cans were counted, see applySnapshot
