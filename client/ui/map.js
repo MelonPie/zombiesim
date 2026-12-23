@@ -141,7 +141,7 @@ export class MapView {
     this.layout = layout;
     this.explored = new Explored(localStorage, `zs_map:${layout.mode}:${name}`, layout.seed);
     this.trees = this.world.treeView?.trees || [];
-    this.bounds = mapBounds(this.world.buildingList, this.trees, layout.mode === 'horde' ? 90 : null);
+    this.bounds = mapBounds(this.world.buildingList, this.trees, layout.mode === 'horde' ? 90 : null, undefined, layout.bounds);
     this.lines = null;
     this.stale = true;
     // a third of a second of painting: now, while joining, not at the first M
@@ -305,6 +305,17 @@ export class MapView {
     g.strokeStyle = 'rgba(38,56,62,0.9)'; g.lineWidth = 1.8 * px; g.stroke(t.shore);
     g.strokeStyle = 'rgba(96,66,34,0.26)'; g.lineWidth = px; g.stroke(t.thin);
     g.strokeStyle = 'rgba(96,66,34,0.5)'; g.lineWidth = 1.4 * px; g.stroke(t.thick);
+    // fields, ponds, roads and tracks: a brown line on both sides, the paper showing between them
+    for (const [x0, z0, x1, z1, kind] of this.layout.paint || []) if (kind === 'soil') { g.fillStyle = 'rgba(96,66,34,0.3)'; g.fillRect(x0, z0, x1 - x0, z1 - z0); }
+    for (const w of this.layout.waters || []) { g.beginPath(); g.ellipse(w.x, w.z, w.rx, w.rz, 0, 0, 7); g.fillStyle = 'rgba(74,104,112,0.62)'; g.fill(); g.strokeStyle = 'rgba(38,56,62,0.9)'; g.lineWidth = 1.8 * px; g.stroke(); }
+    const ways = (this.layout.lanes || []).filter((l) => l.kind !== 'line'), trace = (l) => { g.beginPath(); l.p.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke(); };
+    g.strokeStyle = 'rgba(74,50,28,0.85)';
+    for (const l of ways) if (!l.track) { g.lineWidth = Math.max(l.w, 5 * px); trace(l); }
+    g.strokeStyle = '#d9c08d';
+    for (const l of ways) if (!l.track) { g.lineWidth = Math.max(l.w, 5 * px) - 2.4 * px; trace(l); }
+    g.strokeStyle = 'rgba(96,66,34,0.75)'; g.lineWidth = 1.6 * px; g.setLineDash([3.2, 2.4]);
+    for (const l of ways) if (l.track) trace(l);
+    g.setLineDash([]);
     // pines
     const felled = this.world.treeView?.hidden;
     g.beginPath();
@@ -340,7 +351,7 @@ export class MapView {
     // what people built
     g.fillStyle = INK;
     for (const st of Object.values(this.world.structureData)) {
-      if (st.type === 'torch' || st.type === 'ladder' || st.type === 'lamp') continue;
+      if (st.town || st.type === 'torch' || st.type === 'ladder' || st.type === 'lamp') continue;
       const k = Math.max(st.type === 'tower' ? 1.6 : 0.8, (st.type === 'tower' ? 3 : 1.3) * px);
       g.fillRect(st.x - k / 2, st.z - k / 2, k, k);
     }

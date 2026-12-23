@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Explored, mapBounds, CELL, SIGHT } from '../client/ui/explored.js';
 import { generateWorld, generateHordeWorld } from '../shared/worldgen.js';
+import { World } from '../server/World.js';
 import { generateTrees } from '../shared/trees.js';
 
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
@@ -48,4 +49,16 @@ test('the sheet covers every house and the woods, in both worlds', () => {
     assert.ok(m.size > 150 && m.size < 800, `${m.size}`);
   }
   assert.ok(Number.isFinite(mapBounds([], []).size));
+});
+test('a world that knows its bounds is on the sheet as far as they go', () => {
+  for (const seed of [3, 8]) {
+    const w = generateWorld(seed), m = mapBounds(Object.values(w.buildings), w.trees, null, 24, w.bounds), { x0, z0, x1, z1 } = w.bounds;
+    assert.ok(m.x <= x0 && m.z <= z0 && m.x + m.size >= x1 && m.z + m.size >= z1);
+    assert.ok(m.size <= (x1 - x0) * 1.1 && m.size < 800, `${m.size}`);
+  }
+});
+test('the sheet is sent everything it draws', () => {
+  const w = new World(3, { water: false, populate: false }), l = w.netLayout();
+  assert.deepEqual(l.bounds, w.layout.bounds); assert.equal(l.lanes, w.layout.lanes); assert.ok(l.waters && l.areas && l.terrain.land);
+  assert.ok(w.netWorld().structures.filter((s) => s.type === 'prop').every((s) => s.town));
 });

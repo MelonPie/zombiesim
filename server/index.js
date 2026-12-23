@@ -1046,7 +1046,7 @@ function tickRoom(room, dt) {
     broadcastRoom(room, S2C.INVENTORY, { global: w.globalInventory });
   }
   if (w.dirty) {
-    broadcastRoom(room, S2C.WORLD, w.netWorld());
+    broadcastRoom(room, S2C.WORLD, w.netWorld(true));
     w.dirty = false;
   }
 

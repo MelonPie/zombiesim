@@ -2201,7 +2201,9 @@ export class World {
     return out;
   }
 
-  netWorld() {
+  // `update`: for those who have it all already (WELCOME). Then the hundreds of lamps and sofas of
+  // Survival stay out while nothing has happened to them, and `gone` names those that fell.
+  netWorld(update = false) {
     const buildings = {};
     for (const b of Object.values(this.buildings)) {
       buildings[b.id] = {
@@ -2209,13 +2211,15 @@ export class World {
         containers: b.containers.map((c) => this.containerState(c)),
       };
     }
-    const structures = [];
+    const structures = [], brief = update && !!this.layout.sleepers;
     for (const s of this.structures.values()) {
+      if (brief && s.town && s.hp === s.maxHp) continue;
       // `post`/`h` are look-only flags the client mesh builder needs (pathdebug
       // wall posts, ladder height) — they never change after placement.
       structures.push({
         id: s.id, type: s.type, x: s.x, z: s.z, rot: s.rot, hp: s.hp,
         garrison: s.garrison || null,
+        ...(s.town ? { town: true } : {}), // stood there from the start: not on the map as something people built
         ...(s.crop ? { crop: s.crop } : {}), // garden: strawberry growth stage
         ...(s.open ? { open: true } : {}), // gate
         ...(s.water !== undefined ? { fill: Math.floor(s.water / BARREL.CUP) } : {}), // rain barrel: cups in it
@@ -2240,11 +2244,18 @@ export class World {
     return {
       buildings,
       structures,
+      ...(brief ? { gone: this._fixturesGone() } : {}),
       doors,
       destroyedTrees: [...this.destroyedTrees],
       ...(this.planted.length ? { planted: this.planted } : {}),
       vox: { destroyed: [...this.destroyed], health: this._voxHealthFracs() },
     };
+  }
+
+  _fixturesGone() {
+    const out = [];
+    for (const [kind, list] of [['lamp', this.layout.lamps], ['prop', this.layout.props]]) for (let i = 0; i < (list?.length || 0); i++) if (!this.structures.has(`town:${kind}:${i}`)) out.push(`town:${kind}:${i}`);
+    return out;
   }
 
   // Full layout (static) for the WELCOME message. The optional horde-arena

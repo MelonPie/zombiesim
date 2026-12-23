@@ -4,10 +4,11 @@ import { generateWorld, makeRng } from '../shared/worldgen.js';
 import { World } from '../server/World.js';
 import { modeOf } from '../server/modes.js';
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile, readFile, rm, chmod } from 'node:fs/promises';
+import { mkdtemp, readdir, writeFile, readFile, rm, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { saveSnapshot } from '../server/persistence.js';
 import { takeSnapshot } from '../server/reset.js';
 import { joinWorld, rebindOnDeath } from '../server/Player.js';
 import { terrainHeight } from '../shared/terrain.js';
@@ -393,6 +394,16 @@ test('a save that cannot be read, or not be put aside, stops the server and stay
   await chmod(dir, 0o500);
   try { await assert.rejects(takeSnapshot(p, 2)); assert.equal(await readFile(p, 'utf8'), '{"seed":5}'); } finally { await chmod(dir, 0o700); }
 }));
+test('saving leaves a whole file behind, whatever happens to the server meanwhile', () => folder(async (dir, p) => {
+  await writeFile(p, '{"map":2,"seed":1}');
+  await saveSnapshot({ snapshot: () => ({ map: 2, seed: 9 }) }, p);
+  assert.equal((await read(p)).seed, 9); assert.deepEqual(await readdir(dir), ['world.json']);
+  // no way to write the new one: the old one is still whole
+  await writeFile(p, '{"map":2,"seed":1}');
+  const w = console.warn; console.warn = () => {};
+  try { await saveSnapshot({ snapshot: () => { throw new Error('in the middle'); } }, p); } finally { console.warn = w; }
+  assert.equal((await read(p)).seed, 1);
+}));
 test('what players did is still there after a restart', () => {
   const opts = { wanderers: false, migration: false, animals: { deer: 2, rabbit: 2 }, hunger: true }, w = new World(3, opts), L = w.layout;
   assert.equal(w.snapshot().map, MAP_VERSION);
@@ -426,4 +437,12 @@ test('the things put up round the first house stand free', () => {
     for (const s of mine) { assert.ok(laneGap(w.layout.lanes, s.x, s.z) > 1, `seed ${seed}: ${s.id} on the road`); assert.ok(!Object.values(w.buildings).some((b) => pointInBuilding(b, s.x, s.z)), `seed ${seed}: ${s.id} in a house`); }
     for (const h of w.humans.values()) assert.ok(bodyOpenAt(w, h.x, h.z), `seed ${seed}: ${h.name} stands in something`);
   }
+});
+
+test('an update leaves out the lamps and furniture nothing has happened to', () => {
+  const w = furnished(layoutOf(4)), all = w.netWorld().structures.length, n = () => w.netWorld(true);
+  assert.ok(all > 400); assert.equal(n().structures.length, 0); assert.deepEqual(n().gone, []);
+  w.structures.get('town:prop:1').hp -= 30; w.structures.delete('town:lamp:0');
+  w.structures.set('s9', { id: 's9', type: 'wall', x: 0, z: 0, rot: 0, hp: 90 });
+  assert.deepEqual(n().structures.map((s) => s.id).sort(), ['s9', 'town:prop:1']); assert.deepEqual(n().gone, ['town:lamp:0']);
 });

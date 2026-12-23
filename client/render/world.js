@@ -119,7 +119,7 @@ export class WorldView {
   }
 
   buildLayout(layout) {
-    this.seed = layout.seed; this.bounds = layout.bounds;
+    this.layout = layout; this.seed = layout.seed; this.bounds = layout.bounds;
     this._cars = [];
     for (const city of layout.cities) {
       for (const b of city.buildings) {
@@ -160,8 +160,10 @@ export class WorldView {
     this.voxelWorld = new ChunkedVoxelWorld(this.scene, this.vctx, this.water);
     this._points = this._spots = null; // the rankers look through this vctx
     this.waters = layout.waters || []; this.areas = layout.areas || [];
-    for (const w of this.waters) this.scene.add(makeWater(w, this.groundY(w.x, w.z))); // a pond, a lake
-    for (const b of this.buildingList) if (b.kind === 'church') this.scene.add(makeSteeple(b));
+    this._landmarks = []; // they end with the ground they stand on, or they hang in the sky (_cullStatics)
+    const land = (mesh, x, z) => { this.scene.add(mesh); this._landmarks.push({ mesh, x, z }); };
+    for (const w of this.waters) land(makeWater(w, this.groundY(w.x, w.z)), w.x, w.z); // a pond, a lake
+    for (const b of this.buildingList) if (b.kind === 'church') land(makeSteeple(b), b.pos.x, b.pos.z);
     // a car on a slope leans with it
     for (const cm of this._cars) {
       const lean = carLean({ x: cm.position.x, z: cm.position.z, rot: cm.rotation.y }, (x, z) => this.groundY(x, z));
@@ -265,6 +267,7 @@ export class WorldView {
         for (const cm of Object.values(bv.containers)) cm.visible = vis;
       }
     }
+    if (this.layout.bounds) for (const { mesh, x, z } of this._landmarks) mesh.visible = (pos.x - x) ** 2 + (pos.z - z) ** 2 < (this._drawDist + 10) ** 2; // only Survival is wide enough to need it
     const rs2 = detail * detail;
     for (const mesh of Object.values(this.structures)) {
       const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
@@ -531,8 +534,9 @@ export class WorldView {
         this.structures[s.id].userData.setCrop?.(s.crop || 0);
         this.structures[s.id].userData.setFill?.(s.fill || 0); // rain barrel
       }
+      const gone = world.gone && new Set(world.gone); // then what it does not mention stands as it was
       for (const id of Object.keys(this.structures)) {
-        if (!seen.has(id)) {
+        if (!seen.has(id) && !(gone && this.structureData[id]?.town && !gone.has(id))) {
           this.scene.remove(this.structures[id]);
           this.turningTowers.delete(this.structures[id]);
           this.movingContainers.delete(this.structures[id]);

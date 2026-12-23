@@ -56,7 +56,9 @@ export class Explored {
 }
 
 // The square the map sheet covers: every building, the woods and the spawn ring.
-export function mapBounds(buildings, trees, ring = null, margin = 24) {
+// `bounds`: a world that says itself how far it goes (Survival).
+export function mapBounds(buildings, trees, ring = null, margin = 24, bounds = null) {
+  if (bounds) { const size = Math.max(bounds.x1 - bounds.x0, bounds.z1 - bounds.z0) + 16; return { x: (bounds.x0 + bounds.x1 - size) / 2, z: (bounds.z0 + bounds.z1 - size) / 2, size }; }
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   const add = (x, z, r) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); };
   for (const b of buildings) add(b.pos.x, b.pos.z, Math.max(b.size.w, b.size.d) / 2);

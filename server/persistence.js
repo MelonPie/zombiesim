@@ -1,6 +1,6 @@
 // Debounced JSON snapshot persistence for the world.
 
-import { writeFile, mkdir } from 'fs/promises';
+import { writeFile, rename, mkdir } from 'fs/promises';
 import { dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { MAP_VERSION } from '../shared/survival.js';
@@ -13,12 +13,15 @@ const SAVE_PATH = `${__dirname}/../data/world.json`;
 export const loadSnapshot = () => takeSnapshot(SAVE_PATH, MAP_VERSION);
 
 let saving = false;
-export async function saveSnapshot(world) {
+// Written beside the old one and then put in its place: a server that is killed meanwhile must not leave
+// half a file, or the next one refuses to start (reset.js).
+export async function saveSnapshot(world, path = SAVE_PATH) {
   if (saving) return;
   saving = true;
   try {
-    await mkdir(dirname(SAVE_PATH), { recursive: true });
-    await writeFile(SAVE_PATH, JSON.stringify(world.snapshot()), 'utf8');
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(`${path}.tmp`, JSON.stringify(world.snapshot()), 'utf8');
+    await rename(`${path}.tmp`, path);
     world.dirty = false;
   } catch (e) {
     console.warn('[persistence] failed to save snapshot:', e.message);
