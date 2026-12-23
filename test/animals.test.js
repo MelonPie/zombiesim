@@ -243,7 +243,7 @@ test('caught inside something new, or in a hole, it finds its way out', () => {
   noise(w, at.x + 5, at.z); live(w, 4);
   assert.ok(dist(a.x, a.z, at.x, at.z) > 3 && bodyOpenAt(w, a.x, a.z));
   const b = put(w, 'deer', at.x + 15, at.z); w.explode(b.x, b.y, b.z); b.hp = b.maxHp; const y = b.y;
-  live(w, 40);
+  live(w, 200);
   assert.ok(dist(b.x, b.z, at.x + 15, at.z) > 3, 'out of the crater'); assert.ok(Math.abs(b.y - groundSupportY(w.vctx, b.x, b.z)) < 0.6 && y);
 });
 

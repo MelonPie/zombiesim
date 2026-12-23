@@ -15,13 +15,15 @@ import { bodyOpenAt } from './combat.js';
 const LOOK_EVERY = 0.4; // s between looks around, staggered
 const STEP = 0.6; // m up or down in one step: a voxel and a bit
 const LEAP = 1.6; // m up, for one that is stuck in a hole
-const HALF = 0.5; // m at a time: what runs must not run through a fence
+const STRIDE = 0.9; // m at a time: what runs must not run through a fence (with its body around it that is 1.4 m thick)
 const EDGE = 245; // m: the village of /longsim ends at 250
 const TURNS = [0, 1, -1, 2, -2, 3, -3].map((n) => (n * Math.PI) / 6);
 const WAYS = Array.from({ length: 12 }, (_, i) => (i * Math.PI) / 6);
 
 export const livingAnimals = (world) => [...world.animals.values()].filter((a) => !a.dead && a.hp > 0);
-const between = ([lo, hi], r = Math.random()) => lo + (hi - lo) * r;
+// Dice of their own, so that nothing else in the world falls differently because animals are in it.
+const dice = makeRng((Date.now() ^ 0xa41) >>> 0);
+const between = ([lo, hi], r = dice()) => lo + (hi - lo) * r;
 const far = (a, x, z) => Math.hypot(a.x - x, a.z - z);
 
 // How far (x, z) is from the walls of a house; 0 inside.
@@ -82,19 +84,20 @@ function free(world, a, x, z) {
   if (offMap(world, x, z)) return null;
   const y = world.supportHeight(x, z, a.y + (a.leap > 0 ? LEAP : STEP));
   if (y > a.y + (a.leap > 0 ? LEAP : STEP) || y < a.y - STEP) return null;
-  if (wet(world, x, z, y)) return null;
-  a.houses ||= housesNear(world, a.home.x, a.home.z, ANIMAL.LEASH + 10);
-  for (const b of a.houses) { const o = fromHouse(b, x, z); if (o < 1 && o <= fromHouse(b, a.x, a.z)) return null; }
+  if (world.buriedAt(x, y, z) || wet(world, x, z, y)) return null; // buried: the slope is steeper than a step
+  a.houses ||= housesNear(world, a.home.x, a.home.z, ANIMAL.LEASH + 10).map((b) => ({ b, x: b.pos.x, z: b.pos.z, r2: (Math.hypot(b.size.w, b.size.d) / 2 + 1) ** 2 }));
+  for (const { b, x: bx, z: bz, r2 } of a.houses) { if ((x - bx) ** 2 + (z - bz) ** 2 > r2) continue; const o = fromHouse(b, x, z); if (o < 1 && o <= fromHouse(b, a.x, a.z)) return null; }
   const yard = world.sim?.plans;
   if (yard?.inside(x, z) && !yard.inside(a.x, a.z)) return null;
-  if (!bodyOpenAt(world, x, z, false, y) && bodyOpenAt(world, a.x, a.z, false, a.y)) return null;
+  // with nobody within 80 m its middle has to fit, not its whole body: that is a fifth of the work
+  if (a.far && a.state !== 'run' ? world.isSolid(x, z, false, false, y) || world.treeAt(x, z, 0.35) : !bodyOpenAt(world, x, z, false, y) && bodyOpenAt(world, a.x, a.z, false, a.y)) return null;
   return y;
 }
 
 // `m` metres along `way`, turning aside where it has to. False when there is no way on.
 function go(world, a, way, m) {
   while (m > 1e-6) {
-    const s = Math.min(HALF, m);
+    const s = Math.min(a.leap > 0 ? 0.5 : STRIDE, m); // out of a hole from ledge to ledge
     let moved = false;
     for (const t of TURNS) {
       const w = way + t, x = a.x + Math.sin(w) * s, z = a.z + Math.cos(w) * s, y = free(world, a, x, z);
@@ -131,7 +134,7 @@ function wayOut(world, a) {
     let room = 0;
     for (const m of [0.5, 1, 1.5, 3, 5]) { if (!roomAt(world, a, w, m)) break; room = m; }
     if (room < 1.5) continue;
-    const score = c + room * 0.15 + Math.random() * 0.2;
+    const score = c + room * 0.15 + dice() * 0.2;
     if (score > bs) { bs = score; best = w; }
   }
   return best;
@@ -143,41 +146,42 @@ function roomAt(world, a, w, m) {
   return m <= 1.5 ? free(world, a, x, z) !== null || (a.leap > 0 && bodyOpenAt(world, x, z)) : bodyOpenAt(world, x, z) && !world.waterAt(x, z, 0.4) && !offMap(world, x, z);
 }
 
-// No way on. After a few times it is in a hole: then it jumps for a while (LEAP).
-function jam(a) { a.stuck = (a.stuck || 0) + 1; if (a.stuck > 3) { a.leap = 10; a.stuck = 0; } }
+// No way on. A few times without getting anywhere, and it is in a hole: then it jumps for a while (LEAP).
+function jam(a) { a.stuck = (a.stuck || 0) + 1; if (a.stuck > 2) { a.leap = 10; a.stuck = 0; } }
 
 function run(world, a, dt) {
   if (a.wait > 0) { a.wait -= dt; return; } // cornered: it stands
   a.way ??= wayOut(world, a);
   const m = Math.min(ANIMAL[a.type].run * dt, a.run);
-  if (a.way === null || !go(world, a, a.way, m)) { a.way = null; jam(a); a.wait = 0.5 + Math.random() * 0.5; return; }
-  a.stuck = 0; a.run -= m;
-  if (a.run <= 0) { a.state = 'stand'; a.way = null; }
+  if (a.way === null || !go(world, a, a.way, m)) { a.way = null; jam(a); a.wait = 0.5 + dice() * 0.5; return; }
+  a.run -= m;
+  if (a.run <= 0) { a.stuck = 0; a.state = 'stand'; a.way = null; }
 }
 
 // ---- a quiet day ----
 
 function choose(world, a) {
-  const r = a.leap > 0 ? 1 : Math.random(), lost = far(a, a.home.x, a.home.z) > ANIMAL.ROAM;
-  if (!lost && r < 0.45) { a.state = 'graze'; a.t = 5 + Math.random() * 12; return; }
-  if (!lost && r < 0.65) { a.state = 'stand'; a.t = 2 + Math.random() * 5; return; }
+  const r = a.leap > 0 ? 1 : dice(), lost = far(a, a.home.x, a.home.z) > ANIMAL.ROAM;
+  if (!lost && r < 0.45) { a.state = 'graze'; a.t = 5 + dice() * 12; return; }
+  if (!lost && r < 0.65) { a.state = 'stand'; a.t = 2 + dice() * 5; return; }
   // to a new spot near home; whoever is not the first of the herd stays near the others
   let first = a;
   for (const o of world.animals.values()) if (o.herd === a.herd && !o.dead) { first = o; break; }
   const at = !lost && first !== a && far(first, a.home.x, a.home.z) < ANIMAL.ROAM ? first : a.home, reach = at === a.home ? (lost ? 8 : ANIMAL.ROAM - 3) : 7;
-  const w = Math.random() * Math.PI * 2, q = Math.sqrt(Math.random()) * reach;
+  const w = dice() * Math.PI * 2, q = Math.sqrt(dice()) * reach;
   a.to = { x: at.x + Math.sin(w) * q, z: at.z + Math.cos(w) * q };
   a.state = 'walk'; a.t = (far(a, a.to.x, a.to.z) / ANIMAL[a.type].walk) * 1.5 + 4;
 }
 function stroll(world, a, dt) {
-  a.t = (a.t ?? Math.random() * 8) - dt;
+  a.t = (a.t ?? dice() * 8) - dt;
   if (a.state === 'walk' && a.to) {
     const d = far(a, a.to.x, a.to.z);
-    if (d > 0.6 && go(world, a, Math.atan2(a.to.x - a.x, a.to.z - a.z), Math.min(d, ANIMAL[a.type].walk * dt))) { a.stuck = 0; if (a.t > 0) return; } else if (d > 0.6) {
+    if (d > 0.6 && go(world, a, Math.atan2(a.to.x - a.x, a.to.z - a.z), Math.min(d, ANIMAL[a.type].walk * dt))) { if (a.t > 0) return; } else if (d > 0.6) {
       jam(a); // a look round, then somewhere else
-      a.state = 'stand'; a.to = null; a.t = 0.5 + Math.random() * 0.5; return;
+      a.state = 'stand'; a.to = null; a.t = 0.5 + dice() * 0.5; return;
     }
-    a.state = 'graze'; a.to = null; a.t = 4 + Math.random() * 10; return;
+    if (d <= 0.6) a.stuck = 0;
+    a.state = 'graze'; a.to = null; a.t = 4 + dice() * 10; return;
   }
   if (a.t <= 0) choose(world, a);
 }
@@ -200,13 +204,14 @@ export function tickAnimals(world, dt, people) {
       continue;
     }
     a.owed = (a.owed || 0) + dt;
-    if (a.far && (n + i) % ANIMAL.REST_EVERY) continue; // nobody near to see it
+    // nobody near to see it: every tenth tick. Near, but in no hurry: every other one
+    if ((n + i) % (a.far ? ANIMAL.REST_EVERY : a.state === 'run' ? 1 : 2)) continue;
     const t = a.owed; a.owed = 0;
     if ((a.look = (a.look ?? (i % 5) * 0.08) - t) <= 0) { a.look = LOOK_EVERY; look(world, a, people); }
     if (a.hp < (a.was ?? a.maxHp)) scare(world, a, ...hurtFrom(a, people));
     a.was = a.hp;
     if (a.leap > 0) a.leap -= t;
-    if (a.y > world.supportHeight(a.x, a.z, a.y + 0.1) + 0.05) a.y = world.supportHeight(a.x, a.z, a.y + 0.1); // the ground went
+    if (a.dug !== world.destroyed.size) { a.dug = world.destroyed.size; a.y = Math.min(a.y, world.supportHeight(a.x, a.z, a.y + 0.1)); } // somebody dug: the ground may have gone
     if (a.alarm > 0) { a.alarm -= t; if (a.state === 'run') { run(world, a, t); continue; } if (a.alarm > 0) continue; a.state = 'walk'; a.to = { ...a.home }; a.t = (far(a, a.home.x, a.home.z) / ANIMAL[a.type].walk) * 1.5 + 4; }
     stroll(world, a, t);
   }
@@ -229,7 +234,7 @@ function look(world, a, people) {
 }
 function hurtFrom(a, people) {
   if (a.push) return [a.x - a.push.x, a.z - a.push.z];
-  let at = [a.x + Math.random() - 0.5, a.z + Math.random() - 0.5], nd = 40;
+  let at = [a.x + dice() - 0.5, a.z + dice() - 0.5], nd = 40;
   for (const p of people) { const d = far(a, p.x, p.z); if (d < nd) { nd = d; at = [p.x, p.z]; } }
   return at;
 }
@@ -240,13 +245,15 @@ export function removeAnimal(world, id) { world.animals.delete(id); world._anima
 
 // Those that changed since the last call; all of them once a second, so that late joiners and
 // what is gone sort themselves out.
+const cm = (v) => Math.round(v * 100) / 100;
 export function netAnimals(world) {
   const said = (world._animalsSaid ||= new Map()), all = world._animalsAll !== false || (world._animalNet = (world._animalNet || 0) + 1) % 15 === 0, out = [];
   if (all) { said.clear(); world._animalsAll = false; world._animalNet = 0; }
   for (const a of world.animals.values()) {
-    const s = { id: a.id, t: a.type === 'deer' ? 'd' : 'r', x: +a.x.toFixed(2), y: +a.y.toFixed(2), z: +a.z.toFixed(2), yaw: +a.yaw.toFixed(2), s: a.state, ...(a.dead ? { dead: 1 } : {}) }, k = `${s.x} ${s.y} ${s.z} ${s.yaw} ${s.s}`;
-    if (!all && said.get(a.id) === k) continue;
-    said.set(a.id, k); out.push(s);
+    const l = said.get(a.id); // most of them stand still: nothing is written for those
+    if (l && Math.abs(l.x - a.x) < 0.005 && Math.abs(l.y - a.y) < 0.005 && Math.abs(l.z - a.z) < 0.005 && Math.abs(l.yaw - a.yaw) < 0.005 && l.s === a.state) continue;
+    const s = { id: a.id, t: a.type === 'deer' ? 'd' : 'r', x: cm(a.x), y: cm(a.y), z: cm(a.z), yaw: cm(a.yaw), s: a.state, ...(a.dead ? { dead: 1 } : {}) };
+    said.set(a.id, s); out.push(s);
   }
   return { animals: out, ...(all ? { animalsAll: 1 } : {}) };
 }

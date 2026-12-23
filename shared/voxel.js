@@ -310,6 +310,7 @@ export function windowWallColumn(b, gx, gz, row = 0) {
 // `terrain` is the optional per-map terrain modifier (see terrainHeight).
 
 const BUCKET = 32; // cells per bucket side (16 m)
+const bucketKey = (bx, bz) => bx * 131071 + bz; // a number: every collision test asks, and a string each time was a tenth of the tick
 
 // What covers the ground where it is not grass (layout.paint: [x0, z0, x1, z1, kind] in metres,
 // later ones over earlier ones), resolved to columns.
@@ -359,7 +360,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lan
     const bz0 = Math.floor(v.gz0 / BUCKET), bz1 = Math.floor((v.gz0 + v.nz - 1) / BUCKET);
     for (let bx = bx0; bx <= bx1; bx++) {
       for (let bz = bz0; bz <= bz1; bz++) {
-        const bk = `${bx},${bz}`;
+        const bk = bucketKey(bx, bz);
         let arr = buckets.get(bk);
         if (!arr) buckets.set(bk, (arr = []));
         arr.push(b);
@@ -371,7 +372,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lan
 
 // The building whose footprint claims column (gx,gz), or null.
 export function buildingAtCell(vctx, gx, gz) {
-  const arr = vctx.buckets.get(`${Math.floor(gx / BUCKET)},${Math.floor(gz / BUCKET)}`);
+  const arr = vctx.buckets.get(bucketKey(Math.floor(gx / BUCKET), Math.floor(gz / BUCKET)));
   if (!arr) return null;
   for (const b of arr) {
     const v = b.vox;
