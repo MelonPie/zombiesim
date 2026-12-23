@@ -328,3 +328,15 @@ test('over the snow to the shaft is no way out: it goes through the caves, and t
   put(r.at('ramp')); step(0.1); assert.ok(near('shafttop'));
   put(r.at('shafttop')); step(0.3); assert.equal(r.goal.id, 'leave');
 });
+
+// The compound is closed: whoever comes has to bite through it, and that must not cost a search of the whole wood.
+import { findPath, pathStats } from '../server/path.js';
+test('attackers find their way through the fence without searching everything around it', () => {
+  const { w, r } = start(state(3, 1, { flags: { power: true } }));
+  for (const from of ['east', 'north', 'south', 'west', 'road']) for (const to of ['yard', 'table']) {
+    const p = r.at(from), t = r.at(to), before = pathStats.expansions;
+    const path = findPath(w, { kind: 'zombie', x: p.x, y: p.y, z: p.z, relentless: true }, t.x, t.z, t.y), end = path.at(-1);
+    assert.ok(Math.hypot(end.x - t.x, end.z - t.z) < 1 && Math.abs(end.y - t.y) < 1, `${from} to ${to}: ends at ${end.x},${end.y},${end.z}`);
+    assert.ok(pathStats.expansions - before < 3200, `${from} to ${to}: ${pathStats.expansions - before} cells`);
+  }
+});

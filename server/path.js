@@ -338,6 +338,16 @@ export function findPath(world, ent, tx, tz, ty = undefined) {
   // a wave of /longsim walks a hundred metres through a village: from afar a way a few steps longer
   // is good enough, and found with a fraction of the cells
   const rough = world.sim && ent.relentless && dist2(ent.x, ent.z, tx, tz) > 40 * 40 ? 1.3 : 1;
+  // Story mode: those who attack the compound bite through its fence, which costs more than all of
+  // the wood around it: an even-handed search floods that first. A short one (somebody may have
+  // left the gate open), then one so eager that it takes the fence as it comes.
+  if (world.story && ent.relentless && !world.underground(ent.x, ent.z, ent.y)) {
+    const short = searchPath(world, cell, ent, tx, tz, 1.3, STORM.LOOK, floors);
+    if (short.done || !short.exhausted) return short.path;
+    ent.searchCd = STORM.CD;
+    const eager = searchPath(world, cell, ent, tx, tz, STORM.WEIGHT, STORM.NODES, floors);
+    return eager.done || eager.progress > short.progress ? eager.path : short.path;
+  }
   const primary = searchPath(world, cell, ent, tx, tz, rough, nodesOf(world, ent, MAX_NODES), floors);
   // exhausted only ever means the budget tripped — an emptied open set means
   // no route exists at all, and the retry could not do better
@@ -486,6 +496,7 @@ const nodeKey = (gx, gz, y) => ((gx + 8192) * 16384 + (gz + 8192)) * 256 + (Math
 
 const GREEDY_WEIGHT = 4; // heuristic inflation of the goal-directed retry
 const RETRY_NODES = 2000; // its (smaller) expansion budget
+const STORM = { LOOK: 900, WEIGHT: 20, NODES: 2000, CD: 4 }; // findPath, story mode
 const SEARCH_COOLDOWN = 1.5; // s an entity waits after a budget-tripping search
 
 // One A* run with heuristic weight `weight`. Returns { path, done (goal

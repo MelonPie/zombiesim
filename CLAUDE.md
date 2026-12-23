@@ -235,12 +235,31 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Effects of a conversation count when it ends*; walking away halfway leaves the goal open.
   - *Never let a goal become impossible*: the caught one that gets shot is replaced, waves end
     after `STRAGGLERS`, a subject that broke out is followed by another, one find is enough.
-  - *The silo* is `siloPlan()` in `worldgen.js`: two floors, rooms off hallways around a round
-    shaft, four flights of stairs. Print the plan before moving a place; the tests walk to all
-    of them. People have `haunts` and wander (`_live`), whoever the goal needs stays near home.
-  - *The freight lock* (`lock.js`): horn, outer shutter, chamber, inner shutter, pen. The dead in
-    it follow `z.lane` and are nobody's target. They come one every `GAP` seconds; the pen
-    holds one, the rest breaks out. In a siege it takes up to `CALLS` of them out of the fight.
+  - *The bunker* (building id `silo`) is `siloPlan()` in `worldgen.js`, after
+    `docs/superpowers/specs/2026-12-23-story-bunker-map.png`: lift hall, dining hall and laboratory of
+    concrete, a cavern with the camper, and behind two gates the caves of the dead with the old missile
+    shaft. Letters `c` (cave) and `r` (rock) beside the usual ones; hall and caves are open through both
+    floors. Print the plan before moving a place (`node -e "import('./shared/worldgen.js').then((w) =>
+    w.siloPlan().forEach((m) => console.log(m.join('\n') + '\n')))"`); the tests walk to all of them.
+    People have `haunts` and wander (`_live`), whoever the goal needs stays near home.
+  - *What stands in it* is lists in `server/story/dressing.js` (lamps, torches, switch boxes, furniture,
+    bars, fence), its looks are `client/render/mine.js`. Furniture is made of `wall` squares: the first
+    carries the look, `at` its middle, the rest `none`. Lamps in the high halls hang on a cord at 4.5 m:
+    higher up `lightpick.js` takes them for the next floor. No light east of the gates.
+  - *The lift* (`lift.js`) is a floor that is no voxel: `world.platforms`, read by `supportHeight`,
+    `solidSpan` and the path search (`supportOf` in `floors.js`; plain `supportY` there means the bottom
+    of the shaft). Lids over both holes are platforms too. People and dead never plan with the lift, a
+    ladder under a lid (`shut`) is no way for anybody. It needs power and stays up in a siege.
+  - *The cave gates* (`lock.js`): horn, outer gate, chamber, inner gate, cage. Those that live in the
+    caves (`z.cave`) stroll near their `home`, hunt nobody and are nobody's target; the horn calls one
+    every `GAP` seconds onto `z.lane`. The cage holds one, the rest breaks out. The caught one is then
+    chained in the cell of the laboratory.
+  - *The flight* (goal `flee`, for `off` and `loud`): gates, cage and shaft open, the caves hunt, eight
+    more come down on the lift. It only counts after having been in the caves, or one walks round over
+    the snow. `gather` brings everybody to the top and shuts the lid. New goals of a chapter go where a
+    saved goal number still fits.
+  - *The compound is closed*, so attackers bite through the fence. That costs more than all of the wood
+    around it, and an even-handed search flooded that first, six times the work: `STORM` in `path.js`.
   - *Spoken lines*: see Voices. Juna speaks the answers, a narrator the intros and endings;
     each person's recorded voice is `voice` in the story's `cast`. Switch and volume in Settings.
   - The trials (`trials.js`) must stay solvable from their readings alone, the pitches differ
@@ -655,8 +674,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     nearest always, the others in turn. The lookup in the shader is cut from 9 to 4 taps
     (`NINE`), which pays for them. Never more than 8 lights: 16 textures per fragment
     shader is all that is guaranteed.
-  - `test/lights*.test.js` holds it to the plan of the silo. A room that was lit through
-    a wall is dark now: it needs a lamp or torch of its own (`TORCHES` in `StoryRunner.js`).
+  - `test/lights*.test.js` holds it to the plan of the bunker. A room that was lit through
+    a wall is dark now: it needs a lamp or torch of its own (`TORCHES` in `server/story/dressing.js`).
 
 - **Torches on walls** — looking at a wall within reach hangs the torch there (`_torchSpot`):
   the record has `wall`, its own `y`, `rot` facing out and `on`, the voxel that holds it; when
