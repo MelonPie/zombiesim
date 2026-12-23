@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STORIES, check } from '../shared/stories/index.js';
-import { generateStoryWorld, placeXYZ } from '../shared/worldgen.js';
+import { generateStoryWorld, placeXYZ, SILO } from '../shared/worldgen.js';
 import { World } from '../server/World.js';
-import { findHumanPath } from '../server/path.js';
+import { findHumanPath, pathStats } from '../server/path.js';
 import { bodyOpenAt } from '../server/combat.js';
 
 const DRY = { wanderers: false, migration: false, water: false, populate: false };
@@ -13,18 +13,23 @@ test('every story is sound: nothing in it leads nowhere', () => {
   for (const s of STORIES) assert.deepEqual(check(s), [], s.id);
 });
 
-test('every place can be stood on and reached on foot from the table', () => {
+test('every place can be stood on, and reached from the yard and back', () => {
   for (const s of STORIES) {
     const layout = generateStoryWorld(s.seed), w = new World(s.seed, { ...DRY, layout });
     for (const d of w.doors.values()) d.open = true;
-    // far corners in two legs: one search reaches 70 m
-    const hub = placeXYZ(layout, s.places.yard);
+    const hub = placeXYZ(layout, s.places.yard), bad = [];
+    let worst = [0];
     for (const [id, p] of Object.entries(s.places)) {
       const at = placeXYZ(layout, p);
-      assert.ok(bodyOpenAt(w, at.x, at.z, false, at.y), `${id} is blocked`);
-      assert.ok(findHumanPath(w, { ...hub }, at.x, at.z, at.y).done, `no way from the yard to ${id}`);
+      if (!bodyOpenAt(w, at.x, at.z, false, at.y)) { bad.push(`${id} is blocked`); continue; }
+      for (const [from, to, how] of [[hub, at, 'to'], [at, hub, 'from']]) {
+        const n = pathStats.expansions;
+        if (!findHumanPath(w, { ...from }, to.x, to.z, to.y).done) bad.push(`no way ${how} ${id}`);
+        if (pathStats.expansions - n > worst[0]) worst = [pathStats.expansions - n, how, id];
+      }
     }
-    assert.ok(findHumanPath(w, placeXYZ(layout, s.places.table), hub.x, hub.z, hub.y).done, 'out of the silo');
+    assert.deepEqual(bad, []);
+    console.log(`the longest search: ${worst.join(' ')}`);
   }
 });
 
@@ -205,11 +210,13 @@ test('the second trial says which half is missing', () => {
 
 // ---- the silo, its lock and its people ----
 
-test('two floors, joined by stairs and nothing else', () => {
+test('two floors, joined by stairs, and one ladder out of the old shaft', () => {
   const b = generateStoryWorld(story.seed).buildings.silo;
-  assert.equal(b.vox.plan.length, 2); assert.equal(b.vox.stairs.length, 4);
-  const { w } = start();
-  assert.ok(![...w.structures.values()].some((s) => s.type === 'ladder'));
+  assert.equal(b.vox.plan.length, 2); assert.equal(b.vox.stairs.length, 2);
+  const { w } = start(), ladders = [...w.structures.values()].filter((s) => s.type === 'ladder');
+  assert.equal(ladders.length, 1);
+  const { x0, x1, z0, z1 } = SILO.SHAFT, [l] = ladders;
+  assert.ok(l.x > x0 && l.x < x1 && l.z > z0 && l.z < z1);
 });
 
 test('the lock lets one through, and only as far as the shutters allow', () => {

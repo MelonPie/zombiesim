@@ -1,6 +1,6 @@
 // "Quiet Hours" - eleven people spend the winter in an old missile silo in the Eifel.
-// Heights: floor 0 is the lower one with the machines, 1 the one they live on, with the
-// laboratory and the freight lock; 'surface' is outside. siloPlan() in worldgen.js has the map.
+// Heights: floor 0 is the lower one with the halls, the laboratory, the machines and the caves, 1
+// the one with the bunks; 'surface' is outside. siloPlan() in worldgen.js has the map.
 
 const p = (x, z, floor = 'surface') => ({ x, z, floor });
 
@@ -23,25 +23,26 @@ export const quietHours = {
     mila: { name: 'Mila Novak', role: "Pavel's niece", look: 'survivor_female', voice: 'af_nicole', gear: {}, home: 'families' },
     oskar: { name: 'Oskar Thiel', role: 'retired postman', look: 'survivor_male', voice: 'bm_lewis', gear: {}, home: 'museum' },
     lena: { name: 'Lena Fuchs', role: 'nurse in training', look: 'survivor_female', voice: 'bf_isabella', gear: {}, home: 'medbay' },
-    emre: { name: 'Emre Aydin', role: 'roofer', look: 'survivor_male', voice: 'am_michael', gear: { bat: 1 }, home: 'store' },
+    emre: { name: 'Emre Aydin', role: 'roofer', look: 'survivor_male', voice: 'am_michael', gear: { bat: 1 }, home: 'camp' },
   },
 
   // Where people go when nothing keeps them: now and then they walk over to one of these.
   haunts: {
-    edda: ['lab', 'levers', 'hatch'], henning: ['engineside', 'pumps', 'fanside', 'control', 'tooldesk'], miriam: ['table', 'families', 'ringnorth', 'kitchen'],
+    edda: ['lab', 'levers', 'hatch'], henning: ['camp', 'engineside', 'pumps', 'fanside', 'control', 'tooldesk'], miriam: ['table', 'families', 'ringnorth', 'kitchen'],
     pavel: ['kitchen', 'table', 'store'], tilo: ['hatch', 'table', 'hallwest'], ada: ['hatch', 'medbay', 'ringeast'],
-    mila: ['families', 'table', 'ringnorth', 'museum'], oskar: ['museum', 'table', 'halleast', 'control'], lena: ['medbay', 'families', 'bunk'], emre: ['store', 'hallbelow', 'table', 'tooldesk'],
+    mila: ['families', 'table', 'ringnorth', 'museum'], oskar: ['museum', 'table', 'halleast', 'control'], lena: ['medbay', 'families', 'bunk'], emre: ['camp', 'hallbelow', 'table', 'tooldesk'],
   },
 
   places: {
-    bunk: p(-16.75, 8.25, 1), table: p(-15.75, -0.75, 1), kitchen: p(-18.25, -9.25, 1), corner: p(-19.25, 1.25, 1), medbay: p(17.75, -9.75, 1), museum: p(17.75, -0.75, 1), families: p(8.75, -10.25, 1),
-    ringnorth: p(0.25, -6.75, 1), ringeast: p(5.75, -0.75, 1), hallwest: p(-9.75, 2.25, 1), halleast: p(13.25, -5.25, 1),
-    engine: p(8.75, 10.75, 0), engineside: p(6.25, 9.25, 0), store: p(17.75, -5.25, 0), fans: p(0.25, -0.75, 0), fanside: p(0.25, 1.25, 0), pumps: p(-10.25, 7.75, 0), tooldesk: p(17.75, 10.25, 0), control: p(-4.25, -10.75, 0), hallbelow: p(-13.25, -0.75, 0),
-    lab: p(-7.75, 10.25, 1), desk: p(-5.25, 10.75, 1), levers: p(-3.75, 8.75, 1), pen: p(0.25, 10.25, 1), hatch: p(-8.75, -10.75, 1), labdoor: p(-9.75, 6.25, 1),
-    yard: p(0, -7), yardnorth: p(-2.25, -13.25), yardeast: p(5, -8), yardwest: p(-5, -8), yardsouth: p(1, -4), gate: p(0.25, -0.5),
-    road: p(20, -4), village: p(36, -6), garage: p(44, -15), bakery: p(44, 5), farmyard: p(30, 16), pharmacy: p(54, -5),
-    fieldedge: p(24, 12), ramp: p(24.25, 10.25), clinicroad: p(-24, 6), clinic: p(-43, 12), clinicroom: p(-46, 10),
-    north: p(4, -48), east: p(48, 0), west: p(-46, -6), south: p(2, 46), ridge: p(-6, 52), bend: p(-50, -18),
+    camp: p(-21.75, 20.25, 0), table: p(-19.75, -12.75, 0), kitchen: p(-33.75, -16.25, 0), corner: p(-26.25, -9.25, 0), medbay: p(36.25, -3.75, 0), store: p(-33.75, -6.25, 0),
+    ringeast: p(6.75, -7.25, 0), hallwest: p(-7.25, -9.75, 0), hallbelow: p(0.25, -1.75, 0), halleast: p(20.25, -5.75, 0),
+    lab: p(27.75, -14.25, 0), desk: p(32.75, -14.75, 0), cell: p(37.25, -17.75, 0), labdoor: p(30.75, -7.75, 0),
+    engine: p(-21.25, -2.75, 0), engineside: p(-18.25, -1.75, 0), pumps: p(-20.75, 5.25, 0), tooldesk: p(-9.75, 4.25, 0), fans: p(-35.75, 13.25, 0), fanside: p(-34.25, 15.25, 0),
+    levers: p(3.75, 10.25, 0), pen: p(9.25, 13.25, 0), ramp: p(20.75, 10.25, 0), fieldedge: p(24.25, 23.75, 0), caves1: p(30.25, 7.25, 0), caves2: p(24.25, 23.75, 0), caves3: p(32.25, 18.25, 0),
+    bunk: p(20.25, -14.25, 1), museum: p(36.25, -14.25, 1), families: p(28.75, -14.25, 1), ringnorth: p(24.25, -21.75, 1), control: p(-1.25, -25.25, 1), hatch: p(12.75, -20.25, 1),
+    yard: p(5, -7), yardnorth: p(0.25, -18.5), yardeast: p(17.25, -12), yardwest: p(-13, -8), yardsouth: p(1, -5.5), gate: p(0.25, -3.5), shafttop: p(35.25, 23.25),
+    road: p(28, -8), village: p(46, -6), garage: p(54, -15), bakery: p(54, 5), farmyard: p(42, 22), pharmacy: p(64, -5), clinicroad: p(-30, 2), clinic: p(-41, 12), clinicroom: p(-50, 10),
+    north: p(4, -48), east: p(48, 0), west: p(-46, -6), south: p(2, 46), ridge: p(-6, 52), bend: p(-20, 38),
   },
 
   items: {
@@ -77,7 +78,7 @@ export const quietHours = {
 
   chapters: [
     {
-      id: 'night', title: 'Night Shift', start: 'bunk', time: 0.02,
+      id: 'night', title: 'Night Shift', start: 'camp', time: 0.02,
       people: { miriam: 'table', pavel: 'kitchen', henning: 'engineside', edda: 'lab', tilo: 'hatch', ada: 'labdoor' },
       intro: 'It is the fourth week of snow. You wake because it is too quiet: the generator has stopped.',
       goals: [

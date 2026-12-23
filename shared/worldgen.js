@@ -720,50 +720,49 @@ export function pointInBuilding(b, x, z) {
 }
 
 // ---- Story mode (/story) ----
-// The world of "Quiet Hours": a buried silo with two floors, a village in the east, a clinic in
-// the west and wood in between, all within one path search of the stairs.
+// The world of "Quiet Hours": a bunker in a mine with two floors, a village in the east, a clinic
+// in the west and wood in between.
 //
-// The silo is drawn room by room (metres, y goes by floor): hallways two metres wide, a ring
-// around the round missile shaft on both floors, stairs between them at either end, the way out
-// into the yard, and in the south the freight lock: ramp, outer shutter, chamber, inner shutter,
-// pen, and the laboratory behind its bars.
-export const SILO = { W: 44, D: 28, ROWS: 7, SHAFT: { x: 0, z: -1, r: 3.2 } };
+// The bunker (id `silo`, as ever) is drawn room by room (metres, y goes by floor) after the map in
+// docs/superpowers/specs/2026-12-23-story-bunker-map.png: the lift hall in the north with kitchen,
+// dining hall and laboratory off it, a tunnel south into the cavern where the camper stands, and
+// east of that, behind two gates, the caves of the dead with the old missile shaft. Lift hall,
+// dining hall and all caves are open through both floors.
+export const SILO = { W: 80, D: 60, ROWS: 7, LIFT: { x0: -3, x1: 3, z0: -17, z1: -11 }, SHAFT: { x0: 34, x1: 36, z0: 20, z1: 22 } };
 
 export function siloPlan() {
-  const { W, D, SHAFT } = SILO;
-  const floor = (rooms, inside) => {
-    const map = Array.from({ length: D }, () => Array(W).fill('#'));
-    const set = (x, z, c) => { const i = x + W / 2, j = z + D / 2; if (i > 0 && j > 0 && i < W - 1 && j < D - 1) map[j][i] = c; };
-    for (const [x0, z0, x1, z1] of rooms) for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) set(x, z, '.');
-    for (let x = -8; x < 8; x++) {
-      for (let z = -9; z < 8; z++) {
-        const d = Math.hypot(x + 0.5 - SHAFT.x, z + 0.5 - SHAFT.z);
-        if (d < SHAFT.r) set(x, z, inside); else if (d < 4.6) set(x, z, '#'); else if (d < 6.6) set(x, z, '.');
-      }
+  const { W, D } = SILO, X = W / 2, Z = D / 2;
+  const empty = () => Array.from({ length: D }, () => Array(W).fill('#')), low = empty(), high = empty();
+  const rect = (m, c, ...list) => { for (const [x0, z0, x1, z1] of list) for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) m[z + Z][x + X] = c; };
+  rect(low, '.',
+    [-9, -22, 9, -5], [-28, -22, -11, -8], [-11, -14, -9, -12], // lift hall, dining hall
+    [-38, -22, -30, -12], [-30, -18, -28, -16], [-38, -10, -30, -3], [-35, -12, -33, -10], // kitchen, store
+    [9, -12, 13, -10], [9, -7, 32, -5], // to the stairs, the hallway to the laboratory
+    [24, -20, 39, -9], [30, -9, 32, -7], [18, -20, 23, -11], [23, -13, 24, -11], [34, -7, 39, -1], [32, -6, 34, -4], // laboratory, cold room, medbay
+    [-26, -5, -16, 1], [-16, -3, -3, -1], [-26, 3, -16, 7], [-22, 1, -20, 3], [-14, 1, -6, 6], [-11, -1, -9, 1], // generator, pumps, workshop
+    [-38, 9, -33, 17], [-33, 12, -31, 14]); // fans
+  rect(low, 'c', [-3, -5, 3, 8]); // tunnel
+  // a cave: an ellipse with a wavy rim, only where there is nothing yet
+  const blob = (cx, cz, rx, rz, s) => {
+    for (let x = -X + 1; x < X - 1; x++) for (let z = -Z + 1; z < Z - 1; z++) {
+      const a = Math.atan2((z + 0.5 - cz) / rz, (x + 0.5 - cx) / rx), r = 1 + 0.09 * Math.sin(3 * a + s) + 0.06 * Math.sin(5 * a + 2 * s);
+      if (low[z + Z][x + X] === '#' && Math.hypot((x + 0.5 - cx) / rx, (z + 0.5 - cz) / rz) < r) low[z + Z][x + X] = 'c';
     }
-    return map;
   };
-  const low = floor([
-    [12, 7, 14, 11], [4, 8, 11, 13], [11, 8, 12, 10], // foot of the east stairs, generator hall
-    [15, 6, 21, 13], [14, 8, 15, 10], // workshop
-    [6, -2, 12, 0], [8, 0, 10, 8], [12, -2, 15, 0], [15, -10, 21, 1], // hallways east, store
-    [-20, -2, -6, 0], [-18, -13, -16, -2], [-18, -13, -11, -11], // hallways west, foot of the west stairs
-    [-10, -13, 2, -9], [-11, -13, -10, -11], [-2, -9, 0, -6], // old control room
-    [-14, 3, -6, 12], [-11, 0, -9, 3], // pumps
-  ], '.');
-  for (const x of [-1, 0]) for (let z = 1; z < 5; z++) low[z + D / 2][x + W / 2] = '.'; // the door into the shaft
-  const high = floor([
-    [-11, -13, -6, -9], [-11, -9, -9, 8], [-6, -12, 5, -10], // hall of the way out, west hallway
-    [-9, -2, -6, 0], [6, -2, 12, 0], [12, -13, 14, 0], // to the ring, east hallway
-    [-21, -4, -12, 3], [-12, -2, -11, 0], [-21, -13, -16, -5], [-20, -5, -18, -4], // mess, kitchen
-    [-21, 4, -13, 13], [-13, 5, -11, 7], [-19, 3, -17, 4], // bunks
-    [15, -13, 21, -6], [14, -10, 15, -8], [15, -5, 21, 4], [14, -2, 15, 0], // medbay, museum
-    [6, -13, 11, -8], [11, -11, 12, -9], // children and families
-    [-11, 8, -3, 13], [-3, 8, 2, 12], [2, 9, 3, 11], [3, 8, 7, 12], [7, 9, 8, 11], [8, 9, 21, 11], // laboratory, pen, chamber, ramp
-    [12, 0, 14, 6], [-14, -10, -12, -4], // wells of the two stairs
-  ], 'O');
-  for (const [x, z] of [[-1, -6], [0, -6], [-1, -5], [0, -5], [-1, 2], [0, 2], [-1, 3], [0, 3], [-4, -2], [-4, -1], [3, -2], [3, -1], [-5, -2], [-5, -1], [4, -2], [4, -1]]) if (high[z + D / 2][x + W / 2] === '#') high[z + D / 2][x + W / 2] = 'w';
-  return [low, high].map((m) => m.map((r) => r.join('')));
+  blob(-18, 18, 14.5, 8.5, 1); blob(0, 13, 6.5, 6, 2); // the cavern
+  rect(low, 'c', [-6, 13, -3, 18], [6, 11, 18, 15]); // cage and chamber
+  for (const b of [[24, 13, 6.5, 7, 0], [31, 8, 6, 5, 2], [32, 21, 6, 6, 1], [20, 24, 8, 4, 3], [27, 15, 8, 3, 1]]) blob(...b); // the caves of the dead
+  rect(low, '#', ...[[22, 12], [26, 17], [31, 8], [21, 20], [30, 14]].map(([x, z]) => [x, z, x + 2, z + 2])); // pillars
+  rect(high, '.',
+    [11, -23, 38, -21], [11, -21, 16, -19], [11, -26, 13, -23], [6, -26, 11, -24], [-6, -28, 6, -23], // hallway, control room
+    [18, -19, 24, -10], [20, -21, 22, -19], [26, -19, 32, -10], [28, -21, 30, -19], [34, -19, 39, -10], [35, -21, 37, -19], // bunks, families, museum
+    [11, -19, 13, -13], [14, -19, 16, -8]); // wells of the two stairs
+  rect(high, 'w', [-5, -23, 5, -22]);
+  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) if (low[j][i] === 'c') high[j][i] = 'O';
+  rect(high, 'O', [-9, -22, 9, -5], [-28, -22, -11, -8]);
+  // what is solid is rock round the caves, concrete round the rooms and everywhere else
+  const around = (m, i, j, r, c) => { for (let b = j - r; b <= j + r; b++) for (let a = i - r; a <= i + r; a++) if (m[b]?.[a] === c) return true; return false; };
+  return [low, high].map((m) => m.map((row, j) => row.map((c, i) => (c === '#' && around(low, i, j, 2, 'c') && !around(m, i, j, 1, '.') ? 'r' : c)).join('')));
 }
 
 export function generateStoryWorld(seed = 4107) {
@@ -776,12 +775,10 @@ export function generateStoryWorld(seed = 4107) {
     id: 'silo', cityId: 'st', name: 'Silo', street: 'Museum', number: 0, pos: { x: 0, z: 0 }, size: { w: SILO.W, d: SILO.D }, rot: 0,
     floors: 2, height: rows * VOXEL, buried: true, baseVy: surfaceVyTerrain(0, 0, seed, terrain) - 3 - rows,
     doors: [], door: { lx: 0, lz: 12 }, safety: 'safe', levels: [{ k: SILO.ROWS, hatches: [] }], plan: siloPlan(),
-    stairs: [
-      { level: 0, x0: 12, x1: 14, z0: 0, z1: 7, up: 'n' }, { level: 0, x0: -14, x1: -12, z0: -11, z1: -4, up: 's' },
-      { level: 1, x0: -6, x1: 5, z0: -12, z1: -10, up: 'e' }, { level: 1, x0: 10, x1: 21, z0: 9, z1: 11, up: 'e' },
-    ],
-    containers: [box('crate', 20, -9, 0, 0), box('locker', 20, -5, 0, 1), box('toolbox', 20, 12, 0, 2), box('fridge', -20, -12, 1, 3), box('cupboard', -17, -12, 1, 4),
-      box('drawer', -20, 12, 1, 5), box('locker', 20, -12, 1, 6), box('drawer', 20, 3, 1, 7), box('cupboard', -10, 12, 1, 8)],
+    stairs: [{ level: 0, x0: 11, x1: 13, z0: -19, z1: -12, up: 'n' }, { level: 1, x0: 14, x1: 16, z0: -19, z1: -8, up: 's' }],
+    roofHatches: [SILO.LIFT, SILO.SHAFT], ladders: [{ lx: 35.25, lz: 20.25, rot: 0, level: 0, out: true }],
+    containers: [box('crate', -37, -9, 0, 0), box('locker', 19, -19, 0, 1), box('toolbox', -13, 5, 0, 2), box('fridge', -37, -21, 0, 3), box('cupboard', 38, -2, 0, 4),
+      box('drawer', 19, -11, 1, 5), box('locker', 25, -19, 0, 6), box('drawer', 38, -11, 1, 7), box('cupboard', -5, -27, 1, 8)],
   });
   const house = (id, name, x, z, w, d, door, types) => {
     const b = {
@@ -797,11 +794,11 @@ export function generateStoryWorld(seed = 4107) {
   };
   const W = { axis: 'x', side: -1 }, E = { axis: 'x', side: 1 };
   const buildings = [
-    silo, house('garage', 'Garage', 44, -16, 11, 9, W, ['toolbox', 'crate']), house('bakery', 'Bakery', 44, 6, 11, 9, W, ['cupboard', 'fridge']),
-    house('pharmacy', 'Pharmacy', 55, -5, 10, 9, W, ['drawer', 'locker']), house('farm', 'Farmhouse', 32, 27, 12, 10, W, ['cupboard', 'drawer', 'crate']),
-    house('clinic', 'Hearing clinic', -45, 11, 13, 11, E, ['locker', 'drawer']),
+    silo, house('garage', 'Garage', 54, -16, 11, 9, W, ['toolbox', 'crate']), house('bakery', 'Bakery', 54, 6, 11, 9, W, ['cupboard', 'fridge']),
+    house('pharmacy', 'Pharmacy', 65, -5, 10, 9, W, ['drawer', 'locker']), house('farm', 'Farmhouse', 50, 26, 12, 10, W, ['cupboard', 'drawer', 'crate']),
+    house('clinic', 'Hearing clinic', -49, 11, 13, 11, E, ['locker', 'drawer']),
   ];
-  const trees = [], ways = [[21, 10, 32, 16], [0, -7, 44, -5], [0, -7, 30, 16], [0, -7, -43, 12], [0, -2, -6, 52], [0, -7, -50, -18], [0, -7, 4, -48]];
+  const trees = [], ways = [[5, -7, 54, -5], [5, -7, 54, -15], [5, -7, 54, 5], [5, -7, 42, 22], [5, -7, -41, 12], [5, -7, 4, -48], [5, -7, -46, -6], [1, -4, 2, 46], [35, 23, -6, 52], [35, 23, -20, 38]];
   const toWay = (x, z) => Math.min(...ways.map(([ax, az, bx, bz]) => {
     const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
     return Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t);
@@ -812,11 +809,12 @@ export function generateStoryWorld(seed = 4107) {
     const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 48, x = Math.sin(a) * r, z = Math.cos(a) * r;
     if (toWay(x, z) < 5 || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 2.8)) continue;
     if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 3.6)) continue;
-    if (buildings.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 3 && Math.abs(z - b.pos.z) < b.size.d / 2 + 3)) continue;
+    if ((x > -17 && x < 21 && z > -22 && z < -2) || Math.hypot(x - 35, z - 21) < 4.5) continue; // the compound, the shaft
+    if (buildings.some((b) => b !== silo && Math.abs(x - b.pos.x) < b.size.w / 2 + 3 && Math.abs(z - b.pos.z) < b.size.d / 2 + 3)) continue;
     trees.push({ id: `t${trees.length}`, x: +x.toFixed(2), z: +z.toFixed(2), scale: +range(rng, 0.7, 1.2).toFixed(2) });
   }
   return {
-    seed, mode: 'story', terrain, trees,
+    seed, mode: 'story', terrain, trees, paint: [[-13, -18, -5, -10, 'asphalt']], // the landing pad
     cities: [{ id: 'st', name: 'Eifel', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
   };

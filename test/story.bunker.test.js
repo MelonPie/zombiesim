@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
+import { generateStoryWorld, SILO } from '../shared/worldgen.js';
+import { STORIES } from '../shared/stories/index.js';
 import { findHumanPath } from '../server/path.js';
 import { ladderLinks } from '../server/floors.js';
 import { computeBuildingVox, voxelMaterialAt, surfaceVyTerrain, V } from '../shared/voxel.js';
@@ -62,4 +64,28 @@ test('a ladder leads from the lower floor straight out, and both ways are found'
   const cave = { x: -3.25, y: floor, z: 3.25 }, out = { x: 14.25, y: top, z: 3.25 };
   const up = findHumanPath(w, cave, out.x, out.z, out.y), down = findHumanPath(w, out, cave.x, cave.z, cave.y);
   assert.ok(up.done && up.path.some((p) => p.climb), 'up'); assert.ok(down.done && down.path.some((p) => p.climb), 'down');
+});
+
+// ---- the map ----
+const story = STORIES[0];
+const letter = (b, x, z, floor) => b.vox.plan[floor][Math.floor(z) + SILO.D / 2][Math.floor(x) + SILO.W / 2];
+
+test('the bunker is what the map shows', () => {
+  const b = generateStoryWorld(story.seed).buildings.silo;
+  for (const [name, x, z, c] of [['lift hall', 0, -8, '.'], ['dining hall', -20, -15, '.'], ['cavern', -18, 18, 'c'], ['caves', 24, 13, 'c']]) {
+    assert.equal(letter(b, x, z, 0), c, name); assert.equal(letter(b, x, z, 1), 'O', `${name} is open above`);
+  }
+  for (let x = 8; x < 16; x++) for (let z = 9; z < 17; z++) assert.equal(letter(b, x, z, 0) === 'c', z >= 11 && z < 15, `the way of the gates at ${x},${z}`);
+  assert.equal(letter(b, 0, -23, 1), 'w', 'a window from the control room onto the lift hall');
+});
+
+test('nothing but trees stands on the surface over the bunker', () => {
+  const layout = generateStoryWorld(story.seed), { SHAFT, W, D } = SILO;
+  for (const b of Object.values(layout.buildings)) if (b.id !== 'silo') assert.ok(Math.abs(b.pos.x) - b.size.w / 2 >= W / 2 || Math.abs(b.pos.z) - b.size.d / 2 >= D / 2, `${b.id} over the edge`);
+  const over = layout.trees.filter((t) => Math.abs(t.x) < W / 2 && Math.abs(t.z) < D / 2);
+  assert.ok(over.length >= 10, `${over.length} trees`);
+  for (const t of over) {
+    assert.ok(!(t.x > -17 && t.x < 21 && t.z > -22 && t.z < -2), 'in the compound');
+    assert.ok(Math.hypot(t.x - (SHAFT.x0 + SHAFT.x1) / 2, t.z - (SHAFT.z0 + SHAFT.z1) / 2) > 4, 'at the shaft');
+  }
 });

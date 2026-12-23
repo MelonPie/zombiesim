@@ -47,7 +47,8 @@ const THIN = new Set(['streetlamp', 'lanterns', 'mirror', 'scarecrow']); // post
 // Only those who cross it need that: an attack coming in, people (who go street corner by
 // street corner, streets.js), not the dead in a house after somebody next door.
 const farOf = (world, ent) => (world.sim && (ent.relentless || ent.kind === 'human') ? 150 : MAX_DIST);
-const nodesOf = (world, ent, n) => (world.sim && ent.relentless ? n * 2.5 : world.sim && ent.kind === 'human' ? n * 1.5 : n);
+// The bunker of story mode and the wood round it: people need a little more than the usual budget.
+const nodesOf = (world, ent, n) => (world.story && ent.kind === 'human' ? n * 1.6 : world.sim && ent.relentless ? n * 2.5 : world.sim && ent.kind === 'human' ? n * 1.5 : n);
 const REPATH_AGE = 2.5; // s before an en-route path refresh is requested
 const RETARGET_DIST2 = 9; // refresh when the target moved > 3 m from the path goal
 const QUEUE2 = 5 * 5; // m²: this close to its ladder a zombie that cannot move is in the queue
