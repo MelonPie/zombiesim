@@ -3,7 +3,7 @@
 // basins dip below the water table; from then on water only MOVES — breaking a
 // nearby block lets it equalize into the hole (the lake level drops).
 
-import { WATER, WORLD } from '../shared/constants.js';
+import { WATER } from '../shared/constants.js';
 import { terrainHeight } from '../shared/terrain.js';
 import {
   V,
@@ -16,26 +16,28 @@ import {
 
 export const LEVEL_VY = Math.floor(WATER.LEVEL / V); // highest water cell gy
 
+const AREA = { x0: -250, x1: 470, z0: -250, z1: 536 };
+
 // Deterministically fill every terrain basin below the water table within the
 // playable area (terrain noise is infinite — the water table must be bounded).
 // Building columns are skipped at init; water may flow in through doors later.
 // A coarse pre-pass keeps this fast: the noise is smooth (SCALE 60 m), so an
 // 8-cell block can only contain water if its center is within ~1 m of the table.
-export function initWater(vctx, seed) {
-  const water = new Map();
-  const g = WORLD.CITY_GAP;
-  const x0 = -250, x1 = g * 1.0 + 250, z0 = -250, z1 = g * 1.3 + 250;
+// `bounds`: the part of the world to fill (layout.bounds), without it that of the old towns.
+export function initWater(vctx, seed, bounds = AREA) {
+  const water = new Map(), { terrain } = vctx;
+  const { x0, x1, z0, z1 } = bounds;
   const BLOCK = 8; // cells per coarse block (4 m)
-  const margin = 1.0; // max height change across half a block + safety (m)
+  const margin = terrain?.land ? 3 : 1; // max height change across half a block + safety (m): the shore of a drawn lake is steep
   for (let bx = Math.floor(x0 / V / BLOCK); bx * BLOCK * V < x1; bx++) {
     for (let bz = Math.floor(z0 / V / BLOCK); bz * BLOCK * V < z1; bz++) {
       const cx = (bx * BLOCK + BLOCK / 2) * V;
       const cz = (bz * BLOCK + BLOCK / 2) * V;
-      if (terrainHeight(cx, cz, seed) >= WATER.LEVEL + margin) continue;
+      if (terrainHeight(cx, cz, seed, terrain) >= WATER.LEVEL + margin) continue;
       // refine: per-cell fill inside this block
       for (let gx = bx * BLOCK; gx < (bx + 1) * BLOCK; gx++) {
         for (let gz = bz * BLOCK; gz < (bz + 1) * BLOCK; gz++) {
-          const tVy = surfaceVyTerrain(gx, gz, seed);
+          const tVy = surfaceVyTerrain(gx, gz, seed, terrain);
           if (tVy >= LEVEL_VY) continue;
           if (buildingAtCell(vctx, gx, gz)) continue;
           for (let gy = tVy + 1; gy <= LEVEL_VY; gy++) {

@@ -154,7 +154,7 @@ export class World {
 
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).
-    this.water = opts.water === false ? new Map() : initWater(this.vctx, seed); // vkey -> fill 1..WATER.MAX
+    this.water = opts.water === false ? new Map() : initWater(this.vctx, seed, layout.bounds); // vkey -> fill 1..WATER.MAX
     this.waterActive = new Set(this.water.keys());
     this.waterChanges = new Map(); // delta buffer drained by the net layer
     this._waterTick = 0;

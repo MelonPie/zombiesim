@@ -44,7 +44,9 @@ const SEA = { x: -75, z: -39, r: 16, floor: -4.5, rim: 7.5 };
 //     `flat` keeps the top at full height within that radius, so a building
 //     footprint on the summit sits level with the ground at its walls,
 //   { sea: false }      removes the sea basin. Omitted mod = base terrain.
+//   { land }            a described landscape instead of all that (landHeight below).
 export function terrainHeight(x, z, seed = 1337, mod) {
+  if (mod?.land) return gridHeight(x, z, seed, mod.land);
   const s = TERRAIN.SCALE;
   const n =
     0.65 * valueNoise(x / s, z / s, seed) +
@@ -64,4 +66,85 @@ export function terrainHeight(x, z, seed = 1337, mod) {
     h = Math.max(h, hill.h * smooth(t));
   }
   return h;
+}
+
+// ---- a described landscape: the map of Survival (shared/survivalLand.js draws them) ----
+//   land = { base, amp, bounds: { x0, z0, x1, z1 },
+//     ridge: { p: [[x, z], ...], w, h, gap: [x, z, r] },   w: from its line to its foot
+//     hills: [{ x, z, rx, rz, h }], lakes: [{ x, z, rx, rz }],
+//     pads: [{ x, z, r, y }],                               level ground under a place
+//     roads: [{ p, w, y: [height per corner] }] }           level across, sloping along
+// Metres. Server and browser work it out for themselves and have to agree to the voxel, hence only
+// + - * / and Math.sqrt: Math.sin, Math.exp and even Math.hypot may differ between two of them.
+
+const PAD_OUT = 30, ROAD_OUT = 14, VERGE = 2.5, GAP_OUT = 34; // m a pad, a road and the gap take to become the land around
+const far = (dx, dz) => Math.sqrt(dx * dx + dz * dz);
+const ramp = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : smooth(t));
+// How far along the stretch a-b the point nearest to (x, z) lies, 0 to 1.
+const along = (x, z, a, b) => {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz, t = l ? ((x - a[0]) * dx + (z - a[1]) * dz) / l : 0;
+  return t < 0 ? 0 : t > 1 ? 1 : t;
+};
+
+function landHeight(x, z, seed, land) {
+  const s = TERRAIN.SCALE;
+  const n = 0.65 * valueNoise(x / s, z / s, seed) + 0.35 * valueNoise(x / (s * 0.45) + 11.7, z / (s * 0.45) - 4.3, seed ^ 0x5bd1e995);
+  let h = land.base + (n - 0.5) * land.amp;
+  const { ridge } = land;
+  if (ridge) {
+    let d = Infinity;
+    for (let i = 1; i < ridge.p.length; i++) {
+      const a = ridge.p[i - 1], b = ridge.p[i], t = along(x, z, a, b);
+      d = Math.min(d, far(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t));
+    }
+    if (d < ridge.w) h += ridge.h * ramp(1 - d / ridge.w) * ramp((far(x - ridge.gap[0], z - ridge.gap[1]) - ridge.gap[2]) / GAP_OUT);
+  }
+  for (const o of land.hills) h += o.h * ramp(1 - far((x - o.x) / o.rx, (z - o.z) / o.rz));
+  for (const o of land.pads) { // level a little past r: the grid below reads 2 m around
+    const k = ramp(1 - (far(x - o.x, z - o.z) - o.r - 3) / PAD_OUT); if (k > 0) h = k === 1 ? o.y : h + (o.y - h) * k;
+  }
+  // Roads: every stretch pulls the ground to its own height, the nearer the harder. One at a time
+  // there would be a step wherever another one becomes the nearest.
+  let sum = 0, all = 0, most = 0;
+  for (const r of land.roads) {
+    const flat = r.w / 2 + VERGE;
+    for (let i = 1; i < r.p.length; i++) {
+      const a = r.p[i - 1], b = r.p[i], reach = flat + ROAD_OUT;
+      if ((x < a[0] - reach && x < b[0] - reach) || (x > a[0] + reach && x > b[0] + reach) || (z < a[1] - reach && z < b[1] - reach) || (z > a[1] + reach && z > b[1] + reach)) continue;
+      const t = along(x, z, a, b), k = ramp(1 - (far(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t) - flat) / ROAD_OUT);
+      if (k <= 0) continue;
+      const pull = k / (1.002 - k);
+      sum += pull * (r.y[i - 1] + (r.y[i] - r.y[i - 1]) * t); all += pull;
+      if (k > most) most = k;
+    }
+  }
+  if (all > 0) h += (sum / all - h) * most;
+  for (const o of land.lakes) {
+    const q = far((x - o.x) / o.rx, (z - o.z) / o.rz);
+    if (q < 1) h = -5 + 3 * q * q; else if (q < 1.4) h = -2 + (h + 2) * ramp((q - 1) / 0.4);
+  }
+  return h;
+}
+
+// It is asked for every column over and over: worked out once on a grid of 2 m, straight lines in between.
+const GRID = 2, OVER = 120; // m, m past the edge of the map
+const grids = new WeakMap();
+let last = null;
+function gridOf(land, seed) {
+  if (last && last.land === land && last.seed === seed) return last;
+  let g = grids.get(land);
+  if (!g || g.seed !== seed) {
+    const { x0, z0, x1, z1 } = land.bounds, nx = Math.ceil((x1 - x0 + 2 * OVER) / GRID) + 1, nz = Math.ceil((z1 - z0 + 2 * OVER) / GRID) + 1;
+    g = { land, seed, x0: x0 - OVER, z0: z0 - OVER, nx, nz, h: new Float32Array(nx * nz) };
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) g.h[j * nx + i] = landHeight(g.x0 + i * GRID, g.z0 + j * GRID, seed, land);
+    grids.set(land, g);
+  }
+  return (last = g);
+}
+function gridHeight(x, z, seed, land) {
+  const g = gridOf(land, seed), u = (x - g.x0) / GRID, v = (z - g.z0) / GRID;
+  if (!(u >= 0 && v >= 0 && u < g.nx - 1 && v < g.nz - 1)) return landHeight(x, z, seed, land);
+  const i = Math.floor(u), j = Math.floor(v), k = j * g.nx + i, fx = u - i, fz = v - j, { h, nx } = g;
+  const a = h[k] + (h[k + 1] - h[k]) * fx, b = h[k + nx] + (h[k + nx + 1] - h[k + nx]) * fx;
+  return a + (b - a) * fz;
 }
