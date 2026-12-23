@@ -362,8 +362,9 @@ const MAKE = {
     return { watch: true, label: `keeping watch on the ${side} side`, steps: [{ go: [p.x, p.z], stop: 0.6 }, { work: 70, face: [p.face.x, p.face.z] }] };
   },
 
+  // a piece of meat for whoever is hungry enough to need all of it, berries for the small hunger
   eat(sim, h) {
-    const foods = [...sim.ideaItems('meal'), 'strawberry', 'meat', 'food'].filter((id) => sim.stock.count(id) + (h.cargo[id] || 0) > 0);
+    const foods = [...sim.ideaItems('meal'), ...(h.hunger < 100 - FOOD.meat ? ['meat', 'strawberry'] : ['strawberry', 'meat']), 'food'].filter((id) => sim.stock.count(id) + (h.cargo[id] || 0) > 0);
     if (!foods.length) return no('there is nothing to eat');
     const id = foods[0], gap = 100 - h.hunger, n = Math.max(1, Math.min(sim.stock.count(id) + (h.cargo[id] || 0), Math.floor(gap / sim.foodValue(id)) || 1, 5));
     return { needs: { [id]: n }, label: 'eating', steps: [{ fetch: { [id]: n } }, { work: 3 }, { do: 'eat', id, n }] };

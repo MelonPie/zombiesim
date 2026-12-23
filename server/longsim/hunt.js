@@ -19,6 +19,7 @@ import { freeGround, wayLength, wayTime, untilDusk } from './trips.js';
 
 const NEAR = 35; // m: from here on slowly
 const BOLT_REACH = 15; // m with a crossbow
+const SMALL = 12; // m at most for a rabbit: from 22 m two of three shots miss it, and every round is missed at the wall
 const CREEP = 1.3; // m/s
 const FOLLOW = 60; // m from where it was hit
 const PATIENCE = 60; // s at one place without an animal; two places at most
@@ -105,7 +106,7 @@ export function runHunt(sim, h, s, dt) {
   const a = H.prey && w.animals.get(H.prey), hurt = a && a.hp < a.maxHp;
   if (a && hurt) H.hit ||= [a.x, a.z];
   if (a && H.sees) {
-    const d = dist(h.x, h.z, a.x, a.z), reach = Math.min(id === 'crossbow' ? BOLT_REACH : GUN_REACH, gun.range);
+    const d = dist(h.x, h.z, a.x, a.z), reach = Math.min(id === 'crossbow' ? BOLT_REACH : GUN_REACH, a.type === 'rabbit' ? SMALL : Infinity, gun.range);
     H.idle += dt * 0.25; // even in sight, not for ever
     if (H.idle > PATIENCE) { H.skip.push(a.id); H.prey = null; H.idle = 0; return 'going'; }
     h.yaw = Math.atan2(a.x - h.x, a.z - h.z);

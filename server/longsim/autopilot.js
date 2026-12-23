@@ -34,10 +34,15 @@ export function propose(sim, h) {
   // while water is short, metal is for rain barrels
   const barrels = sim.barrels().length, dry = barrels < Math.ceil((people + 1) / PER_BARREL); // one spare head
   const metalOf = (s) => (s.do === 'build' ? sim.buildRecipe(s.what) : s.do === 'craft' ? sim.craftRecipe(s.what) : null)?.cost.metal || (s.do === 'reinforce' ? 3 : 0);
+  // with raw meat in the stores what is left of wood and metal is for the first fire, then for cooking:
+  // walls and bullets took every plank as it came in, and the meat of three deer lay there for days
+  const fireCost = n('rawmeat') >= 2 ? (sim.countOf('campfire') ? { wood: 2 } : BUILD.campfire.cost) : null;
+  const costOf = (s) => (s.do === 'build' ? sim.buildRecipe(s.what) : s.do === 'craft' ? sim.craftRecipe(s.what) : null)?.cost || {};
   const weak = h.bleeding || h.hp < h.maxHp * 0.4; // nobody goes out like that
   const add = (score, spec, why) => {
     if (score <= 0 || (weak && OUTDOORS.includes(spec.do))) return;
     if (dry && spec.what !== 'rainbarrel' && metalOf(spec) && n('metal') < metalOf(spec) + BUILD.rainbarrel.cost.metal) return;
+    if (fireCost && score < URGENT && spec.what !== 'campfire' && spec.do !== 'cook' && Object.entries(fireCost).some(([id, q]) => costOf(spec)[id] && n(id) < costOf(spec)[id] + q)) return;
     const key = spec.what ? `${spec.do}:${spec.what}` : spec.do;
     if (sim.avoid.get(`${h.id}:${key}`) > sim.t) return;
     if (score < URGENT) {
@@ -99,7 +104,7 @@ export function propose(sim, h) {
   if (n('rawmeat')) {
     const fires = sim.countOf('campfire');
     if (fires) add((days < 2 ? 68 : 50) - doing('cook') * 20, { do: 'cook' }, 'raw meat feeds nobody');
-    if (fires < (people >= 8 ? 2 : 1)) add((fires ? 40 : 66) - doing('build', 'campfire') * 40, { do: 'build', what: 'campfire' }, 'we need a fire to cook the meat');
+    if (fires < (people >= 8 ? 2 : 1)) add((fires ? 40 : n('rawmeat') > 2 ? 74 : 66) - doing('build', 'campfire') * 40, { do: 'build', what: 'campfire' }, 'we need a fire to cook the meat');
   }
   if (n('hide') >= 3 && n('vest') + crew.filter((o) => o.worn?.vest).length < people) add(40 - doing('craft', 'vest') * 20, { do: 'craft', what: 'vest' }, 'leather keeps teeth out');
 
@@ -179,9 +184,10 @@ export function propose(sim, h) {
   if (!night && ph < 0.62 && eta > 130 && fit && !sim.danger() && sim.gunOf(h) && away < Math.max(1, Math.floor(people / 2))) {
     const known = Object.keys(sim.map.animals).length;
     // the work around the house runs at 70 and more all day: 44 as first planned was never reached.
+    // Every round shot out there is missing at the wall, so not while they are short.
     // Never urgent, though: that would send them out whatever the hour (`force`)
     const longAgo = !Object.values(sim.map.grounds).some((d) => d >= dayOf(sim.t)); // nobody was out hunting today
-    add(woodsEmpty(sim) && !known ? 5 : Math.min(URGENT - 2, 56 + (longAgo ? 10 : 0) + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - away * 4), { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
+    add(woodsEmpty(sim) && !known ? 5 : Math.min(URGENT - 2, 56 + (longAgo ? 10 : 0) + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - (perHead < 25 ? 30 : perHead < 35 ? 10 : 0) - away * 4), { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
   }
   if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
   const watch = doing('guard'), ruleWatch = sim.rules.has('watch');

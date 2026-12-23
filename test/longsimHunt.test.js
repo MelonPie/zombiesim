@@ -72,15 +72,16 @@ test('a fire is wanted when there is raw meat', () => {
   const sim = leaderCamp(bareSim(), 4), h = sim.crew()[1]; at(sim, 0.35); give(sim, { wood: 30, metal: 30 });
   assert.equal(score(sim, h, 'build:campfire'), 0); assert.equal(score(sim, h, 'cook'), 0);
   give(sim, { rawmeat: 3 }); assert.ok(score(sim, h, 'build:campfire') >= 60);
+  none(sim, 'wood', 'metal'); give(sim, { wood: 7, metal: 3 }); assert.equal(score(sim, h, 'craft:bullet'), 0, 'the metal is for the fire'); assert.ok(!propose(sim, h).some((q) => q.key === 'build:palisade' && q.score < 78), 'and the wood'); give(sim, { wood: 30, metal: 30 }); assert.ok(score(sim, h, 'craft:bullet') > 0);
   const p = sim.plans.place('campfire', null, sim); assert.ok(p && sim.plans.inside(p.x, p.z) && !sim.plans.indoors(p.x, p.z)); assert.match(p.why, /kitchen/);
   sim.add('campfire', p.x, p.z); assert.equal(score(sim, h, 'build:campfire'), 0); assert.ok(score(sim, h, 'cook') >= 50);
   leaderCamp(sim, 8); assert.ok(score(sim, h, 'build:campfire') > 0, 'a second one for eight');
 });
-test('eating: meat before cans, after strawberries, never raw', () => {
+test('eating: meat before cans, berries for a small hunger, never raw', () => {
   const { sim, h } = hunters(); h.x = 0; h.z = 1; h.hunger = 40; none(sim, 'food', 'strawberry', 'meat');
   give(sim, { rawmeat: 5 }); assert.match(makeJob(sim, h, { do: 'eat' }).no, /nothing to eat/);
   give(sim, { food: 5, meat: 5 }); const id = () => makeJob(sim, h, { do: 'eat' }).job.steps.at(-1).id;
-  assert.equal(id(), 'meat'); give(sim, { strawberry: 5 }); assert.equal(id(), 'strawberry'); none(sim, 'strawberry');
+  assert.equal(id(), 'meat'); give(sim, { strawberry: 5 }); assert.equal(id(), 'meat'); h.hunger = 60; assert.equal(id(), 'strawberry'); h.hunger = 40; none(sim, 'strawberry');
   work(sim, h, { do: 'eat' }); assert.ok(h.hunger > 80 && sim.stock.count('meat') === 4);
 });
 test('the vest goes to guards and scouts first', () => {
@@ -182,4 +183,12 @@ test('a run saved before this goes on, with animals from then on', () => {
   delete snap.animals; delete snap.map.animals; delete snap.map.grounds; delete snap.map.lastAnimal;
   const two = new LongSim({ saved: snap }); assert.ok(two.world.animals.size > 15); assert.deepEqual(two.map.animals, {}); run(two, 0.1); assert.ok(two.crew().length);
   assert.ok(typeof runJob === 'function');
+});
+test('rounds are not wasted on rabbits, and not on hunting while they are short', () => {
+  let shots = 0, got = 0;
+  for (let i = 0; i < 6; i++) { const { sim, h } = hunters(); deer(sim, 0, 80, { type: 'rabbit' }); const n = sim._rounds(); work(sim, h, { do: 'hunt' }, 200, () => { const a = [...sim.world.animals.values()][0]; if (a && sim.world.projectiles.size) assert.ok(Math.hypot(h.x - a.x, h.z - a.z) < 16 || a.state === 'run'); }); shots += n - sim._rounds(); got += sim.tallies['shot:rabbit'] || 0; }
+  assert.ok(got >= 3, `${got} of 6`); assert.ok(shots / got < 7, `${shots} rounds for ${got}`);
+  const sim = leaderCamp(new LongSim({ seed: 7, layout: { ...bareLayout(7), areas: [WOOD] } }), 4), h = sim.crew()[1]; at(sim, 0.35); closeRing(sim); sim.plans.refresh();
+  for (const o of sim.crew()) { o.belt = o.belt.map(() => null); o.mags = {}; o.belt[0] = { id: 'pistol', qty: 1 }; o.belt[1] = { id: 'bullet', qty: 20 }; } none(sim, 'bullet');
+  const few = score(sim, h, 'hunt'); give(sim, { bullet: 200 }); assert.ok(score(sim, h, 'hunt') >= few + 15, `${few}`);
 });
