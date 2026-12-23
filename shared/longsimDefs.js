@@ -11,8 +11,6 @@ export const SIM = {
   DUSK: 0.75, DAWN: 0.25, // phases
   CREW: 4,
   CREW_MAX: 14,
-  OUTER: 19, // m: the low outer ring, a project for when the wall stands
-  RING: 15, // m from the middle of the home to the perimeter wall
   // --- attacks ---
   FIRST: 0.82, // phase of the first attack, on day one
   NIGHT: [0.78, 0.97], // phases between which the nightly attack starts

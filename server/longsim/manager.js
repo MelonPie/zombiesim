@@ -35,10 +35,10 @@ export class SimManager {
     this.past = await this.store.readPast();
     this.llmOn = !!(await Promise.resolve().then(() => this.readCfg()).catch(() => null))?.enabled;
     let saved = await this.store.readRun();
-    // a run from before the town and its plans were rebuilt cannot go on in them: it ends here
+    // a run from before the place was rebuilt cannot go on in them: it ends here
     if (saved?.v === 1 && saved.town !== TOWN_V) {
       if (!saved.over) {
-        const why = 'the town was rebuilt (leaders, plans, elections): this run could not go on in it';
+        const why = 'the village was drawn anew (a house at a common, gardens, wild country round it): this run could not go on in it';
         this.past.push({ id: saved.id, seed: saved.seed, ended: Date.now(), why, days: +(saved.t / SIM.DAY).toFixed(1), day: dayOf(saved.t), waves: saved.wave, kills: saved.tallies?.kills || 0, crew: (saved.people || []).length, dead: (saved.dead || []).length });
         await this.store.writePast(this.past).catch(warn);
         await this.store.appendLog(saved.id, [{ i: (saved.seq || 0) + 1, t: saved.t, day: dayOf(saved.t), clock: '', kind: 'end', text: `The run is over: ${why}.` }]).catch(warn);
