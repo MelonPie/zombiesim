@@ -120,6 +120,23 @@ list of exceptions, with a reason each: torch, ladder, lamp (overhead), sapling,
 (staked trench, tangle wire, spikes), and of the story `mark` (invisible), `lure` (a tool in the hand) and
 `button` (a thin post that changes places). CLAUDE.md says it in a few lines, beside Cars.
 
+## Checked against the code after #15 (f649eaf, and #16 as far as 9c8082e)
+
+- Containers made solid in memory, with furniture, twelve seeds each of Survival, village and horde (one storey
+  houses, ground floor): **no container out of reach**, where the old maps had up to 13. What is left for `settle`:
+  some floor cut off in barns (15 to 35 cells) and supermarkets (14), and now and then a place of the dead (`b.spots`)
+  inside a box. The fortress upstairs, the bunker and the home of /longsim (its inner walls are structures) were not counted:
+  their containers are placed by hand, so a test finds what is wrong there and the data is changed by hand.
+- That count let a body as close as 0.35 m, the test of `bodyOpenAt`. So that is what paths keep from a box; cars keep 0.3 / 0.45.
+- A saved world holds ids of containers, never places. Moving one needs neither a new `MAP_VERSION` nor a new `TOWN_V`;
+  raising either would throw a world away.
+- All six beds of `HOME.beds` can be reached with their real size.
+- The path search ends only in the goal's own cell. A player beside a fridge or on a crate is in a cell nobody can enter, and
+  the search floods. With cars that was rare, indoors it is not: the goal has to move to the nearest cell that takes a body.
+- Survivors outside /longsim do not ask whether a shot is blocked (`shotBlocked` is the settlement's). They have to now.
+- The settlement on prod was stopped on 2026-12-23 after 79 s, with no bed in it. For the test of an old save one is made
+  with the code from before; the one on prod is only copied if a longer run exists by then.
+
 ## Left to the builder
 
 How much room paths keep from a box: 0.3 m for the dead and 0.45 m for people is what cars have; indoors
