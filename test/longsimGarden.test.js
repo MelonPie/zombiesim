@@ -147,3 +147,13 @@ test('beds, rooms and wall all built: every bed can be tended from somewhere one
   }
   assert.deepEqual(bad, []);
 });
+test('somebody else is at the last boards of a back room: nothing to do there, and nothing breaks', () => {
+  const { sim, h } = garden([]), P = sim.plans, other = sim.newPerson({ name: 'Greta', role: 'guard', trait: 'x', x: 0, z: 0 });
+  for (const s of P.annexWalls('southwest')) sim.add('partition', s.x, s.z, { id: s.id, rot: s.rot });
+  for (const c of P.doorCells('southwest')) sim.world.destroyed.add(c);
+  const back = P.annexWalls('farsouthwest'); for (const s of back.slice(2)) sim.add('partition', s.x, s.z, { id: s.id, rot: s.rot });
+  other.job = { do: 'annex', claims: back.slice(0, 2).map((s) => s.id), needs: {}, steps: [] };
+  assert.ok(P.annexDone('southwest') && !P.annexDone('farsouthwest'));
+  assert.match(makeJob(sim, h, { do: 'annex', where: 'farsouthwest' }).no || '', /at it already/);
+  assert.doesNotThrow(() => makeJob(sim, h, { do: 'annex' }));
+});

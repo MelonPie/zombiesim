@@ -393,7 +393,9 @@ const MAKE = {
       if (short) return no(short);
       return { needs, annex: k, claims: walls.map((s) => s.id), label: `building the walls of a new room (${k})`, steps: [{ fetch: needs }, ...walls.flatMap((s) => [{ go: standBy(sim, s, h) || [s.x, s.z], stop: 0.5 }, { work: sim.workTime(h, 4, 'builder'), face: [s.x, s.z] }, { do: 'place', site: { ...s, why: '' } }])] };
     }
-    const a = P.annexes[k], inside = { x: (a.door.x0 + a.door.x1) / 2, z: a.door.side * (HOME.d / 2 - 1.1) };
+    const a = P.annexes[k];
+    if (!a.door) return no('somebody is at it already'); // a back room needs no knocking: its last boards are in other hands
+    const inside = { x: (a.door.x0 + a.door.x1) / 2, z: a.door.side * (HOME.d / 2 - 1.1) };
     return { annex: k, claims: [`knock:${k}`], label: `knocking a doorway into the house for the new room (${k})`, steps: [{ go: [inside.x, inside.z], stop: 0.6 }, { work: sim.workTime(h, 12, 'builder'), face: [inside.x, a.door.side * 9] }, { do: 'knock', k }] };
   },
 
