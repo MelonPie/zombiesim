@@ -106,6 +106,19 @@ test('a zombie nobody can kill does not keep them from eating', () => {
   assert.ok(least > 8, `somebody was down to ${least.toFixed(0)}: ${why}`);
 });
 
+test('whoever runs from a zombie does not forget it because it is behind them', () => {
+  const sim = new LongSim({ seed: 21 }), h = sim.crew()[0];
+  sim.t = 0.5 * SIM.DAY; // noon
+  const z = { x: h.x, z: h.z - 8 };
+  h.yaw = 0; // it is right behind
+  h.mind = 'work';
+  assert.equal(sim.tooDark(h, z), true, 'nobody at work sees behind them');
+  h.mind = 'flee';
+  assert.equal(sim.tooDark(h, z), false, 'they look over their shoulder');
+  z.z = h.z - SIM.SIGHT - 1;
+  assert.equal(sim.tooDark(h, z), true, 'but no further than anybody else');
+});
+
 // ---- saving ----
 
 test('saved in the middle of an attack, it goes on with the same people, walls and stores', () => {

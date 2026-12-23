@@ -328,7 +328,8 @@ export class LongSim {
   tooDark(a, b) {
     const d = dist(a.x, a.z, b.x, b.z);
     if (d < SIM.HEAR) return false;
-    if (a.yaw !== undefined && ((b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw)) / d < SIM.VIEW) return true;
+    // (whoever flees looks over their shoulder, or they would turn back to work at HEAR metres)
+    if (a.mind !== 'flee' && a.yaw !== undefined && ((b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw)) / d < SIM.VIEW) return true;
     if (d > SIM.SIGHT) return true;
     if (!isNight(this.t) || d < SIM.DARK_SIGHT + (a.worn ? this.worn(a, 'lamp') : 0)) return false;
     return !this.lights().some((l) => dist(l.x, l.z, b.x, b.z) < l.r);

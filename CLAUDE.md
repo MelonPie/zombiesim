@@ -102,7 +102,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     clip fast, then backwards. Flinching needs no message, `EntityView` sees the health drop.
   - *Stepping back is not running away.* In a fight they back off facing the zombie (`backOff`
     with a `main`) and the client runs the legs in reverse (`entry.back` in `entities.js`, players
-    walking back with `S` too, zombies never); fleeing they look where they run.
+    walking back with `S` too, zombies never); fleeing they look where they run, and in
+    /longsim over their shoulder (`tooDark`), or they forget what is after them at `HEAR` metres.
   - A leader is remembered by account name, not entity id, so following survives the
     leader's death and a server restart.
 
