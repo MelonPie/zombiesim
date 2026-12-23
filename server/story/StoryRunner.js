@@ -19,10 +19,11 @@ import { makeHuman, addToBelt, newBelt } from '../Survivor.js';
 import { spawnZombie } from '../Zombie.js';
 import { dist2 } from '../combat.js';
 import { Trial, SPEAKERS, newSecret } from './trials.js';
-import { Lock } from './lock.js';
+import { Lock, CAVE } from './lock.js';
 import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
+import { Lift } from './lift.js';
 import { LAMPS, TORCHES, POWERED, FURNITURE, BARS, GATES, YARD, fence, lampAt } from './dressing.js';
 import { ceilingY } from '../../shared/voxel.js';
 
@@ -71,6 +72,8 @@ export class StoryRunner {
     this.ending = this.state.ended ? this.story.endings.find((e) => e.id === this.state.ended) : null;
     w.globalInventory = { ...this.state.wood };
     this.dress();
+    this.lift = new Lift(w, { power: () => !!this.state.flags.power });
+    if (this.story.places[this.chapter.start].floor === 'surface') this.lift.jump('up');
     for (const [id, c] of Object.entries(this.story.cast)) {
       const at = this.at(this.chapter.people[id] || c.home);
       const h = makeHuman(w, { name: c.name, x: at.x, z: at.z, faction: true });
@@ -100,6 +103,7 @@ export class StoryRunner {
     }
     for (const [x, z, turn, moves] of BARS) put(`st-bars${x},${z}`, 'wall', x, z, { ...steel, y: ys[0], rot: (turn * Math.PI) / 2, look: 'bars', ...(moves ? { shutter: moves } : {}) });
     for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });
+    if (!this.flight) this.fillCaves(CAVE.N);
     const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
     this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, gateIn: GATES.inner, gateOut: GATES.outer });
     for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { rot: p.rot, ...(p.gate ? {} : { look: 'chainlink' }) });
@@ -110,9 +114,15 @@ export class StoryRunner {
     w.dirty = true;
   }
 
-  // The subject of the trials, behind its bars.
+  // The caves of the dead are never empty: up to `n` of them, spread over the places down there.
+  fillCaves(n, places = ['ramp', 'caves1', 'caves2', 'caves3']) {
+    let there = [...this.world.zombies.values()].filter((z) => z.cave && z.hp > 0).length;
+    for (; there < n; there++) for (const z of this.spawn(1, places[there % places.length])) Object.assign(z, { cave: true, home: this.at(places[there % places.length]) });
+  }
+
+  // The subject of the trials, in the cell of the laboratory.
   cage() {
-    const c = this.at('pen'), z = this.subject = spawnZombie(this.world, null, c.x, c.z);
+    const c = this.at('cell'), z = this.subject = spawnZombie(this.world, null, c.x, c.z);
     Object.assign(z, { y: c.y, held: true, subject: true });
   }
 
@@ -156,6 +166,8 @@ export class StoryRunner {
     const g = this.goal;
     this.effects(g.start);
     this.talk = null; this.using = null;
+    this.lift.locked = g.kind === 'hold'; // at the top, or they would have a second way down
+    if (this.lift.locked) this.lift.jump('up');
     if (g.who) this.people[g.who].order = { type: 'post', ...this.people[g.who].home }; // whoever is wanted can be found
     if (g.kind === 'hold') for (const p of Object.values(this.people)) p.order = { type: 'post', ...p.home };
     this.trial = g.kind === 'trial' ? new Trial(g.trial, this.state.secret) : null;
@@ -209,7 +221,7 @@ export class StoryRunner {
   spend(item) { const b = this.state.bag; if (b[item] > 1) b[item]--; else delete b[item]; }
 
   spawn(n, place, { hunting = false, lone = false } = {}) {
-    const c = this.at(place);
+    const c = this.at(place), out = [];
     for (let i = 0; i < n; i++) {
       let x = c.x, z = c.z;
       for (let t = 0; t < 12; t++) {
@@ -219,7 +231,9 @@ export class StoryRunner {
       }
       const m = spawnZombie(this.world, null, x, z);
       Object.assign(m, { y: c.y, relentless: hunting, wave: hunting, lone });
+      out.push(m);
     }
+    return out;
   }
 
   // ---- what the player does ----
@@ -272,18 +286,28 @@ export class StoryRunner {
       if (o.supply && g?.kind !== 'carry') continue;
       if (o.listen && g?.kind !== 'find') continue;
       if (o.trial && g?.kind !== 'trial') continue;
-      if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' || g?.kind === 'hold' }); continue; }
+      if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' }); continue; }
       if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'engine', 'panel', 'fan', 'pump'].includes(o.look)) continue;
       out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...(o.take ? { item: this.story.items[o.take].name } : {}) });
     }
+    // the buttons of the lift: one in the hall, one in the yard, one on the platform itself
+    const h = this.player, l = this.lift, posts = [{ x: 4, y: l.down, z: -14, end: 'down' }, { x: 4, y: l.up, z: -14, end: 'up' }, { x: -2.5, y: l.y, z: -16.5 }];
+    const far = (p) => (h ? (p.x - h.x) ** 2 + (p.y - h.y) ** 2 * 4 + (p.z - h.z) ** 2 : 0);
+    out.push({ id: 'lift', name: 'Lift', look: 'button', hold: 0, on: true, ...posts.sort((a, b) => far(a) - far(b))[0] });
     return out;
   }
-  get atLevers() { return !!this.player && ['lock', 'hold'].includes(this.goal?.kind) && this.near(this.player, this.at('levers'), STORY.REACH); }
+  // Called to where one stands, or sent off from there; from the platform always the other way.
+  useLift({ end }) {
+    const other = { up: 'down', down: 'up' }, no = this.lift.call(end && this.lift.to !== end ? end : other[this.lift.to]);
+    if (no) this.say(no);
+  }
+  get atLevers() { return !!this.player && this.goal?.kind === 'lock' && this.near(this.player, this.at('levers'), STORY.REACH); }
   get supplies() { return Object.entries(this.story.objects).filter(([id, o]) => o.supply && this.state.got[id]).length; }
 
   startUse(id) {
     const o = this.objects().find((x) => x.id === id);
     if (!o?.on || !this.near(this.player, o, STORY.REACH)) return;
+    if (id === 'lift') { this.useLift(o); return; }
     if (this.story.objects[id]?.supply && this.supplies >= this.story.carry) { this.say('You cannot carry any more.'); return; }
     const needs = this.goal.object === id && this.goal.needs;
     if (needs && !this.state.bag[needs]) { this.say(`You need: ${this.story.items[needs].name}.`); return; }
@@ -309,6 +333,7 @@ export class StoryRunner {
   tick(dt) {
     const w = this.world, h = this.player;
     this.tools.tick();
+    this.lift.shaft = this.lock.cage; this.lift.tick(dt);
     if (this.ending) return;
     for (const p of Object.values(this.people)) {
       if (p.knocked && !p.outUntil) p.outUntil = p.downUntil = w.time + STORY.GET_UP;
@@ -336,19 +361,18 @@ export class StoryRunner {
     else if (g.kind === 'hold') this._hold(dt);
   }
 
-  // One in the pen with the shutter down behind it. More than the pen holds, and the rest gets out.
+  // One in the cage with the gate down behind it. More than it holds, and the rest gets out.
   _lock() {
     const w = this.world, l = this.lock, inPen = [...w.zombies.values()].filter((z) => z.hp > 0 && l.where(z) === 'pen');
     if (inPen.length > 1) {
-      for (const z of inPen.slice(1)) Object.assign(z, { lane: false, freed: true, relentless: true, path: null, x: this.at('pen').x - 4.5 });
+      for (const z of inPen.slice(1)) Object.assign(z, { lane: false, cave: false, freed: true, relentless: true, path: null, x: this.at('pen').x - 4.5 });
       this.say('Too many! The bars bend, and one is through!');
     } else if (inPen.length === 1 && !l.inner && ![...w.zombies.values()].some((z) => z.freed && z.hp > 0)) {
       w.zombies.delete(inPen[0].id);
       this.complete();
       return;
     }
-    // there is always another one out there
-    if (![...w.zombies.values()].some((z) => z.hp > 0 && !z.freed)) this.spawn(2, 'fieldedge', { lone: true });
+    this.fillCaves(CAVE.MIN, ['fieldedge']); // there is always another one, from the far end
   }
 
   // What people do all day: a few steps here, a walk over there, and they stop for a talk.
@@ -376,11 +400,11 @@ export class StoryRunner {
   }
 
   _trial(dt) {
-    const t = this.trial, z = this.subject, c = this.at('pen');
+    const t = this.trial, z = this.subject, c = this.at('cell');
     if (t.broke) {
-      if (z && this.world.zombies.has(z.id)) { if (z.held) { z.held = false; z.relentless = true; z.x = c.x - 4.5; z.z = c.z; this.say('The bars give way. It is loose!'); } return; }
+      if (z && this.world.zombies.has(z.id)) { if (z.held) { z.held = false; z.relentless = true; z.x = c.x - 4.75; z.z = c.z; this.say('The bars give way. It is loose!'); } return; }
       this.wait = (this.wait || 0) + dt;
-      if (this.wait > 8) { this.wait = 0; this.cage(); this.trial = new Trial(t.kind, t.secret); this.say('Edda has let another one through the lock. Go easier on this one.'); }
+      if (this.wait > 8) { this.wait = 0; this.cage(); this.trial = new Trial(t.kind, t.secret); this.say('Edda has let another one out of the caves. Go easier on this one.'); }
       return;
     }
     t.tick(dt);
@@ -406,7 +430,6 @@ export class StoryRunner {
       return;
     }
     v.since += dt;
-    for (const z of w.zombies.values()) if (z.wave && z.lane && !this.lock.outer) z.wave = false; // shut in: out of this fight
     const rest = [...w.zombies.values()].filter((z) => z.wave && z.hp > 0);
     // whatever is still somewhere in the wood after that long has lost interest
     if (v.since > STORY.STRAGGLERS) for (const z of rest) w.zombies.delete(z.id);
@@ -441,6 +464,7 @@ export class StoryRunner {
       people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),
       objects: this.objects().map((o) => ({ ...o, ...r1(o) })),
       placed: this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })),
+      lift: this.lift.view(),
       lock: this.atLevers ? this.lock.view() : null,
       repel: this.tools.repel ? 1 : 0,
       talk: t ? { who: t.who, name: this.story.cast[t.who].name, female: /female/.test(this.story.cast[t.who].look), text: t.text || this.story.talks[t.node].text, answers: this.answers().map((a) => a.t) } : null,

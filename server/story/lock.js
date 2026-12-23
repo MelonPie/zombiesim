@@ -1,23 +1,29 @@
-// The freight lock of the silo: a tunnel down from the field with two steel shutters and the pen
-// behind them. Levers in the laboratory work the shutters and a horn. Whoever opens both at
-// once gets everything that is in the tunnel.
+// The gates between the cavern and the caves of the dead: the outer one, a chamber, the inner one
+// and a cage behind bars. Levers in the cavern work the gates and a horn. Whoever opens both at
+// once gets everything that is on its way.
 //
-// The dead in here follow a fixed way instead of hunting: ramp, chamber, pen, as far as the
-// shutters let them (`z.lane`). Out in the field the horn calls them while the outer one is up,
-// one every few seconds, so that a quick hand can let in exactly one. Silence, and they leave.
+// The dead live in the caves (`z.cave`): they wander about near their `home` and hunt nobody. The
+// horn calls them to the outer gate while that is up, the nearest first and one every few seconds,
+// so that a quick hand can let in exactly one. From there they follow a fixed way (`z.lane`):
+// chamber, cage, as far as the gates let them. Silence, and they wander off again. When everybody
+// flees (StoryRunner, `flight`), the bars of the cage open as well and all of this is over.
 
-import { dist2 } from '../combat.js';
+import { dist2, moveToward, bodyOpenAt } from '../combat.js';
 import { chaseMove } from '../path.js';
+import { laneClear } from '../humanNav.js';
 
 export const LOCK = { HORN: 32, CALLS: 4, GAP: 7, HORN_TIME: 40 };
+// How many live in the caves, how many there are at least while one is wanted, how far (m) and
+// how fast (m/s) they wander.
+export const CAVE = { N: 5, MIN: 4, STROLL: 6, PACE: 0.8 };
 
 export class Lock {
   // places: { ramp, wait, chamber, pen } as { x, y, z }
-  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, hornUntil: 0, nextAt: 0 }); this.apply(); }
+  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, hornUntil: 0, nextAt: 0 }); this.apply(); }
 
   get horn() { return this.hornUntil > this.world.time; }
 
-  // Both shutters are structures; open ones let bodies through, the client slides them up.
+  // Gates and the bars of the cage are structures; open ones let bodies through, the client slides them up.
   apply() {
     for (const s of this.world.structures.values()) {
       if (!s.shutter) continue;
@@ -27,7 +33,7 @@ export class Lock {
     this.world.structures.version = (this.world.structures.version || 0) + 1;
   }
 
-  // A shutter does not come down on somebody. Returns why not, or null.
+  // A gate does not come down on somebody. Returns why not, or null.
   pull(what) {
     if (what === 'horn') { this.hornUntil = this.horn ? 0 : this.world.time + LOCK.HORN_TIME; return null; }
     if (what !== 'outer' && what !== 'inner') return null;
@@ -45,7 +51,7 @@ export class Lock {
     const p = this.places, at = Math.abs((z.y ?? 0) - p.pen.y) < 1.2 && Math.abs(z.z - p.pen.z) < 2.2;
     if (!at) return z.lane ? 'tunnel' : null;
     if (z.x < p.gateIn) return z.x > p.pen.x - 2.2 ? 'pen' : null;
-    return z.x < p.gateOut ? 'chamber' : 'tunnel';
+    return z.x < p.gateOut ? 'chamber' : z.lane ? 'tunnel' : null; // beyond it only those the horn has called
   }
   count() {
     const n = { tunnel: 0, chamber: 0, pen: 0 };
@@ -58,10 +64,11 @@ export class Lock {
     const p = this.places, here = this.where(z);
     if (!z.lane) {
       if (here !== 'chamber' && here !== 'pen') {
-        if (!this.horn || !this.outer || dist2(z.x, z.z, p.ramp.x, p.ramp.z) > LOCK.HORN ** 2) return false;
-        let n = 0;
-        for (const o of this.world.zombies.values()) if (o.lane) n++;
-        if (n >= LOCK.CALLS || this.world.time < this.nextAt) return false;
+        if (!z.cave) return false;
+        const far = (o) => dist2(o.x, o.z, p.ramp.x, p.ramp.z), mine = far(z);
+        let n = 0, first = this.horn && this.outer && mine <= LOCK.HORN ** 2 && this.world.time >= this.nextAt;
+        if (first) for (const o of this.world.zombies.values()) { if (o.lane) n++; else if (o.cave && o.hp > 0 && far(o) < mine) first = false; }
+        if (!first || n >= LOCK.CALLS) return this.stroll(z, dt);
         this.nextAt = this.world.time + LOCK.GAP;
       }
       z.lane = true; z.path = null;
@@ -72,12 +79,27 @@ export class Lock {
     else if (!this.horn) to = p.ramp;
     else to = this.outer ? p.chamber : p.wait;
     z.state = 'chase';
-    // whoever is back up in the field with the horn silent is on its own again
+    // whoever is back out in the caves with the horn silent lives there again
     if (to === p.ramp && dist2(z.x, z.z, to.x, to.z) < 2) {
-      Object.assign(z, { lane: false, path: null, wx: to.x + 3 + Math.random() * 4, wz: to.z + (Math.random() - 0.5) * 8 }); // and stays up there, instead of going back to where it came from
-      return false;
+      Object.assign(z, { lane: false, path: null, cave: true, home: z.home || { ...p.ramp } });
+      return this.stroll(z, dt);
     }
     if (dist2(z.x, z.z, to.x, to.z) > 0.9 ** 2 || Math.abs(z.y - to.y) > 1) chaseMove(this.world, z, to, dt);
+    return true;
+  }
+
+  // What they do all day: a few slow steps to some open spot not far from home, and stand there.
+  stroll(z, dt) {
+    const w = this.world, h = z.home, to = z.stroll;
+    if (dist2(z.x, z.z, h.x, h.z) > (CAVE.STROLL + 2) ** 2) { z.state = 'wander'; z.stroll = null; chaseMove(w, z, h, dt); return true; } // called away: back
+    if (!to || to.until < w.time) {
+      z.stroll = null; z.path = null;
+      const a = Math.random() * Math.PI * 2, r = Math.random() * CAVE.STROLL, x = h.x + Math.sin(a) * r, y = h.z + Math.cos(a) * r;
+      if (x > this.places.gateOut + 1 && bodyOpenAt(w, x, y, false, h.y) && laneClear(w, z, x, y, h.y)) z.stroll = { x, z: y, until: w.time + 6 + Math.random() * 10 };
+    }
+    const far = z.stroll && dist2(z.x, z.z, z.stroll.x, z.stroll.z) > 0.4 ** 2;
+    z.state = far ? 'wander' : 'idle';
+    if (far) moveToward(w, z, z.stroll.x, z.stroll.z, CAVE.PACE, dt);
     return true;
   }
 

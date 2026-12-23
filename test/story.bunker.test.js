@@ -153,3 +153,100 @@ test('the compound is closed', () => {
   assert.ok(all.length > 800, `${all.length}`);
   assert.deepEqual(all.filter(([x, z]) => x < -15 || x > 19 || z < -20 || z > -4), []);
 });
+
+// ---- the lift ----
+import { LIFT } from '../server/story/lift.js';
+import { applyDamage } from '../server/combat.js';
+import { spawnZombie } from '../server/Zombie.js';
+import { makeHuman } from '../server/Survivor.js';
+
+const withPower = () => { const s = start(state(1, 0, { flags: { power: true } })); s.up = s.r.at('yard').y; s.floor = s.r.at('table').y; return s; };
+const settle = (s, to) => { s.r.lift.jump(to); s.r.tick(DT); };
+
+test('the lift carries whoever stands on it, down and up', () => {
+  const s = withPower(), { r, step, up, floor } = s, h = r.player;
+  settle(s, 'up'); Object.assign(h, { x: 0, y: up, z: -14 });
+  for (const [to, end] of [['down', floor], ['up', up]]) {
+    assert.equal(r.lift.call(to), null);
+    step(LIFT.TIME + 1, () => assert.ok(Math.abs(h.y - r.lift.y) <= 0.4, `${h.y} on ${r.lift.y}`));
+    assert.equal(r.lift.at, to); assert.ok(Math.abs(h.y - end) < 0.1, `${h.y}, not ${end}`);
+  }
+});
+
+test('nobody falls into the shaft, whether the lift is down or half way', () => {
+  for (const half of [false, true]) {
+    const s = withPower(), { w, r, step, up } = s, h = r.player;
+    settle(s, 'down');
+    if (half) { r.lift.call('up'); step(LIFT.TIME / 4); }
+    const other = makeHuman(w, { x: -3.75, z: -12.25, faction: true }); Object.assign(other, { y: up, order: { type: 'post', x: 4.25, y: up, z: -12.25 } });
+    Object.assign(h, { x: -4, y: up, z: -14, input: { x: 1, z: 0 } });
+    step(3, () => { assert.ok(h.y > up - 0.1, `player at ${h.x}: ${h.y}`); assert.ok(other.y > up - 0.1, `survivor at ${other.x}: ${other.y}`); });
+    assert.ok(h.x > 3 && other.x > 2, `across: ${h.x} ${other.x}`);
+  }
+});
+
+test('the dead walk across the shut lift as over any ground', () => {
+  const s = withPower(), { w, r, step, up } = s;
+  settle(s, 'down'); Object.assign(r.player, { x: 8, y: up, z: -14, god: true });
+  for (const p of Object.values(r.people)) w.humans.delete(p.id); // or they shoot it
+  const z = Object.assign(spawnZombie(w, null, -6, -14), { y: up, relentless: true });
+  step(8, () => assert.ok(z.y > up - 0.1));
+  assert.ok(z.x > 5, `${z.x}`);
+});
+
+test('the lift stops above somebody and goes on once they have left', () => {
+  const s = withPower(), { r, step, floor } = s, h = r.player;
+  settle(s, 'up'); Object.assign(h, { x: 0, y: floor, z: -14 });
+  r.lift.call('down'); step(LIFT.TIME + 4, () => assert.ok(r.lift.y - floor >= 2.2 - 1e-6));
+  assert.equal(r.lift.at, null); assert.equal(r.player.hp, h.maxHp);
+  Object.assign(h, { x: 6 }); step(5);
+  assert.equal(r.lift.at, 'down');
+});
+
+test('no power, no lift; and it is locked at the top in a siege', () => {
+  const dark = start();
+  assert.match(dark.r.lift.call('up'), /power/i);
+  const { r } = start(state(3, 1, { flags: { power: true } }));
+  assert.equal(r.goal.kind, 'hold'); assert.equal(r.lift.at, 'up');
+  assert.match(r.lift.call('down'), /fence/); assert.equal(r.lift.at, 'up');
+});
+
+test('its buttons send it away or call it', () => {
+  const s = withPower(), { r, put, step, up, floor } = s, press = () => r.handle(r.player, { action: 'use', id: 'lift' });
+  settle(s, 'down');
+  Object.assign(r.player, { x: 4.6, y: up, z: -14 }); press(); step(LIFT.TIME + 1); assert.equal(r.lift.at, 'up', 'called to the yard');
+  press(); step(LIFT.TIME + 1); assert.equal(r.lift.at, 'down', 'sent off from there');
+  Object.assign(r.player, { x: -2, y: floor, z: -16 }); press(); step(LIFT.TIME + 1);
+  assert.equal(r.lift.at, 'up'); assert.ok(Math.abs(r.player.y - up) < 0.1, 'and from the platform it takes one along');
+  put(r.at('table')); press(); assert.equal(r.lift.at, 'up', 'out of reach');
+});
+
+test('jumping off half way ends on the floor of the hall', () => {
+  const s = withPower(), { w, r, step, up, floor } = s, h = r.player;
+  settle(s, 'up'); Object.assign(h, { x: 2, y: up, z: -14 });
+  r.lift.call('down'); step(LIFT.TIME * 0.6);
+  h.input = { x: 1, z: 0 }; step(1.5); h.input = null; step(2);
+  assert.ok(!h.dead && h.x > 3 && Math.abs(h.y - floor) < 0.1 && !w.isSolid(h.x, h.z, false, false, h.y), `${h.x} ${h.y}`);
+});
+
+test('coming back at any goal the lift is at rest and the player stands on something', () => {
+  story.chapters.forEach((c, ch) => c.goals.forEach((g, goal) => {
+    if (g.kind === 'carry' || g.if) return;
+    const { r, step } = start(state(ch, goal, { flags: { power: ch > 0 } }));
+    r.player.god = true; const y = r.player.y;
+    assert.ok(r.lift.at, `${c.id}/${g.id}`); step(0.4);
+    assert.ok(Math.abs(r.player.y - y) < 0.6, `${c.id}/${g.id}: ${y} -> ${r.player.y}`);
+  }));
+});
+
+test('the lid of the shaft holds, and no way leads through it', () => {
+  const { w, r, step } = start(), top = r.at('shafttop'), foot = r.at('caves3');
+  Object.assign(r.player, { x: 35, y: top.y, z: 21 }); step(1);
+  assert.ok(Math.abs(r.player.y - top.y) < 0.1);
+  assert.ok(!findHumanPath(w, { kind: 'human', ...foot }, top.x, top.z, top.y).done);
+  Object.assign(r.player, { x: 35.25, y: foot.y, z: 20.9, input: { x: 0, z: -1 } }); step(8);
+  assert.ok(r.player.y < top.y - 1.5 && r.player.y > foot.y + 5, `it cannot be pushed up from below: ${r.player.y}`);
+  r.lock.cage = r.lock.outer = r.lock.inner = true; r.lock.apply(); step(0.1);
+  assert.ok(findHumanPath(w, { kind: 'human', ...foot }, top.x, top.z, top.y).done, 'open');
+  step(8); assert.ok(Math.abs(r.player.y - top.y) < 0.3, `${r.player.y}: climbed out`);
+});

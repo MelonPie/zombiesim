@@ -28,7 +28,7 @@ import {
 import { durabilityOf } from '../shared/blocks.js';
 import { dist2, moveToward, bodyOpenAt } from './combat.js';
 import { planGuess } from './planField.js';
-import { STOREY, ladderLinks, stairways, manyFloors, queues, floorsApart, mount, standAt } from './floors.js';
+import { STOREY, ladderLinks, stairways, manyFloors, queues, floorsApart, mount, standAt, supportOf } from './floors.js';
 
 let WALK = V / ZOMBIE.CHASE_SPEED; // seconds to cross one open cell
 let CRAWL_T = V / ZOMBIE.CRAWL_SPEED; // seconds to crawl across one cell
@@ -261,7 +261,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const chew = baseChew || standChew > 0;
   // stand height on arrival: normal step-up when open; a chewed-through cell
   // is entered at ~the height you chewed at
-  const standY = chew ? fromY : supportY(world.vctx, wx, wz, fromY + PLAYER.STEP);
+  const standY = chew ? fromY : supportOf(world, wx, wz, fromY + PLAYER.STEP);
   return { cost: standCost, chew, crawl: false, standY };
 }
 

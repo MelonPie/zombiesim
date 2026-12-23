@@ -167,7 +167,7 @@ function look(world, h) {
   h.seen = [];
   const near = [];
   for (const z of world.zombies.values()) {
-    if (alive(z) && !z.held && !z.lane && dist2(h.x, h.z, z.x, z.z) < SURVIVOR.ENGAGE_RANGE ** 2) near.push(z);
+    if (alive(z) && !z.held && !z.lane && !z.cave && dist2(h.x, h.z, z.x, z.z) < SURVIVOR.ENGAGE_RANGE ** 2) near.push(z);
   }
   near.sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z));
   for (const z of near.slice(0, 8)) if (sees(world, h, z)) h.seen.push(z.id);
@@ -400,7 +400,7 @@ export function friendInLine(world, h, z, d) {
 function backOff(world, h, dt, main) {
   let ax = 0, az = 0;
   for (const z of world.zombies.values()) {
-    if (!alive(z)) continue;
+    if (!alive(z) || z.cave) continue;
     const dx = h.x - z.x, dz = h.z - z.z, d2 = dx * dx + dz * dz;
     if (d2 > 36) continue;
     ax += dx / (d2 + 0.1); az += dz / (d2 + 0.1);

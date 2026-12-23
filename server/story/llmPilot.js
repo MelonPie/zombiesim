@@ -16,8 +16,8 @@ const SYSTEM = (story) => [
 ].join('\n');
 
 const LEVERS = [
-  'You work the levers of a freight lock: a tunnel from the field, an outer shutter, a chamber, an inner shutter, a pen. Get exactly ONE of the dead into the pen and the inner shutter down behind it.',
-  'The horn calls them while the outer shutter is up. Never have both shutters up. With more than one in the chamber, silence the horn, raise the outer shutter and let them leave.',
+  'You work the levers of two steel gates at the edge of a cave full of the dead: the caves, an outer gate, a chamber, an inner gate, a cage. Get exactly ONE of the dead into the cage and the inner gate down behind it.',
+  'The horn calls them while the outer gate is up. Never have both gates up. With more than one in the chamber, silence the horn, raise the outer gate and let them leave.',
   'You get the situation and a numbered list. Answer with ONE line: the number, a vertical bar, and your reason in under 20 words. Example: 2|Nobody is here yet, so I call them.',
 ].join('\n');
 

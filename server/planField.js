@@ -37,7 +37,9 @@ function gridOf(b) {
 
 // Distances in metres from everywhere to (tx,tz,ty). Closed shutters and bars are walls.
 function fieldOf(world, b, grid, goal) {
-  const v = b.vox, { W, D, L, joins, exits } = grid, open = grid.open.slice(), dist = new Float64Array(open.length).fill(Infinity); // full precision: rounded, the free step between two floors would look shorter for ever
+  // a ladder out under a lid (server/story/lift.js) is no way out
+  const shut = [...world.structures.values()].some((s) => s.type === 'ladder' && s.shut && s.buildingId === b.id);
+  const v = b.vox, { W, D, L, joins } = grid, exits = grid.exits.filter((e) => !(shut && e.far)), open = grid.open.slice(), dist = new Float64Array(open.length).fill(Infinity); // full precision: rounded, the free step between two floors would look shorter for ever
   const cell = (x, z, y) => {
     const i = Math.floor(x - v.gx0 * V), j = Math.floor(z - v.gz0 * V), under = Math.round(y / V) - v.baseVy - 1;
     let l = L - 1;

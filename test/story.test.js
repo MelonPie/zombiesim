@@ -251,6 +251,54 @@ test('too many in the pen: the rest gets out, and the goal stays open until they
   assert.equal(r.goal.id, 'threshold');
 });
 
+test('the dead of the caves stay there and leave everybody alone', () => {
+  const { r, w, step, put } = start(at(2, 1));
+  put(r.at('levers')); r.player.god = true;
+  const was = [...w.zombies.values()].map((z) => ({ z, x: z.x, y: z.z, far: 0 }));
+  assert.equal(was.filter(({ z }) => z.cave).length, 5);
+  for (let i = 0; i < 120; i++) {
+    step(0.5);
+    for (const q of was) {
+      q.far = Math.max(q.far, Math.hypot(q.z.x - q.x, q.z.z - q.y));
+      assert.ok(q.z.x > 16.5 && q.z.state !== 'chase' && !w.isSolid(q.z.x, q.z.z, false, true, q.z.y), `${q.z.x},${q.z.z} ${q.z.state}`);
+    }
+  }
+  assert.ok(was.filter((q) => q.far > 2).length >= 3, was.map((q) => q.far.toFixed(1)).join(' '));
+  assert.equal([...w.zombies.values()].length, 5);
+});
+
+test('there are always enough to catch', () => {
+  const { r, w, step, put } = start(at(2, 1));
+  put(r.at('levers')); r.player.god = true;
+  for (const z of w.zombies.values()) applyDamage(z, 1e6);
+  step(0.3);
+  for (const z of w.zombies.values()) assert.ok(Math.hypot(z.x - 16.5, z.z - 13.25) > 8, 'none out of thin air in front of the gate');
+  step(4.7);
+  assert.ok([...w.zombies.values()].filter((z) => z.cave && z.hp > 0).length >= 4);
+});
+
+test('the caught one stands in the cell of the laboratory, and outside its bars once it breaks out', () => {
+  const { r, w, step, put } = start(at(2, 1));
+  put(r.at('levers'));
+  const pen = r.at('pen'), cell = r.at('cell');
+  Object.assign(spawnZombie(w, null, pen.x, pen.z), { y: pen.y, lane: true });
+  step(0.2);
+  assert.equal(r.goal.id, 'threshold');
+  assert.ok(Math.hypot(r.subject.x - cell.x, r.subject.z - cell.z) < 1 && Math.abs(r.subject.y - cell.y) < 0.1);
+  put(r.at('desk'));
+  for (let i = 0; i < 12 && !r.trial.broke; i++) r.handle(r.player, { action: 'play', pitch: r.state.secret.draw, loud: 5, speaker: 'left' });
+  r.player.god = true; r.tick(DT);
+  const z = r.subject;
+  assert.ok(!z.held && z.x < 34.5 && z.x > 24 && !w.isSolid(z.x, z.z, false, false, z.y));
+});
+
+test('nobody gets out of the caves while a gate or the cage is shut', () => {
+  const { r, w } = start(at(2, 1)), from = { kind: 'human', ...r.at('ramp') }, to = r.at('levers');
+  const way = (outer, inner, cage) => { Object.assign(r.lock, { outer, inner, cage }); r.lock.apply(); return findHumanPath(w, from, to.x, to.z, to.y).done; };
+  assert.ok(!way(false, false, false)); assert.ok(!way(false, true, true)); assert.ok(!way(true, false, true)); assert.ok(!way(true, true, false));
+  assert.ok(way(true, true, true), 'and all of them do once everything is open');
+});
+
 test('the levers are out of reach from anywhere else', () => {
   const { r } = start(at(2, 1));
   r.handle(r.player, { action: 'lock', what: 'outer' });

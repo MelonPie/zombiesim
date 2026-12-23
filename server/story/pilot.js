@@ -93,7 +93,7 @@ export class Pilot {
     const m = this.me, w = this.world;
     let best = null, bd = range * range;
     for (const z of w.zombies.values()) {
-      if (z.held || z.hp <= 0 || z.lane || (this.runner.goal?.kind === 'lock' && !z.freed)) continue;
+      if (z.held || z.hp <= 0 || z.lane || z.cave || (this.runner.goal?.kind === 'lock' && !z.freed)) continue;
       const d = dist2(m.x, m.z, z.x, z.z);
       if (d < bd && Math.abs(z.y - m.y) < 4 && !w.losBlocked(m.x, m.y + EYE, m.z, z.x, z.y + 1.2, z.z)) { bd = d; best = z; }
     }
@@ -199,7 +199,7 @@ export class Pilot {
     if (this.useObject(this.plan.id, dt)) { (this.heard ||= new Set()).add(this.plan.id); this.plan = null; this.wait = 1.5; }
   }
 
-  // At the levers of the freight lock: look, pull one, see what it did.
+  // At the levers of the cave gates: look, pull one, see what it did.
   lock(dt) {
     const r = this.runner, l = r.lock;
     if (!this.walk(r.at('levers'), 1.5, dt)) return;
@@ -207,12 +207,12 @@ export class Pilot {
     this.wait -= dt;
     if (now === this.seen && this.wait > 0) return; // nothing has changed: keep watching for a while
     this.seen = now;
-    const state = [this.situation(), `Horn: ${l.horn ? 'sounding, it calls the dead in the field' : 'silent'}. Outer shutter: ${l.outer ? 'UP' : 'down'}. Inner shutter: ${l.inner ? 'UP' : 'down'}.`,
-      `The dead: ${n.tunnel} in the tunnel outside the outer shutter, ${n.chamber} in the chamber between the shutters, ${n.pen} in the pen. The pen holds one.`,
+    const state = [this.situation(), `Horn: ${l.horn ? 'sounding, it calls the dead in the caves' : 'silent'}. Outer gate: ${l.outer ? 'UP' : 'down'}. Inner gate: ${l.inner ? 'UP' : 'down'}.`,
+      `The dead: ${n.tunnel} coming through the caves to the outer gate, ${n.chamber} in the chamber between the gates, ${n.pen} in the cage. The cage holds one.`,
       ...(this.told ? [`Your last lever did nothing: ${this.told}`] : [])].join('\n');
     this.ask('lock', state, [
       { text: 'Wait and watch', what: null }, { text: l.horn ? 'Silence the horn' : 'Sound the horn', what: 'horn' },
-      { text: l.outer ? 'Lower the outer shutter' : 'Raise the outer shutter', what: 'outer' }, { text: l.inner ? 'Lower the inner shutter' : 'Raise the inner shutter', what: 'inner' },
+      { text: l.outer ? 'Lower the outer gate' : 'Raise the outer gate', what: 'outer' }, { text: l.inner ? 'Lower the inner gate' : 'Raise the inner gate', what: 'inner' },
     ], (o) => {
       // what a player reads on the screen when a lever refuses
       const before = r.message?.n;
@@ -240,7 +240,7 @@ export class Pilot {
   hold_(dt) {
     const r = this.runner, wave = r.waves.i;
     if (!this.plan || this.plan.wave !== wave) {
-      const opts = [['yardnorth', 'the north boards'], ['yardeast', 'the east boards'], ['yardsouth', 'the gate in the south'], ['yardwest', 'the west boards'], ['hatch', 'below, at the foot of the stairs']].map(([id, text]) => ({ text: `Defend ${text}`, id }));
+      const opts = [['yardnorth', 'the north fence'], ['yardeast', 'the east fence'], ['yardsouth', 'the gate in the south'], ['yardwest', 'the west fence'], ['hatch', 'below, at the foot of the stairs']].map(([id, text]) => ({ text: `Defend ${text}`, id }));
       this.ask('siege', this.situation(), opts, (o) => { this.plan = { ...o, wave }; });
       return;
     }
@@ -267,8 +267,8 @@ export function scripted(want) {
     if (kind === 'find') return { pick: first(options, /fans/) };
     if (kind === 'siege') return { pick: 2 };
     if (kind === 'lock') { // one at a time: call, shut, let through, shut
-      const up = (w) => new RegExp(`${w} shutter: UP`).test(situation), n = (re) => +(situation.match(re) || [])[1];
-      const tunnel = n(/(\d+) in the tunnel/), chamber = n(/(\d+) in the chamber/), pen = n(/(\d+) in the pen/), horn = /Horn: sounding/.test(situation);
+      const up = (w) => new RegExp(`${w} gate: UP`).test(situation), n = (re) => +(situation.match(re) || [])[1];
+      const tunnel = n(/(\d+) coming through/), chamber = n(/(\d+) in the chamber/), pen = n(/(\d+) in the cage/), horn = /Horn: sounding/.test(situation);
       if (pen) return { pick: up('Inner') ? 3 : 0 };
       if (up('Outer')) return { pick: chamber === 1 || (chamber && horn) ? 2 : chamber + tunnel || horn ? 0 : 1 };
       if (chamber === 1) return { pick: up('Inner') ? 0 : 3 };

@@ -10,6 +10,16 @@ import { V, groundSupportY, supportY, buildingAtCell } from '../shared/voxel.js'
 import { bodyOpenAt, dist2 } from './combat.js';
 
 export const STOREY = 1.5; // m: less of a difference than this is the same floor
+// Floors that are no voxels, such as a lift (World.platforms: { x0, x1, z0, z1, y }): the highest
+// one at (x,z) that is not above maxY.
+export function platformY(world, x, z, maxY) {
+  let y = -Infinity;
+  for (const p of world.platforms || []) if (p.y <= maxY + 1e-3 && p.y > y && x >= p.x0 && x < p.x1 && z >= p.z0 && z < p.z1) y = p.y;
+  return y;
+}
+// What one stands on at (x,z), no higher than maxY.
+export const supportOf = (world, x, z, maxY) => Math.max(supportY(world.vctx, x, z, maxY), platformY(world, x, z, maxY));
+
 const AROUND = 1.6; // m from the ladder's column to the cells one steps off onto
 const HANG = 0.3; // m in front of the rungs
 const DRIFT = 2; // m/s from the rungs to solid floor and back
@@ -40,7 +50,7 @@ export function ladderLinks(world) {
   if (world._links?.stamp === stamp) return world._links.list;
   const list = [];
   for (const s of world.structures.values()) {
-    if (s.type !== 'ladder') continue;
+    if (s.type !== 'ladder' || s.shut) continue; // (a lid over it)
     const y0 = world.baseOf(s), y1 = y0 + (s.h || 3.5) - LADDER.TOP_MARGIN;
     const feet = standing(world, s, y0), landings = standing(world, s, y1);
     if (feet.length && landings.length) list.push({ id: s.id, x: s.x, z: s.z, y0, y1, feet, landings });
@@ -130,7 +140,7 @@ export function tickClimb(world, e, dt) {
 // or, in front of an earth bank it cannot step onto, on top of it (World.groundEntity). Null
 // where there is only earth: deep below the ground, or inside the walls of a building.
 export function standAt(world, x, z, y) {
-  const at = supportY(world.vctx, x, z, y + PLAYER.STEP);
+  const at = supportOf(world, x, z, y + PLAYER.STEP);
   if (!world.buriedAt(x, at, z)) return at;
   if (buildingAtCell(world.vctx, Math.floor(x / V), Math.floor(z / V))) return null;
   const top = groundSupportY(world.vctx, x, z);

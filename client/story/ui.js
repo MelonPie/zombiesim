@@ -68,7 +68,7 @@ export class StoryUI {
     if (!v?.objects) return [];
     return v.objects.filter((o) => o.on).map((o) => ({
       x: o.x, y: o.y, z: o.z,
-      label: o.id === 'levers' ? '<b>E</b> Work the freight lock' : o.id === 'trialdesk' ? '<b>E</b> Sit down at the trial desk' : `${o.hold ? 'Hold ' : ''}<b>E</b> ${o.item ? `Take: ${o.item}` : o.name}`,
+      label: o.id === 'levers' ? '<b>E</b> Work the cave gates' : o.id === 'trialdesk' ? '<b>E</b> Sit down at the trial desk' : `${o.hold ? 'Hold ' : ''}<b>E</b> ${o.item ? `Take: ${o.item}` : o.name}`,
       run: () => { if (o.id === 'levers') { this.levers = true; this._lock(this.view.lock || { outer: false, inner: false, horn: false, tunnel: 0, chamber: 0, pen: 0 }); this.hooks.grab(); } else if (o.id === 'trialdesk') { this.desk = true; this._desk(this.view.trial); this.hooks.grab(); } else this.send('use', { id: o.id }); },
     }));
   }
@@ -209,10 +209,10 @@ export class StoryUI {
     this.forPitch[1].hidden = t.kind !== 'threshold';
     for (const e of this.forSilence) e.hidden = t.kind !== 'silence';
     this.rage.firstChild.style.width = `${Math.min(100, t.rage)}%`; this.rage.classList.toggle('high', t.rage > 65);
-    this.readings.replaceChildren(...(t.log.length ? t.log : ['It stands in the middle of the pen and waits.']).map((l) => el('li', '', l)));
+    this.readings.replaceChildren(...(t.log.length ? t.log : ['It stands in the middle of the cell and waits.']).map((l) => el('li', '', l)));
   }
 
-  // ---- freight lock ----  the panel is low: the window onto the chamber is above it
+  // ---- cave gates ----  the panel is low: one looks at cage and chamber over it
   _leaveLock() { this.levers = false; this._lock(null); this.hooks.release(); }
   _lock(l) {
     const open = !!(this.levers && l);
@@ -223,12 +223,12 @@ export class StoryUI {
     this._lockSig = sig;
     const part = (name, n) => { const e = el('div', 'st-cell'); e.append(el('small', '', name), el('b', n ? 'some' : '', String(n))); return e; };
     const gate = (up) => el('i', up ? 'st-gate up' : 'st-gate');
-    const map = el('div', 'st-lockmap'); map.append(part('Pen', l.pen), gate(l.inner), part('Chamber', l.chamber), gate(l.outer), part('Tunnel', l.tunnel));
+    const map = el('div', 'st-lockmap'); map.append(part('Cage', l.pen), gate(l.inner), part('Chamber', l.chamber), gate(l.outer), part('Caves', l.tunnel));
     const lever = (n, what, text, on) => { const b = el('button', on ? 'on' : ''); b.append(el('b', '', String(n)), document.createTextNode(text)); b.addEventListener('click', () => this.send('lock', { what })); return b; };
     const row = el('div', 'st-levers'), leave = el('button', '', 'Step back');
     leave.addEventListener('click', () => this._leaveLock());
     row.append(lever(1, 'horn', l.horn ? 'Stop horn' : 'Horn', l.horn), lever(2, 'outer', l.outer ? 'Outer down' : 'Outer up', l.outer), lever(3, 'inner', l.inner ? 'Inner down' : 'Inner up', l.inner), leave);
-    this.lock.replaceChildren(map, row, el('p', 'st-dim', l.outer && l.inner ? 'Both shutters are up. Whatever is in the tunnel can walk through.' : 'The pen holds one. More than that, and the bars give.'));
+    this.lock.replaceChildren(map, row, el('p', 'st-dim', l.outer && l.inner ? 'Both gates are up. Whatever comes from the caves can walk through.' : 'The cage holds one. More than that, and the bars give.'));
   }
 
   // ---- the end ----

@@ -74,7 +74,9 @@ test('a light not looked at yet ranks by distance, another floor last', () => {
   const ranked = r.ranked();
   assert.equal(ranked.length, EMITTERS.length);
   assert.ok(ranked.every((x) => x.score < 0));
-  assert.deepEqual(new Set(ranked.slice(0, EMITTERS.filter((e) => e.floor === 1).length).map((x) => x.e.floor)), new Set([1]));
+  // the hall lamps on their cords hang at the height of the upper floor, one sees them from its window
+  const same = ranked.map((x) => { const up = x.e.y - eye.y; return up > -2.2 && up < 2.9; });
+  assert.ok(same.indexOf(false) >= EMITTERS.filter((e) => e.floor === 1).length && !same.slice(same.indexOf(false)).includes(true));
 });
 
 // ---- slots ----

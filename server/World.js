@@ -44,6 +44,7 @@ import {
   raycastVoxel,
   forEachVoxelInSphere,
 } from '../shared/voxel.js';
+import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { CAR, carHit } from '../shared/cars.js';
 import { durabilityOf } from '../shared/blocks.js';
@@ -163,6 +164,7 @@ export class World {
       for (let x = Math.floor((c.x - r) / 4); x <= Math.floor((c.x + r) / 4); x++) for (let z = Math.floor((c.z - r) / 4); z <= Math.floor((c.z + r) / 4); z++) seen.add(treeCell(x * 4, z * 4));
       for (const k of seen) { const l = this.carBuckets.get(k); if (l) l.push(c); else this.carBuckets.set(k, [c]); }
     }
+    this.platforms = null; // floors that are no voxels: lift and lids of story mode (floors.js)
     this.story = null; // the story played in this world (story/StoryRunner.js), if any
     this.sim = null; // the settlement this world belongs to (longsim/Sim.js), if any
 
@@ -971,7 +973,7 @@ export class World {
   // Highest standable voxel top (ground or roof/floor) at (x,z) that is ≤ maxY.
   // Used for landing/standing and step-up.
   supportHeight(x, z, maxY) {
-    return supportY(this.vctx, x, z, maxY);
+    return supportOf(this, x, z, maxY);
   }
 
   // The raised bed covering (x,z), with the height of its rim. Lower than a step, so the
@@ -1022,6 +1024,7 @@ export class World {
   // Does a solid voxel/structure occupy the vertical body span [yFeet,yHead] at (x,z)?
   solidSpan(x, z, yFeet, yHead) {
     if (columnBlocked(this.vctx, x, z, yFeet, yHead)) return true;
+    for (const p of this.platforms || []) if (p.y > yFeet && p.y - 0.25 < yHead && x >= p.x0 && x < p.x1 && z >= p.z0 && z < p.z1) return true;
     const dr = this.doorBlockingAt(x, z);
     if (dr && dr.y < yHead && dr.y + DOOR.HEIGHT > yFeet) return true;
     const t = this.treeAt(x, z);
