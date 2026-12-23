@@ -30,17 +30,26 @@ export class Voices {
     return this.cast.get(k);
   }
 
-  // Queued after whatever is being said, unless `now`. `voice`: the recorded voice, if any.
-  say(text, name, female, { now = false, voice = null } = {}) {
+  // Queued after whatever is being said. `cut`: 'all' says it at once instead, 'others' silences
+  // everybody but the player's own sentence (said with `mine`) and waits for that one.
+  // `voice`: the recorded voice, if any.
+  say(text, name, female, { cut = null, mine = false, voice = null } = {}) {
     if (!this.on || !text) return;
-    if (voice && hasLine(voice, text)) { if (now) this.synth?.cancel(); this.lines.say(voice, text, { now, volume: this.volume }); return; }
-    if (now) this.lines.stop();
-    if (!this.synth) return;
-    if (now) this.synth.cancel();
-    const u = new SpeechSynthesisUtterance(spoken(text)), v = this._for(name, female);
+    if (cut) this.lines.cut(cut);
+    if (voice && hasLine(voice, text)) this.lines.recording(voice, text, this.volume, mine);
+    else if (this.synth) this.lines.add({ keep: mine, play: (done) => this._speak(spoken(text), name, female, done) });
+  }
+
+  _speak(text, name, female, done) {
+    const u = new SpeechSynthesisUtterance(text), v = this._for(name, female);
     if (v.voice) { u.voice = v.voice; u.lang = v.voice.lang; } else u.lang = 'en-GB';
     Object.assign(u, { pitch: v.pitch, rate: v.rate, volume: this.volume });
+    // some browsers never report the end (no voices installed, long lines): the rest must not wait forever
+    const stop = () => { clearTimeout(late); u.onend = u.onerror = null; this.synth.cancel(); };
+    const late = setTimeout(() => { stop(); done(); }, 5000 + text.length * 150);
+    u.onend = u.onerror = () => { clearTimeout(late); done(); };
     this.synth.speak(u);
+    return stop;
   }
-  stop() { this.synth?.cancel(); this.lines.stop(); }
+  stop() { this.lines.cut(); }
 }

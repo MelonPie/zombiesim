@@ -283,6 +283,9 @@ listed in `vite.config.js` `rollupOptions.input`).
   missing from `BARKS`. The model's package lives in `tools/voice/` with its own
   `package.json` (`cd tools/voice && npm install`, ~740 MB) so that it never enters the
   game's packages or its Docker image. Lines a model writes during play are not recorded.
+  In story mode everything goes through one queue (`client/story/voice.js`), recorded or not. Juna's
+  answer is only cut off by her next one, or by walking away: whoever speaks next waits for it, and
+  cuts off everybody else (`cut: 'others'`). `test/storyVoices.test.js` runs the real `StoryUI`.
 
 - **Organized horde** (`/llmzombie`) — each wave, three LLM-backed zombie leaders get a
   *limited* recon brief on the fortress (per-side door state, how many barricades the

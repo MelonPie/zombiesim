@@ -48,6 +48,8 @@ export class StoryUI {
   apply(v) {
     const was = this.view, had = this.panel;
     this.view = v;
+    // Walked away: they fall silent. Closed by an answer: that sentence is said to its end.
+    if (was?.talk && !v.talk) { if (!this._answered) this.voices.stop(); this._answered = false; }
     if (v.ending) { this._ending(v); if (!had) this.hooks.grab(); return; }
     if (was?.chapter?.n !== v.chapter.n) { this._chapter(v.chapter); if (v.time !== undefined) this.hooks.setDay(v.time); }
     this._goal(v.goal);
@@ -131,7 +133,7 @@ export class StoryUI {
     if (v.talk) {
       if (v.talk.answers[n] !== undefined) this._answer(n);
       else if (code === 'KeyE' && v.talk.answers.length === 1) this._answer(0);
-      else if (code === 'Escape') { this.voices.stop(); this.send('leave'); }
+      else if (code === 'Escape') { this._answered = false; this.voices.stop(); this.send('leave'); }
       return true;
     }
     if (code === 'KeyJ') { this.journal = !this.journal; this._journal(); if (this.journal) this.hooks.grab(); else this.hooks.release(); return true; }
@@ -167,7 +169,7 @@ export class StoryUI {
   }
   _chapter(c) {
     this.card.replaceChildren(el('small', '', `Chapter ${c.n} of ${c.of}`), el('h2', '', c.title), el('p', '', c.intro));
-    this.voices.say(chapterLine(c), 'narrator', null, { now: true, voice: this.voice('narrator') });
+    this.voices.say(chapterLine(c), 'narrator', null, { cut: 'others', voice: this.voice('narrator') });
     this.card.classList.remove('hidden', 'go'); void this.card.offsetWidth; this.card.classList.add('go');
     clearTimeout(this.cardT); this.cardT = setTimeout(() => this.card.classList.add('hidden'), 9000);
   }
@@ -182,15 +184,16 @@ export class StoryUI {
   _answer(n) {
     const a = this.view?.talk?.answers[n];
     if (a === undefined) return;
-    this.voices.say(a, this.view.you || 'Juna', true, { now: true, voice: this.voice('you') });
+    this.voices.say(a, this.view.you || 'Juna', true, { cut: 'all', mine: true, voice: this.voice('you') });
+    this._answered = true;
     this.send('answer', { n });
   }
 
   _talk(t) {
     this.box.classList.toggle('hidden', !t);
-    if (!t) { if (this._spoke) this.voices.stop(); this._spoke = null; return; }
+    if (!t) { this._spoke = null; return; }
     const line = `${t.who}|${t.text}`;
-    if (line !== this._spoke) { this._spoke = line; this.voices.say(t.text, t.name, !!t.female, { voice: this.voice(t.who) }); }
+    if (line !== this._spoke) { this._spoke = line; this._answered = false; this.voices.say(t.text, t.name, !!t.female, { cut: 'others', voice: this.voice(t.who) }); }
     const person = Object.values(this.view.people).find((p) => p.id === t.who);
     const head = el('h3', '', t.name); head.append(el('small', '', person?.role || ''));
     this.box.replaceChildren(head, el('p', '', t.text), ...t.answers.map((a, n) => {
@@ -272,7 +275,7 @@ export class StoryUI {
     for (const e of [this.goal, this.marker, this.tools, this.box, this.book, this.bench, this.lock, this.bar]) e.classList.add('hidden');
     const again = el('button', 'st-main', 'Back to the stories');
     again.addEventListener('click', () => location.reload());
-    if (!this._told) { this._told = true; endingParts(v.ending, v.ending.lines).forEach((p, i) => this.voices.say(p, 'narrator', null, { now: !i, voice: this.voice('narrator') })); }
+    if (!this._told) { this._told = true; endingParts(v.ending, v.ending.lines).forEach((p, i) => this.voices.say(p, 'narrator', null, { cut: i ? null : 'others', voice: this.voice('narrator') })); }
     this.end.replaceChildren(el('small', '', 'The end'), el('h2', '', v.ending.title), el('p', '', v.ending.text), ...v.ending.lines.map((l) => el('p', '', l)), again);
     this.end.classList.remove('hidden');
   }

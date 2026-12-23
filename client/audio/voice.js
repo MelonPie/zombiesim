@@ -12,32 +12,33 @@ export function hasLine(voice, text) { return !!manifest?.[lineId(voice, text)];
 
 const url = (voice, text) => publicUrl(`voice/${lineId(voice, text)}.mp3`);
 
+// One line after the other. An item is { play(done), keep }: play starts it, calls done when it is
+// over and returns what silences it. `keep` marks a sentence that cut('others') leaves alone.
 export class LinePlayer {
-  constructor() { this.queue = []; this.now = null; this.volume = 1; }
+  constructor() { this.queue = []; this.now = null; }
 
-  // Queued after what is being said, or instead of it with `now`. False when there is no recording.
-  say(voice, text, { now = false, volume = this.volume } = {}) {
-    if (!hasLine(voice, text)) return false;
-    if (now) this.stop();
-    this.queue.push({ src: url(voice, text), volume });
-    if (!this.now) this._next();
-    return true;
-  }
+  add(item) { this.queue.push(item); if (!this.now) this._next(); }
+  recording(voice, text, volume, keep) { this.add({ keep, play: (done) => playFile(url(voice, text), volume, done) }); }
 
   _next() {
-    const item = this.queue.shift();
-    if (!item) { this.now = null; return; }
-    const a = new Audio(item.src);
-    a.volume = Math.max(0, Math.min(1, item.volume));
-    this.now = a;
-    a.onended = a.onerror = () => { if (this.now === a) this._next(); };
-    a.play().catch(() => { if (this.now === a) this._next(); }); // not allowed before a click: skip it
+    const item = this.now = this.queue.shift() || null;
+    if (item) item.stop = item.play(() => { if (this.now === item) this._next(); });
   }
 
-  stop() {
-    this.queue.length = 0;
-    if (this.now) { this.now.onended = this.now.onerror = null; this.now.pause(); this.now = null; }
+  // Silence: everything, or with 'others' all but the lines to keep.
+  cut(what = 'all') {
+    const stays = (i) => what === 'others' && i.keep, now = this.now;
+    this.queue = this.queue.filter(stays);
+    if (now && !stays(now)) { this.now = null; now.stop(); this._next(); }
   }
+}
+
+function playFile(src, volume, done) {
+  const a = new Audio(src);
+  a.volume = Math.max(0, Math.min(1, volume));
+  a.onended = a.onerror = done;
+  a.play().catch(done); // not allowed before a click: skip it
+  return () => { a.onended = a.onerror = null; a.pause(); };
 }
 
 // A call out in the world: on its own, at a volume that falls with distance.
