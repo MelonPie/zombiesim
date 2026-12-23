@@ -187,7 +187,11 @@ export function propose(sim, h) {
     // Every round shot out there is missing at the wall, so not while they are short.
     // Never urgent, though: that would send them out whatever the hour (`force`)
     const longAgo = !Object.values(sim.map.grounds).some((d) => d >= dayOf(sim.t)); // nobody was out hunting today
-    add(woodsEmpty(sim) && !known ? 5 : Math.min(URGENT - 2, 56 + (longAgo ? 10 : 0) + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - (perHead < 25 ? 30 : perHead < 35 ? 10 : 0) - away * 4), { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
+    // Food for days and only a few attacks' worth of rounds: then the hours are for metal and bullets. Without
+    // this they had half the rounds of a settlement that does not hunt by the tenth attack, and fell earlier.
+    // Not before the first meat was cooked: they have to find out what hunting is worth.
+    const spare = sim.tallies.cooked && perHead < 80 && days > (longAgo ? 6 : 1.5) ? 24 : 0;
+    add(woodsEmpty(sim) && !known ? 5 : Math.min(URGENT - 2, 56 + (longAgo ? 10 : 0) + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - (perHead < 25 ? 30 : perHead < 35 ? 10 : 0) - spare - away * 4), { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
   }
   if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
   const watch = doing('guard'), ruleWatch = sim.rules.has('watch');

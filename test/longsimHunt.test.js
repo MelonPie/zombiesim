@@ -192,3 +192,13 @@ test('rounds are not wasted on rabbits, and not on hunting while they are short'
   for (const o of sim.crew()) { o.belt = o.belt.map(() => null); o.mags = {}; o.belt[0] = { id: 'pistol', qty: 1 }; o.belt[1] = { id: 'bullet', qty: 20 }; } none(sim, 'bullet');
   const few = score(sim, h, 'hunt'); give(sim, { bullet: 200 }); assert.ok(score(sim, h, 'hunt') >= few + 15, `${few}`);
 });
+test('with food for days and rounds for a few attacks, bullets come before a hunt', () => {
+  const sim = leaderCamp(new LongSim({ seed: 7, layout: { ...bareLayout(7), areas: [WOOD] } }), 4), h = sim.crew()[1]; at(sim, 0.35); closeRing(sim); sim.plans.refresh(); h.role = 'crafter';
+  for (const o of sim.crew()) { o.belt = o.belt.map(() => null); o.mags = {}; o.belt[0] = { id: 'pistol', qty: 1 }; o.belt[1] = { id: 'bullet', qty: 20 }; }
+  none(sim, 'bullet', 'food', 'strawberry', 'meat'); give(sim, { bullet: 160, metal: 60, food: 20 }); sim.map.animals.q = { type: 'deer', x: 0, z: 60, t: sim.t }; // 60 rounds a head
+  assert.ok(score(sim, h, 'hunt') > score(sim, h, 'craft:bullet'), 'the first hunt of a day, with food for two and a half days');
+  sim.map.grounds[WOOD.name] = dayOf(sim.t); assert.ok(score(sim, h, 'hunt') > score(sim, h, 'craft:bullet'), 'as long as nobody ever cooked meat, they try again');
+  sim.tallies.cooked = 3; assert.ok(score(sim, h, 'hunt') < score(sim, h, 'craft:bullet'), 'later not a second one'); sim.map.grounds = {};
+  const daily = score(sim, h, 'hunt'); give(sim, { food: 60 }); assert.ok(score(sim, h, 'hunt') <= daily - 20, 'food for ten days');
+  sim.map.grounds[WOOD.name] = dayOf(sim.t); none(sim, 'food'); assert.ok(score(sim, h, 'hunt') > score(sim, h, 'craft:bullet'), 'hungry, they go again');
+});
