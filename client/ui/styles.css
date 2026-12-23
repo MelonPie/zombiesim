@@ -155,7 +155,7 @@ body {
 }
 /* Eat, on whatever feeds a hungry player */
 .cell .eat {
-  position: absolute; left: 1px; top: 1px; padding: 1px 4px; font: bold 10px inherit; font-family: inherit;
+  position: absolute; left: 2px; bottom: 2px; padding: 1px 4px; font-family: inherit; font-size: 9px; font-weight: bold; line-height: 1.2;
   color: #111; background: #e59866; border: 0; border-radius: 3px; cursor: pointer;
 }
 .cell .eat:hover { background: #f1c40f; }
@@ -493,3 +493,9 @@ body {
 }
 #cheatmenu > button:hover { border-color: #f1c40f; }
 #cheatmenu > button.on { border-color: #2ecc71; color: #2ecc71; }
+
+/* On a phone the tool belt reaches under the bars: they move up, and the chat with them. */
+@media (max-width: 640px) {
+  #hud { bottom: 70px; }
+  #chat { bottom: 170px; }
+}

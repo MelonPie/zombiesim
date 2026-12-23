@@ -6,12 +6,13 @@ import { writeFileSync } from 'fs';
 import { World } from '../server/World.js';
 import { generateStoryWorld } from '../shared/worldgen.js';
 import { STORIES } from '../shared/stories/index.js';
+import { ANIMAL } from '../shared/constants.js';
 import { StoryRunner } from '../server/story/StoryRunner.js';
 import { Pilot, scripted, play } from '../server/story/pilot.js';
 
 const flag = (n) => process.argv.includes(`--${n}`), arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
 const story = STORIES[0], clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const world = new World(story.seed, { layout: generateStoryWorld(story.seed), wanderers: false, migration: false, water: false, populate: false });
+const world = new World(story.seed, { layout: generateStoryWorld(story.seed), animals: ANIMAL.COUNT.story, wanderers: false, migration: false, water: false, populate: false });
 const runner = new StoryRunner(world, story);
 runner.spawnPlayer('pilot', 'Juna');
 let decide = scripted(arg('ending', 'off')), model = null;

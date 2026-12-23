@@ -129,6 +129,27 @@ listed in `vite.config.js` `rollupOptions.input`).
   pointer lock and the movement keys alone (walk while reading; the first click puts it
   away), so anything that opens a panel must call `map.close()`. North is -z.
 
+- **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in the normal world, in
+  `/longsim` and in the story (`opts.animals` of `World`), nowhere else. They are a kind of their own,
+  `world.animals`, on purpose: dozens of places loop over `world.zombies`, and one of them that forgot
+  "but not deer" makes a house unsafe or a wave endless. What knows them: `weaponTargets` (shots, blows),
+  `explode`, `netState`, saving, and hunting. No path search; every rule about where they may go is in `free`.
+  They run from people they see (half as far when crouching) and from `noise`: guns, blasts, towers; a crossbow
+  is silent. None are born later. A save without `animals` keeps those the world was made with, so an old world
+  gets them once. Their dice are their own (`seed ^ 0xa41`).
+  The state message only carries those that changed, everybody once a second (`animalsAll`).
+  Looks are made in code (`client/render/animal.js`); real models (#13) are named in `LOOKS` of
+  `shared/looks.js`, nothing else has to change.
+  `server/hunting.js`: holding `E` at a carcass or a campfire (`world.holds`). Raw meat, hide and vest are not in
+  `MATERIALS`, or the starting gear would hand out 99 of each.
+
+- **Hunger** (`server/hunger.js`, numbers in `HUNGER`) — only players of the normal world (`opts.hunger`): not on the
+  horde hill (no food there), not in the story (it must stay winnable). Kept with the account. Below 25 nothing
+  heals by itself: every new way to heal has to ask `isWeak`. Food is what has `feeds` in `shared/items.js`. Gardens
+  there make a can in 200 s and only while somebody plays; day and night they had once filled the stash
+  with 1.8 million (cut to 20 when a save without the mark `hunger` is loaded). The settlers of `/longsim`
+  have a hunger of their own in `Sim.js`, with the same field name `h.hunger`.
+
 - **Searching containers** — hold `E` for `SEARCH.TIME`. `server/search.js` owns the
   timer, the contents and every take, so two players can't both get the same item. Two
   modes, per browser in Settings: a loot window (default; leftovers stay for others) or
@@ -614,6 +635,13 @@ listed in `vite.config.js` `rollupOptions.input`).
   person on the page shows what the models were asked for them and what they answered
   (`minds.talks`, kept in memory only, `mindOf` in the manager). Speeds go up to 16x;
   `TICK_BUDGET` lets the settlement fall behind rather than make the other rooms lag.
+
+  *Hunting* (`server/longsim/hunt.js`): the job walks to where somebody last saw an animal, else to a forest or
+  meadow nobody hunted in that day, and the step `{ hunt }` decides there from second to second. It never fails,
+  it ends, or a deer that runs across the map would keep somebody out all night. What they know is `map.animals`,
+  written by `_look`. The score has to stand up to everyday work, which runs at 70-77 all day: at 44, as first
+  planned, nobody went once in four days. Capped below `URGENT`, which would send them out at any hour. Raw meat is no
+  food in any sum (`foodPoints`), it has to be cooked at the campfire.
 
   `node scripts/longsim.mjs reset-ideas` empties Ideas for the next run (a copy is kept);
   what is part of the game already stays buildable (`base`), and what the watcher took back

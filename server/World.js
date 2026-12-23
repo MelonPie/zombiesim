@@ -256,7 +256,7 @@ export class World {
     return {
       x: +h.x.toFixed(2), y: +(h.y || 0).toFixed(2), z: +h.z.toFixed(2),
       yaw: +(h.yaw || 0).toFixed(2), pitch: +(h.pitch || 0).toFixed(2),
-      grounded: !!h.grounded, hp: Math.round(h.hp),
+      grounded: !!h.grounded, hp: Math.round(h.hp), ...(this.opts.hunger ? { hunger: Math.round(h.hunger ?? 0) } : {}),
       equipped: equippedWeaponId(h) || 'fists',
       mag: h.mags?.[equippedWeaponId(h)] ?? null,
       reloading: !!h.reload,
