@@ -163,7 +163,11 @@ function preyInReach(world, z, humans) {
   for (const h of humans) {
     if (h.dead || h.hp <= 0) continue;
     const d = dist2(z.x, z.z, h.x, h.z);
-    if (d < bd && Math.abs((h.y ?? 0) - (z.y ?? 0)) < 2 && laneClear(world, z, h.x, h.z, h.y)) { bd = d; z.prey = h; }
+    if (d >= bd) continue;
+    const y = z.y ?? 0, hy = h.y ?? 0;
+    // no lane leads onto a car, but standing beside it is near enough
+    if (world.carAt?.(h.x, h.z) ? Math.abs(hy - y) < 2.6 && !world.losBlocked(z.x, y + 1.2, z.z, h.x, hy + 1.2, h.z)
+      : Math.abs(hy - y) < 2 && laneClear(world, z, h.x, h.z, h.y)) { bd = d; z.prey = h; }
   }
   return z.prey;
 }
@@ -405,7 +409,9 @@ export function tickZombie(world, z, dt, humans) {
     z.target = target.id;
     const d = dist(z.x, z.z, target.x, target.z);
     z.yaw = Math.atan2(target.x - z.x, target.z - z.z); // face the target while chasing/attacking
-    if (d <= ZOMBIE.ATTACK_RANGE && Math.abs((target.y ?? 0) - (z.y ?? 0)) < 2) {
+    // somebody on top of a car is in reach of whoever stands beside it: hands go for the legs
+    const onCar = !!world.carAt?.(target.x, target.z);
+    if (d <= ZOMBIE.ATTACK_RANGE + (onCar ? 0.5 : 0) && Math.abs((target.y ?? 0) - (z.y ?? 0)) < (onCar ? 2.6 : 2)) {
       // a wall between the two blocks the bite (no more hitting through walls)
       const blocked = world.losBlocked(
         z.x, (z.y ?? 0) + 1.2, z.z,

@@ -18,6 +18,24 @@ export function carHit(car, x, z, pad = 0) {
   return Math.abs(along) <= CAR.L / 2 + pad && Math.abs(across) <= CAR.W / 2 + pad;
 }
 
+// Height of the car's skin over the ground it stands on, `along` towards the bonnet and `across`
+// to the side: bonnet, middle, boot lid, and the cabin with its sloping glass. The boxes are those
+// of client/render/car.js; test/cars.test.js compares the two.
+export function carTop(along, across) {
+  const body = along > 1.101 ? 0.73 : along < -1.15 ? 0.875 : 0.82;
+  const up = Math.min((0.75 - along) / 0.55, (along + 1.15) / 0.3, (CAR.W / 2 - 0.04 - Math.abs(across)) / 0.16, 1);
+  return Math.max(body, 0.82 + 0.545 * up);
+}
+
+// How a car leans on a slope, from the ground under its four sides: the height of its middle,
+// and the rise per metre towards the bonnet and towards +across.
+export function carLean(car, groundY) {
+  const s = Math.sin(car.rot), c = Math.cos(car.rot), l = CAR.L * 0.35, w = CAR.W * 0.4;
+  const h = (a, b) => groundY(car.x + s * a + c * b, car.z + c * a - s * b);
+  const front = h(l, 0), back = h(-l, 0), left = h(0, w), right = h(0, -w);
+  return { y: (front + back + left + right) / 4, along: (front - back) / (2 * l), across: (left - right) / (2 * w) };
+}
+
 const groundAt = (x, z, seed, terrain) => (surfaceVyTerrain(Math.floor(x / V), Math.floor(z / V), seed, terrain) + 1) * V;
 
 // The container record for a car standing at (x, z), facing rot, that belongs to building b.

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeContainer, makeStructure, makeDoor } from './assets.js';
 import { makeCar } from './car.js';
 import { initContainer } from './container.js';
-import { CAR } from '@shared/cars.js';
+import { carLean } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
 import { makeWater, makeSteeple } from './village.js';
 import { TreeView } from './trees.js';
@@ -160,13 +160,11 @@ export class WorldView {
     for (const b of this.buildingList) if (b.kind === 'church') this.scene.add(makeSteeple(b));
     // a car on a slope leans with it
     for (const cm of this._cars) {
-      const { x, z } = cm.position, s = Math.sin(cm.rotation.y), c = Math.cos(cm.rotation.y);
-      const h = (a, b) => this.groundY(x + s * a + c * b, z + c * a - s * b);
-      const front = h(CAR.L * 0.35, 0), back = h(-CAR.L * 0.35, 0), left = h(0, CAR.W * 0.4), right = h(0, -CAR.W * 0.4);
-      cm.position.y = (front + back + left + right) / 4;
+      const lean = carLean({ x: cm.position.x, z: cm.position.z, rot: cm.rotation.y }, (x, z) => this.groundY(x, z));
+      cm.position.y = lean.y;
       cm.rotation.order = 'YXZ';
-      cm.rotation.x = -Math.atan2(front - back, CAR.L * 0.7);
-      cm.rotation.z = Math.atan2(left - right, CAR.W * 0.8);
+      cm.rotation.x = -Math.atan(lean.along);
+      cm.rotation.z = Math.atan(lean.across);
     }
     if (this._roofless) this.voxelWorld.setRoofless(true);
     // solid, destructible trees (deterministic, shared with the server);
