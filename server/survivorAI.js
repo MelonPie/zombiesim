@@ -395,7 +395,8 @@ export function friendInLine(world, h, z, d) {
   return false;
 }
 
-// Step away from every zombie close by, sliding round whatever is behind.
+// Step away from every zombie close by, sliding round whatever is behind. With `main` they
+// keep facing it (the client then runs the legs backwards), without they look where they run.
 function backOff(world, h, dt, main) {
   let ax = 0, az = 0;
   for (const z of world.zombies.values()) {
@@ -404,7 +405,7 @@ function backOff(world, h, dt, main) {
     if (d2 > 36) continue;
     ax += dx / (d2 + 0.1); az += dz / (d2 + 0.1);
   }
-  let a = Math.atan2(ax, az);
+  const a = Math.atan2(ax, az), x0 = h.x, z0 = h.z;
   const step = SURVIVOR.RUN_SPEED * dt;
   for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
     const px = h.x, pz = h.z;
@@ -412,6 +413,7 @@ function backOff(world, h, dt, main) {
     if (Math.hypot(h.x - px, h.z - pz) > step * 0.5) break;
   }
   if (main) face(h, main);
+  else if (Math.hypot(h.x - x0, h.z - z0) > step * 0.1) h.yaw = Math.atan2(h.x - x0, h.z - z0);
 }
 
 function flee(world, h, threat, dt) {
@@ -420,8 +422,9 @@ function flee(world, h, threat, dt) {
   if (d > 7 && h.attackCd <= 0 && healSelf(world, h)) return;
   const id = equippedWeaponId(h), w = id ? WEAPONS[id] : WEAPONS.fists;
   if (threat && h.attackCd <= 0 && w.type !== 'ranged' && d <= w.range) { face(h, threat); swing(world, h, threat, w); return; }
-  if (w.type === 'ranged' && threat && d > 2) { shootAt(world, h, threat, d, id, w, dt); if (d > KEEP_AWAY + 2) return; }
-  if (d < 6) { backOff(world, h, dt); return; }
+  const shoots = w.type === 'ranged' && threat && d > 2;
+  if (shoots) { shootAt(world, h, threat, d, id, w, dt); if (d > KEEP_AWAY + 2) return; }
+  if (d < 6) { backOff(world, h, dt, shoots ? threat : null); return; }
   const f = friends(world, h).filter((x) => !x.fleeing).sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z))[0];
   if (f && dist(f.x, f.z, threat.x, threat.z) > 3) walkTo(world, h, f.x, f.z, SURVIVOR.RUN_SPEED, dt, 2.5, f.y);
   else backOff(world, h, dt);

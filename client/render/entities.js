@@ -259,6 +259,15 @@ export class EntityView {
       const sdx = e.x - entry.target.x, sdz = e.z - entry.target.z;
       const netSpeed = Math.min(8, Math.hypot(sdx, sdz) * NET.TICK_HZ); // clamp: respawn teleports aren't "running"
       entry.speed += (netSpeed - entry.speed) * 0.5;
+      // people step back facing what they fight, players walk back with S: their legs then
+      // run backwards. Smoothed like the speed, with a gap between the two thresholds so
+      // that a direction on the edge does not flap; standing still changes nothing.
+      if (map === this.humans) {
+        const raw = Math.hypot(sdx, sdz);
+        const ahead = raw ? ((sdx * Math.sin(e.yaw) + sdz * Math.cos(e.yaw)) / raw) * netSpeed : 0;
+        entry.ahead = (entry.ahead ?? 0) + (ahead - (entry.ahead ?? 0)) * 0.5;
+        if (netSpeed > 0.25) entry.back = entry.ahead < entry.speed * (entry.back ? -0.2 : -0.5);
+      }
       entry.target.x = e.x;
       entry.target.y = e.y ?? this.groundY(e.x, e.z);
       entry.target.z = e.z;
@@ -417,7 +426,7 @@ export class EntityView {
           entry.character.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
           if (group.visible && d2 < ANIM_DISTANCE * ANIM_DISTANCE) {
             const attacking = (entry.data.state === 'chase' && entry.speed < 0.4) || !!entry.data.hit;
-            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!entry.data.aim, !!entry.data.down);
+            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!entry.data.aim, !!entry.data.down, entry.back);
           } else entry.character.stand(); // animations rest out here, positions do not
         }
       }

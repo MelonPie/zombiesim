@@ -411,8 +411,9 @@ export class Character {
 
   // Drive the animation from server-derived movement (speed in m/s) + attack
   // and crawl flags. Crawl wins over the speed-based clips (a crawler is slow
-  // by definition); missing crawl clip falls through to the walk branch.
-  update(dt, speed, attacking, crawling = false, aiming = false, down = false) {
+  // by definition); missing crawl clip falls through to the walk branch. `back`: the
+  // body moves against its facing, so the legs run in reverse.
+  update(dt, speed, attacking, crawling = false, aiming = false, down = false, back = false) {
     if (!this.mixer) return;
     if (this._ragdoll) { this._ragdoll.update(dt); return; }
     if (this.dead) { this.mixer.update(dt); return; } // corpse: only run the death clip out
@@ -424,7 +425,7 @@ export class Character {
     else if (speed > this._runAt && this.actions.run) want = 'run';
     else if (speed > 0.25) want = this.actions.walk ? 'walk' : 'run';
     this._play(want);
-    this._syncStride(this.state, speed, dt);
+    this._syncStride(this.state, speed, dt, back);
     this.mixer.update(dt);
     this._aim(aiming, dt);
     this._applyFlinch(dt);
@@ -437,7 +438,7 @@ export class Character {
   // 2.2 m/s wander, a survivor pushed by a moveSpeeds override — slides.
   // Smoothed so snapshot jitter doesn't make the legs stutter, and clamped so
   // an extreme stays recognisable as a walk or a run instead of a blur.
-  _syncStride(state, speed, dt) {
+  _syncStride(state, speed, dt, back) {
     const action = this.actions[state];
     if (!action) return;
     const ref = STRIDE_STATES.has(state) ? nominalSpeed(this.elementId, state) : 0;
@@ -446,7 +447,7 @@ export class Character {
     if (state !== this._strideState) this._stride = want;
     else this._stride += (want - this._stride) * Math.min(1, dt * 6);
     this._strideState = state;
-    action.setEffectiveTimeScale(animSpeed(this.elementId, state) * this._stride);
+    action.setEffectiveTimeScale(animSpeed(this.elementId, state) * this._stride * (back && ref > 0 ? -1 : 1));
   }
 
   get yawOffset() { return this._yawOffset; }

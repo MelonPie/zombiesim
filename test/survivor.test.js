@@ -169,6 +169,72 @@ test('badly hurt, they back off and use a medkit', () => {
   assert.equal(have(h, 'medkit'), 0);
 });
 
+// Backwards = moved against the way they face. Returns seconds [moving, backwards].
+const watchFeet = (w, h, s) => {
+  let moving = 0, back = 0, x = h.x, z = h.z;
+  run(w, s, () => {
+    const dx = h.x - x, dz = h.z - z, d = Math.hypot(dx, dz);
+    if (d > 0.1) { moving += DT; if ((dx * Math.sin(h.yaw) + dz * Math.cos(h.yaw)) / d < 0.9) back += DT; }
+    x = h.x; z = h.z; h.hp = 12;
+  });
+  return [moving, back];
+};
+
+test('fleeing without a weapon, they look where they run', () => {
+  const w = plain(), h = person(w, 'Petra', 0, 0);
+  for (const [x, z] of [[4, 0], [3, 3], [4, -3]]) spawnZombie(w, null, x, z);
+  h.hp = 12; h.yaw = Math.PI / 2; // towards them
+  const [moving, back] = watchFeet(w, h, 3);
+  assert.ok(moving > 1, `ran for ${moving} s`);
+  assert.equal(back, 0);
+});
+
+test('fleeing along a wall, they look along it and not into it', () => {
+  const w = plain(), h = person(w, 'Petra', 0, 0);
+  const free = w.isSolid.bind(w);
+  w.isSolid = (x, z, ...rest) => x < -0.6 || free(x, z, ...rest);
+  spawnZombie(w, null, 3, 0.5);
+  h.hp = 12; h.yaw = Math.PI / 2;
+  const [moving, back] = watchFeet(w, h, 2);
+  assert.ok(moving > 0.5, `ran for ${moving} s`);
+  assert.equal(back, 0);
+});
+
+test('fleeing with a gun, they face what they shoot at', () => {
+  const w = plain(), h = person(w, 'Petra', 0, 0, { pistol: 1, bullet: 60 });
+  const z = spawnZombie(w, null, 4, 0);
+  z.hp = z.maxHp = 1e4;
+  let shots = 0, before = h.struckAt;
+  for (let t = 0; t < 3; t += DT) {
+    h.hp = 12;
+    w.tick(DT);
+    if (h.struckAt !== before && h.shooting) {
+      shots++; before = h.struckAt;
+      const zx = z.x - h.x, zz = z.z - h.z;
+      assert.ok((Math.sin(h.yaw) * zx + Math.cos(h.yaw) * zz) / Math.hypot(zx, zz) > 0.7, 'faces it');
+    }
+    w.events.length = 0;
+  }
+  assert.ok(shots > 1, `${shots} shots`);
+});
+
+test('stepping back between two swings, they keep their eyes on the zombie', () => {
+  const w = plain(), h = person(w, 'Klaus', 0, 0, { bat: 1 });
+  const z = spawnZombie(w, null, 1.2, 0);
+  z.hp = z.maxHp = 1e4;
+  let away = 0, x = h.x, pz = h.z;
+  run(w, 4, () => {
+    h.hp = h.maxHp;
+    const dx = h.x - x, dz = h.z - pz, zx = z.x - h.x, zz = z.z - h.z;
+    if (Math.hypot(dx, dz) > 0.1 && dx * zx + dz * zz < 0) {
+      away++;
+      assert.ok((Math.sin(h.yaw) * zx + Math.cos(h.yaw) * zz) / Math.hypot(zx, zz) > 0.7, 'faces it');
+    }
+    x = h.x; pz = h.z;
+  });
+  assert.ok(away > 3, `stepped back ${away} ticks`);
+});
+
 test('orders and the whole bag survive a save', () => {
   const w = new World(999), h = person(w, 'Greta', 5, 5, { pistol: 1 });
   h.inventory = { wood: 4 }; h.mags = { pistol: 7 };
