@@ -74,7 +74,7 @@ const MAKE = {
       mesh(geo('lamphead', () => new THREE.BoxGeometry(0.34, 0.12, 0.5).translate(0, 4.3, 1.05)), steel));
     const glass = mesh(geo('lampglass', () => new THREE.BoxGeometry(0.28, 0.03, 0.42).translate(0, 4.23, 1.05)), new THREE.MeshStandardMaterial({ color: s?.on ? 0xfff1c8 : 0x55585a, emissive: s?.on ? 0xffd98a : 0x000000, emissiveIntensity: s?.on ? 1.6 : 0 }));
     g.add(glass);
-    if (s?.on) g.userData.streetlight = { y: 4.15, out: 1.05 };
+    if (s?.on) g.userData.streetlight = { y: 4.15, out: 1.05, glass: glass.material };
     return g;
   },
   barricade: (s) => corner(mesh(geo('barricade', () => boards([[1.02, 0.16, 0.12, 0, 0.74, 0], [1.02, 0.16, 0.12, 0, 0.34, 0.02], ...[-0.34, 0.34].flatMap((x) => [[0.12, 1.05, 0.1, x, 0.43, 0.12, 0, 0.5], [0.12, 1.05, 0.1, x, 0.43, -0.12, 0, -0.5]])])), wood()), s, () => mesh(geo('barricade'), wood())),

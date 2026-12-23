@@ -396,10 +396,13 @@ function frame(t) {
   cam.update(dt);
   focus.copy(cam.at);
   entityView.interpolate(dt, focus);
+  const seen = Math.ceil(cam.reach() / 5) * 5; // nothing is drawn where the picture does not reach
+  worldView.setDetailDistance(seen); entityView.setCullDistance(seen);
+  { const p = window.__phase ?? phase; worldView.setDark(p < 0.28 || p > 0.72); }
   worldView.update(focus, dt);
   if (now.run && !now.run.over) phase = (phase + (dt * now.run.speed) / 900) % 1;
   daylight({ scene, sun, hemi }, window.__phase ?? phase, focus); // __phase: a fixed time of day, for screenshots
-  if (++frameNo % 3 === 0) renderer.shadowMap.needsUpdate = true;
+  if (++frameNo % 3 === 0) { const p = window.__phase ?? phase; renderer.shadowMap.needsUpdate = true; worldView.paceLampShadows(frameNo / 3, p < 0.27 || p > 0.73); }
   drawRings();
   drawLabels();
   renderer.render(scene, camera);

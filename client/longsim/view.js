@@ -31,6 +31,14 @@ export class SettlementCamera {
       if (d.b === 0) { const k = this.dist * 0.0017; this._move(-dx * k, -dy * k); } else { this.turn -= dx * 0.005; this.tilt = Math.max(0.35, Math.min(1.5, this.tilt + dy * 0.004)); }
     });
   }
+  // How far from the point looked at the picture reaches over the ground, corners included, m: looking
+  // down it is some sixty metres, towards the horizon as far as anything is drawn (`most`).
+  reach(most = 140) {
+    const { fov, aspect } = this.camera, half = (fov / 2) * (Math.PI / 180), top = this.tilt - half; // how far below the horizon the upper edge looks
+    if (top < 0.12) return most;
+    const up = Math.sin(this.tilt) * this.dist, forward = up / Math.tan(top) - Math.cos(this.tilt) * this.dist, side = (up / Math.sin(top)) * Math.tan(half) * aspect;
+    return Math.min(most, Math.hypot(forward, side) + 16); // and what throws its shadow into it
+  }
   _move(right, back) { this.follow = null; const s = Math.sin(this.turn), c = Math.cos(this.turn); this.at.x += right * c + back * s; this.at.z += -right * s + back * c; }
   update(dt) {
     const k = this.keys, v = this.dist * 0.75 * dt;

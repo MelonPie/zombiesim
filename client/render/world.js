@@ -169,6 +169,10 @@ export class WorldView {
     if (this.scene.fog) { this.scene.fog.near = m * 0.4; this.scene.fog.far = m * 0.95; }
   }
 
+  // Trees, furniture, containers and people only this far, if nearer than the ground (null: the same):
+  // for a camera that looks down and knows how far it sees.
+  setDetailDistance(m) { if (m === this.detailDist) return; this.detailDist = m; this._cullTimer = 0; this.treeView?.setRenderDistance(Math.min(this._drawDist + TREE_MARGIN, m ?? Infinity)); }
+
   // Stream/remesh chunks around the player + advance tree-fall animations
   // (called once per frame).
   update(pos, dt = 0.016) {
@@ -226,7 +230,8 @@ export class WorldView {
     this._cullTimer = (this._cullTimer ?? 0) - dt;
     if (this._cullTimer > 0) return;
     this._cullTimer = 0.5;
-    const rb = this._drawDist + 14; // margin: containers sit away from the building center
+    const detail = Math.min(this._drawDist, this.detailDist ?? Infinity);
+    const rb = detail + 14; // margin: containers sit away from the building center
     const rb2 = rb * rb;
     for (const bv of Object.values(this.buildings)) {
       const b = bv.building;
@@ -237,7 +242,7 @@ export class WorldView {
         for (const cm of Object.values(bv.containers)) cm.visible = vis;
       }
     }
-    const rs2 = this._drawDist * this._drawDist;
+    const rs2 = detail * detail;
     for (const mesh of Object.values(this.structures)) {
       const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
       mesh.visible = dx * dx + dz * dz < rs2;
@@ -256,6 +261,22 @@ export class WorldView {
     this.torchShadowMax = n;
     for (const [i, l] of (this._pointLights || []).entries()) l.castShadow = i < n;
     for (const l of this._spotLights || []) l.castShadow = n > 0;
+  }
+
+  // Street lamps burn after dark only (/longsim; without this call always).
+  setDark(dark) { if (dark !== this.dark) { this.dark = dark; this._lightTimer = 0; } }
+
+  // The shadows of the lamps one at a time, called for every shadow frame (`turn` counts them): each is
+  // six renders of all that stands round it, and in /longsim two of them stand right at the house. By
+  // day (`night` false) only when a lamp of the pool has moved to another place. Touches neither the
+  // number of lights nor `castShadow`, so nothing is compiled again.
+  paceLampShadows(turn, night) {
+    const casting = (this._pointLights || []).filter((l) => l.castShadow);
+    casting.forEach((l, i) => {
+      const at = `${l.position.x.toFixed(1)},${l.position.z.toFixed(1)}`, moved = l.userData.shadowAt !== at;
+      l.shadow.autoUpdate = false;
+      if (moved || (night && turn % casting.length === i)) { l.shadow.needsUpdate = true; l.userData.shadowAt = at; }
+    });
   }
 
   // Create a light pool. Deferred until an emitter of that kind is actually in
@@ -312,6 +333,7 @@ export class WorldView {
         }
         if (mesh.userData.streetlight) { // a street lamp of the town of /longsim that still burns
           const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
+          if (mesh.userData.streetlight.glass) mesh.userData.streetlight.glass.emissiveIntensity = this.dark === false ? 0.15 : 1.6;
           points.push({ mesh, street: mesh.userData.streetlight, d: dx * dx + dz * dz });
           continue;
         }
@@ -347,7 +369,7 @@ export class WorldView {
           light.position.set(p.x + Math.sin(r) * e.street.out, p.y + e.street.y, p.z + Math.cos(r) * e.street.out);
           light.color.setHex(0xffdca0);
           light.distance = 17;
-          light.intensity = 26;
+          light.intensity = this.dark === false ? 0 : 26; // they go out by day (setDark), and an unlit pixel costs nothing
         } else if (e.torch) {
           const f = e.mesh.userData.flameAt; // on a wall: out in front of it
           if (f) light.position.copy(f).applyQuaternion(e.mesh.quaternion).add(p);
