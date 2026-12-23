@@ -132,7 +132,7 @@ export class WorldView {
     }
     // one global voxel context shared with all collision/raycast helpers
     // (layout.terrain = optional per-map terrain modifier, e.g. the horde hill)
-    this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint });
+    this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
     this.voxelWorld = new ChunkedVoxelWorld(this.scene, this.vctx, this.water);
     // a car on a slope leans with it
     for (const cm of this._cars) {

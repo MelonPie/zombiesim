@@ -309,7 +309,36 @@ export function paintCells(list) {
   return m;
 }
 
-export function makeVoxContext({ buildings, seed, destroyed, terrain, paint }) {
+// Lanes that bend are sent as lines with a width (layout.lanes: { kind, w, walk, p: [[x, z], ...] })
+// and become columns here: every column whose middle is within half the width of the line. All the
+// pavements (`walk` metres on each side) first, the lanes over them; what stands in `m` already
+// (layout.paint) stays on top.
+export function paintLanes(m, lanes) {
+  const under = new Map();
+  const band = (l, r, kind) => {
+    for (let i = 1; i < l.p.length; i++) {
+      const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i], dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz || 1;
+      const gx0 = Math.floor((Math.min(ax, bx) - r) / V), gx1 = Math.floor((Math.max(ax, bx) + r) / V);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        // only the rows the stretch passes in this column: a road across the map is long
+        const x = (gx + 0.5) * V;
+        let z0 = Math.min(az, bz), z1 = Math.max(az, bz);
+        if (Math.abs(dx) > 1e-6) { const s = (dz / dx), c = az + s * (x - ax), w = r * Math.hypot(1, s); z0 = Math.max(z0, c - w) - r; z1 = Math.min(z1, c + w) + r; if (z0 > z1) continue; } else { z0 -= r; z1 += r; }
+        for (let gz = Math.floor(z0 / V); gz <= Math.floor(z1 / V); gz++) {
+          const z = (gz + 0.5) * V, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len));
+          if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 <= r * r) under.set(gx * 131071 + gz, kind);
+        }
+      }
+    }
+  };
+  for (const l of lanes || []) if (l.walk) band(l, l.w / 2 + l.walk, 'paving');
+  for (const l of lanes || []) if (l.kind !== 'line') band(l, l.w / 2, l.kind);
+  for (const l of lanes || []) if (l.kind === 'line') band(l, l.w / 2, l.kind);
+  for (const [k, kind] of m) under.set(k, kind);
+  return under;
+}
+
+export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lanes }) {
   const list = Array.isArray(buildings) ? buildings : Object.values(buildings);
   const buckets = new Map();
   for (const b of list) {
@@ -325,7 +354,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint }) {
       }
     }
   }
-  return { buildings: list, seed, destroyed, terrain, buckets, ...(paint ? { paint: paintCells(paint) } : {}) };
+  return { buildings: list, seed, destroyed, terrain, buckets, ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
 }
 
 // The building whose footprint claims column (gx,gz), or null.

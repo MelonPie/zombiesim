@@ -188,30 +188,58 @@ function slots(p, r, w = 2) {
   return out;
 }
 
+// The floor of a plan a body can stand on (it needs the cells round its own as well), and what of it
+// is reached from the front door. `solid` are the cells something stands on, walls included.
+function floorOf(p, solid) {
+  const { NW, ND } = p, open = new Uint8Array(NW * ND), seen = new Uint8Array(NW * ND), q = [(NW >> 1) * ND + ND - 2];
+  for (let i = 1; i < NW - 1; i++) for (let j = 1; j < ND - 1; j++) {
+    let ok = 1;
+    for (let a = i - 1; ok && a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) if (((a === 0 || b === 0 || a === NW - 1 || b === ND - 1) && !(b === ND - 1 && Math.abs(a - (NW >> 1)) <= 1)) || solid.has(a * ND + b)) { ok = 0; break; }
+    open[i * ND + j] = ok;
+  }
+  let reached = 0, all = 0;
+  for (const o of open) all += o;
+  if (open[q[0]]) seen[q[0]] = 1; else q.pop();
+  while (q.length) { const c = q.pop(); reached++; for (const n of [c + ND, c - ND, c + 1, c - 1]) if (open[n] && !seen[n]) { seen[n] = 1; q.push(n); } }
+  return { seen, lost: all - reached };
+}
+
 // Fill the rooms: containers and props along the walls, a few places to stand in the middle.
 function furnish(rng, p, extra = []) {
-  const used = new Set(), items = [], stand = [];
+  const used = new Set(), items = [], stand = [], solid = new Set();
   const take = (s) => { if (s.cells.some(([i, j]) => used.has(`${i},${j}`))) return false; for (const [i, j] of s.cells) used.add(`${i},${j}`); return true; };
-  for (const [i0, j0, i1, j1] of [...p.walls, ...p.low]) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) used.add(`${i},${j}`);
+  // what one bumps into: furniture. A container is no obstacle to a body in this game, so the floor it
+  // stands on counts as well: that is where people end up to open it. Of a pew's cells only the middle
+  const bulk = (s) => (s.what === 'c' ? [] : s.cells.length > 4 && s.type === 'pew' ? s.cells.filter(([, j]) => Math.abs(j + 0.5 - s.v) < 1) : s.cells).map(([i, j]) => i * p.ND + j);
+  for (const [i0, j0, i1, j1] of [...p.walls, ...p.low]) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { used.add(`${i},${j}`); solid.add(i * p.ND + j); }
   // the floor in front of a container stays free: somewhere to stand while searching it
   // (two props beside it and one in front shut a cupboard in, and the looter waited for ever)
   const front = (s) => s.cells.map(([i, j]) => [i + s.du * 2, j + s.dv * 2]);
   const keep = (s) => { for (const [i, j] of front(s)) used.add(`${i},${j}`); };
-  for (const e of extra) { take(e); items.push(e); if (e.what === 'c') keep(e); }
+  for (const e of extra) { take(e); items.push(e); if (e.what === 'c') keep(e); for (const c of bulk(e)) solid.add(c); }
+  // nothing may cut a corner of a room off: a sofa too much, and nobody got to the cupboard behind it
+  let lost = floorOf(p, solid).lost;
+  // and somebody can stand right at every container, in its own room (jobs.js cellFor)
+  const beside = (o, seen) => { const r = p.rooms.find((q) => q.kind === o.room && o.u >= q.i0 && o.u <= q.i1 + 1 && o.v >= q.j0 && o.v <= q.j1 + 1); for (let i = Math.floor(o.u) - 2; i <= o.u + 1; i++) for (let j = Math.floor(o.v) - 2; j <= o.v + 1; j++) if (seen[i * p.ND + j] && (!r || (i >= r.i0 && i <= r.i1 && j >= r.j0 && j <= r.j1)) && Math.hypot(i + 0.5 - o.u, j + 0.5 - o.v) <= 2.2) return true; return false; };
+  const passable = (s) => { const add = bulk(s).filter((c) => !solid.has(c)); for (const c of add) solid.add(c); const f = floorOf(p, solid); if (f.lost <= lost && [...items, s].every((o) => o.what !== 'c' || o.cells.length > 4 || beside(o, f.seen))) { lost = f.lost; return true; } for (const c of add) solid.delete(c); return false; };
   for (const r of p.rooms) {
     for (const [what, type, chance = 1, w = 2] of [...(FURNISH[r.kind] || []), ...(p.more?.[r.kind] || [])]) {
       if (rng() > chance) continue;
       const inRoom = ([i, j]) => i >= r.i0 && i <= r.i1 && j >= r.j0 && j <= r.j1;
       const free = slots(p, r, w).filter((s) => !s.cells.some(([i, j]) => used.has(`${i},${j}`)) && (what !== 'c' || front(s).every((c) => inRoom(c) && !used.has(`${c[0]},${c[1]}`))));
-      if (!free.length) break;
-      const s = free[Math.floor(rng() * free.length)];
+      let s = null;
+      for (let t = 0; t < 8 && free.length && !s; t++) { const c = free.splice(Math.floor(rng() * free.length), 1)[0]; if (passable({ ...c, what, type, room: r.kind })) s = c; }
+      if (!s) continue;
       take(s);
       if (what === 'c') keep(s);
       items.push({ ...s, what, type, room: r.kind });
     }
+  }
+  const { seen } = floorOf(p, solid);
+  for (const r of p.rooms) {
     for (let n = 0; n < 8; n++) { // in the middle of it, where nothing stands
       const i = Math.floor(rangeOf(rng, r.i0 + 2, r.i1 - 1)), j = Math.floor(rangeOf(rng, r.j0 + 2, r.j1 - 1));
-      if (i > r.i0 && i < r.i1 && j > r.j0 && j < r.j1 && !used.has(`${i},${j}`)) stand.push({ u: i + 0.5, v: j + 0.5, room: r.kind });
+      if (i > r.i0 && i < r.i1 && j > r.j0 && j < r.j1 && !used.has(`${i},${j}`) && seen[i * p.ND + j]) stand.push({ u: i + 0.5, v: j + 0.5, room: r.kind });
     }
   }
   return { items, stand };

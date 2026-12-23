@@ -140,7 +140,7 @@ export class World {
     // vctx holds `destroyed` BY REFERENCE — always mutate the Set in place.
     this.destroyed = new Set();
     this.voxHealth = new Map(); // vkey -> remaining hp
-    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint });
+    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
 
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).
@@ -737,6 +737,14 @@ export class World {
     return null;
   }
 
+  // The lake or pond covering (x, z), with `pad` around it (layout.waters, still water): solid for
+  // everybody, seen and shot across. Not the voxel water of server/water.js.
+  waterAt(x, z, pad = 0) {
+    const l = this.layout.waters;
+    if (l) for (const w of l) if (((x - w.x) / (w.rx + pad)) ** 2 + ((z - w.z) / (w.rz + pad)) ** 2 < 1) return true;
+    return false;
+  }
+
   // ---- doors ----
   // One door entity per doorway gap: building doors from the voxel descriptor
   // (b.vox.doors carries the wall + cell span), standalone doors from a
@@ -910,6 +918,7 @@ export class World {
     if (this.treeAt(x, z) && !this.underground(x, z, y)) return true;
     const car = this.carAt(x, z);
     if (car && (y === undefined || Math.abs(y - car.y) < 2)) return true;
+    if (this.waterAt(x, z)) return true;
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s) || (ignoreDoors && s.type === 'gate')) continue; // walkable
       const half = structHalf(s.type);
@@ -2144,7 +2153,7 @@ export class World {
       terrain: this.layout.terrain,
       trees: this.layout.trees,
       mode: this.layout.mode,
-      ...(this.layout.paint ? { paint: this.layout.paint, yard: this.layout.yard } : {}), // roads and paving, the yard of the run (the town of /longsim)
+      ...(this.layout.paint ? { paint: this.layout.paint, yard: this.layout.yard, lanes: this.layout.lanes, waters: this.layout.waters, areas: this.layout.areas } : {}), // roads and paving, the yard of the run (the town of /longsim)
     };
   }
 

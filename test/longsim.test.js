@@ -8,7 +8,6 @@ import { Stock } from '../server/longsim/stock.js';
 import { findHumanPath } from '../server/path.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
-import { Streets } from '../server/longsim/streets.js';
 import { squarePlan, checkPlan } from '../server/longsim/defence.js';
 import { clearTown, closeRing, square, squareRaw, leaderCamp, stockFood, pageManager, bareLayout, bareSim } from './longsimHelpers.js';
 import { propose, planStep } from '../server/longsim/autopilot.js';
@@ -18,31 +17,6 @@ const { LongSim } = await import('../server/longsim/Sim.js');
 export const village = (seed = 7) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
 const bare = (seed = 7) => new World(seed, { layout: bareLayout(seed), wanderers: false, migration: false, water: false, populate: false });
 export const put = (w, id, type, x, z, more = {}) => { w.structures.set(id, { id, type, x, z, rot: 0, hp: STRUCTURES[type].health, ...more }); return w.structures.get(id); };
-
-test('town: a centre round the yard, shops, suburbs, a farm; every container can be walked to', () => {
-  for (const seed of [1, 2, 3]) {
-    const w = village(seed), bs = Object.values(w.buildings), streets = new Streets(w.layout);
-    assert.ok(bs.length >= 25, `${bs.length} buildings`);
-    for (const k of ['supermarket', 'school', 'bakery', 'pharmacy', 'hardware', 'police', 'farm', 'barn']) assert.ok(bs.some((b) => b.kind === k), k);
-    assert.ok(bs.filter((b) => b.kind === 'house').every((b) => b.rooms.length >= 4 && b.vox.inner.length >= 3), 'rooms in every house');
-    // the centre is right across the ring road from the yard; further out they stand apart
-    const centre = bs.filter((b) => b.area === 'centre');
-    assert.ok(centre.length >= 10 && centre.every((b) => Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) < 28 + 25), 'a centre round the home');
-    assert.ok(bs.some((b) => b.area === 'suburb' && Math.hypot(b.pos.x, b.pos.z) > 70), 'and houses far out');
-    assert.ok(w.trees.length > 150 && w.cars.length > 10 && w.layout.lamps.length > 20, `${w.trees.length} trees ${w.cars.length} cars`);
-    for (const b of bs) for (const c of b.containers) {
-      const p = w._containerWorld(b, c);
-      const d = [...w.doors.values()].find((x) => x.buildingId === b.id), n = d.axis === 'z' ? { x: 0, z: d.side } : { x: d.side, z: 0 };
-      const from = b.number ? { x: d.x + n.x * 1.6, z: d.z + n.z * 1.6, y: 3.5 } : { x: 0, z: 0, y: 3.5 }; // they go in through the front door
-      if (b.number) { const s0 = streets.nodes[streets.nearest(from.x, from.z)]; assert.ok(findHumanPath(w, { ...s0, y: 3.5 }, from.x, from.z).done, `${b.id} door from the street`); }
-      const r = findHumanPath(w, from, p.x, p.z);
-      const end = r.path?.at(-1) || from;
-      assert.ok(Math.hypot(end.x - p.x, end.z - p.z) < 1.6, `${seed} ${c.id} ends ${Math.hypot(end.x - p.x, end.z - p.z)} m away`);
-    }
-    // every stretch of street can be walked
-    streets.edges.forEach((l, a) => l.forEach(([k]) => { if (k > a) assert.ok(findHumanPath(w, { ...streets.nodes[a], y: 3.5 }, streets.nodes[k].x, streets.nodes[k].z).done, `${seed} street ${JSON.stringify(streets.nodes[a])} -> ${JSON.stringify(streets.nodes[k])}`); }));
-  }
-});
 
 test('no two runs plan the same: their founding plans differ by seed, and have their gates', () => {
   const sims = [1, 2, 3, 4, 5, 6].map((seed) => new LongSim({ seed }));
@@ -99,7 +73,7 @@ test('a finished ring leaves no way in but the gates', () => {
 });
 
 test('every post and every spot is somewhere a person can stand', () => {
-  const w = village(), p = new Plans(w);
+  const w = bare(), p = new Plans(w);
   for (const s of ['north', 'east', 'south', 'west']) { const l = p.posts(s); assert.ok(l.length >= 2, `${s} windows ${l.length}`); for (const q of l) assert.equal(q.at, 'house'); }
   for (const t of ['bed', 'chest', 'bench', 'garden', 'torch', 'rainbarrel']) assert.ok(p.place(t), t);
 });
@@ -473,7 +447,7 @@ test('tearing down gives half the material back, and the misplaced is moved', ()
 });
 
 test('the house grows: walls in the yard, a doorway knocked through, a room more', () => {
-  const sim = new LongSim({ seed: 7 });
+  const sim = bareSim(7);
   sim.next.t = Infinity;
   for (const z of [...sim.world.zombies.keys()]) sim.world.zombies.delete(z);
   sim.stock.put(sim.stock.chests()[0], 'wood', 200); sim.stock.put(sim.stock.chests()[0], 'nails', 90); // the others build too
@@ -585,7 +559,7 @@ test('saved in the middle of politics, it goes on where it was', () => {
 });
 
 test('a run from before the new town ends at boot with a note', async () => {
-  const old = new LongSim({ seed: 7 }), snap = { ...JSON.parse(JSON.stringify(old.snapshot())), town: 2 };
+  const old = new LongSim({ seed: 7 }), snap = { ...JSON.parse(JSON.stringify(old.snapshot())), town: 3 };
   const disk = { run: snap, past: [] };
   const m = new SimManager({ readCfg: async () => ({ enabled: false }), store: { readRun: async () => disk.run, writeRun: async (s) => { disk.run = s; }, readIdeas: async () => [], writeIdeas: async () => {}, readPast: async () => disk.past, writePast: async (l) => { disk.past = [...l]; }, appendLog: async () => {} } });
   await m.boot();

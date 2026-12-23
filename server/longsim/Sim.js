@@ -41,7 +41,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // The town and its plans as of this version: a run saved before it cannot go on in it.
-export const TOWN_V = 3;
+export const TOWN_V = 4;
 const newWorld = (seed, layout = null) => new World(seed, { layout: layout || generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
 
 export class LongSim {
@@ -108,7 +108,7 @@ export class LongSim {
     (L.lamps || []).forEach((l, i) => this._fixture('streetlamp', l.x, l.z, { id: `town:lamp:${i}`, rot: l.rot, on: l.on }));
     (L.props || []).forEach((q, i) => this._fixture('prop', q.x, q.z, { id: `town:prop:${i}`, look: q.look, rot: q.rot }));
     for (const b of Object.values(w.buildings)) {
-      const [lo, hi] = SIM.LURK[b.area === 'centre' ? 'centre' : b.kind] || [2, 4];
+      const [lo, hi] = SIM.LURK[b.area === 'next' ? 'next' : b.area === 'centre' && b.kind === 'house' ? 'centre' : b.kind] || [2, 4];
       if (b.number) for (let n = lo + Math.floor(Math.random() * (hi - lo + 1)); n > 0; n--) this._lurker(b.number);
     }
     this._schedule();

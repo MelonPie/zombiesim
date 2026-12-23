@@ -6,7 +6,8 @@ import { CONTAINER_TYPES } from './items.js';
 import { HOME } from './homeplan.js';
 import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.js';
 import { parkCars, carContainer, carFits, CAR } from './cars.js';
-import { generateTown, yardOf } from './town.js';
+import { generateTown } from './town.js';
+import { drawCountry } from './country.js';
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
@@ -533,7 +534,7 @@ export function courseWallStructures(course) {
 export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PATHDEBUG_SCENARIOS[0]) {
   // flat plateau: the hill mod's full-height disc (h > noise max ±2.5) levels
   // every cell the courses touch
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
   const buildings = [];
   const floors = floorCourse(scenario);
   const course = floors ? { spawn: floors.spawn, goal: floors.goal, zombies: floors.walkers || 1, walls: [], doors: [] } : buildCourse(scenario);
@@ -610,7 +611,7 @@ export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PAT
 // The survivor test tab (/survivors): the same flat plateau, with a furnished house
 // for the scenes that need one.
 export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', house = false) {
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
   const buildings = [];
   if (house) {
     const b = {
@@ -635,7 +636,7 @@ export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', hou
 // The horde fortress's ground plan and spawn ring, so orders behave exactly as they do
 // there, but one storey high: the page leaves the roof off and looks in from above.
 export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
   const size = 22;
   const b = {
     id: 'bt-b0', cityId: 'bt', name: 'Haus', street: 'Testgelände',
@@ -654,12 +655,11 @@ export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
 }
 
 // ---- The town of the long time simulation (/longsim) ----
-// The furnished home in the middle, the town round it (shared/town.js): streets, houses with
-// rooms, a supermarket, a school, a park, cars, lamps, pines. Flat like the battle test, so
-// that walls, sight lines and orders behave the same everywhere.
+// The furnished home in the middle, the village at its common round it (shared/town.js), wild
+// country out to 250 m (shared/country.js). Flat like the battle test, so that walls, sight lines
+// and orders behave the same everywhere.
 export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
-  const rng = makeRng(seed ^ 0x7c15);
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
   const home = {
     id: 'ls-home', cityId: 'ls', name: 'Home', kind: 'home', street: 'Dorfplatz', number: 0,
     pos: { x: 0, z: 0 }, size: { w: HOME.w, d: HOME.d }, floors: 1, height: snap(3.5), rot: 0,
@@ -669,11 +669,13 @@ export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   };
   home.vox = computeBuildingVox(home, seed, terrain);
   home.baseY = home.vox.baseVy * VOXEL;
-  // the yard draws from numbers of its own, well mixed: the first draws of close seeds are alike
-  const yr = makeRng(Math.imul(seed ^ 0x5bd1e995, 2654435761) >>> 0); yr(); yr();
-  const yard = yardOf(yr), town = generateTown(rng, seed, terrain, yard), buildings = [home, ...town.buildings];
+  // well mixed: the first draws of close seeds are alike
+  const vr = makeRng(Math.imul(seed ^ 0x5bd1e995, 2654435761) >>> 0); vr(); vr();
+  const V = generateTown(vr, seed, terrain), C = drawCountry(vr, { ...V, lots: V.buildings.map((b) => ({ x: b.pos.x, z: b.pos.z, w: b.size.w, d: b.size.d })) }, seed, terrain);
+  const buildings = [home, ...V.buildings, ...C.buildings];
   return {
-    seed, mode: 'longsim', terrain, trees: town.trees, paint: town.paint, lamps: town.lamps, props: town.props, yard, streets: town.streets,
+    seed, mode: 'longsim', terrain, trees: [...V.trees, ...C.trees].map((t, i) => ({ id: `t${i}`, ...t })), paint: [...V.paint, ...C.paint], lanes: [...C.lanes, ...V.lanes], waters: [...V.waters, ...C.waters],
+    lamps: V.lamps, props: V.props, fixtures: V.fixtures, areas: C.areas, yard: V.yard, streets: [...V.streets, ...C.streets],
     cities: [{ id: 'ls', name: 'Dorf', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
   };
@@ -765,7 +767,7 @@ export function siloPlan() {
 
 export function generateStoryWorld(seed = 4107) {
   const rng = makeRng(seed);
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
   const shell = (b) => { b.vox = computeBuildingVox(b, seed, terrain); b.baseY = b.vox.baseVy * VOXEL; return b; };
   const rows = 2 * SILO.ROWS + 1;
   const box = (type, lx, lz, level, i) => ({ id: `silo:c${i}`, type, lx, lz, level, searched: false });

@@ -143,6 +143,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // look free one by one, and zombies got stuck on them for whole nights.
   if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
   if (world.carAt?.(wx, wz, 0.3)) return { cost: Infinity }; // nor cars: round them
+  if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;
@@ -361,7 +362,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
     // a slanted car's corner, a thin post (a street lamp) poke out between the points a body
     // is tested at, and between two cells of the path: keep off them
-    if (world.carAt?.(wx, wz, 0.45)) return { cost: Infinity };
+    if (world.carAt?.(wx, wz, 0.45) || world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
     if (world.sim && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
     if (y === null || fromY - y > SURVIVOR.MAX_DROP) return { cost: Infinity };
