@@ -442,7 +442,10 @@ listed in `vite.config.js` `rollupOptions.input`).
 
   *They only know what they have seen* (`_look`, `tooDark`): a field of view, `SIGHT` by day,
   much less at night unless a torch or lamp lights the place, `HEAR` for what is close behind
-  them, never through a wall. What they saw goes into `map` (looted houses, things the dead
+  them, never through a wall. A horde is heard at `HEAR_HORDE`, teeth on their own wall at `HEAR_GNAW`,
+  also by sleepers. The warning decides a fight, not the wall: when the street lamps round the old yard
+  went, the alarm came 15 s later and seven of fourteen got in instead of one. Before touching sight,
+  sound or lamps measure `noticed - t0` on a finished wall with an attack from every side. What they saw goes into `map` (looted houses, things the dead
   left, walls that fell) and is shared by all of them; the leader's report is written from
   it. An attack starts unnoticed until somebody sees or hears it (`_alarm`). Dark sides of
   the yard make them want light.
@@ -489,7 +492,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   opening counts as one (`_openRing`), and people line up squarely in front of it, because a
   metre-wide gap is no way at all for the cells of the path search.
   *Hedges, old sheds and fruit trees* stand in the gardens at the start (`clear: true`,
-  `drawGardens`). They never make a place impossible: `Plans.blockersOf` finds them and the job that
+  `drawGardens`). A body goes round a hedge, a bullet through
+  it (`leafy`). They never make a place impossible: `Plans.blockersOf` finds them and the job that
   builds there clears them first; `clear` does it for the wood.
   Nothing is put in a doorway of the house or the lane of
   a gate, and `Plans.cutsOff` floods the floor before anything goes into the house or yard:

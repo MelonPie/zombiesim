@@ -9,21 +9,19 @@ const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughn
 let still = null, mud = null;
 
 // An uneven ellipse, so that a shore does not look drawn with a compass.
-function shore(rx, rz, seed, grow = 0) {
-  const s = new THREE.Shape(), n = 72;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, r = 0.975 + 0.025 * Math.sin(3 * a + seed) + 0.015 * Math.sin(7 * a + seed * 2);
-    const x = Math.cos(a) * (rx * r + grow), y = -Math.sin(a) * (rz * r + grow);
-    if (i) s.lineTo(x, y); else s.moveTo(x, y);
-  }
+// `rim`: only a band of that width round it (over the water it would hide it).
+function shore(rx, rz, seed, rim = 0) {
+  const n = 72, line = (grow) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, r = 0.975 + 0.025 * Math.sin(3 * a + seed) + 0.015 * Math.sin(7 * a + seed * 2); return new THREE.Vector2(Math.cos(a) * (rx * r + grow), -Math.sin(a) * (rz * r + grow)); });
+  const s = new THREE.Shape(line(rim));
+  if (rim) s.holes.push(new THREE.Path(line(-0.1)));
   return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
 }
 export function makeWater(w, y) {
-  still ||= mat(0x35607a, { roughness: 0.12, metalness: 0.25 });
-  mud ||= mat(0x54442f, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  still ||= mat(0x4f8aa8, { roughness: 0.12, metalness: 0.25 });
+  mud ||= mat(0x6a583d);
   const g = new THREE.Group(), seed = (w.x * 7 + w.z * 3) % 6;
   const rim = new THREE.Mesh(shore(w.rx, w.rz, seed, 0.9), mud), top = new THREE.Mesh(shore(w.rx, w.rz, seed), still);
-  rim.position.y = 0.03; top.position.y = 0.07;
+  rim.position.y = 0.05; top.position.y = 0.07;
   rim.receiveShadow = top.receiveShadow = true;
   g.add(rim, top); g.position.set(w.x, y, w.z);
   return g;
