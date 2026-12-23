@@ -8,7 +8,7 @@ import { preferWeapon } from '../survivorGear.js';
 
 export { FX };
 export const LOOKS = ['campfire', 'barrel', 'bell', 'sandbags', 'scarecrow', 'rack', 'table', 'tent', 'crate', 'stakes', 'wire', 'well', 'flag', 'lantern', 'smoker', 'pot', 'windmill'];
-export const VALUE = { wood: 1, nails: 0.5, cloth: 1.5, metal: 2.5, plastic: 2, glass: 1.5, electronics: 4, food: 2, strawberry: 1, seed: 2, sapling: 1.5 };
+export const VALUE = { wood: 1, nails: 0.5, cloth: 1.5, metal: 2.5, plastic: 2, glass: 1.5, electronics: 4, food: 2, strawberry: 1, seed: 2, sapling: 1.5, hide: 3, meat: 2 };
 export const VERDICTS = ['fits', 'far-fetched', 'overpowered'];
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));

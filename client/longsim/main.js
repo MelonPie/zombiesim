@@ -101,7 +101,7 @@ function showStatus() {
   el('clock').textContent = `${r.night ? '🌙' : '☀️'} Day ${r.day}, ${r.clock}`;
   el('status').replaceChildren(
     node('div', r.state === 'calm' ? 'dim' : r.state === 'unseen' ? 'mid' : 'bad', r.over ? 'over' : r.state === 'unseen' ? `zombies are coming from the ${r.sides.join(' + ')} · nobody has noticed yet` : r.state === 'fight' ? `ATTACK ${r.wave} from the ${r.sides.join(' + ')} · ${r.left} zombies left` : r.state === 'alarm' ? 'ALARM: they are coming' : `quiet · attack ${r.wave + 1} in about ${span(r.next / r.speed)}`),
-    node('div', 'dim', `${now.people.length} people · ${r.kills} zombies killed · running for ${span(r.t)}`),
+    node('div', 'dim', `${now.people.length} people · ${r.kills} zombies killed · ${r.shot?.deer || r.shot?.rabbit ? `${r.shot.deer} deer and ${r.shot.rabbit} rabbits shot · ` : ''}running for ${span(r.t)}`),
     node('div', r.leader ? 'k-decision' : 'mid', r.leader ? `★ ${r.leader} leads${r.election ? ` · they vote again in ${span(r.election.in / r.speed)}` : ''}` : r.election ? `nobody leads yet · election in ${span(r.election.in / r.speed)}` : 'nobody leads'),
     node('div', r.offline ? 'mid' : 'dim', r.offline ? 'models offline: they go by instinct' : `${r.thinking ? 'the leader is thinking… · ' : ''}${r.calls}/${r.cap} model calls in the last hour`),
   );
@@ -171,8 +171,8 @@ function showMind(m) {
 
 // ---- right: the four tabs ----
 const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary', 'politics'], politics: ['politics', 'decision'],
-  votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
-const ICON = { politics: '🗳', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
+  votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'hunt', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
+const ICON = { politics: '🗳', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', hunt: '🦌', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
 const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent ? 'dim' : 'mid', `${v.yes ? '✓' : '✗'} ${v.who}${v.model ? ` (${v.model})` : ''}: ${v.why}`));
 // Names of places in a line of the log can be clicked: the camera goes there.
 function goTo(x, z, dist = 45) { follow(null); cam.at.set(x, 3, z); cam.dist = Math.min(cam.dist, dist); }

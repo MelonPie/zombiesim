@@ -10,7 +10,7 @@
 // what each remembers (`memory`) and what they think of each other (`bonds`). The models are
 // told all of it in words (minds.js); without a model these numbers decide by themselves.
 
-import { SIM, SIDES, dayOf, phaseOf } from '../../shared/longsimDefs.js';
+import { SIM, SIDES, dayOf, phaseOf, foodPoints } from '../../shared/longsimDefs.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
 import { checkPlan, describePlan, footprintsOf, coreOf, MAX_WALL } from './defence.js';
 
@@ -358,7 +358,7 @@ export class Politics {
 }
 
 // How long the food in the stores lasts the crew, in days.
-export function foodDays(sim) { const t = sim.stock.total(); return ((t.food || 0) * 35 + (t.strawberry || 0) * 14) / (Math.max(1, sim.crew().length) * 67); }
+export function foodDays(sim) { const t = sim.stock.total(); return foodPoints(t) / (Math.max(1, sim.crew().length) * 67); }
 
 // Dusk of day d (or now, if that is past).
 function dueAt(sim, d) { return Math.max(sim.t, (d - 1 + SIM.DUSK - SIM.START) * SIM.DAY); } // a run starts in the morning (SIM.START)

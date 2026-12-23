@@ -50,19 +50,21 @@ export const SIM = {
 export const DRINK = 45; // thirst points in one cup of a rain barrel (shared/yard.js)
 // How many people one barrel keeps going: cups it catches a day over cups a person needs.
 export const PER_BARREL = (BARREL.SIM_FILL * SIM.DAY) / BARREL.CUP / ((SIM.THIRST * SIM.DAY) / DRINK);
-export const FOOD = { food: 35, strawberry: 14 }; // hunger points
+export const FOOD = { food: 35, strawberry: 14, meat: 45 }; // hunger points; raw meat feeds nobody
+// What the food in `stock` ({ id: n }) is worth, in hunger points.
+export const foodPoints = (stock) => Object.entries(FOOD).reduce((n, [id, p]) => n + (stock[id] || 0) * p, 0);
 
 // Units of room one of each takes up in a chest or on a back.
-export const SIZE = { bullet: 0.1, arrow: 0.1, nails: 0.15, cloth: 0.5, glass: 0.5, seed: 0.1, bandage: 0.3, strawberry: 0.3, wood: 0.7 };
+export const SIZE = { bullet: 0.1, arrow: 0.1, nails: 0.15, cloth: 0.5, glass: 0.5, seed: 0.1, bandage: 0.3, strawberry: 0.3, wood: 0.7, rawmeat: 0.5, meat: 0.5, hide: 0.5 };
 export const sizeOf = (id) => SIZE[id] ?? 1;
 export const CHEST_ROOM = 70;
 
 export const GROUPS = {
-  food: ['food', 'strawberry', 'seed'],
+  food: ['food', 'strawberry', 'seed', 'meat', 'rawmeat'],
   medicine: ['bandage', 'medkit'],
   arms: ['bullet', 'arrow', 'pistol', 'rifle', 'crossbow', 'bat', 'knife', 'knuckles'],
   building: ['wood', 'nails', 'metal', 'sapling'],
-  parts: ['cloth', 'plastic', 'glass', 'electronics', 'torch'],
+  parts: ['cloth', 'plastic', 'glass', 'electronics', 'torch', 'hide', 'vest'],
 };
 export const groupOf = (id) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(id)) || 'parts';
 
@@ -79,6 +81,7 @@ const game = (id, time) => ({ name: CRAFT_RECIPES[id].label.replace(/ \(.*/, '')
 export const CRAFT = {
   bandage: { name: 'Bandages', cost: { cloth: 2 }, gives: ['bandage', 2], time: 5 },
   bullet: game('bullets', 7), arrow: game('arrows', 7), medkit: game('medkit', 10),
+  vest: game('vest', 12),
   knife: game('knife', 9), bat: game('bat', 9), crossbow: game('crossbow', 14), pistol: game('pistol', 14), rifle: game('rifle', 18),
 };
 
@@ -98,6 +101,7 @@ export const BUILD = {
   torch: { name: 'Torch', cost: { wood: 1, cloth: 1 }, time: 3, max: 12 },
   rainbarrel: built('rainbarrel', 9, { max: 10 }), // one is enough for one and a half (BARREL.SIM_FILL)
   tower: built('tower', 22, { max: 6 }),
+  campfire: built('campfire', 9, { max: 2 }),
 };
 
 // [item, min, max, weight]

@@ -271,6 +271,7 @@ export class Plans {
       case 'heal': case 'comfort': return first(room('bedroom'), 'in the bedroom') || best(yard, (p) => -Math.hypot(p.x, p.z), 'next to the house');
       case 'workshop': return best([...room('living'), ...yard], (p) => -near(['bench'], p), 'next to the workbench');
       case 'storage': return best([...room(), ...yard], (p) => -near(['chest'], p), 'with the other stores');
+      case 'campfire': return best(yard, (p) => -dist(p.x, p.z, 0, (this.yard.garden === 'north' ? -1 : 1) * (HZ + 1)), 'by the kitchen');
       case 'cook': return best([...room('kitchen'), ...yard], (p) => -dist(p.x, p.z, 0, (this.yard.garden === 'north' ? -1 : 1) * (HZ + 1)), 'by the kitchen');
       default: return best(yard, (p) => -Math.hypot(p.x, p.z) * 0.3, 'in the yard');
     }

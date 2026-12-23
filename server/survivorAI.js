@@ -13,7 +13,7 @@
 // survivor, staggered, and everything in between acts on what was last seen.
 
 import { tickClimb } from './floors.js';
-import { SURVIVOR, PLAYER, ZOMBIE, WEAPONS } from '../shared/constants.js';
+import { SURVIVOR, PLAYER, ZOMBIE, WEAPONS, ANIMAL } from '../shared/constants.js';
 import { dist, dist2, applyDamage, pushFrom, tryMove } from './combat.js';
 import { magRounds, usesMag, ammoCount, equippedWeaponId } from './Survivor.js';
 import { walkTo, stopWalking } from './humanNav.js';
@@ -24,7 +24,7 @@ export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard'];
 
 const LOOK_EVERY = 0.25; // s between looks around
 const CALL_TIME = 3; // s a call for help stands after the last reason for it
-const GUN_REACH = 22; // m: they do not waste rounds further out
+export const GUN_REACH = 22; // m: they do not waste rounds further out
 const KEEP_AWAY = 3.4; // m a shooter wants between itself and the nearest zombie
 const LOOT_PATIENCE = 25; // s spent on one find before giving up on it
 
@@ -351,7 +351,8 @@ function swing(world, h, z, w) {
   world.events.push({ kind: 'meleeHit', x: z.x, z: z.z });
 }
 
-function shootAt(world, h, z, d, id, w, dt) {
+// `z`: a zombie, a player, or an animal somebody hunts (longsim/hunt.js)
+export function shootAt(world, h, z, d, id, w, dt) {
   const close = nearestSeen(world, h);
   if (close && dist(h.x, h.z, close.x, close.z) < KEEP_AWAY) backOff(world, h, dt, close);
   else if (d > Math.min(GUN_REACH, w.range) || !sees(world, h, z)) {
@@ -371,7 +372,7 @@ function shootAt(world, h, z, d, id, w, dt) {
   const aim = (n) => n + (Math.random() - 0.5) * 0.05 * d * (h.shaky || 1); // steady, not perfect
   const shot = world.spawnProjectile(h, w, origin, {
     x: aim(z.x) - origin.x,
-    y: (z.y ?? 0) + (z.crawl ? 0.35 : 1.05) - origin.y + 4.9 * t * t, // the drop on the way
+    y: (z.y ?? 0) + (z.kind === 'animal' ? ANIMAL[z.type].aim : z.crawl ? 0.35 : 1.05) - origin.y + 4.9 * t * t, // the drop on the way
     z: aim(z.z) - origin.z,
   });
   if (z.controller && shot) shot.foe = z.id; // bullets pass players otherwise

@@ -3,31 +3,32 @@
 // each survivor picks from the top of their own list (minds.js). From URGENT up nobody is
 // asked: that is blood, hunger and holes in the wall.
 
-import { SIM, BUILD, SIDES, PER_BARREL, phaseOf, isNight } from '../../shared/longsimDefs.js';
+import { SIM, BUILD, SIDES, PER_BARREL, phaseOf, isNight, foodPoints } from '../../shared/longsimDefs.js';
 import { sideVec } from '../hordePlans.js';
 import { FX } from './ideas.js';
 import { WEAPONS } from '../../shared/constants.js';
 import { makeJob } from './jobs.js';
 import { sizeOfAll } from './stock.js';
+import { woodsEmpty } from './hunt.js';
 
 export const URGENT = 78;
 // What somebody who sulks still does: look after themselves, nothing for the group (politics.js).
 export const SELF_CARE = ['bandage', 'eat', 'drink', 'treat', 'sleep', 'refresh', 'gear', 'store', 'rest'];
 export const FOCUS = {
-  food: ['plant', 'harvest', 'build:garden', 'loot', 'collect'], walls: ['build:palisade', 'build:loophole', 'build:gate', 'reinforce', 'repair'],
+  food: ['plant', 'harvest', 'build:garden', 'loot', 'collect', 'hunt', 'cook', 'build:campfire'], walls: ['build:palisade', 'build:loophole', 'build:gate', 'reinforce', 'repair'],
   traps: ['build:spikes', 'build:barricade'], ammo: ['craft:bullet', 'craft:arrow', 'loot', 'collect'], water: ['build:rainbarrel', 'drink'], medicine: ['craft:bandage', 'craft:medkit', 'treat', 'bandage'],
   beds: ['build:bed', 'sleep'], storage: ['build:chest', 'organize', 'store'], wood: ['chop', 'clear', 'planttree'], loot: ['loot', 'collect'],
   repairs: ['repair', 'reinforce'], weapons: ['craft:crossbow', 'craft:pistol', 'craft:rifle', 'craft:bat'], watch: ['guard'], light: ['build:torch'], towers: ['build:tower'],
 };
-const ROLE = { guard: ['guard', 'craft:bullet', 'craft:arrow'], builder: ['build', 'repair', 'reinforce', 'chop', 'clear'], medic: ['bandage', 'treat', 'craft:bandage', 'craft:medkit'], farmer: ['plant', 'harvest', 'planttree', 'clear', 'build:garden'], scout: ['loot', 'collect'], crafter: ['craft', 'organize', 'build:bed', 'build:chest'] };
+const ROLE = { guard: ['guard', 'craft:bullet', 'craft:arrow'], builder: ['build', 'repair', 'reinforce', 'chop', 'clear'], medic: ['bandage', 'treat', 'craft:bandage', 'craft:medkit'], farmer: ['plant', 'harvest', 'cook', 'planttree', 'clear', 'build:garden'], scout: ['loot', 'collect', 'hunt'], crafter: ['craft', 'organize', 'build:bed', 'build:chest'] };
 const fits = (list, key) => list.some((k) => key === k || key.startsWith(`${k}:`));
 
-const OUTDOORS = ['loot', 'collect', 'chop', 'clear', 'planttree'];
+const OUTDOORS = ['loot', 'hunt', 'collect', 'chop', 'clear', 'planttree'];
 
 export function propose(sim, h) {
   const out = [], st = sim.stock, t = st.total(), n = (id) => t[id] || 0, crew = sim.crew(), people = crew.length;
   const { step, done: doneSteps, order } = planStep(sim);
-  const foodDays = (n('food') * 35 + n('strawberry') * 14) / (Math.max(1, people) * 67);
+  const foodDays = foodPoints(t) / (Math.max(1, people) * 67);
   const night = isNight(sim.t), ph = phaseOf(sim.t), eta = sim.expected(); // s until they reckon with the next attack
   const doing = (kind, what) => crew.filter((o) => o !== h && o.job?.do === kind && (!what || o.job.what === what)).length;
   // while water is short, metal is for rain barrels
@@ -87,13 +88,20 @@ export function propose(sim, h) {
 
   // ---- supplies ----
   if (!sim.benchFor(h)) add(77, { do: 'build', what: 'bench' }, 'we need a workbench');
-  const berries = n('food') * 35 + n('strawberry') * 14, days = berries / (people * 67); // how long the food lasts
+  const days = foodPoints(t) / (people * 67); // how long the food lasts
   if (sim.jarRoom() - (sim.jarWater || 0) >= 1 && sim.barrels().some((b) => b.water >= 80) && !doing('filljars')) add(58, { do: 'filljars' }, 'the barrel is full, water for dry days');
   if (dry) add((barrels * PER_BARREL < people * 0.75 ? 77 : 62) - doing('build', 'rainbarrel') * 30, { do: 'build', what: 'rainbarrel' }, 'there is not enough water for everybody');
   const gardens = sim.gardens(), sown = gardens.filter((g) => g.sown).length;
   if (gardens.some((g) => g.sown && (g.crop || 0) >= 3)) add(days < 1 ? 77 : days > 6 ? 30 : 67, { do: 'harvest' }, 'the strawberries are ripe');
   if (n('seed') && sown < gardens.length) add(days > 5 ? 12 : days > 3 ? 40 : 68, { do: 'plant' }, 'a bed is empty');
   if (gardens.length < Math.min(8, Math.ceil(people * 0.9)) && (n('seed') > 0 || gardens.length < 2) && gardens.length - sown < 2) add(gardens.length < 2 ? 64 : 50, { do: 'build', what: 'garden' }, 'we have to grow our own food');
+
+  if (n('rawmeat')) {
+    const fires = sim.countOf('campfire');
+    if (fires) add((days < 2 ? 68 : 50) - doing('cook') * 20, { do: 'cook' }, 'raw meat feeds nobody');
+    if (fires < (people >= 8 ? 2 : 1)) add((fires ? 40 : 66) - doing('build', 'campfire') * 40, { do: 'build', what: 'campfire' }, 'we need a fire to cook the meat');
+  }
+  if (n('hide') >= 3 && n('vest') + crew.filter((o) => o.worn?.vest).length < people) add(40 - doing('craft', 'vest') * 20, { do: 'craft', what: 'vest' }, 'leather keeps teeth out');
 
   const standing = sim.world.trees.length - sim.world.destroyedTrees.size;
   const closed = sim.plans.share(), want = closed < 1 || sim.plans.outerShare() < 1 ? 45 : 30;
@@ -163,10 +171,14 @@ export function propose(sim, h) {
   }
 
   // ---- out there ----
-  const fit = h.hp > h.maxHp * 0.65 && h.hunger > 25 && h.rest > 22 && !h.bleeding, away = crew.filter((o) => o.job?.out && o.job.do === 'loot').length;
+  const fit = h.hp > h.maxHp * 0.65 && h.hunger > 25 && h.rest > 22 && !h.bleeding, away = crew.filter((o) => o.job?.out && (o.job.do === 'loot' || o.job.do === 'hunt')).length;
   if (!night && ph < 0.62 && eta > 130 && fit && !sim.danger() && away < Math.max(1, Math.floor(people / 2))) {
     const need = (days < 1.5 ? 12 : 0) + (perHead < 40 && n('metal') < 8 ? 9 : 0) + (n('cloth') < 4 ? 4 : 0) + (dry && n('metal') < 4 ? 20 : 0) + (n('seed') < 1 && sown < 2 ? 5 : 0);
     add(50 + need - away * 4, { do: 'loot' }, days < 1.5 ? 'we are running out of food' : 'the houses still have things we need');
+  }
+  if (!night && ph < 0.62 && eta > 130 && fit && !sim.danger() && sim.gunOf(h) && away < Math.max(1, Math.floor(people / 2))) {
+    const known = Object.keys(sim.map.animals).length;
+    add(woodsEmpty(sim) && !known ? 5 : 44 + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - away * 4, { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
   }
   if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
   const watch = doing('guard'), ruleWatch = sim.rules.has('watch');

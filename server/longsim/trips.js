@@ -31,7 +31,7 @@ export function backInTime(sim, h, job) {
   let far = null, fd = NEAR, work = 0;
   for (const s of job.steps) {
     if (s.go) { const d = Math.hypot(s.go[0], s.go[1]); if (d > fd) { fd = d; far = s.go; } }
-    work += s.work || (s.search ? SEARCH.TIME + 1 : 0);
+    work += s.hunt ? 60 : s.work || (s.search ? SEARCH.TIME + 1 : 0);
   }
   if (!far || isNight(sim.t)) return true;
   return tripTime(sim, h, ...far) + work + RESERVE < Math.min(untilDusk(sim), sim.expected());

@@ -172,7 +172,7 @@ export class SimManager {
       run: {
         id: s.id, over: s.over, speed: this.speed, t: Math.round(s.t), day: dayOf(s.t), clock: clockOf(s.t), phase: +phaseOf(s.t).toFixed(4), night: isNight(s.t), state: s.fight && s.state === 'calm' ? 'unseen' : s.state, wave: s.wave,
         next: Math.max(0, Math.round(s.next.t - s.t)), left: s.fight ? s.fight.left + [...s.world.zombies.values()].filter((z) => z.relentless && z.hp > 0).length : 0, sides: s.fight?.sides || null,
-        goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
+        goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, shot: { deer: s.tallies['shot:deer'] || 0, rabbit: s.tallies['shot:rabbit'] || 0 }, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
         leader: s.boss()?.name || null, election: s.politics.nextElection === null ? null : { in: Math.max(0, Math.round(s.politics.nextElection - s.t)) }, step: planStep(s).step,
       },
       people: s.crew().map((h) => ({

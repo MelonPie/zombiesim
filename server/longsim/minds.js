@@ -10,6 +10,7 @@ import { ammoCount } from '../Survivor.js';
 import { leaderName } from '../../shared/zombieNames.js';
 import { chat } from '../llm.js';
 import { choices } from './autopilot.js';
+import { woodsEmpty, placeName } from './hunt.js';
 import { shapeIdea, sameIdea, FX } from './ideas.js';
 import { personaWords, trustWords, POLITICS, PUNISH } from './politics.js';
 import { checkPlan, describePlan } from './defence.js';
@@ -46,6 +47,12 @@ export const MIND = {
   BAD_MODEL: 1800_000, // ms a model that keeps failing is left alone // s; at most this many new inventions are judged per day
   PAUSE: 120, // s without calls after several failures in a row, doubling up to an hour
 };
+// What they know of the animals, for the leader.
+function animalsText(s) {
+  const seen = Object.values(s.map.animals), n = (type) => seen.filter((a) => a.type === type).length, last = seen.sort((a, b) => b.t - a.t)[0];
+  if (last) return `somebody saw ${[n('deer') && `${n('deer')} deer`, n('rabbit') && `${n('rabbit')} rabbit${n('rabbit') > 1 ? 's' : ''}`].filter(Boolean).join(' and ')} lately, the last at ${placeName(s, last.x, last.z)} (do hunt).`;
+  return woodsEmpty(s) ? 'nobody has seen a deer or a rabbit for days, the woods seem empty.' : 'none in sight; the forests and meadows are where to look (do hunt).';
+}
 const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some' : n <= lots ? 'plenty' : 'a lot');
 
 // How much of the planned wall stands, in words (a plan may have none).
@@ -184,6 +191,7 @@ export class Minds {
       `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
       `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${PER_BARREL.toFixed(1)} people; it waters the strawberries as well.`,
       `HOUSES IN THE VILLAGE: ${houses.join(', ')}.${far.length ? ` OUTSIDE: ${far.join('; ')}.` : ''}${s.map.drops.size ? ` Somebody saw ${words(s.map.drops.size, 3, 8, 20)} things lying around outside.` : ''}`,
+      `ANIMALS: ${animalsText(s)}${t.rawmeat ? ` ${t.rawmeat} raw meat in the stores ${s.countOf('campfire') ? 'should be cooked' : 'needs a campfire to be cooked'} before anybody can eat it.` : ''}`,
       `HOUSE: ${Object.keys(s.plans.rooms()).join(', ')}; ${s.countOf('bed')} beds.${Object.keys(s.plans.annexes).some((k) => !s.plans.annexDone(k)) ? ' It can get new rooms (do annex): plank walls in the yard, a doorway knocked through.' : ''} Anything can be torn down (do demolish, what) for half its material.`,
       `LIGHT AT NIGHT: ${s.countOf('torch')} torches${s.darkSides().length ? `; DARK at the ${s.darkSides().join(', ')} wall: at night they are only seen when they are already there.` : '.'}`,
       s.wave >= SIM.RUNNERS ? `They get worse with every attack: ${s.wave >= SIM.BRUTES ? 'runners, and brutes that tear a wooden wall down in seconds. Plates (reinforce), traps and towers stop them.' : 'some of them run now.'}` : '',

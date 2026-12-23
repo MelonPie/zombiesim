@@ -2,9 +2,10 @@
 // for a while, do it) and plain data, so it survives a save. makeJob checks whether
 // something can be done at all and says why not; the reason goes back to whoever asked.
 
-import { SIM, FOOD, DRINK, SIDES, sizeOf, CHEST_ROOM } from '../../shared/longsimDefs.js';
+import { SIM, FOOD, DRINK, SIDES, sizeOf, CHEST_ROOM, isNight } from '../../shared/longsimDefs.js';
 import { BARREL } from '../../shared/yard.js';
-import { STRUCTURES, WEAPONS, SEARCH } from '../../shared/constants.js';
+import { ITEMS } from '../../shared/items.js';
+import { STRUCTURES, WEAPONS, SEARCH, COOK } from '../../shared/constants.js';
 import { V, parseVkey, topMaterialAt } from '../../shared/voxel.js';
 import { dist, bodyOpenAt } from '../combat.js';
 import { walkTo, stopWalking } from '../humanNav.js';
@@ -17,6 +18,7 @@ import { sameIdea as sameName } from './ideas.js';
 import { sideVec } from './plans.js';
 import { polyDist, boundsOf } from '../../shared/poly.js';
 import { backInTime, wayLength } from './trips.js';
+import { huntingPlace, runHunt, roundsOf } from './hunt.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
@@ -301,6 +303,32 @@ const MAKE = {
       steps: [...visit(cars), ...(rooms.length ? [...doorOf(sim, b), ...visit(rooms), ...doorOf(sim, b).reverse()] : []), { do: 'looted', n: b.number }, { store: 1 }] };
   },
 
+  // Out to where the animals are; what happens there is in hunt.js.
+  hunt(sim, h, { where }) {
+    const gun = sim.gunOf(h), own = roundsOf(h);
+    if (!gun) return no('that needs a gun or a crossbow');
+    if (own < 6) return no(`${h.name} has not enough rounds`);
+    if (sim._rounds() - (gun === 'crossbow' ? 0 : own) < 20) return no('the rounds are needed for the defence');
+    if (sim.danger()) return no('not while an attack is going on');
+    if (isNight(sim.t)) return no('nobody hunts in the dark');
+    if (sim.crew().filter((o) => o !== h && o.job?.do === 'hunt').length >= 2) return no('two are out hunting already');
+    const p = huntingPlace(sim, h, where) || (where && huntingPlace(sim, h));
+    if (!p) return no('nobody knows where animals are');
+    const shelter = sim.plans.shelter(sim.crew().indexOf(h)); // home, also with empty hands
+    return { out: true, place: p.name, label: `hunting at ${p.name}`, steps: [{ go: [p.x, p.z], stop: 22 }, { hunt: p.name }, { store: 1 }, { go: [shelter.x, shelter.z], stop: 8, soft: 'way home' }] };
+  },
+
+  cook(sim, h, { count = 6 }) {
+    const fire = [...sim.world.structures.values()].filter((s) => s.type === 'campfire').sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+    if (!fire) return no('there is no campfire');
+    const cost = (n) => ({ rawmeat: n, wood: Math.ceil(n / COOK.PIECES) * COOK.WOOD });
+    let n = Math.max(1, Math.min(6, count > 1 ? count : 6));
+    while (n > 1 && shortOf(sim, h, cost(n))) n--;
+    const needs = cost(n), short = shortOf(sim, h, needs);
+    if (short) return no(short);
+    return { needs, label: 'cooking meat', steps: [{ fetch: needs }, { go: standBy(sim, fire, h) || [fire.x, fire.z], stop: 0.5 }, { work: Math.ceil(n / COOK.PIECES) * COOK.TIME, face: [fire.x, fire.z] }, { do: 'cook', n }, { store: 1 }] };
+  },
+
   collect(sim, h) {
     const items = [...sim.world.droppedItems.values()].filter((i) => sim.map.drops.has(i.id) && !claimedBy(sim, h, i.id) && !(sim.avoid.get(i.id) > sim.t) && Math.hypot(i.x, i.z) < 110);
     if (!items.length) return no('nobody saw anything lying around');
@@ -335,7 +363,7 @@ const MAKE = {
   },
 
   eat(sim, h) {
-    const foods = [...sim.ideaItems('meal'), 'strawberry', 'food'].filter((id) => sim.stock.count(id) + (h.cargo[id] || 0) > 0);
+    const foods = [...sim.ideaItems('meal'), 'strawberry', 'meat', 'food'].filter((id) => sim.stock.count(id) + (h.cargo[id] || 0) > 0);
     if (!foods.length) return no('there is nothing to eat');
     const id = foods[0], gap = 100 - h.hunger, n = Math.max(1, Math.min(sim.stock.count(id) + (h.cargo[id] || 0), Math.floor(gap / sim.foodValue(id)) || 1, 5));
     return { needs: { [id]: n }, label: 'eating', steps: [{ fetch: { [id]: n } }, { work: 3 }, { do: 'eat', id, n }] };
@@ -460,12 +488,13 @@ const MAKE = {
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
-const ALIAS = { 'clear the garden': 'clear', 'clear garden': 'clear', 'clear the gardens': 'clear', 'cut the hedge': 'clear', 'cut hedges': 'clear', cleargarden: 'clear', destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear' };
+const ALIAS = { 'clear the garden': 'clear', 'clear garden': 'clear', 'clear the gardens': 'clear', 'cut the hedge': 'clear', 'cut hedges': 'clear', cleargarden: 'clear', destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear', hunting: 'hunt', roast: 'cook', grill: 'cook', fry: 'cook', cooking: 'cook' };
 export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); return MAKE[s] ? s : ALIAS[s] || null; };
 
 // -> { job } or { no: reason }
 export function makeJob(sim, h, spec) {
   let kind = kindOf(spec.do);
+  if (kind === 'craft' && /meat/i.test(spec.what || '')) kind = 'cook';
   if (kind === 'craft' && !sim.craftRecipe(spec.what) && sim.buildRecipe(spec.what)) kind = 'build'; // "craft a torch"
   else if (kind === 'build' && !sim.buildRecipe(spec.what) && sim.craftRecipe(spec.what)) kind = 'craft';
   if (!kind) return no(`nobody knows what "${spec.do}" means`);
@@ -516,6 +545,12 @@ const DO = {
     if (!r || !pay(h, times(r.cost, n))) return 'the material is gone';
     h.cargo[r.gives[0]] = (h.cargo[r.gives[0]] || 0) + r.gives[1] * n;
     sim.made(what, n, h);
+    return true;
+  },
+  cook(sim, h, { n }) {
+    if (!pay(h, { rawmeat: n, wood: Math.ceil(n / COOK.PIECES) * COOK.WOOD })) return 'the material is gone';
+    h.cargo.meat = (h.cargo.meat || 0) + n;
+    sim.tally('cooked', n); sim.log('craft', `${h.name} cooked ${plural(n, 'piece')} of meat`, h);
     return true;
   },
   fell(sim, h, { id }) {
@@ -575,7 +610,7 @@ const DO = {
     pay(h, { [id]: m });
     h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id)); // half rations are less often, not less (Sim.halfRations)
     if (id === 'strawberry') h.thirst = Math.min(100, h.thirst + m * BERRY_JUICE);
-    sim.tally('eaten', m);
+    sim.tally('eaten', m); if (id === 'meat') sim.tally('ate:meat', m);
     return true;
   },
   demolish(sim, h, { id, why }) {
@@ -642,6 +677,7 @@ const DO = {
       const n = h.cargo[id] || 0, idea = sim.idea(id);
       if (!n) continue;
       pay(h, { [id]: n });
+      if (id === 'vest') { (h.worn ||= {}).vest = ITEMS.vest.fx.armor; continue; }
       if (idea && idea.effect !== 'weapon') { (h.worn ||= {})[id] = idea.num; continue; }
       // a better weapon: the old one goes back to the stores
       if (WEAPONS[id]) for (const s of [...h.belt]) if (s && WEAPONS[s.id] && s.id !== id && (WEAPONS[s.id].type === WEAPONS[id].type)) { const q = takeGear(h, s.id); if (q) h.cargo[s.id] = (h.cargo[s.id] || 0) + q; }
@@ -696,6 +732,7 @@ export function runJob(sim, h, dt) {
   };
 
   if (s.go) { if (walk(s.go[0], s.go[1], s.stop ?? 0.6)) next(); return; }
+  if (s.hunt) { if (runHunt(sim, h, s, dt) === 'done') next(); return; }
   if (s.to) {
     const p = sim.world.humans.get(s.to);
     if (!p || p.dead) { sim.jobFailed(h, 'they are gone'); return; }

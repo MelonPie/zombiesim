@@ -41,7 +41,7 @@ export const LEADER_SYSTEM = [
   '{"thinking":"1-2 sentences: what matters most now and why",',
   '"say":"what you tell the group, at most 18 words","goal":"the current goal, at most 8 words",',
   `"focus":[up to 3 of: ${Object.keys(FOCUS).join(', ')}],`,
-  '"jobs":[{"who":"NAME","do":"build|repair|reinforce|craft|chop|clear|planttree|plant|loot|collect|guard|organize|demolish|annex","what":"id from the lists","where":"north|east|south|west or house number","count":1,"why":"at most 8 words"}],',
+  '"jobs":[{"who":"NAME","do":"build|repair|reinforce|craft|chop|clear|planttree|plant|loot|hunt|cook|collect|guard|organize|demolish|annex","what":"id from the lists","where":"north|east|south|west or house number","count":1,"why":"at most 8 words"}],',
   `"roles":{"NAME":"${ROLES.join('|')}"},`,
   '"wish":null or {"name":"one thing that is NOT in your lists but would really help","purpose":"what it does","materials":["wood"]},',
   '"punish":[] or [{"who":"NAME","how":"warning|watch|rations|disarm|banish","why":"at most 10 words"}],',
@@ -50,9 +50,10 @@ export const LEADER_SYSTEM = [
   '"concede":null or "NAME of somebody in a group that demands something of you, when you give in to them"}',
   'They elected you, and they follow you as far as they trust you: with little trust they refuse orders. Who refused you at least twice you may punish: warning, watch (the night on the wall), rations (half food for a day), disarm (no gun for a day), banish (they have to leave). A punishment harder than what was done costs you the trust of the others, and if most of them lose it they elect somebody else. Leading well is what keeps their trust: people alive, food, a wall that holds.',
   'Rules are what all of you agreed on, at most five; anybody may propose one and everybody has to agree, round by round. They bind you as well.',
+  'Deer and rabbits live at the edges of the forests and on the meadows, and there will be no new ones. Somebody with a gun or crossbow can hunt (where: the name of the place, or null) and brings home raw meat and hide. Raw meat feeds nobody: it has to be cooked at a campfire (cook). Three hides make a leather vest that keeps teeth out.',
   'You only know what your people have seen: houses as they found them, things they saw lying around. Somebody has to go and look.',
   'Rules: at most one job per person, only for people without a job from you. Only use ids from the lists and material you have.',
-  'Never send anybody out (loot, chop, collect) at night or shortly before an attack is expected. Attacks come almost every night after dark.',
+  'Never send anybody out (loot, hunt, chop, collect) at night or shortly before an attack is expected. Attacks come almost every night after dark.',
   'A wish must be something people could knock together from scrap. No vehicles, no electronics wonders, no miracle weapons. Usually the answer is null.',
 ].join('\n');
 
