@@ -100,12 +100,23 @@ stands at `engineside`, where the switch panel is, and Edda at `desk`. People an
 free ground beside the thing; `STORY.REACH` must still be met. The issues #16 to #23 change some of these
 objects, so look at how they are then.
 
+**Beds** are solid as well (Alex). They are structures of /longsim (`walk: true` today) and longer than their
+square: 0.95 x 1.95 m, 0.45 high, turned by `rot`. Each gets a box of that size, added and removed with the
+structure; on the outside they stay what they are, with health and a price.
+- Going to sleep walks onto the middle of the bed today (`sleep` in `jobs.js`, `stop: 0.35`). Now they go to a
+  free place beside it, and only `Sim.sleep` puts them on it. Who sleeps is not pushed out of the box; `wake`
+  puts them back on free floor beside it.
+- `Plans.place` and `cutsOff` count the real size, or a row of beds shuts the bedroom, and nobody reaches the
+  last one. As many beds must fit into the house as today; look at `HOME.beds` and measure it first.
+- In a running settlement beds stand already. One that shuts something off when the run is loaded moves to the
+  next allowed place; if there is none, it is taken down and its full price goes to the stores.
+
 **The client** only needs the boxes where it decides something itself: the ghost when building
 (`cellSolid`) and falling bodies (`obstacles`, ragdolls lie on and beside them). Movement is the server's.
 
 **The rule for later.** `test/solids.test.js` goes through every container type, story look and structure type
 and every kind of thing in the layouts, and fails for one that has neither a size nor a place on the
-list of exceptions, with a reason each: torch, ladder, lamp (overhead), bed, sapling, the traps one walks into
+list of exceptions, with a reason each: torch, ladder, lamp (overhead), sapling, the traps one walks into
 (staked trench, tangle wire, spikes), and of the story `mark` (invisible), `lure` (a tool in the hand) and
 `button` (a thin post that changes places). CLAUDE.md says it in a few lines, beside Cars.
 
@@ -124,6 +135,6 @@ that may close a way that is open, then less. Names, and how `settle` tries plac
 4. All three endings are played (`test/story.play.test.js`), all survivor scenes and the floor courses pass.
 5. `node scripts/longsim.mjs` with several seeds before and after: settlements do not last shorter, and trouble
    about unreachable places does not grow. A copy of the real `run.json` from prod continues headless without
-   anybody stuck; nothing on prod is changed for that.
+   anybody stuck, and everybody with a bed gets into it and out again; nothing on prod is changed for that.
 6. Time per tick with a full Survival world and a settlement: within 5% of before.
 7. In the real client: screenshots of a house, the supermarket, the bunker; one cannot walk into the furniture.
