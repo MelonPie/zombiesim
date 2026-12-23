@@ -289,7 +289,7 @@ net.on(S2C.SERVERSTATS, (m) => { game.serverStats = m; });
 
 net.on(S2C.DEATH, (m) => {
   const horde = document.body.dataset.mode === 'horde';
-  // In the main world RESPAWN follows in the same tick (you take over a
+  // In Survival RESPAWN follows in the same tick (you take over a
   // survivor), so the lock lifts again before the next frame is drawn.
   const starved = m.cause === 'hunger';
   setDead(true, starved ? 'YOU STARVED' : horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
@@ -701,7 +701,7 @@ function renderFrame() {
 // cleared after each present (preserveDrawingBuffer is off), so the two-pass
 // frame must be re-rendered right before reading pixels.
 const bug = mountBugReport({
-  page: document.body.dataset.mode === 'horde' ? 'horde' : 'game',
+  page: document.body.dataset.mode === 'horde' ? 'horde' : 'survival',
   playerId: () => game.localId,
   toast: (msg, color) => hud.toast(msg, color),
   onOpen: () => fps.setEnabled(false),
@@ -900,7 +900,7 @@ function bestInteraction() {
 // Two ways to loot (Settings): pick items from a window, or take everything.
 const SEARCH_KEY = 'zs_searchmode';
 let searchMode = localStorage.getItem(SEARCH_KEY) === 'quick' ? 'quick' : 'window';
-const searchSelect = document.getElementById('set-search'); // main world only
+const searchSelect = document.getElementById('set-search'); // survival only
 if (searchSelect) {
   searchSelect.value = searchMode;
   searchSelect.addEventListener('change', () => {

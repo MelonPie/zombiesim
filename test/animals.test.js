@@ -14,7 +14,7 @@ import { LongSim } from '../server/longsim/Sim.js';
 
 
 const DT = 1 / 15, DRY = { wanderers: false, migration: false, water: false, populate: false };
-const make = (animals = ANIMAL.COUNT.main, more = {}) => new World(7, { animals, wanderers: false, migration: false, populate: false, ...more });
+const make = (animals = ANIMAL.COUNT.survival, more = {}) => new World(7, { animals, wanderers: false, migration: false, populate: false, ...more });
 const person = (w, x, z, more = {}) => { const h = makeHuman(w, { x, z, faction: true }); h.controller = 'c1'; w.groundEntity(h); return Object.assign(h, more); };
 // an open field: no house within 60 m, no tree, no water, nearly flat
 function field(w, r = 45) {
@@ -41,7 +41,7 @@ const fromHouse = (b, x, z) => { const c = Math.cos(-b.rot), s = Math.sin(-b.rot
 const gun = (id) => ({ ...WEAPONS[id] });
 
 test('they live in the open', () => {
-  const worlds = [1, 2, 3].map((s) => () => new World(s, { animals: ANIMAL.COUNT.main, populate: false }));
+  const worlds = [1, 2, 3].map((s) => () => new World(s, { animals: ANIMAL.COUNT.survival, populate: false }));
   worlds.push(() => new World(5, { ...DRY, layout: generateStoryWorld(5), animals: ANIMAL.COUNT.story }), () => new World(7, { ...DRY, layout: generateVillageWorld(7), animals: ANIMAL.COUNT.longsim }));
   for (const [i, mk] of worlds.entries()) {
     const w = mk(), want = w.opts.animals.deer + w.opts.animals.rabbit, all = [...w.animals.values()];
@@ -58,7 +58,7 @@ test('they live in the open', () => {
 });
 
 test('none where there are none to be, and they move nothing else', () => {
-  const plain = new World(7), w = new World(7, { animals: ANIMAL.COUNT.main });
+  const plain = new World(7), w = new World(7, { animals: ANIMAL.COUNT.survival });
   assert.equal(plain.animals.size, 0);
   assert.equal('animals' in plain.netState(), false);
   assert.deepEqual([...w.zombies.values()].map((z) => [z.x, z.z]), [...plain.zombies.values()].map((z) => [z.x, z.z]));

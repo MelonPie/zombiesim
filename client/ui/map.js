@@ -139,7 +139,7 @@ export class MapView {
   setWorld(layout, name) {
     this.explored?.save();
     this.layout = layout;
-    this.explored = new Explored(localStorage, `zs_map:${layout.mode || 'main'}:${name}`, layout.seed);
+    this.explored = new Explored(localStorage, `zs_map:${layout.mode}:${name}`, layout.seed);
     this.trees = this.world.treeView?.trees || [];
     this.bounds = mapBounds(this.world.buildingList, this.trees, layout.mode === 'horde' ? 90 : null);
     this.lines = null;

@@ -68,7 +68,7 @@ export function carFits(x, z, rot, { buildings = [], cars = [], trees = [], bloc
   return !blocked?.(x, z);
 }
 
-// A car beside every second building of the normal game's towns, along the wall with the
+// A car beside every second building of the old towns of Survival, along the wall with the
 // door, a few metres out, so the doorway stays free. Its own random numbers: the rest of
 // the world must not change because cars came.
 export function parkCars(rng, buildings, seed, terrain, { share = 0.6, trees = undefined, blocked = null } = {}) {

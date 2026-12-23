@@ -130,7 +130,7 @@ export function generateWorld(seed = WORLD.SEED_DEFAULT) {
   }
   parkCars(makeRng((seed ^ 0xca75) >>> 0), buildings, seed, undefined);
 
-  return { seed, cities, buildings };
+  return { seed, mode: 'survival', cities, buildings };
 }
 
 // ---- Horde arena (the /llmzombie wave-survival map) ----

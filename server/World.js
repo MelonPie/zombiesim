@@ -179,11 +179,11 @@ export class World {
     this.sim = null; // the settlement this world belongs to (longsim/Sim.js), if any
 
     // Real doors in every generated doorway gap (+ standalone course doors).
-    // Main world spawns them OPEN — idle/migrating AI moves without A* and
+    // Survival spawns them OPEN — idle/migrating AI moves without A* and
     // would be trapped behind closed doors. Horde/pathdebug start sealed:
     // breaking in is the point there.
     this.doors = new Map(); // id -> { id, buildingId, axis, side, x, y, z, open, hp, broken }
-    this._spawnDoors(!layout.mode);
+    this._spawnDoors(layout.mode === 'survival');
 
     // pathdebug course walls + the ladders of multi-storey buildings
     for (const s of courseWallStructures(layout.course)) this.structures.set(s.id, s);

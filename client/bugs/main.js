@@ -54,7 +54,7 @@ function openPanel(r) {
   document.getElementById('p-title').textContent = title(r);
   // `page` is only on reports filed after the 🐞 button reached the dev pages
   document.getElementById('p-meta').textContent =
-    [fmtDate(r.date), `player ${r.playerId || 'unknown'}`, r.page && r.page !== 'unknown' ? `from /${r.page}` : null,
+    [fmtDate(r.date), `player ${r.playerId || 'unknown'}`, r.page && r.page !== 'unknown' ? `from ${['game', 'survival'].includes(r.page) ? 'Survival' : `/${r.page}`}` : null,
       STATE_LABEL[r.status] || r.status].filter(Boolean).join(' · ');
   document.getElementById('p-report').textContent = r.report || '';
 

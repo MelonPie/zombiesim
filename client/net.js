@@ -18,7 +18,7 @@ export class Net {
     const base = import.meta.env.BASE_URL || '/'; // ends with '/'
     // the page declares its gamemode (llmzombie.html: data-mode="horde");
     // the server routes the connection into the matching room/world
-    const mode = document.body.dataset.mode || 'main';
+    const mode = document.body.dataset.mode || 'survival';
     // pathdebug page: the scenario rides along so the server picks the right room
     const scen = document.body.dataset.scenario;
     const q = `?token=${encodeURIComponent(this.token || '')}&name=${encodeURIComponent(this.name || '')}&mode=${mode}`

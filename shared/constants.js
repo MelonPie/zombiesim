@@ -385,10 +385,10 @@ export const ANIMAL = {
   HERD: { deer: [2, 4], rabbit: [1, 2] },
   ROAM: 25, FROM_HOUSE: 15, HEAR_SHOT: 60, FLEE: [30, 50], CALM: 20, LEASH: 90, // m, m, m, m, s, m from home
   AWAKE: 80, REST_EVERY: 10, // nobody within 80 m: only every tenth tick
-  COUNT: { main: { deer: 24, rabbit: 36 }, longsim: { deer: 10, rabbit: 14 }, story: { deer: 4, rabbit: 6 } },
+  COUNT: { survival: { deer: 24, rabbit: 36 }, longsim: { deer: 10, rabbit: 14 }, story: { deer: 4, rabbit: 6 } },
 };
 
-// Hunger of the players in the normal world (server/hunger.js); the bar goes from 100 to 0.
+// Hunger of the players in Survival (server/hunger.js); the bar goes from 100 to 0.
 export const HUNGER = {
   EMPTY_IN: 600, WEAK: 25, FULL: 95, STARVE_IN: 300, NEW_BODY: 60, // s, points, points, s, points
   SPRINT: 4, PUFFED: 8, // s, when weak

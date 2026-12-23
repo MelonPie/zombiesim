@@ -28,7 +28,7 @@ const TABS = [
   { href: 'credits.html', match: /\/credits(\.html)?$/, label: '🎨 Credits' },
 ];
 const GAMES = [
-  { href: '', label: '▶ Game' },
+  { href: '', label: '▶ Survival' },
   { href: 'llmzombie.html', label: '▶ Horde' },
   { href: 'story.html', label: '▶ Story' },
 ];

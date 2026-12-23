@@ -28,6 +28,7 @@ import {
   unassignStructure,
 } from './Player.js';
 import { DEBUG } from '../shared/constants.js';
+import { modeOf } from './modes.js';
 import { loadSnapshot, saveSnapshot } from './persistence.js';
 import { logAction, recentFor } from './log.js';
 import { loadAccounts, claim, saveBelt, saveAccounts } from './accounts.js';
@@ -88,7 +89,7 @@ function actionDetail(msg) {
 }
 
 const snap = await loadSnapshot();
-const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.main, hunger: true });
+const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.survival, hunger: true });
 if (snap) {
   world.applySnapshot(snap);
   for (const s of world._restoreSurvivors || []) {
@@ -539,7 +540,7 @@ httpServer.listen(PORT, () => {
 let connSeq = 0;
 
 // ---- rooms: one independent World + its connected clients each ----
-// 'main' is the persistent open world. 'horde' is the /llmzombie wave arena:
+// 'survival' is the persistent open world. 'horde' is the /llmzombie wave arena:
 // created lazily on the first horde connection, never persisted, torn down
 // when the last player leaves (the next group gets a fresh run) and rebuilt
 // after a team wipe. Entities/simulation are the SAME World class either way.
@@ -548,14 +549,14 @@ function makeRoom(id, w, persist) {
     id,
     world: w,
     clients: new Map(), // connId -> { ws, humanId, ip, token, mode, username, pendingRespawn }
-    persist, // main only: snapshots + account belt saves
+    persist, // survival only: snapshots + account belt saves
     waves: null,
     lastInv: JSON.stringify(w.globalInventory),
   };
 }
 const rooms = new Map();
-const mainRoom = makeRoom('main', world, true);
-rooms.set('main', mainRoom);
+const survivalRoom = makeRoom('survival', world, true);
+rooms.set('survival', survivalRoom);
 
 function makeHordeRoom() {
   const seed = (Date.now() % 100000) + 7331;
@@ -780,8 +781,7 @@ wss.on('connection', async (ws, req) => {
   // account handshake: token + requested username from the WS query string
   const params = new URL(req.url, 'http://x').searchParams;
   const token = (params.get('token') || '').slice(0, 64);
-  const rawMode = params.get('mode');
-  const mode = rawMode === 'horde' ? 'horde' : rawMode === 'pathdebug' ? 'pathdebug' : rawMode === 'survivors' ? 'survivors' : ['battle', 'longsim', 'story'].includes(rawMode) ? rawMode : 'main';
+  const mode = modeOf(params.get('mode'));
   const scene = SCENE_IDS.includes(params.get('scenario')) ? params.get('scenario') : SCENE_IDS[0];
   const scenario = PATHDEBUG_SCENARIOS.includes(params.get('scenario'))
     ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
@@ -797,14 +797,14 @@ wss.on('connection', async (ws, req) => {
   const roomNow = () => (mode === 'horde' ? rooms.get('horde')
     : mode === 'story' ? rooms.get(`story:${owner}:${story.id}`)
     : mode === 'pathdebug' ? rooms.get(pathdebugId(scenario, who))
-      : mode === 'survivors' ? rooms.get(`survivors:${scene}`) : mode === 'battle' || mode === 'longsim' ? rooms.get(mode) : mainRoom);
+      : mode === 'survivors' ? rooms.get(`survivors:${scene}`) : mode === 'battle' || mode === 'longsim' ? rooms.get(mode) : survivalRoom);
   // messages sent while the checkpoint is being read wait for their handler
   const early = [], keep = (raw) => early.push(raw);
   if (story) ws.on('message', keep);
   const room = story ? await storyRoom(story, owner, params.get('who') === 'new')
     : mode === 'horde' ? hordeRoom()
     : mode === 'pathdebug' ? pathdebugRoom(scenario, who)
-      : mode === 'survivors' ? survivorRoom(scene) : mode === 'battle' ? battleRoom() : mode === 'longsim' ? rooms.get('longsim') : mainRoom;
+      : mode === 'survivors' ? survivorRoom(scene) : mode === 'battle' ? battleRoom() : mode === 'longsim' ? rooms.get('longsim') : survivalRoom;
   let body;
   if (mode === 'story') {
     if (ws.readyState !== 1) { if (!room.clients.size) rooms.delete(room.id); return; } // gone already
@@ -1082,11 +1082,11 @@ setInterval(() => {
   tickMsAvg += (performance.now() - tickStart - tickMsAvg) * 0.1;
 }, dt * 1000);
 
-// ---- autosave (main world only; the horde arena is never persisted) ----
+// ---- autosave (survival only; the horde arena is never persisted) ----
 setInterval(() => {
   saveSnapshot(world);
   // persist each connected player's belt to their account
-  for (const c of mainRoom.clients.values()) {
+  for (const c of survivalRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
     if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger);
   }
@@ -1118,7 +1118,7 @@ const shutdown = async () => {
   if (leaving) return;
   leaving = true;
   console.log('\n[server] saving + shutting down...');
-  for (const c of mainRoom.clients.values()) {
+  for (const c of survivalRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
     if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger);
   }

@@ -1,4 +1,4 @@
-// Shared 🐞 bug report button + modal, usable from every page (game, horde,
+// Shared 🐞 bug report button + modal, usable from every page (survival, horde,
 // asset viewer, pathfinding level, bug tracker). Self-contained like devbar.js:
 // injects its own markup AND styles, so a page only has to import and mount it.
 //
