@@ -51,7 +51,7 @@ export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6]) {
     // a spot behind the wall of the room is free as well, but the way there goes round
     // the house: chests in the living room were served from the yard outside. Looked at
     // below the windows, which start at one metre
-    const y = sim.world.baseOf(s) + 0.5, behind = sim.world.losBlocked(s.x, y, s.z, x, y, z) ? 50 : 0;
+    const y = sim.world.baseOf(s) + 0.5, behind = (sim.world.losBlocked(s.x, y, s.z, x, y, z) ? 50 : 0) + (sim.plans.inside(x, z) && !sim.plans.reachable(x, z) ? 80 : 0); // nor a pocket between beds and walls nobody gets into
     const score = behind + (from ? dist(x, z, from.x, from.z) * 0.3 + r : Math.max(Math.abs(x), Math.abs(z)) + r * 0.5);
     if (score < bs) { bs = score; best = [x, z]; }
   }

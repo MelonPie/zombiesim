@@ -7,7 +7,8 @@ import { checkPlan } from '../server/longsim/defence.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { SIM } from '../shared/longsimDefs.js';
 import { findHumanPath } from '../server/path.js';
-import { bareLayout, clearTown } from './longsimHelpers.js';
+import { planOf } from '../server/longsim/politics.js';
+import { bareLayout, clearTown, closeRing } from './longsimHelpers.js';
 
 const BIG = { garden: 'south', centre: [0, 10], plot: [[-22, -14], [22, -14], [22, 34], [-22, 34]] };
 const hedge = (x, z, i) => ({ type: 'hedge', x, z, rot: 0, id: `garden:hedge:${i}` });
@@ -128,4 +129,21 @@ test('no hedge seals a corner of the yard off: along the inside of the wall ther
   const r = findHumanPath(sim.world, { x: 0.25, y: 3.5, z: 9.75 }, 0.25, 20.75);
   assert.ok(r.done, 'from the house to the back of the yard');
   assert.ok([...sim.world.structures.values()].filter((s) => s.type === 'hedge').length > 15, 'the rest of it still stands');
+});
+test('beds, rooms and wall all built: every bed can be tended from somewhere one gets to', () => {
+  const bad = [];
+  for (const seed of [1, 5, 9, 13]) for (const k of [0, 1, 2]) {
+    const sim = new LongSim({ seed }); clearTown(sim); sim.setPlan(planOf(sim.crew()[k], sim, true), 'test', 'voted'); closeRing(sim);
+    for (let i = 0; i < 8; i++) { const p = sim.plans.place('garden', null, sim); if (!p) break; for (const b of sim.plans.blockersOf(p, 1.5)) if (b.scale) sim.world.destroyedTrees.add(b.id); else sim.remove(b.id); sim.add('garden', p.x, p.z, { sown: false }); sim.plans.forget(); }
+    for (const a of Object.keys(sim.plans.annexes)) if (sim.plans.annexFits(a) && !sim.plans.annexBlockers(a).length) for (const s of sim.plans.annexWalls(a)) sim.add('partition', s.x, s.z, { id: s.id, rot: s.rot });
+    sim.stock.put(sim.stock.chests()[0], 'seed', 20); sim.world.time += 6;
+    const h = sim.crew()[0], from = { x: 0.25, y: 3.5, z: 0.25 }; Object.assign(h, from);
+    for (const g of sim.gardens()) {
+      const r = makeJob(sim, h, { do: 'plant' }), go = r.job?.steps.find((s) => s.go)?.go;
+      assert.ok(go, r.no);
+      if (!findHumanPath(sim.world, from, ...go).done) bad.push(`${seed}/${k} bed ${g.x},${g.z} from ${go}`);
+      g.sown = true;
+    }
+  }
+  assert.deepEqual(bad, []);
 });

@@ -50,6 +50,8 @@ export class Plans {
   // `plan`: the defence plan (defence.js); without one the old square
   constructor(world, plan = null) {
     this.world = world; this._windows = null;
+    // the world with every door open: a closed one shuts nobody out, and the flood below stopped at it
+    this._doorless = { isSolid: (x, z, crawl, _, y) => world.isSolid(x, z, crawl, true, y) };
     this.yard = yardOfWorld(world); this.annexes = annexesOf(this.yard.garden);
     this.setPlan(plan || squarePlan(15, undefined, this.yard) || emptyPlan(this.yard));
   }
@@ -292,11 +294,30 @@ export class Plans {
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
   // a few cells less are what it stands on, more is a room nobody gets into any more.
   cutsOff(p, half) {
+    const { reach, key, open, M, N, X, Z } = this._flood();
+    // what it stands on, of what could be walked to: the rest that is lost is cut off
+    let foot = 0;
+    for (let a = 0; a < M; a++) for (let b = 0; b < N; b++) {
+      const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
+      if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && open(a, b, x, z)) foot++;
+    }
+    this._last = reach({ p, half }).n;
+    return this._last < this._reach.n - foot - 2;
+  }
+  // Can one walk from the hallway to (x, z), doors and gates aside? Outside the yard: yes, as far as
+  // this knows. A few seconds old at most, it is asked often.
+  reachable(x, z) {
+    const now = this.world.time;
+    if (!this._reach || !(now - this._reach.at < 5 && now >= this._reach.at)) { this._flood(); this._reach.at = now; }
+    const R = this._reach, a = Math.floor((x - R.X) / V), b = Math.floor((z - R.Z) / V);
+    return a < 0 || b < 0 || a >= R.M || b >= R.N || (R.seen[a * R.N + b] === 1 && R.cells[a * R.N + b] === 1);
+  }
+  _flood() {
     const X = this.box.x0 - 0.5, Z = this.box.z0 - 0.5, M = Math.ceil((this.box.x1 + 0.5 - X) / V), N = Math.ceil((this.box.z1 + 0.5 - Z) / V), key = (i, j) => i * N + j;
     // which cells take a body is worked out once for as long as nothing is built or torn down
     const sig = `${this.world.structures.size}:${this.world.destroyed.size}:${M}:${N}`;
     if (this._floor?.sig !== sig) this._floor = { sig, open: new Int8Array(M * N).fill(-1) };
-    const cells = this._floor.open, open = (a, b, x, z) => { const k = key(a, b); if (cells[k] < 0) cells[k] = bodyOpenAt(this.world, x, z) ? 1 : 0; return cells[k] === 1; };
+    const cells = this._floor.open, open = (a, b, x, z) => { const k = key(a, b); if (cells[k] < 0) cells[k] = bodyOpenAt(this._doorless, x, z) ? 1 : 0; return cells[k] === 1; };
     const reach = (blocked) => {
       const seen = new Uint8Array(M * N), q = [[Math.floor((0.25 - X) / V), Math.floor((0.25 - Z) / V)]];
       let n = 0;
@@ -308,21 +329,14 @@ export class Plans {
           if (a < 0 || b < 0 || a >= M || b >= N || seen[key(a, b)]) continue;
           const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
           seen[key(a, b)] = 1;
-          if (!open(a, b, x, z) || (blocked && Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35)) continue;
+          if (!open(a, b, x, z) || (blocked && Math.abs(x - blocked.p.x) < blocked.half + 0.35 && Math.abs(z - blocked.p.z) < blocked.half + 0.35)) continue;
           q.push([a, b]);
         }
       }
       return { n, seen };
     };
-    if (this._reach?.sig !== sig) this._reach = { sig, ...reach(false) };
-    // what it stands on, of what could be walked to: the rest that is lost is cut off
-    let foot = 0;
-    for (let a = 0; a < M; a++) for (let b = 0; b < N; b++) {
-      const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
-      if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && open(a, b, x, z)) foot++;
-    }
-    this._last = reach(true).n;
-    return this._last < this._reach.n - foot - 2;
+    if (this._reach?.sig !== sig) this._reach = { sig, ...reach(null), M, N, X, Z, cells, at: this.world.time };
+    return { reach, key, open, M, N, X, Z };
   }
   // (a back room only once the one before it stands: until then its ground is for beds)
   _inAnnexToBe(p, type) {
