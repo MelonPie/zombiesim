@@ -6,12 +6,13 @@
 import {
   SIM, FOOD, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
 } from '../../shared/longsimDefs.js';
-import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE } from '../../shared/constants.js';
+import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE, ANIMAL } from '../../shared/constants.js';
 import { ITEMS, getItem } from '../../shared/items.js';
 import { groundSupportY, parseVkey, BODY_K } from '../../shared/voxel.js';
 import { BARREL } from '../../shared/yard.js';
 import { generateVillageWorld } from '../../shared/worldgen.js';
 import { World } from '../World.js';
+import { saveAnimals, loadAnimals } from '../animals.js';
 import { spawnZombie } from '../Zombie.js';
 import { makeHuman, addToBelt, ammoCount, newBelt } from '../Survivor.js';
 import { dist, bodyOpenAt } from '../combat.js';
@@ -44,7 +45,7 @@ const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // The town and its plans as of this version: a run saved before it cannot go on in it.
 export const TOWN_V = 4;
-const newWorld = (seed, layout = null) => new World(seed, { layout: layout || generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
+const newWorld = (seed, layout = null) => new World(seed, { layout: layout || generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false, animals: ANIMAL.COUNT.longsim, day: SIM.DAY });
 
 export class LongSim {
   // minds: the models (minds.js) or null; book: IdeaBook; onLog: every log row as it comes
@@ -1156,6 +1157,7 @@ export class LongSim {
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
       zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
+      animals: saveAnimals(w),
       structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
       doors: [...w.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
       boxes: Object.values(w.buildings).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [c.id, w.containerItems.get(c.id) || []])),
@@ -1179,6 +1181,7 @@ export class LongSim {
     for (const b of Object.values(w.buildings)) for (const c of b.containers) if (boxes.has(c.id)) { c.searched = true; w.containerItems.set(c.id, boxes.get(c.id)); }
     for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt() }); }
     for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
+    loadAnimals(w, s.animals); // a run from before them gets its animals here, once
     this.politics.restore(s.politics);
     this.rules.restore(s.rules);
     this.groups = s.groups || [];

@@ -376,6 +376,17 @@ export const DAYCYCLE = {
   START: 0.28, // phase a fresh world starts at — early morning, just after sunrise
 };
 
+// Deer and rabbits (server/animals.js). `cut`: s it takes to cut one up, `gives` what comes of it,
+// `wide`/`high`/`aim`: what a shot has to hit, and where people aim.
+export const ANIMAL = {
+  deer: { health: 60, walk: 1.2, run: 7, notice: 22, high: 1.4, wide: 0.6, aim: 0.8, cut: 3, gives: { rawmeat: 6, hide: 2 } },
+  rabbit: { health: 10, walk: 1.0, run: 6, notice: 9, high: 0.45, wide: 0.35, aim: 0.2, cut: 1, gives: { rawmeat: 1, hide: 1 } },
+  HERD: { deer: [2, 4], rabbit: [1, 2] },
+  ROAM: 25, FROM_HOUSE: 15, HEAR_SHOT: 60, FLEE: [30, 50], CALM: 20, LEASH: 90, // m, m, m, m, s, m from home
+  AWAKE: 80, REST_EVERY: 10, // nobody within 80 m: only every tenth tick
+  COUNT: { main: { deer: 24, rabbit: 36 }, longsim: { deer: 10, rabbit: 14 }, story: { deer: 4, rabbit: 6 } },
+};
+
 // Horde (wave-survival) mode tuning — the /llmzombie arena.
 export const HORDE = {
   FIRST_INTERMISSION: 90, // s before wave 1 (loot the arena, build the first walls)

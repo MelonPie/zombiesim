@@ -48,7 +48,7 @@ import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { CAR, carHit, carTop, carLean } from '../shared/cars.js';
 import { durabilityOf } from '../shared/blocks.js';
-import { EXPLOSION, WATER, POWER } from '../shared/constants.js';
+import { EXPLOSION, WATER, POWER, ANIMAL } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
 import { ITEMS, getItem, LOOT_TABLES, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
@@ -68,6 +68,7 @@ import {
   tickReload,
 } from './Survivor.js';
 import { updateSafety, tickMigration } from './safety.js';
+import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as yard from './yard.js';
 import { help, cheaper, BARREL } from '../shared/yard.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
@@ -105,6 +106,8 @@ export class World {
   //   migration — false: zombies never migrate between buildings
   //   water     — false: dry world (no fluid sim)
   //   populate  — false: no boot-time building zombies (a wave controller spawns)
+  //   animals   — { deer, rabbit }: how many live here (none without it)
+  //   day       — s a carcass lies there
   constructor(seed = WORLD.SEED_DEFAULT, opts = {}) {
     this.opts = opts;
     const layout = opts.layout || generateWorld(seed);
@@ -115,6 +118,8 @@ export class World {
     this.globalInventory = {}; // materialId -> qty
     this.humans = new Map(); // id -> human (survivors + player bodies)
     this.zombies = new Map();
+    this.animals = new Map(); // id -> deer or rabbit (animals.js documents these)
+    this.day = opts.day || DAYCYCLE.LENGTH;
     this.structures = new StructMap();
     this.projectiles = new Map();
     // searching containers (search.js documents these)
@@ -190,6 +195,7 @@ export class World {
       populateZombies(this, seed, safeIds);
     }
     this.safeSpawnBuildings = [...safeIds];
+    if (opts.animals) populateAnimals(this, opts.animals);
   }
 
   // Debug: pre-place every buildable inside the first spawn building, plus
@@ -256,11 +262,12 @@ export class World {
   }
 
   // Entities a player's weapons may damage: zombies + NPC humans (never other
-  // player-controlled bodies). Used by melee, projectiles and explosions.
+  // player-controlled bodies) + living animals. Used by melee and projectiles.
   weaponTargets() {
     const out = [];
     for (const z of this.zombies.values()) if (!z.dead && z.hp > 0) out.push(z);
     for (const h of this.humans.values()) if (!h.controller && !h.dead && h.hp > 0) out.push(h);
+    for (const a of this.animals.values()) if (!a.dead && a.hp > 0) out.push(a);
     return out;
   }
 
@@ -357,6 +364,7 @@ export class World {
       p.life = GRENADE.FUSE + 1;
     }
     this.projectiles.set(id, p);
+    if (kind === 'bullet' || kind === 'rocket') noise(this, ox, oz); // a bolt and a thrown grenade are silent
     return p;
   }
 
@@ -387,6 +395,7 @@ export class World {
     }
 
     this._tickRisers();
+    if (this.animals.size) tickAnimals(this, dt, targets);
 
     // humans: player-controlled bodies run the 3D controller; AI snaps to ground.
     for (const h of this.humans.values()) {
@@ -500,6 +509,11 @@ export class World {
         if (e.id === p.ownerId) continue;
         // crawling zombies have a low profile — shots passing overhead miss
         const feet = e.y ?? surfaceY(this.vctx, e.x, e.z);
+        if (e.kind === 'animal') {
+          const { wide, high } = ANIMAL[e.type];
+          if (dist2(x, z, e.x, e.z) < wide * wide && y >= feet && y < feet + high) return { x, y, z, victim: e };
+          continue;
+        }
         if (dist2(x, z, e.x, e.z) < 0.5 * 0.5 && y < feet + (e.crawl ? ZOMBIE.CRAWL_HEIGHT : 2.0)) {
           return { x, y, z, victim: e, head: !e.crawl && y >= feet + HEADSHOT.MIN_Y };
         }
@@ -601,6 +615,7 @@ export class World {
           const v = impact.victim;
           applyDamage(v, p.damage * (impact.head ? HEADSHOT.MULT : 1),
             pushFrom(p.vx, p.vz, p.damage, impact.y - (v.y ?? 0)));
+          if (v.kind === 'animal') v.by = p.ownerId;
           provoke(this, v, p.ownerId);
           impact.victim.lastDamage = this.time;
         }
@@ -652,6 +667,7 @@ export class World {
           applyDamage(target, def.damage, pushFrom(target.x - s.x, target.z - s.z, def.damage));
           // a manned tower (garrisoned survivor) fires twice as fast
           s.cooldown = s.garrison ? def.cooldown * 0.5 : def.cooldown;
+          noise(this, s.x, s.z);
           this.events.push({ kind: 'towerFire', from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } });
         }
       } else if (s.type === 'garden' && this.sim) {
@@ -1205,6 +1221,13 @@ export class World {
         if (applyDamage(z, DAMAGE * (1 - d / RADIUS), thrown(z, d))) kills++;
       }
     }
+    for (const a of this.animals.values()) {
+      const d = dist(ex, ez, a.x, a.z);
+      if (a.dead || a.hp <= 0 || d > RADIUS) continue;
+      hits++; a.by = by;
+      if (applyDamage(a, DAMAGE * (1 - d / RADIUS), thrown(a, d))) kills++;
+    }
+    noise(this, ex, ez);
     for (const h of this.humans.values()) {
       if (h.dead || h.spectator || (h.controller && h.id !== by)) continue;
       // a player can be a storey above their own rocket, so for them height counts
@@ -1463,6 +1486,7 @@ export class World {
       if (target) {
         applyDamage(target, w.damage * (1 + yard.owns(h, 'edge') / 100), pushFrom(target.x - h.x, target.z - h.z, w.damage));
         target.lastDamage = this.time;
+        if (target.kind === 'animal') target.by = h.id;
         provoke(this, target, h.id);
         this.events.push({ kind: 'meleeHit', x: target.x, z: target.z, by: h.id, ...(target.hp <= 0 ? { kill: 1 } : {}) });
         h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: `hit ${target.id}` };
@@ -2130,6 +2154,7 @@ export class World {
       projectiles.push(pn);
     }
     const state = { players, zombies, projectiles, droppedItems: [...this.droppedItems.values()], events: this.events };
+    if (this.opts.animals) Object.assign(state, netAnimals(this));
     if (this.waveInfo) state.wave = this.waveInfo; // horde mode only
     return state;
   }
@@ -2248,6 +2273,7 @@ export class World {
       buildings,
       structures: [...this.structures.values()],
       survivors,
+      ...(this.opts.animals ? { animals: saveAnimals(this) } : {}),
       destroyedTrees: [...this.destroyedTrees],
       voxDestroyed: [...this.destroyed],
       voxHealth: [...this.voxHealth],
@@ -2292,6 +2318,7 @@ export class World {
       const d = this.doors.get(ds.id);
       if (d) { d.open = ds.open; d.hp = ds.hp; d.broken = ds.broken; }
     }
+    loadAnimals(this, snap.animals);
     // survivors restored in index.js (needs makeHuman wiring)
     this._restoreSurvivors = snap.survivors || [];
   }

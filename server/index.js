@@ -9,7 +9,7 @@ import { readFile, writeFile, mkdir, readdir, rename, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { extname, join, normalize, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { NET, AUTOSAVE_INTERVAL, WORLD } from '../shared/constants.js';
+import { NET, AUTOSAVE_INTERVAL, WORLD, ANIMAL } from '../shared/constants.js';
 import { C2S, S2C, encode, decode } from '../shared/protocol.js';
 import { World } from './World.js';
 import { makeHuman } from './Survivor.js';
@@ -86,7 +86,7 @@ function actionDetail(msg) {
 }
 
 const snap = await loadSnapshot();
-const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT);
+const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.main });
 if (snap) {
   world.applySnapshot(snap);
   for (const s of world._restoreSurvivors || []) {
@@ -651,7 +651,7 @@ async function storyRoom(story, owner, fresh) {
   const saved = await storySaves.load(owner, story.id);
   const again = rooms.get(id); // somebody was quicker while the file was read
   if (again && !fresh) return again;
-  const w = new World(story.seed, { layout: generateStoryWorld(story.seed), wanderers: false, migration: false, water: false, populate: false });
+  const w = new World(story.seed, { layout: generateStoryWorld(story.seed), animals: ANIMAL.COUNT.story, wanderers: false, migration: false, water: false, populate: false });
   const room = makeRoom(id, w, false);
   // a new game keeps the endings already seen; a finished one starts over
   let state = saved;
