@@ -33,6 +33,7 @@ export const C2S = {
   HOLD_STOP: 'holdStop', // { } let go of E before it was done
   USE: 'use', // { structureId } drink from a rain barrel, take from an ammo crate or weapon rack
   CONSUME: 'consume', // { } eat the equipped consumable (heals)
+  EAT: 'eat', // { id } eat one of these: own things first, then the stash (normal world, where one gets hungry)
   LONGSIM: 'longsim', // { action: start|stop|speed|approve|revert, value?, id? } the long time simulation
   STORY: 'story', // { action: talk|answer|leave|use|release|tool|play|restart|load, ... } story mode (story/StoryRunner.js)
   PATHDEBUG: 'pathdebug', // { action } pathfinding debug level control (reset)
@@ -50,7 +51,7 @@ export const S2C = {
   SURVIVORS: 'survivors', // survivor test tab telemetry
   CONTAINER: 'container', // { containerId, items: [[id, qty]] | null } your loot window (null = closed)
   EVENT: 'event', // { kind, ...} transient: sounds, hit markers, notifications
-  DEATH: 'death', // { } you died
+  DEATH: 'death', // { cause? } you died; cause: 'hunger'
   RESPAWN: 'respawn', // { id } you took over a new body
   SERVERSTATS: 'serverstats', // { cpu, mem, cores } container/server perf (~1 Hz)
   AUTH_ERROR: 'authError', // { reason } e.g. username already taken

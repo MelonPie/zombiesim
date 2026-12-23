@@ -15,7 +15,7 @@ export const FX = {
   decoy: { num: ['hp', 80, 260], kind: 'structure', on: 'front', max: 2, what: 'draws some of the zombies away from people until it is torn down', game: 'draws zombies nearby to itself' },
   light: { num: ['radius', 7, 14], kind: 'structure', max: 5, what: 'lights up the yard at night', game: 'light without a generator' },
   storage: { num: ['room', 40, 130], kind: 'structure', max: 5, what: 'stores things', game: 'refill ammunition from the shared stash; survivors help themselves' },
-  cook: { num: ['bonus', 10, 40], kind: 'structure', max: 1, what: 'food fills people up more (percent)', game: 'strawberries eaten nearby heal more' },
+  cook: { num: ['bonus', 10, 40], kind: 'structure', max: 1, what: 'food fills people up more (percent)', game: 'food eaten nearby fills and heals more' },
   water: { num: ['bonus', 10, 50], kind: 'structure', max: 1, what: 'strawberry beds grow faster (percent)', game: 'gardens nearby grow faster' },
   alarm: { num: ['seconds', 6, 25], kind: 'structure', max: 1, what: 'earlier warning before an attack', game: 'warns when zombies come near' },
   heal: { num: ['rate', 0.1, 0.6], kind: 'structure', max: 1, what: 'people inside the walls heal faster (health per second)', game: 'wounds nearby heal by themselves' },
@@ -32,7 +32,7 @@ export const FX = {
   edge: { num: ['bonus', 10, 30], kind: 'item', wear: true, what: 'a whetstone, a better grip: hits harder with bat and knife (percent)', game: 'your blows do more damage' },
   lamp: { num: ['metres', 3, 8], kind: 'item', wear: true, what: 'a light to carry: sees further at night (metres)', game: 'works as a flashlight' },
   medicine: { num: ['hp', 10, 45], kind: 'item', what: 'heals the one who takes it', game: 'heals you' },
-  meal: { num: ['food', 20, 55], kind: 'item', what: 'a meal', game: 'eat it to heal' },
+  meal: { num: ['food', 20, 55], kind: 'item', what: 'a meal', game: 'fills you up, and heals' },
   rest: { num: ['points', 10, 35], kind: 'item', what: 'to sit or lean on for a moment: somebody tired feels better', game: 'a short rest heals a little' },
   weapon: { num: ['damage', 14, 34], kind: 'item', what: 'a melee weapon', game: 'a melee weapon' },
 };
@@ -69,7 +69,7 @@ export function itemOf(d) {
   ITEMS[d.id] ||= {
     id: d.id, name: d.name, color: 0xffb74d, fx: { [d.effect]: d.num },
     ...(d.effect === 'weapon' ? { category: 'weapon', stack: 1, weapon: d.id }
-      : eat ? { category: 'consumable', stack: 10, heal: eat, ...(d.effect === 'rest' ? { useTime: 3, keep: true } : {}) }
+      : eat ? { category: 'consumable', stack: 10, heal: eat, ...(d.effect === 'meal' ? { feeds: d.num } : {}), ...(d.effect === 'rest' ? { useTime: 3, keep: true } : {}) }
         : cups ? { category: 'consumable', stack: 1, cups: Math.round(cups), heal: 10 } : { category: 'tool', stack: 1 }),
   };
   if (d.effect === 'weapon') WEAPONS[d.id] ||= { name: d.name, type: 'melee', damage: d.num, cooldown: +(0.35 + d.num * 0.012).toFixed(2), range: 1.8, blockDamage: 5, look: d.num > 22 ? 'bat' : 'knife' };

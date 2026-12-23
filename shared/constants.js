@@ -388,6 +388,13 @@ export const ANIMAL = {
   COUNT: { main: { deer: 24, rabbit: 36 }, longsim: { deer: 10, rabbit: 14 }, story: { deer: 4, rabbit: 6 } },
 };
 
+// Hunger of the players in the normal world (server/hunger.js); the bar goes from 100 to 0.
+export const HUNGER = {
+  EMPTY_IN: 600, WEAK: 25, FULL: 95, STARVE_IN: 300, NEW_BODY: 60, // s, points, points, s, points
+  SPRINT: 4, PUFFED: 8, // s, when weak
+  GARDEN: 200, GARDEN_TENDED: 100, STASH_AT_FIRST: 20, // s, s, cans
+};
+
 // Holding E at a campfire: s for up to so many pieces, and the wood for it.
 export const COOK = { TIME: 4, PIECES: 3, WOOD: 1 };
 

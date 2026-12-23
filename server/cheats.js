@@ -21,6 +21,7 @@ export function runCheat(room, h, action) {
       return 'Starting gear added.';
     case 'heal':
       h.hp = h.maxHp;
+      if (w.opts.hunger) h.hunger = 100;
       return 'Health is full.';
     case 'god':
       h.god = !h.god;

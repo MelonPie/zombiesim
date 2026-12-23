@@ -7,6 +7,7 @@ import { BARREL, HELP_RANGE, help, valueOf } from '../shared/yard.js';
 import { getItem } from '../shared/items.js';
 import { dist, dist2 } from './combat.js';
 import { addToBelt, ammoCount } from './Survivor.js';
+import { isWeak } from './hunger.js';
 import { giveGear, equipBest } from './survivorGear.js';
 
 const WEAR = 5; // what a zombie on a trap costs it a second
@@ -71,7 +72,7 @@ function trap(world, s, dt) {
 // Medicine cabinet and laundry line: slow, but it works outside of a safe house as well.
 function heal(world, t) {
   for (const h of world.humans.values()) {
-    if (!alive(h) || h.spectator || h.hp >= h.maxHp || world.time - h.lastDamage < PLAYER.REGEN_DELAY) continue;
+    if (!alive(h) || h.spectator || h.hp >= h.maxHp || world.time - h.lastDamage < PLAYER.REGEN_DELAY || isWeak(world, h)) continue;
     const rate = help(world.structures.values(), h.x, h.z, 'heal');
     if (rate) h.hp = Math.min(h.maxHp, h.hp + rate * t);
   }
@@ -129,6 +130,7 @@ export function use(world, h, msg) {
     const filled = fill(world, h, s);
     if (filled) { world.dirty = true; h.attackCd = 0.4; tell('filled', { cups: filled }); return; }
     if (h.hp >= h.maxHp) { tell('eatFull'); return; }
+    if (isWeak(world, h)) { tell('needFood'); return; }
     s.water -= BARREL.CUP;
     const got = Math.min(BARREL.HEAL, h.maxHp - h.hp);
     h.hp += got; h.attackCd = BARREL.TIME;

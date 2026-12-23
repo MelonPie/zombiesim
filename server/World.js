@@ -48,7 +48,7 @@ import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { CAR, carHit, carTop, carLean } from '../shared/cars.js';
 import { durabilityOf } from '../shared/blocks.js';
-import { EXPLOSION, WATER, POWER, ANIMAL } from '../shared/constants.js';
+import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
 import { ITEMS, getItem, LOOT_TABLES, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
@@ -68,6 +68,7 @@ import {
   tickReload,
 } from './Survivor.js';
 import { updateSafety, tickMigration } from './safety.js';
+import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as yard from './yard.js';
@@ -108,6 +109,7 @@ export class World {
   //   water     — false: dry world (no fluid sim)
   //   populate  — false: no boot-time building zombies (a wave controller spawns)
   //   animals   — { deer, rabbit }: how many live here (none without it)
+  //   hunger    — true: players get hungry (hunger.js)
   //   day       — s a carcass lies there
   constructor(seed = WORLD.SEED_DEFAULT, opts = {}) {
     this.opts = opts;
@@ -424,6 +426,7 @@ export class World {
 
     // structures (towers fire, gardens produce)
     this.tickStructures(dt);
+    tickHunger(this, dt);
     yard.tick(this, dt); // rain barrels, traps, bells, what heals nearby
 
     // safety + migration
@@ -434,7 +437,7 @@ export class World {
     // health regen for humans standing in a safe building
     if (!this.sim) for (const h of this.humans.values()) {
       if (h.dead || h.hp <= 0 || h.hp >= h.maxHp) continue; // at 0 they die below, they do not heal
-      if (this.time - h.lastDamage < PLAYER.REGEN_DELAY) continue;
+      if (this.time - h.lastDamage < PLAYER.REGEN_DELAY || isWeak(this, h)) continue;
       if (this.inSafeArea(h.x, h.z)) {
         h.hp = Math.min(h.maxHp, h.hp + PLAYER.REGEN_PER_SEC * dt);
       }
@@ -658,6 +661,7 @@ export class World {
   }
 
   tickStructures(dt) {
+    let played = null;
     for (const s of this.structures.values()) {
       if (s.type === 'tower') {
         s.cooldown = (s.cooldown || 0) - dt;
@@ -681,7 +685,9 @@ export class World {
         const b = s.buildingId ? this.buildings[s.buildingId] : null;
         const safe = !b || b.safety === 'safe';
         // a tended garden (assigned survivor) produces twice as fast
-        const interval = s.garrison ? def.tickInterval * 0.5 : def.tickInterval;
+        const hungry = this.opts.hunger; // there a can is a meal: few of them, and none for an empty world
+        if (hungry && !(played ??= somebodyPlays(this))) s.timer -= dt;
+        const interval = hungry ? (s.garrison ? HUNGER.GARDEN_TENDED : HUNGER.GARDEN) : s.garrison ? def.tickInterval * 0.5 : def.tickInterval;
         if (safe && s.timer >= interval) {
           s.timer = 0;
           this.addMaterial('food', def.foodPerTick);
@@ -1287,7 +1293,7 @@ export class World {
     if (mlen >= 0.01) {
       // normal movement is a WALK; sprinting (Shift) is what outruns zombies
       const speed = (h.crouch ? PLAYER.CROUCH_SPEED
-        : h.sprint ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * (1 + yard.owns(h, 'boots') / 100) * dt;
+        : h.sprint && maySprint(this, h, dt) ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * (1 + yard.owns(h, 'boots') / 100) * dt;
       const tx = h.x + (mv.x / mlen) * speed;
       const tz = h.z + (mv.z / mlen) * speed;
       this._moveHoriz(h, tx, h.z); // per-axis -> slide along walls
@@ -1866,6 +1872,7 @@ export class World {
     this.events.push({ kind: 'harvest', item: 'strawberry', qty, target: h.id, x: s.x, z: s.z });
   }
 
+  handleEat(h, msg) { eat(this, h, msg.id); }
   handleUse(h, msg) { yard.use(this, h, msg); }
 
   // Use the equipped consumable (left-click, like planting the torch). A plain
@@ -1878,7 +1885,9 @@ export class World {
     if (!slot || slot.qty <= 0) return;
     const def = getItem(slot.id);
     if (slot.id === 'rawmeat') { this.events.push({ kind: 'mustCook', target: h.id }); return; }
+    if (this.opts.hunger && def?.feeds) { eat(this, h, slot.id); return; }
     if (!def || def.category !== 'consumable') return;
+    if (isWeak(this, h) && !def.assist) { this.events.push({ kind: 'needFood', target: h.id }); return; }
     const target = (def.assist && this.healTarget(h)) || h;
     if (def.cups && !(h.cups?.[def.id] > 0)) { this.events.push({ kind: 'flaskEmpty', target: h.id }); return; }
     if (target.hp >= target.maxHp) { this.events.push({ kind: 'eatFull', target: h.id }); return; }
@@ -1887,7 +1896,7 @@ export class World {
       if (this.time < (h.satAt ?? -99) + 60) { this.events.push({ kind: 'restedEnough', target: h.id }); return; }
       h.satAt = this.time;
     } else consumeAmmo(h, slot.id, 1);
-    const more = def.id === 'strawberry' ? help(this.structures.values(), h.x, h.z, 'cook') : 0; // smoked
+    const more = def.feeds ? help(this.structures.values(), h.x, h.z, 'cook') : 0; // smoked
     const healed = Math.min((def.heal || 0) * (1 + more / 100), target.maxHp - target.hp);
     target.hp += healed;
     h.attackCd = def.useTime || CROP.EAT_TIME;
@@ -2125,6 +2134,7 @@ export class World {
         ...(h.look ? { look: h.look } : {}), // story mode: people with a face of their own
         weapon: WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
+        ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
         ...(h.crouch ? { crouch: 1 } : {}), // drives the client's crawl pose
         // AI humans: what they are doing (wheel), calling for help, mid-swing
         ...(h.controller ? {} : {
@@ -2275,6 +2285,7 @@ export class World {
     return {
       seed: this.seed,
       dayOrigin: this.dayOrigin,
+      ...(this.opts.hunger ? { hunger: 1 } : {}), // the cans were counted, see applySnapshot
       globalInventory: this.globalInventory,
       buildings,
       structures: [...this.structures.values()],
@@ -2292,6 +2303,12 @@ export class World {
     if (!snap) return;
     if (snap.dayOrigin) this.dayOrigin = snap.dayOrigin;
     this.globalInventory = snap.globalInventory || {};
+    // Before players got hungry the gardens filled the stash day and night: with 1.8 million cans
+    // nobody would ever go hungry. Cut once, when such a world is first loaded.
+    if (this.opts.hunger && !snap.hunger && this.globalInventory.food > HUNGER.STASH_AT_FIRST) {
+      console.log(`[world] the stash held ${this.globalInventory.food} cans from before hunger, now ${HUNGER.STASH_AT_FIRST}`);
+      this.globalInventory.food = HUNGER.STASH_AT_FIRST;
+    }
     for (const [id, bs] of Object.entries(snap.buildings || {})) {
       const b = this.buildings[id];
       if (!b) continue;

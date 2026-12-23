@@ -1,10 +1,11 @@
 // Player connection lifecycle: claiming a body on join, recruiting/stationing
 // survivors, and rebinding to a new body on death.
 
-import { PLAYER, MATERIALS, DEBUG } from '../shared/constants.js';
+import { PLAYER, MATERIALS, DEBUG, HUNGER } from '../shared/constants.js';
 import { makeHuman, newBelt, addToBelt } from './Survivor.js';
 import { getItem } from '../shared/items.js';
 import { dist2 } from './combat.js';
+import { inheritGear, strip } from './survivorGear.js';
 
 // A player steps into a crew member's body: whatever it was told to do ends.
 function takeOver(world, h, connId) {
@@ -15,7 +16,26 @@ function takeOver(world, h, connId) {
     talkTo: null, greetUntil: 0, helping: null, foe: null, fleeing: false, nav: null,
   });
   world.searches.delete(h.id);
+  if (world.opts.hunger) h.hunger = HUNGER.NEW_BODY;
   return h;
+}
+
+// Somebody joins the normal world: a body, bound to the belt, the inventory and the hunger of
+// their account. The account's own objects, so changes persist; a crew member taken over adds
+// what they carried.
+export function joinWorld(world, connId, profile) {
+  const body = DEBUG ? spawnFreshBody(world, connId) : claimBody(world, connId);
+  inheritGear({ belt: profile.belt, inventory: profile.inventory }, body);
+  if (world.opts.hunger) body.hunger = profile.hunger;
+  return body;
+}
+// They leave: the body becomes crew that others can take over. The gear belongs to the account.
+export function leaveBody(h) {
+  strip(h);
+  h.controller = null;
+  h.god = false; // the cheat was the player's, not the body's
+  h.hunger = undefined;
+  h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
 }
 
 // Pick a body for a newly connected browser:
@@ -46,6 +66,7 @@ export function spawnFreshBody(world, connId) {
     belt: newBelt(),
   });
   h.controller = connId;
+  if (world.opts.hunger) h.hunger = HUNGER.NEW_BODY;
   return h;
 }
 
@@ -90,6 +111,7 @@ export function rebindOnDeath(world, connId, deadHuman) {
 // ammo into the player's belt so everything is testable immediately.
 export function grantDebugLoadout(world, h) {
   for (const m of MATERIALS) {
+    if (m === 'food') continue; // one has to find something to eat
     world.globalInventory[m] = Math.max(world.globalInventory[m] || 0, 99);
   }
   // belt (8 slots): the new guns READY TO FIRE (ammo must be in the belt),

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import { PLAYER } from '../shared/constants.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PATH = join(__dirname, '../data/players.json');
+const PATH = process.env.PLAYERS_FILE || join(__dirname, '../data/players.json');
 
 const profiles = new Map(); // token -> { username, belt }
 const nameIndex = new Map(); // lowercased username -> token
@@ -24,7 +24,7 @@ export async function loadAccounts() {
     const data = JSON.parse(await readFile(PATH, 'utf8'));
     for (const [token, p] of Object.entries(data)) {
       // older profiles predate the private inventory — default it to empty
-      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {} });
+      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {}, hunger: p.hunger ?? 100 });
       nameIndex.set(p.username.toLowerCase(), token);
     }
     console.log(`[accounts] loaded ${profiles.size} profiles`);
@@ -58,23 +58,24 @@ export function saveAccounts() { flush(); }
 export function claim(token, requestedName) {
   if (!token) return { error: 'no-token' };
   const existing = profiles.get(token);
-  if (existing) return { profile: existing };
+  if (existing) { existing.hunger ??= 100; return { profile: existing }; }
   const username = normName(requestedName);
   if (!username) return { error: 'no-name' };
   const taken = nameIndex.get(username.toLowerCase());
   if (taken && taken !== token) return { error: 'name-taken' };
-  const profile = { username, belt: emptyBelt(), inventory: {} };
+  const profile = { username, belt: emptyBelt(), inventory: {}, hunger: 100 };
   profiles.set(token, profile);
   nameIndex.set(username.toLowerCase(), token);
   flush();
   return { profile };
 }
 
-// Persist a token's current belt + private inventory (periodically + on disconnect).
-export function saveBelt(token, belt, inventory) {
+// Persist a token's current belt, private inventory and hunger (periodically + on disconnect).
+export function saveBelt(token, belt, inventory, hunger) {
   const p = profiles.get(token);
   if (!p) return;
   p.belt = belt;
   if (inventory) p.inventory = inventory;
+  if (hunger !== undefined) p.hunger = hunger;
   flush();
 }
