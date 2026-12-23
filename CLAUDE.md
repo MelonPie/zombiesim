@@ -545,6 +545,9 @@ listed in `vite.config.js` `rollupOptions.input`).
   whole house rushing the first looter killed them, and a wood-cutter walking past the centre
   had five houses after him. People and dead keep off cars and thin posts (`path.js`), and a
   container keeps the floor in front of it free (`furnish`).
+  *The page* draws trees, furniture and people only as far as the picture reaches (`cam.reach()`), the
+  lamps' shadows take turns and lamps are out by day (`setDark`, `paceLampShadows` in `render/world.js`):
+  two of them stand right at the house now, and each redrew its surroundings six times for a shadow.
   `test/town.test.js`, `test/longsimTrips.test.js` and `test/longsimGarden.test.js` hold twelve seeds to
   all of this. Tests of walls and gates use `bareSim` (`test/longsimHelpers.js`): the home on open ground.
 

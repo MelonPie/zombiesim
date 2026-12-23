@@ -50,3 +50,20 @@ const sim = new LongSim({ seed: 7 }), calm = [], fight = [];
 while (!sim.over && sim.t < 2 * SIM.DAY) { const t = performance.now(); sim.step(1 / 15); (sim.fight ? fight : calm).push(performance.now() - t); sim.world.events.length = 0; }
 for (const [k, a] of [['calm', calm], ['attack', fight]]) { a.sort((x, y) => x - y); console.log(k, 'steps', a.length, 'mean', (a.reduce((s, x) => s + x, 0) / a.length).toFixed(3), 'p99', a[Math.floor(a.length * 0.99)]?.toFixed(3), 'ms'); }
 ```
+
+## And in the village (2026-12-23)
+
+Twenty days at most, no models. Old: seeds 1-20. New: seeds 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 31, 32, 33, 34, 35, 36, 37. One run (seed 19) had crashed on two people at the last boards of a back room; it was fixed and run again.
+
+| | runs | days, median | days, mean | people on day 10, median | mean | alive after 20 days | failed jobs per 100 |
+|---|---|---|---|---|---|---|---|
+| old town | 20 | 19.0 | 17.1 | 5 | 4.30 | 4 | 7.1 |
+| village | 27 | 18.3 | 17.4 | 4 | 4.22 | 11 | 3.7 |
+
+The path search of an attack was made cheaper after these runs (a rougher search beyond 40 m, the table of obstacles kept between searches); the same attacks end the same way with it.
+
+The tick, the same attacks in both versions side by side: mean 2.1-2.2 ms against 1.9, 99th percentile 20-27 ms against 22-23. Calm steps: 1.19 ms against 1.03, 99th percentile 11.0 against 10.3.
+
+A frame of the page zoomed in on the home (software rendering, 640 x 400, mean of 12): seed 1 by day 876 ms against 924, by night 1045 against 986; seed 3 by day 1016 against 942, by night 1137 against 1005.
+
+What had made settlements last half as long at first: the alarm came 10 to 20 s later than before, because no street lamps stand round the gardens; a third fewer cupboards and fewer dead within 60 m; hedges that stopped bullets; people stuck at unfinished walls, in the hallway and between lanes and gate.

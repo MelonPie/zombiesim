@@ -73,8 +73,12 @@ function chewSeconds(hp) {
 }
 
 // cell -> blocking placed structures (one per floor at most), resolved once per search.
+const cellsOf = new WeakMap(); // structures -> { stamp, map }: the same for every search until something is built, falls or a gate moves
 function structureCells(world) {
+  const S = world.structures, stamp = world.sim && S.version ? `${S.version}:${S.gates.filter((g) => g.open).map((g) => g.id)}` : null, old = cellsOf.get(S); // (only /longsim has hundreds of them)
+  if (stamp && old?.stamp === stamp) return old.map;
   const map = new Map();
+  if (stamp) cellsOf.set(S, { stamp, map });
   for (const s of world.structures.values()) {
     if (WALKABLE_STRUCT.has(s.type) || s.walk || (s.type === 'gate' && s.open)) continue;
     const half = structHalf(s.type);
@@ -330,7 +334,10 @@ export function findPath(world, ent, tx, tz, ty = undefined) {
   pathStats.searches++;
   const cell = (gx, gz, y) => cellEval(world, structMap, doorMap, doorwaySet, gx, gz, y);
   const floors = floorPlan(world, ent, tx, tz, ty, true);
-  const primary = searchPath(world, cell, ent, tx, tz, 1, nodesOf(world, ent, MAX_NODES), floors);
+  // a wave of /longsim walks a hundred metres through a village: from afar a way a few steps longer
+  // is good enough, and found with a fraction of the cells
+  const rough = world.sim && ent.relentless && dist2(ent.x, ent.z, tx, tz) > 40 * 40 ? 1.3 : 1;
+  const primary = searchPath(world, cell, ent, tx, tz, rough, nodesOf(world, ent, MAX_NODES), floors);
   // exhausted only ever means the budget tripped — an emptied open set means
   // no route exists at all, and the retry could not do better
   if (primary.done || !primary.exhausted) return primary.path;
