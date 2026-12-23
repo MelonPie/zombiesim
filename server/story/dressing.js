@@ -40,12 +40,12 @@ const thing = (look, x, z, w, d, high, { floor = 0, turn = 0, cells = null } = {
 export const FURNITURE = [
   thing('camper', -23.5, 17.5, 7, 3, 2.7),
   thing('patio', -24.5, 22.25, 0, 0, 0.8, { cells: [[-26, 21.8], [-24.5, 22.6], [-23.1, 22.2]] }),
-  thing('cart', -1.9, 8.5, 2.2, 1.2, 1.8, { turn: 1 }),
+  thing('cart', -1.9, 8.5, 2.2, 1.2, 1.8),
   thing('crates', -26.5, 13.1, 2.4, 1, 1.6), thing('files', -20.2, 9.5, 3, 0.6, 2.1), thing('files', -15.8, 9.5, 3, 0.6, 2.1),
   thing('crates', -8.7, 22.6, 2.4, 1, 1.6), thing('files', -16.5, 25.6, 3, 0.6, 2.1, { turn: 2 }), thing('crates', -3.8, 9.6, 1, 2.4, 1.6, { turn: 1 }),
   thing('longtable', -20.5, -19.8, 6, 0.9, 0.85), thing('longtable', -20.5, -16.4, 6, 0.9, 0.85), thing('longtable', -20.5, -10, 6, 0.9, 0.85),
   thing('operating', 27.5, -17.6, 2.1, 0.8, 0.95), thing('gurney', 19.6, -17, 2, 0.7, 0.9), thing('gurney', 19.6, -14.4, 2, 0.7, 0.9),
-  thing('wreck', -9, -14, 2, 6, 2.2, { floor: 'surface' }),
+  thing('wreck', -9, -14, 2, 6, 2.2, { floor: 'surface', turn: 1 }),
 ];
 
 // Steel nobody bites through: the cell in the laboratory, the cage beside the gates (its bars

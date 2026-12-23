@@ -126,7 +126,7 @@ export class WorldView {
           new THREE.MeshBasicMaterial({ color: 0x2ecc71 })
         );
         marker.position.set(b.pos.x, b.baseY + b.height + 3.5, b.pos.z);
-        this.scene.add(marker);
+        if (!b.vox?.buried) this.scene.add(marker); // it would hang in the air over the compound of story mode
 
         const containers = {};
         for (const c of b.containers) {
@@ -504,7 +504,7 @@ export class WorldView {
           const mesh = makeStructure(s.type, s);
           // ceiling fixtures carry their own height; everything else stands on
           // the floor under it
-          mesh.position.set(s.x, s.y ?? this.groundY(s.x, s.z), s.z);
+          mesh.position.set(s.at?.[0] ?? s.x, s.y ?? this.groundY(s.x, s.z), s.at?.[1] ?? s.z); // `at`: the middle of a large thing
           mesh.rotation.y = s.rot || 0;
           mesh.userData.type = s.type;
           mesh.userData.id = s.id;
@@ -624,9 +624,9 @@ export class WorldView {
   obstacles(x, z) {
     const boxes = [];
     for (const mesh of Object.values(this.structures)) {
-      const { type, id } = mesh.userData, p = mesh.position;
+      const { type, id } = mesh.userData, own = this.structureData[id], p = own?.at ? { x: own.x, y: mesh.position.y, z: own.z } : mesh.position;
       if (Math.abs(x - p.x) > 6 || Math.abs(z - p.z) > 6) continue;
-      const height = { wall: 2.2, gate: 2.2, tower: 2.4, generator: 0.9, bench: 0.9, garden: 0.46, palisade: 2.2, loophole: 2.2, chest: 0.7 }[type];
+      const height = this.structureData[id]?.high || { wall: 2.2, gate: 2.2, tower: 2.4, generator: 0.9, bench: 0.9, garden: 0.46, palisade: 2.2, loophole: 2.2, chest: 0.7 }[type];
       if (!height || (type === 'gate' && this.structureData[id]?.open)) continue;
       boxes.push({ x: p.x, z: p.z, half: type === 'bench' || type === 'generator' || type === 'tower' ? 0.6 : structHalf(type), y0: p.y, y1: p.y + height });
     }

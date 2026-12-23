@@ -66,5 +66,5 @@ export class Lift {
     for (const s of w.structures.values()) if (s.type === 'ladder' && !!s.shut === this.open) { s.shut = !this.open; w.structures.version = (w.structures.version || 0) + 1; }
   }
 
-  view() { return { y: +this.y.toFixed(2), to: +this[this.to].toFixed(2), shaft: this.open }; }
+  view() { return { y: +this.y.toFixed(2), to: +this[this.to].toFixed(2), down: this.down, up: this.up, lid: this.y < this.up - LIFT.OPEN, shaft: !this.open }; }
 }

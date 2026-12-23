@@ -61,7 +61,7 @@ const inventory = new Inventory(net);
 // story.html only: goals, conversations, trials and the things to use (S2C.STORY)
 const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, camera, {
   grab: () => { map.close(); loot.close(); fps.setEnabled(false); }, release: () => releaseMouse(),
-  setDay: (phase) => setDayPhase(phase), me: () => entityView.getLocal()?.group.position, person: (id) => entityView.humans.get(id)?.group.position,
+  setDay: (phase) => setDayPhase(phase), me: () => entityView.getLocal()?.group.position, person: (id) => entityView.humans.get(id)?.group.position, zombie: (id) => entityView.zombies.get(id)?.group.position,
 }) : null;
 const buildMenu = new BuildMenu(net, inventory);
 buildMenu.saving = () => { const p = entityView.getLocal()?.group.position; return p ? help(Object.values(worldView.structureData), p.x, p.z, 'cheaper') : 0; };

@@ -516,7 +516,7 @@ export class StoryRunner {
       people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),
       objects: this.objects().map((o) => ({ ...o, ...r1(o) })),
       placed: this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })),
-      lift: this.lift.view(),
+      lift: this.lift.view(), ...(this.subject?.held ? { subject: this.subject.id } : {}),
       lock: this.atLevers ? this.lock.view() : null,
       repel: this.tools.repel ? 1 : 0,
       talk: t ? { who: t.who, name: this.story.cast[t.who].name, female: /female/.test(this.story.cast[t.who].look), text: t.text || this.story.talks[t.node].text, answers: this.answers().map((a) => a.t) } : null,

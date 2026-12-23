@@ -2126,6 +2126,7 @@ export class World {
         ...(s.wall ? { wall: 1 } : {}), // torch
         ...(s.h ? { h: s.h } : {}),
         ...(s.y !== undefined ? { y: s.y } : {}), // ceiling fixtures carry their own height
+        ...(s.cord ? { cord: s.cord } : {}), ...(s.at ? { at: s.at } : {}), ...(s.high ? { high: s.high } : {}), // story mode: lamps on a cord, furniture
         ...(s.name ? { name: s.name } : {}), ...(s.fx ? { fx: s.fx } : {}),
         ...(s.look || s.slim || s.tier || s.stage ? { look: s.look, slim: s.slim, tier: s.tier, stage: s.stage } : {}), // longsim
       });

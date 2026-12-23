@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { C2S } from '@shared/protocol.js';
 import { makeProp } from './props.js';
+import { makeLift } from '../render/mine.js';
+import { SILO } from '@shared/worldgen.js';
 import { Voices } from './voice.js';
 import { storyById } from '@shared/stories/index.js';
 import { endingParts, chapterLine } from '@shared/voicelines.js';
@@ -85,6 +87,40 @@ export class StoryUI {
       if (!g) { g = makeProp(o.look); this.scene.add(g); this.props.set(id, g); }
       g.position.set(o.x, o.y, o.z);
     }
+  }
+
+  // ---- the lift ----  the server says where it is five times a second; in between it goes on at
+  // its own speed, so that whoever rides sees it move like they do.
+  _lift(dt) {
+    const v = this.view?.lift;
+    if (!v) return;
+    const { LIFT, SHAFT } = SILO, mid = (r) => [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2];
+    if (!this.lift) {
+      this.lift = Object.assign(makeLift(v.up - v.down), { y: v.y, seen: v, lid: +v.lid, shut: +v.shaft });
+      const { deck, frame, lids, hatch } = this.lift, [x, z] = mid(LIFT), [hx, hz] = mid(SHAFT);
+      deck.position.set(x, v.y + 0.02, z); frame.position.set(x, v.down, z);
+      for (const l of lids) l.position.set(x, v.up + 0.01, z);
+      for (const l of hatch) l.position.set(hx, v.up + 0.01, hz);
+      this.scene.add(deck, frame, ...lids, ...hatch);
+    }
+    const l = this.lift;
+    if (v !== l.seen) { l.seen = v; if (Math.abs(v.y - l.y) > 1.5) l.y = v.y; l.off = v.y - l.y; }
+    const go = v.to - v.y, step = Math.abs(go) > 0.05 ? Math.sign(go) * 0.75 * dt : 0, fix = (l.off || 0) * Math.min(1, dt * 5);
+    l.y += step + fix; l.off = (l.off || 0) - fix;
+    if (!step && Math.abs(v.y - l.y) < 0.02) l.y = v.y;
+    l.deck.position.y = l.y + 0.02;
+    // the leaves slide away under the ground on both sides
+    const slide = (key, to, leaves, r) => { l[key] += Math.max(-dt * 1.6, Math.min(dt * 1.6, to - l[key])); const w = (r.x1 - r.x0) / 4, [x] = mid(r); leaves.forEach((m, i) => { m.position.x = x + (i ? 1 : -1) * (w + (1 - l[key]) * w * 2.02); m.position.y = v.up + 0.01 - (l[key] < 0.999 ? 0.12 : 0); m.visible = l[key] > 0.01; }); };
+    slide('lid', +v.lid, l.lids, LIFT); slide('shut', +v.shaft, l.hatch, SHAFT);
+  }
+
+  // The chain of the one in the cell, from the wall behind it to its waist.
+  _chain() {
+    const p = this.view?.subject && this.hooks.zombie(this.view.subject), m = (this.chain ||= this.scene.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), new THREE.MeshStandardMaterial({ color: 0x5c6468, metalness: 0.7, roughness: 0.5 }))) && this.scene.children.at(-1));
+    m.visible = !!p;
+    if (!p) return;
+    const a = (this._a ||= new THREE.Vector3()).set(38.98, p.y + 1.5, p.z), b = (this._b ||= new THREE.Vector3()).set(p.x + 0.15, p.y + 1.02, p.z), d = (this._d ||= new THREE.Vector3()).subVectors(b, a), len = d.length();
+    m.position.addVectors(a, b).multiplyScalar(0.5); m.scale.y = len; m.quaternion.setFromUnitVectors((this._up ||= new THREE.Vector3(0, 1, 0)), d.divideScalar(len || 1));
   }
 
   // ---- keys ---- true when the key was meant for the story
@@ -253,6 +289,8 @@ export class StoryUI {
 
   // ---- every frame: the marker over the goal, turning fans ----
   _frame(t) {
+    const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
+    this._lift(dt); this._chain();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
     const g = this.view?.goal, me = this.hooks.me();
     if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }

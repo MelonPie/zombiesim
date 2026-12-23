@@ -174,7 +174,7 @@ function planOf(v) {
     if (low[j * v.nx + i] !== 5 || inHatch(v.roofHatches, v.gx0 + i, v.gz0 + j)) continue;
     let wall = false;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (low[(j + dj) * v.nx + i + di] === 4) wall = true;
-    p.hang[j * v.nx + i] = variantOf(i, 7, j, 3) + (wall ? 4 : 0);
+    p.hang[j * v.nx + i] = variantOf(i, 7, j, 29) % 3 + (wall ? 4 : 0);
   }
   for (const s of v.stairs) {
     for (let gx = s.gx0; gx <= s.gx1; gx++) for (let gz = s.gz0; gz <= s.gz1; gz++) {
@@ -206,7 +206,7 @@ function planned(v, gx, gz, k) {
   let l = p.rows.length - 1;
   while (l > 0 && k < p.rows[l]) l--;
   const c = p.code[l][i], up = k - p.rows[l];
-  if (p.hang[i] && k > 6 && (c === 3 || c === 5) && (k >= v.ny - 1 - (p.hang[i] & 3) || (p.hang[i] >= 4 && variantOf(gx, k, gz, 2)))) return 'rock';
+  if (p.hang[i] && k > 6 && (c === 3 || c === 5) && (k >= v.ny - 1 - (p.hang[i] & 3) || (p.hang[i] >= 4 && variantOf(gx, k, gz, 31) < 12))) return 'rock';
   if (up === 0) return c === 3 ? null : c >= 4 ? 'rock' : 'concrete';
   if (c === 4) return 'rock';
   return c === 1 || (c === 2 && up !== 3 && up !== 4) ? 'concrete' : null;

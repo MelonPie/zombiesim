@@ -5,6 +5,7 @@ import { modelOverride, modelFor } from './assetConfig.js';
 import { initContainer } from './container.js';
 import { makeFlame } from './flame.js';
 import { makeSettlerStructure } from './settlement.js';
+import { makeMine } from './mine.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
 import { POWER, WALL_TORCH } from '@shared/constants.js';
 
@@ -265,6 +266,8 @@ export function makeHumanoid(kind, controlled = false) {
 // change the build (currently only the pathdebug course's `post` walls).
 export function makeStructure(type, s = null) {
   if (type === 'wall' && s?.post) return wallPost();
+  const mine = s?.look && (type === 'wall' || type === 'generator') && makeMine(s.look); // the bunker of story mode
+  if (mine) return mine;
   const own = makeSettlerStructure(type, s); // palisades, beds, what they invented (/longsim)
   if (own) return own;
   // /debug-configured GLB replaces the default look; the default build stays as
@@ -413,6 +416,7 @@ function buildStructure(type, s = null) {
       g.add(modelGroup(DEFAULT_MODELS.lamp, rod));
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), emissiveMat(0xfff3d0));
       bulb.position.y = -POWER.LAMP_DROP - 0.12; g.add(bulb); // over the model's own bulb
+      if (s?.cord) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, s.cord, 5), mat(0x23282b)); c.position.y = s.cord / 2; g.add(c); } // in a high hall
       g.userData.lampGlow = bulb;
       return g;
     }
