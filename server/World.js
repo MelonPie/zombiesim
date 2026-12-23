@@ -50,7 +50,7 @@ import { CAR, carHit, carTop, carLean } from '../shared/cars.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
-import { ITEMS, getItem, LOOT_TABLES, ZOMBIE_DROPS } from '../shared/items.js';
+import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
 import { dist, dist2, applyDamage, pushFrom, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
@@ -2092,7 +2092,7 @@ export class World {
 
   _rollLoot(type) {
     if (this.sim) return this.sim.loot(type);
-    return this._rollLootTable(LOOT_TABLES[type] || LOOT_TABLES.crate);
+    return this._rollLootTable(lootOf(type));
   }
 
   _rollLootTable(table, fixedRolls) {

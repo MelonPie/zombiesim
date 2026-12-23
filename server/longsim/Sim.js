@@ -3,6 +3,7 @@
 // sleep, what got damaged, who does what, the log, saving and restoring. The thinking is in
 // minds.js, the work in jobs.js, what needs doing in autopilot.js.
 
+import { fixture, furnishTown } from '../furnish.js';
 import {
   SIM, FOOD, foodPoints, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
 } from '../../shared/longsimDefs.js';
@@ -109,9 +110,8 @@ export class LongSim {
     else this.politics.found();
     // the town as it was left: street lamps (some still burn), benches, the furniture of the houses
     const L = w.layout;
-    (L.lamps || []).forEach((l, i) => this._fixture('streetlamp', l.x, l.z, { id: `town:lamp:${i}`, rot: l.rot, on: l.on }));
-    (L.props || []).forEach((q, i) => this._fixture('prop', q.x, q.z, { id: `town:prop:${i}`, look: q.look, rot: q.rot }));
-    for (const f of L.fixtures || []) this._fixture(f.type, f.x, f.z, { id: f.id, rot: f.rot, clear: true }); // hedges and sheds in the gardens: in the way, and to be cleared
+    furnishTown(w, L);
+    for (const f of L.fixtures || []) fixture(w, f.type, f.x, f.z, { id: f.id, rot: f.rot, clear: true }); // hedges and sheds in the gardens: in the way, and to be cleared
     for (const b of Object.values(w.buildings)) {
       const [lo, hi] = SIM.LURK[b.area === 'next' ? 'next' : b.area === 'centre' && b.kind === 'house' ? 'centre' : b.kind] || [2, 4];
       if (b.number) for (let n = lo + Math.floor(Math.random() * (hi - lo + 1)); n > 0; n--) this._lurker(b.number);
@@ -1003,11 +1003,6 @@ export class LongSim {
     const [x, z] = free.length ? free[Math.floor(Math.random() * free.length)] : [b.pos.x + Math.sin(a) * r, b.pos.z + Math.cos(a) * r];
     const m = spawnZombie(this.world, b.id, x, z);
     this.world.groundEntity(m);
-  }
-  // What stands in the town from the start: not theirs, never in the list of what they lost.
-  _fixture(type, x, z, more) {
-    const hp = STRUCTURES[type]?.health || 100;
-    this.world.structures.set(more.id, { type, x, z, rot: 0, hp, maxHp: hp, buildingId: null, town: true, ...more });
   }
   // The defence plan the walls are built after. What stood of an older plan and is not part of
   // this one is torn down once the new wall is closed (autopilot).

@@ -141,6 +141,10 @@ export const LOOT_TABLES = {
   ],
 };
 
+// Furniture of the houses that has no table of its own outside /longsim gives what its like does.
+const LIKE = { medcab: 'cupboard', gunlocker: 'locker', sack: 'cupboard' };
+export const lootOf = (type) => LOOT_TABLES[type] || LOOT_TABLES[LIKE[type]] || LOOT_TABLES.crate;
+
 // What may stand in an ordinary building. The rest of LOOT_TABLES only exists where it is
 // put on purpose (cars in the street, the shelves of a supermarket).
 export const CONTAINER_TYPES = ['cupboard', 'fridge', 'drawer', 'locker', 'crate', 'toolbox'];

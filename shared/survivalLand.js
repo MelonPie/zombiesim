@@ -7,7 +7,7 @@
 // a rule (`landProblems`) is thrown away and drawn again with the next numbers of the same seed.
 
 import { makeRng } from './worldgen.js';
-import { landHeight } from './terrain.js';
+import { landHeight, terrainHeight } from './terrain.js';
 import { DEG, stretches, lineDist, inWater } from './lanes.js';
 
 export const EDGE = 320; // m from the middle to the edge of the map
@@ -21,10 +21,11 @@ const r2 = (v) => +v.toFixed(2);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const mixSeed = (seed) => Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; // close seeds must not begin alike
 
-export function planLand(seed) {
+// `seed` draws the lines, `ground` (the seed of the world) is the one its rolling hills come from.
+export function planLand(seed, ground = seed) {
   const rng = makeRng(mixSeed(seed)), why = {};
   for (let k = 0; k < TRIES; k++) {
-    const P = drawLand(rng, seed), bad = typeof P === 'string' ? [P] : landProblems(P, seed);
+    const P = drawLand(rng, ground), bad = typeof P === 'string' ? [P] : landProblems(P, ground);
     if (!bad.length) return Object.assign(P, { tries: k + 1, rng });
     why[bad[0]] = (why[bad[0]] || 0) + 1;
   }
@@ -212,11 +213,12 @@ export function landProblems(P, seed) {
   for (const o of Object.values(places)) if (Math.abs(h(o.x, o.z) - o.y) > 1e-6) out.push('a place that is not level');
   if (h(...land.ridge.gap) > 3.4) out.push('no gap');
   if (out.length) return out;
+  const t = { sea: false, land }, g = (x, z) => terrainHeight(x, z, seed, t);
   // no slope anybody would have to jump, and no hollow outside the lakes deep enough for water
   for (let x = land.bounds.x0 - 20; x <= land.bounds.x1 + 20; x += 4) {
     for (let z = land.bounds.z0 - 20; z <= land.bounds.z1 + 20; z += 4) {
-      const y = h(x, z);
-      if (Math.abs(h(x + 1, z) - y) > 0.96 || Math.abs(h(x, z + 1) - y) > 0.96) return ['a cliff'];
+      const y = g(x, z);
+      if (Math.abs(g(x + 1, z) - y) > 0.96 || Math.abs(g(x, z + 1) - y) > 0.96) return ['a cliff'];
       if (y < -1.6 && !lakes.some((l) => inWater(l, x, z, 8))) return ['a puddle'];
     }
   }

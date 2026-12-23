@@ -9,8 +9,15 @@ import { surfaceVyTerrain, makeVoxContext, V, parseVkey } from '../shared/voxel.
 import { initWater } from '../server/water.js';
 import { WATER } from '../shared/constants.js';
 import { planLand, landProblems } from '../shared/survivalLand.js';
-import { inWater, gapToLanes, apart } from '../shared/lanes.js';
+import { inWater, gapToLanes, apart, laneGap } from '../shared/lanes.js';
 import { drawHamlet, drawVillage, drawTown } from '../shared/survivalPlaces.js';
+import { generateSurvivalWorld, survivalProblems } from '../shared/survival.js';
+import { furnishTown } from '../server/furnish.js';
+import { lootOf } from '../shared/items.js';
+import { Streets } from '../server/longsim/streets.js';
+import { bodyOpenAt } from '../server/combat.js';
+import { findHumanPath } from '../server/path.js';
+import { cellFor } from '../server/longsim/jobs.js';
 
 test('the main mode is called survival, and pages from before the deploy still get in', () => {
   assert.equal(generateWorld(7).mode, 'survival');
@@ -167,4 +174,78 @@ test('places: the town is no chessboard', () => {
     assert.ok(streets.some((l) => l.p.slice(1).some((b, i) => { const a = l.p[i], dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]); return Math.min(dx, dz) > 0.25 * Math.max(dx, dz); })), `${seed}: all square`);
     assert.ok(Math.max(...blocks) >= Math.min(...blocks) * 1.33, `${seed}: blocks of ${blocks}`);
   }
+});
+
+// ---- the whole world (shared/survival.js) ----
+
+const layouts = new Map();
+const layoutOf = (seed) => { if (!layouts.has(seed)) layouts.set(seed, generateSurvivalWorld(seed)); return layouts.get(seed); };
+const furnished = (layout, more = {}) => {
+  const w = new World(layout.seed, { layout, wanderers: false, migration: false, populate: false, ...more });
+  if (!w.structures.has('town:prop:0')) furnishTown(w, layout);
+  return w;
+};
+const cansIn = (type) => { const t = lootOf(type), sum = t.reduce((n, e) => n + e[3], 0); return 1.5 * t.filter((e) => e[0] === 'food').reduce((n, [, lo, hi, w]) => n + ((lo + hi) / 2) * (w / sum), 0); };
+
+for (const part of [0, 1, 2, 3]) test(`world: the rules hold, seeds ${SEEDS.filter((s) => s % 4 === part)}`, () => {
+  for (const seed of SEEDS.filter((s) => s % 4 === part)) {
+    const L = layoutOf(seed), say = `seed ${seed}`;
+    assert.deepEqual(survivalProblems(L), [], say);
+    assert.ok(JSON.stringify(L).length < 900e3, `${say}: ${JSON.stringify(L).length} bytes`);
+    assert.deepEqual(L.cities.map((c) => c.id), ['hamlet', 'village', 'town']); assert.equal(L.mode, 'survival');
+    for (const c of L.cities) { const b = c.buildings[0]; assert.equal(b.kind, 'house'); assert.deepEqual(b.dead, [0, 0], `${say}: the safe house of ${c.id}`); assert.ok(b.spots.length); }
+    assert.ok(L.lamps.length > 30 && L.lamps.every((l) => !l.on), `${say}: ${L.lamps.length} lamps`);
+    assert.ok(L.trees.length >= 1000 && L.trees.length <= 1400, `${say}: ${L.trees.length} trees`);
+    for (const k of ['forest', 'meadow', 'lake']) assert.ok(L.areas.some((a) => a.kind === k), `${say}: no ${k}`);
+    const country = Object.values(L.buildings).filter((b) => b.area === 'country');
+    assert.equal(country.length, 3);
+    for (const b of country) assert.ok(b.containers.some((c) => ['locker', 'toolbox'].includes(c.type)), `${say}: ${b.name}`);
+    for (const b of Object.values(L.buildings)) { assert.ok(b.dead[0] <= b.dead[1]); assert.ok(L.cities.find((c) => c.id === b.cityId).buildings.includes(b)); }
+    // two wrecks across every road at the edge
+    const cars = Object.values(L.buildings).flatMap((b) => b.containers.filter((c) => c.car).map((c) => c.car));
+    for (const e of L.ends) assert.ok(cars.filter((c) => Math.hypot(c.x - e[0], c.z - e[1]) < 18).length >= 2, `${say}: nothing across the road at ${e}`);
+  }
+});
+test('world: the same seed gives the same one, quickly', () => {
+  const took = [], draw = () => { const t = performance.now(), s = JSON.stringify(generateSurvivalWorld(5)); took.push(performance.now() - t); return s; }, a = draw();
+  assert.equal(draw(), a);
+  assert.ok(Math.min(...took) < 1500, `${took.map(Math.round)} ms`);
+});
+test('world: nothing stands in water, in a house or on a road', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const L = layoutOf(seed), roads = L.lanes.filter((l) => l.kind !== 'line'), bs = Object.values(L.buildings), lakes = L.areas.filter((a) => a.kind === 'lake');
+    const inHouse = (x, z, pad) => bs.some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + pad && Math.abs(z - b.pos.z) < b.size.d / 2 + pad);
+    for (const [what, list, off, house] of [['tree', L.trees, 1.5, 2], ['lamp', L.lamps, 0.1, 0.3], ['prop', L.props.filter((p) => !p.b), 0.2, 0.5]]) for (const q of list) {
+      assert.ok(laneGap(roads, q.x, q.z) >= off, `seed ${seed}: ${what} on a road at ${q.x},${q.z}`);
+      assert.ok(!inHouse(q.x, q.z, house), `seed ${seed}: ${what} in a house at ${q.x},${q.z}`);
+      assert.ok(![...lakes, ...L.waters].some((w) => inWater(w, q.x, q.z)), `seed ${seed}: ${what} in water at ${q.x},${q.z}`);
+    }
+    for (const b of bs) assert.ok(!lakes.some((w) => inWater(w, b.pos.x, b.pos.z, 14)), `seed ${seed}: ${b.name} in a lake`);
+  }
+});
+test('world: every place holds nine cans on average', () => {
+  const sum = { hamlet: 0, village: 0, town: 0 };
+  for (let seed = 1; seed <= 10; seed++) for (const c of layoutOf(seed).cities) sum[c.id] += c.buildings.flatMap((b) => b.containers).reduce((s, q) => s + cansIn(q.type), 0) / 10;
+  for (const [k, n] of Object.entries(sum)) assert.ok(n >= 9, `${k}: ${n.toFixed(1)}`);
+});
+for (const seed of SEEDS) test(`world: every door, container and place of the dead is reached on foot from the street, seed ${seed}`, () => {
+  const w = furnished(layoutOf(seed)), streets = new Streets({ streets: w.layout.streets, yard: { plot: [], centre: [0, 0], garden: 'south' } }), Y = (x, z) => w.supportHeight(x, z, 60);
+  const endsAt = (from, x, z) => { const r = findHumanPath(w, from, x, z), e = r.path?.at(-1) || from; return Math.hypot(e.x - x, e.z - z); };
+  w.sim = { streetOnTheWay: () => null };
+  const stand = streets.nodes.filter((n) => bodyOpenAt(w, n.x, n.z)); // a wreck stands across the road on some
+  for (const b of Object.values(w.buildings)) {
+    const floor = b.baseY + V, d = [...w.doors.values()].find((q) => q.buildingId === b.id), n = d.axis === 'z' ? { x: 0, z: d.side } : { x: d.side, z: 0 }, x0 = d.x + n.x * 1.6, z0 = d.z + n.z * 1.6, from = { x: x0, z: z0, y: Y(x0, z0) };
+    assert.ok(Math.abs(from.y - floor) < 0.3, `${b.name}: the doorstep is ${from.y - floor} m off the floor`);
+    const s = streets.nodes[streets.nearest(x0, z0)];
+    assert.ok(endsAt({ ...s, y: Y(s.x, s.z) }, x0, z0) < 0.9, `${b.name} at ${b.pos.x},${b.pos.z}: the door from the street`);
+    for (const c of b.containers) {
+      const p = w._containerWorld(b, c), at = c.car ? { ...stand.reduce((m, q) => (Math.hypot(q.x - p.x, q.z - p.z) < Math.hypot(m.x - p.x, m.z - p.z) ? q : m)) } : from; at.y = Y(at.x, at.z); if (!c.car) at.y = from.y;
+      const [x, z] = cellFor(w, p.x, p.z);
+      assert.ok(Math.hypot(x - p.x, z - p.z) < 1.5 && endsAt(at, x, z) < 0.9, `${b.name} ${c.id} ${c.type} at ${p.x},${p.z}`);
+    }
+    for (const [x, z] of b.spots.filter((_, i) => i % 4 === 0)) assert.ok(endsAt(from, x, z) < 1.2, `${b.name}: spot ${x},${z}`);
+  }
+  // and the three places hang together along the streets, over the ridge as well
+  const D = streets.from(0).dist;
+  assert.ok(D.every((v) => v < Infinity), 'a street apart');
 });

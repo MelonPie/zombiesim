@@ -86,7 +86,11 @@ const along = (x, z, a, b) => {
   return t < 0 ? 0 : t > 1 ? 1 : t;
 };
 
-export function landHeight(x, z, seed, land) {
+// Every stretch of every road on its own.
+const stretchesOf = (land) => land.roads.flatMap((r) => r.p.slice(1).map((b, i) => ({ a: r.p[i], b, ya: r.y[i], yb: r.y[i + 1], flat: r.w / 2 + VERGE })));
+
+// `near`: the stretches that may reach (x, z), all of them if one does not know better.
+export function landHeight(x, z, seed, land, near = stretchesOf(land)) {
   const s = TERRAIN.SCALE;
   const n = 0.65 * valueNoise(x / s, z / s, seed) + 0.35 * valueNoise(x / (s * 0.45) + 11.7, z / (s * 0.45) - 4.3, seed ^ 0x5bd1e995);
   let h = land.base + (n - 0.5) * land.amp;
@@ -106,17 +110,14 @@ export function landHeight(x, z, seed, land) {
   // Roads: every stretch pulls the ground to its own height, the nearer the harder. One at a time
   // there would be a step wherever another one becomes the nearest.
   let sum = 0, all = 0, most = 0;
-  for (const r of land.roads) {
-    const flat = r.w / 2 + VERGE;
-    for (let i = 1; i < r.p.length; i++) {
-      const a = r.p[i - 1], b = r.p[i], reach = flat + ROAD_OUT;
-      if ((x < a[0] - reach && x < b[0] - reach) || (x > a[0] + reach && x > b[0] + reach) || (z < a[1] - reach && z < b[1] - reach) || (z > a[1] + reach && z > b[1] + reach)) continue;
-      const t = along(x, z, a, b), d = far(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t), k = ramp(1 - (d - flat) / ROAD_OUT);
-      if (k <= 0) continue;
-      const pull = k / ((d * d + 0.25) * (d * d + 0.25));
-      sum += pull * (r.y[i - 1] + (r.y[i] - r.y[i - 1]) * t); all += pull;
-      if (k > most) most = k;
-    }
+  for (const { a, b, ya, yb, flat } of near) {
+    const reach = flat + ROAD_OUT;
+    if ((x < a[0] - reach && x < b[0] - reach) || (x > a[0] + reach && x > b[0] + reach) || (z < a[1] - reach && z < b[1] - reach) || (z > a[1] + reach && z > b[1] + reach)) continue;
+    const t = along(x, z, a, b), d = far(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t), k = ramp(1 - (d - flat) / ROAD_OUT);
+    if (k <= 0) continue;
+    const pull = k / ((d * d + 0.25) * (d * d + 0.25));
+    sum += pull * (ya + (yb - ya) * t); all += pull;
+    if (k > most) most = k;
   }
   if (all > 0) h += (sum / all - h) * most;
   for (const o of land.lakes) {
@@ -136,7 +137,12 @@ function gridOf(land, seed) {
   if (!g || g.seed !== seed) {
     const { x0, z0, x1, z1 } = land.bounds, nx = Math.ceil((x1 - x0 + 2 * OVER) / GRID) + 1, nz = Math.ceil((z1 - z0 + 2 * OVER) / GRID) + 1;
     g = { land, seed, x0: x0 - OVER, z0: z0 - OVER, nx, nz, h: new Float32Array(nx * nz) };
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) g.h[j * nx + i] = landHeight(g.x0 + i * GRID, g.z0 + j * GRID, seed, land);
+    const list = stretchesOf(land), B = 16; // points to a side of a block; each only looks at the roads close to it
+    for (let bj = 0; bj < nz; bj += B) for (let bi = 0; bi < nx; bi += B) {
+      const ax = g.x0 + bi * GRID, az = g.z0 + bj * GRID, bx = ax + B * GRID, bz = az + B * GRID;
+      const near = list.filter(({ a, b, flat }) => { const r = flat + ROAD_OUT; return Math.min(a[0], b[0]) - r < bx && Math.max(a[0], b[0]) + r > ax && Math.min(a[1], b[1]) - r < bz && Math.max(a[1], b[1]) + r > az; });
+      for (let j = bj; j < Math.min(nz, bj + B); j++) for (let i = bi; i < Math.min(nx, bi + B); i++) g.h[j * nx + i] = landHeight(g.x0 + i * GRID, g.z0 + j * GRID, seed, land, near);
+    }
     grids.set(land, g);
   }
   return (last = g);
