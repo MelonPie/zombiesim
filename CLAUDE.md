@@ -143,7 +143,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   record carries its body (`car: { x, z, rot, y, look }`) and where its boot is opened
   (`wx/wz/wy`, which `_containerWorld` and `containerY` prefer). The body is solid like a
   tree (`World.carAt`, in `isSolid`, `solidPointAt` up to `CAR.H`, and `cellEval`), cover
-  but not a wall to see over. Placed with random numbers of their own (`seed ^ 0xca75`):
+  but not a wall to see over. Players do not go by `isSolid`: `_carStops` keeps them out,
+  a jump lands on the skin of the car (`carTop`, the boxes of `client/render/car.js` in numbers,
+  leaning like the picture: `carLean`), and the dead beside it reach them up there. Nobody else
+  stands on one (`_offCar`). `test/cars.test.js` tries every car of four worlds. Placed with random numbers of their own (`seed ^ 0xca75`):
   the rest of a world must not change because cars came. `CONTAINER_TYPES` is a fixed list
   now: what is in `LOOT_TABLES` besides it (car, shelf, cooler, desk) only stands where it
   is put on purpose. Looks: `client/render/car.js`, the boot lid swings like any container
