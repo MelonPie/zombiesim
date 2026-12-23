@@ -144,6 +144,8 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   if (world.sim && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
   if (world.carAt?.(wx, wz, 0.3)) return { cost: Infinity }; // nor cars: round them
   if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
+  // a street lamp is thinner than a cell: one stood pushed against it for a whole attack
+  if (world.sim && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
   let base = 0;
   let baseChew = false;
   const key = `${gx},${gz}`;

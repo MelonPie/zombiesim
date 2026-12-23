@@ -256,13 +256,17 @@ export class Plans {
     }
     return (this._spots = out);
   }
-  forget() { this._spots = null; this._windows = null; this._wall = null; }
+  forget() { this._spots = null; this._windows = null; this._wall = null; this._floor = null; }
 
   // Would a thing of `half` at p cut part of the house and the yard off? The floor within the
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
   // a few cells less are what it stands on, more is a room nobody gets into any more.
   cutsOff(p, half) {
     const X = this.box.x0 - 0.5, Z = this.box.z0 - 0.5, M = Math.ceil((this.box.x1 + 0.5 - X) / V), N = Math.ceil((this.box.z1 + 0.5 - Z) / V), key = (i, j) => i * N + j;
+    // which cells take a body is worked out once for as long as nothing is built or torn down
+    const sig = `${this.world.structures.size}:${this.world.destroyed.size}:${M}:${N}`;
+    if (this._floor?.sig !== sig) this._floor = { sig, open: new Int8Array(M * N).fill(-1) };
+    const cells = this._floor.open, open = (a, b, x, z) => { const k = key(a, b); if (cells[k] < 0) cells[k] = bodyOpenAt(this.world, x, z) ? 1 : 0; return cells[k] === 1; };
     const reach = (blocked) => {
       const seen = new Uint8Array(M * N), q = [[Math.floor((0.25 - X) / V), Math.floor((0.25 - Z) / V)]];
       let n = 0;
@@ -274,19 +278,18 @@ export class Plans {
           if (a < 0 || b < 0 || a >= M || b >= N || seen[key(a, b)]) continue;
           const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
           seen[key(a, b)] = 1;
-          if (!bodyOpenAt(this.world, x, z) || (blocked && Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35)) continue;
+          if (!open(a, b, x, z) || (blocked && Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35)) continue;
           q.push([a, b]);
         }
       }
       return { n, seen };
     };
-    const sig = `${this.world.structures.size}:${this.world.destroyed.size}`;
     if (this._reach?.sig !== sig) this._reach = { sig, ...reach(false) };
     // what it stands on, of what could be walked to: the rest that is lost is cut off
     let foot = 0;
     for (let a = 0; a < M; a++) for (let b = 0; b < N; b++) {
       const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
-      if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && bodyOpenAt(this.world, x, z)) foot++;
+      if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && open(a, b, x, z)) foot++;
     }
     this._last = reach(true).n;
     return this._last < this._reach.n - foot - 2;

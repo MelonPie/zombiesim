@@ -34,9 +34,9 @@ export function laneClear(world, h, tx, tz, ty = undefined) {
 export function walkTo(world, h, tx, tz, speed, dt, stop = 0.3, ty = undefined) {
   if (h.climb) return false; // busy on a ladder (floors.js)
   const corner = world.sim?.streetOnTheWay(h, tx, tz, ty); // far through the town: along the streets
-  if (corner) { step(world, h, corner.x, corner.z, speed, dt, 1.2); return false; }
-  const gate = world.sim?.gateOnTheWay(h, tx, tz); // the settlers of /longsim live behind walls
+  const gate = world.sim?.gateOnTheWay(h, corner ? corner.x : tx, corner ? corner.z : tz); // the settlers of /longsim live behind walls
   if (gate) { step(world, h, gate.x, gate.z, speed, dt, 0.5); return false; }
+  if (corner) { step(world, h, corner.x, corner.z, speed, dt, 1.2); return false; }
   return step(world, h, tx, tz, speed, dt, stop, ty);
 }
 

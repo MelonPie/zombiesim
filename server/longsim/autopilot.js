@@ -52,7 +52,7 @@ export function propose(sim, h) {
       if (crew.some((o) => o !== h && o.job && sim.politics.likes(h, o) > 0.3 && (o.job.what ? `${o.job.do}:${o.job.what}` : o.job.do) === key)) score += 4;
       score = Math.min(score, URGENT - 1);
     }
-    out.push({ score, key, spec: { ...spec, why } });
+    out.push({ score, key, spec: { ...spec, why, ...(score >= URGENT ? { force: true } : {}) } }); // what cannot wait does not wait for the light either
   };
 
   // ---- the body ----

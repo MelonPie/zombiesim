@@ -39,40 +39,61 @@ export class Streets {
     return best;
   }
 
-  // The corners from a to b (Dijkstra; the graph has a hundred or so of them).
-  route(a, b) {
-    const key = a * 10000 + b;
-    let r = this.cache.get(key);
+  // Where somebody at (x, z) gets onto the net on the way to corner b: not the nearest corner, the one
+  // that makes the whole way shortest. Two tracks may run side by side and lead to different places.
+  enter(x, z, b) {
+    let best = this.nearest(x, z);
+    const D = this.from(b).dist, len = (i) => Math.hypot(this.nodes[i].x - x, this.nodes[i].z - z) * 1.2 + D[i], near = Math.hypot(this.nodes[best].x - x, this.nodes[best].z - z) + 14;
+    let bl = len(best);
+    this.nodes.forEach((n, i) => { if (Math.abs(n.x - x) > near || Math.abs(n.z - z) > near || Math.hypot(n.x - x, n.z - z) > near) return; const l = len(i); if (l < bl) { bl = l; best = i; } });
+    return best;
+  }
+  // The shortest ways from corner a to all others (Dijkstra, once per corner).
+  from(a) {
+    let r = this.cache.get(a);
     if (r) return r;
-    const dist = this.nodes.map(() => Infinity), prev = this.nodes.map(() => -1), done = new Set();
+    const n = this.nodes.length, dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
     dist[a] = 0;
-    while (done.size < this.nodes.length) {
+    for (;;) {
       let u = -1;
-      for (let i = 0; i < dist.length; i++) if (!done.has(i) && (u < 0 || dist[i] < dist[u])) u = i;
-      if (u < 0 || dist[u] === Infinity || u === b) break;
-      done.add(u);
+      for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+      if (u < 0) break;
+      done[u] = 1;
       for (const [v, d] of this.edges[u]) if (dist[u] + d < dist[v]) { dist[v] = dist[u] + d; prev[v] = u; }
     }
-    r = [];
-    for (let u = b; u >= 0; u = prev[u]) r.unshift(u);
-    this.cache.set(key, r);
+    this.cache.set(a, r = { dist, prev, routes: new Map() });
+    return r;
+  }
+  // The corners from a to b.
+  route(a, b) {
+    const F = this.from(a);
+    let r = F.routes.get(b);
+    if (!r) { r = []; for (let u = b; u >= 0; u = F.prev[u]) r.unshift(u); F.routes.set(b, r); }
     return r;
   }
 
-  // Where somebody at h going to (tx, tz) heads for next, or null: close enough to go
-  // straight, or still inside the walls (the gates come first: Sim.gateOnTheWay).
+  // Where somebody at h going to (tx, tz) heads for next, or null: close enough to go straight.
   via(h, tx, tz) {
-    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < FAR || this.at(h.x, h.z)) return null;
-    const a = this.nearest(h.x, h.z);
-    // home: by the gate that is on the way
-    const b = this.at(tx, tz) && this.gates.length ? this.gates.reduce((p, q) => (this.length(a, q) < this.length(a, p) ? q : p)) : this.nearest(tx, tz);
-    if (a === b) return null;
+    if (!this.nodes.length || Math.hypot(h.x - tx, h.z - tz) < FAR) return null;
+    // a way once chosen is kept while one is near it: chosen anew at every step, they went to and fro
+    // where two tracks run side by side
+    const N = this.nodes, keep = h.passed?.route && h.passed.job === (h.job || null) && Math.hypot(h.passed.tx - tx, h.passed.tz - tz) <= 8 && h.passed.route.some((i) => Math.hypot(N[i].x - h.x, N[i].z - h.z) < 18) ? h.passed.route : null;
+    let r = keep;
+    if (!r) {
+      const near = this.nearest(h.x, h.z);
+      // home: by the gate that is on the way
+      const goal = this.at(tx, tz) && this.gates.length ? this.gates.reduce((p, q) => (this.length(near, q) < this.length(near, p) ? q : p)) : this.nearest(tx, tz);
+      r = this.route(this.enter(h.x, h.z, goal), goal);
+    }
+    const b = r.at(-1);
+    if (r.length < 2) return null;
     // a corner is behind one once one is close to it, or already on the way to the next:
     // without the second, they turned back to it at REACHED and forth again, for ever
-    const r = this.route(a, b), N = this.nodes, d = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+    const d = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
     // and once behind one it stays behind for this goal: at exactly REACHED from a corner, one
     // step back towards the goal made it the next corner again, and they shuttled there for good
     if (!h.passed || h.passed.job !== (h.job || null) || Math.hypot(h.passed.tx - tx, h.passed.tz - tz) > 8) h.passed = { tx, tz, job: h.job || null, nodes: [] };
+    h.passed.route = r;
     const passed = (i) => h.passed.nodes.includes(i);
     let k = 0;
     while (k + 1 < r.length && (passed(r[k]) || d(h, N[r[k]]) < REACHED || d(h, N[r[k + 1]]) < d(N[r[k]], N[r[k + 1]]))) { if (!passed(r[k])) h.passed.nodes.push(r[k]); k++; }
@@ -81,5 +102,5 @@ export class Streets {
     return r[k] === b && Math.hypot(h.x - tx, h.z - tz) < d(n, { x: tx, z: tz }) ? null : n;
   }
 
-  length(a, b) { const r = this.route(a, b); let d = 0; for (let k = 1; k < r.length; k++) d += Math.hypot(this.nodes[r[k]].x - this.nodes[r[k - 1]].x, this.nodes[r[k]].z - this.nodes[r[k - 1]].z); return d; }
+  length(a, b) { return this.from(a).dist[b]; }
 }

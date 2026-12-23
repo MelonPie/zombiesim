@@ -16,6 +16,7 @@ import { HOME } from '../../shared/homeplan.js';
 import { sameIdea as sameName } from './ideas.js';
 import { sideVec } from './plans.js';
 import { polyDist, boundsOf } from '../../shared/poly.js';
+import { backInTime, wayLength } from './trips.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
@@ -210,11 +211,11 @@ const MAKE = {
   },
 
   chop(sim, h, { count = 3 }) {
-    const trees = sim.world.trees.filter((t) => !sim.world.destroyedTrees.has(t.id) && !claimedBy(sim, h, t.id) && Math.hypot(t.x, t.z) < 95)
+    const trees = sim.world.trees.filter((t) => !sim.world.destroyedTrees.has(t.id) && !(sim.avoid.get(`tree:${t.id}`) > sim.t) && Math.hypot(t.x, t.z) < 240 && !claimedBy(sim, h, t.id))
       .sort((a, b) => Math.hypot(a.x, a.z) + dist(h.x, h.z, a.x, a.z) * 0.4 - Math.hypot(b.x, b.z) - dist(h.x, h.z, b.x, b.z) * 0.4);
     if (!trees.length) return no('there are no trees left');
     const mine = [trees[0], ...trees.slice(1).filter((t) => dist(t.x, t.z, trees[0].x, trees[0].z) < 12)].slice(0, Math.max(1, Math.min(4, count || 3)));
-    return { out: true, claims: mine.map((t) => t.id), label: 'cutting wood', steps: [...mine.flatMap((t) => [{ go: standBy(sim, t, h, [0.95, 1.2]) || [t.x, t.z], stop: 0.45 }, { work: sim.workTime(h, 7 * t.scale + 1, 'builder'), face: [t.x, t.z], noise: 'chop' }, { do: 'fell', id: t.id }]), { store: 1 }] };
+    return { out: true, claims: mine.map((t) => t.id), label: 'cutting wood', steps: [...mine.flatMap((t) => [{ go: standBy(sim, t, h, [0.95, 1.2]) || [t.x, t.z], stop: 0.45, soft: `tree:${t.id}`, skip: 2 }, { work: sim.workTime(h, 7 * t.scale + 1, 'builder'), face: [t.x, t.z], noise: 'chop' }, { do: 'fell', id: t.id }]), { store: 1 }] };
   },
 
   planttree(sim, h, { count = 2 }) {
@@ -260,7 +261,7 @@ const MAKE = {
     const worth = (x) => { const k = sim.map.houses[x.number]; return !x.number ? left(x).length > 0 : !k || k.left > 0 || sim.t - k.at > SIM.DAY * 1.2; };
     if (b && !worth(b)) return no(`${b.number ? `house ${b.number}` : 'our own house'} was empty`);
     // near, much in it, and none of the dead seen there; the big buildings only with company
-    const few = sim.crew().length < 4, cost = (x) => Math.hypot(x.pos.x - h.x, x.pos.z - h.z) - Math.min(left(x).length, 8) * 4 + (sim.map.houses[x.number]?.dead || 0) * 9 + (few && (x.kind === 'supermarket' || x.kind === 'school') ? 45 : 0);
+    const few = sim.crew().length < 4, cost = (x) => wayLength(sim, h.x, h.z, x.pos.x, x.pos.z) - Math.min(left(x).length, 8) * 4 + (sim.map.houses[x.number]?.dead || 0) * 9 + (few && (x.kind === 'supermarket' || x.kind === 'school') ? 45 : 0);
     b ||= houses.filter(worth).sort((p, q) => cost(p) - cost(q))[0];
     if (!b) return no('every house was empty when they last looked');
     if (!left(b).length) return { out: true, house: b.number, label: `having a look into ${sim.houseName(b)}`, steps: [...doorOf(sim, b), { work: 3 }, { do: 'looted', n: b.number }] };
@@ -442,6 +443,7 @@ export function makeJob(sim, h, spec) {
   if (!kind) return no(`nobody knows what "${spec.do}" means`);
   if (kind === 'plant' && sim.gardens().some((g) => g.sown && (g.crop || 0) >= 3)) { const r = MAKE.harvest(sim, h, spec); if (r.steps) return { job: finish(r, 'harvest', spec) }; }
   const r = MAKE[kind](sim, h, spec);
+  if (!r.no && r.out && !spec.force && !backInTime(sim, h, r)) return no('too far to be back before dark');
   return r.no ? r : { job: finish(r, kind, spec) };
 }
 const finish = (r, kind, spec) => ({ do: kind, what: spec.what || null, where: spec.where || null, why: spec.why || '', by: spec.by || 'self', i: 0, t: 0, stuck: 0, needs: {}, claims: [], ...r });
@@ -633,7 +635,7 @@ export function runJob(sim, h, dt) {
   j.t += dt;
 
   const walk = (x0, z0, stop) => {
-    if (!j.cell || j.cell.k !== `${j.i}:${x0}:${z0}`) j.cell = { k: `${j.i}:${x0}:${z0}`, p: cellFor(sim.world, x0, z0) };
+    if (!j.cell || j.cell.k !== `${j.i}:${x0}:${z0}`) j.cell = { k: `${j.i}:${x0}:${z0}`, p: cellFor(sim.world, x0, z0), limit: Math.max(80, wayLength(sim, h.x, h.z, x0, z0) * 0.9) }; // s, a third of the walking pace
     const [x, z] = j.cell.p;
     h.order.x = x; h.order.z = z;
     const there = walkTo(sim.world, h, x, z, (j.out ? 3.5 : 3) * (1 + sim.worn(h, 'boots') / 100), dt, stop);
@@ -647,7 +649,7 @@ export function runJob(sim, h, dt) {
       const [fx, fz] = cellFor(sim.world, h.x, h.z), d = dist(h.x, h.z, fx, fz);
       if (d > 0.02 && d < 1.2) { const k = Math.min(1, (1.5 * dt) / d); h.x += (fx - h.x) * k; h.z += (fz - h.z) * k; if (h.nav) h.nav.path = null; }
     }
-    if (j.stuck > 6 || j.t > 80) {
+    if (j.stuck > 6 || j.t > j.cell.limit) {
       if (h.nav) h.nav.blocked = false;
       if (s.soft) { sim.avoid.set(s.soft, sim.t + 200); next(); j.i += s.skip || 0; return false; } // that one not, the others yet
       sim.jobFailed(h, 'there is no way to get there');

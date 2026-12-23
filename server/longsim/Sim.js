@@ -31,6 +31,8 @@ import { describePlan, insidePoly, polyDist } from './defence.js';
 const FOUNDING = 120; // s of game time the founding talk may take
 import { takeGear, giveGear } from '../survivorGear.js';
 import { TOWN } from '../../shared/town.js';
+import { boundsOf } from '../../shared/poly.js';
+import { freeGround, wayTime, wayLength, hoursTo } from './trips.js';
 
 const LOG_KEEP = 500;
 const GUNS = ['pistol', 'rifle', 'crossbow'];
@@ -71,7 +73,7 @@ export class LongSim {
     this.focus = []; this.goal = ''; this.plan = ''; this.stance = null; this.refusals = [];
     this.lost = new Set(); // ids of wall pieces and traps that were torn down, and somebody saw it
     // What they know: everything here was seen by one of them (see `_look`).
-    this.map = { houses: {}, drops: new Set(), unseen: new Set() };
+    this.map = { houses: {}, drops: new Set(), unseen: new Set(), places: new Set() }; // places: numbers of the farm, the lodge... once seen
     this.traffic = new Map(); // 2 m cells -> how often somebody walked there
     this.openings = new Set(); // voxels of the house they took out themselves
     this.holes = []; // voxel keys missing from the home's walls
@@ -223,7 +225,7 @@ export class LongSim {
     // whichever is the shorter way round, and no changing one's mind halfway
     const gates = R.gates;
     if (!h.gate || Math.hypot(h.gate.tx - tx, h.gate.tz - tz) > 8 || !gates.some((g) => g.x === h.gate.g.x && g.z === h.gate.g.z)) {
-      const d = (g) => dist(h.x, h.z, g.x, g.z) + dist(g.x, g.z, tx, tz);
+      const d = (g) => dist(h.x, h.z, g.x, g.z) + wayLength(this, g.x, g.z, tx, tz);
       h.gate = { g: gates.reduce((a, b) => (d(b) < d(a) ? b : a)), tx, tz };
     }
     const g = h.gate.g, out = to > from, D = P.plan.outer?.distance || 4;
@@ -250,24 +252,48 @@ export class LongSim {
     }
     return { inside: (x, z) => P.inside(x, z), gates: this._openings };
   }
-  // Outside, to the far side of the wall: round its corners, 3.4 m out (between the traps and
-  // the barricades). With one gate, the way round is longer than a path search reaches, and the
-  // search led them in through the gate and against the far wall from inside.
+  // Outside, to the far side of the wall: round its corners, 3.4 m out (between the traps and the
+  // barricades) or closer where a neighbour's house stands. With one gate, the way round is longer
+  // than a path search reaches, and the search led them in through the gate and against the far wall
+  // from inside. The corners of the outline are linked where no wall lies between them, and the
+  // shortest way over them is taken.
   _aroundTheWall(h, tx, tz, R) {
     const cuts = (ax, az, bx, bz) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 1; i < n; i++) { const t = i / n; if (R.inside(ax + (bx - ax) * t, az + (bz - az) * t)) return true; } return false; };
-    if (!cuts(h.x, h.z, tx, tz)) return null;
-    const ring = this.plans._standing().pieces, pts = ring.length ? ring.map((q) => [q.x, q.z]) : this.plans.g.poly;
-    const xs = pts.map((c) => c[0]), zs = pts.map((c) => c[1]), o = 3.4, x0 = Math.min(...xs) - o, x1 = Math.max(...xs) + o, z0 = Math.min(...zs) - o, z1 = Math.max(...zs) + o;
     // a corner once reached stays behind (within 2.5 m: the barricades leave no room right at it)
-    if (!h.round || h.round.job !== (h.job || null) || Math.hypot(h.round.tx - tx, h.round.tz - tz) > 3) h.round = { tx, tz, job: h.job || null, passed: [] };
-    let best = null, bd = Infinity;
-    [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([x, z], i) => {
-      if (Math.hypot(x - h.x, z - h.z) < 2.5 && !h.round.passed.includes(i)) h.round.passed.push(i);
-      if (h.round.passed.includes(i) || cuts(h.x, h.z, x, z)) return;
-      const d = Math.hypot(x - h.x, z - h.z) + Math.hypot(tx - x, tz - z);
-      if (d < bd) { bd = d; best = { x, z }; }
+    if (!h.round || h.round.job !== (h.job || null) || Math.hypot(h.round.tx - tx, h.round.tz - tz) > 3) h.round = { tx, tz, job: h.job || null, passed: [], at: -1 };
+    const M = h.round, now = this.world.time;
+    if (M.at >= 0 && now - M.at < 0.3 && now >= M.at) return M.next;
+    M.at = now; M.next = null;
+    if (!cuts(h.x, h.z, tx, tz)) return null;
+    const C = this._corners ??= this._wallCorners(cuts), near = C.p.findIndex((c, i) => !M.passed.includes(i) && Math.hypot(c.x - h.x, c.z - h.z) < 2.5);
+    if (near >= 0) M.passed.push(near);
+    // Dijkstra from the target over the corners; then the best one in sight of h
+    const n = C.p.length, d = C.p.map((c) => (cuts(c.x, c.z, tx, tz) ? Infinity : Math.hypot(tx - c.x, tz - c.z))), done = new Set();
+    while (done.size < n) {
+      let u = -1;
+      for (let i = 0; i < n; i++) if (!done.has(i) && (u < 0 || d[i] < d[u])) u = i;
+      if (d[u] === Infinity) break;
+      done.add(u);
+      for (const [v, l] of C.links[u]) d[v] = Math.min(d[v], d[u] + l);
+    }
+    let bd = Infinity;
+    C.p.forEach((c, i) => { const l = d[i] + Math.hypot(c.x - h.x, c.z - h.z); if (l < bd && !M.passed.includes(i) && !cuts(h.x, h.z, c.x, c.z)) { bd = l; M.next = c; } });
+    return M.next;
+  }
+  _wallCorners(cuts) {
+    // the outline of the plan, if that is what stands; else the box round the pieces that do
+    const ring = this.plans._standing().pieces, own = this.plans.g;
+    let poly = own.poly, nn = own.edges.map((e) => e.n);
+    if (ring.length && ring.some((q) => !own.ringAt.has(`${q.x},${q.z}`))) {
+      const b = boundsOf(ring.map((q) => [q.x, q.z]));
+      poly = [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]]; nn = [{ x: 0, z: -1 }, { x: 1, z: 0 }, { x: 0, z: 1 }, { x: -1, z: 0 }];
+    }
+    const p = [];
+    poly.forEach(([x, z], i) => {
+      const a = nn[(i - 1 + nn.length) % nn.length], b = nn[i];
+      for (const o of [3.4, 2, 1.2]) { const q = freeGround(this.world, x + (a.x + b.x) * o, z + (a.z + b.z) * o, 1.5); if (q && !this.plans.inside(q.x, q.z)) { p.push(q); return; } }
     });
-    return best;
+    return { p, links: p.map((a, i) => p.flatMap((b, k) => (i === k || cuts(a.x, a.z, b.x, b.z) ? [] : [[k, Math.hypot(a.x - b.x, a.z - b.z)]]))) };
   }
   // On the other side of a closed wall is not close, however few steps it is: people bled to
   // death at their loopholes because something scratched at the outside.
@@ -327,6 +353,11 @@ export class LongSim {
       if (!who) continue;
       this.map.unseen.delete(id); this.lost.add(id);
       if (this.state === 'calm') this.log('damage', `${who.name} saw that the ${s.name} on the ${id.split(':')[1]} side is gone`, who);
+    }
+    for (const b of this._far ??= Object.values(w.buildings).filter((q) => q.place)) {
+      if (this.map.places.has(b.number)) continue;
+      const who = eyes.find((h) => dist(h.x, h.z, b.pos.x, b.pos.z) < 55);
+      if (who) { this.map.places.add(b.number); this.log('life', `${who.name} found ${b.name}, ${this.hoursTo(b.pos.x, b.pos.z)} hours from home`, who); }
     }
     // the dead in the houses: how many somebody saw in there, for the next who goes
     const out = eyes.filter((h) => this.plans.zone(h.x, h.z) === 2 && this.plans.beyond(h.x, h.z, 5));
@@ -660,9 +691,9 @@ export class LongSim {
   _spawn() {
     const f = this.fight, side = f.sides[(f.n - f.left) % f.sides.length], v = sideVec(side), w = this.world;
     for (let i = 0; i < 12; i++) {
-      const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = TOWN.SPAWN + Math.random() * 6, x = Math.sin(a) * r, z = Math.cos(a) * r;
-      if (!bodyOpenAt(w, x, z) || w.treeAt(x, z, 0.5)) continue;
-      const m = spawnZombie(w, null, x, z);
+      const a = Math.atan2(v.x, v.z) + (Math.random() - 0.5) * 0.9, r = TOWN.SPAWN + Math.random() * 6, at = freeGround(w, Math.sin(a) * r, Math.cos(a) * r);
+      if (!at) continue; // the lake
+      const m = spawnZombie(w, null, at.x, at.z);
       const kind = this._kind(this.wave);
       Object.assign(m, kind, { maxHp: kind.hp, relentless: true, wave: this.wave, zside: side, move: pick(['straight', 'straight', 'zigzag', 'spread']) });
       w.groundEntity(m);
@@ -676,7 +707,7 @@ export class LongSim {
   _order(z) {
     const f = this.fight, v = sideVec(z.zside), t = f.plan.tactic, w = this.world;
     if (t === 'swarm' && !f.gone) {
-      const g = this.plans.offPlot(z.zside, 10); z.order = { x: g.x, z: g.z, hold: true };
+      const o = this.plans.offPlot(z.zside, 10), g = freeGround(w, o.x, o.z, 20) || o; z.order = { x: g.x, z: g.z, hold: true };
     } else {
       const decoy = !z.fooled && [...w.structures.values()].find((s) => s.effect === 'decoy');
       let s = null;
@@ -805,8 +836,7 @@ export class LongSim {
     const used = new Set([...crew.map((h) => h.name), ...(this.names || [])]), who = PEOPLE.filter((p) => !used.has(p[0]));
     const [name, role, trait] = who.length ? pick(who) : [`Stranger ${this.wave}`, pick(ROLES), 'came from far away'];
     const a = Math.random() * Math.PI * 2;
-    let x = Math.sin(a) * 47, z = Math.cos(a) * 47;
-    for (let i = 0; i < 20 && this.world.isSolid(x, z); i++) { x += 0.7; z += 0.4; }
+    const { x, z } = freeGround(this.world, Math.sin(a) * 60, Math.cos(a) * 60, 20) || { x: 0, z: 0 };
     const h = this.newPerson({ name, role, trait, x, z, kit: pick([{ bat: 1 }, { knife: 1, bandage: 1 }, { pistol: 1, bullet: 12 }, { crossbow: 1, arrow: 12 }]) });
     h.hunger = 40; h.thirst = 35; h.rest = 50;
     (this.names ||= []).push(name);
@@ -964,7 +994,7 @@ export class LongSim {
     for (const s of this.world.structures.values()) if (/^(ring|front|outer):/.test(s.id) && !now.has(s.id) && before.has(s.id)) this.obsolete.add(s.id);
     for (const id of this.obsolete) if (now.has(id) || !this.world.structures.has(id)) this.obsolete.delete(id);
     this.streets.setGates(this.plans.gates);
-    this._ringShut = this._outerShut = this._openings = undefined; this.ringDone = false;
+    this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.ringDone = false;
     for (const h of this.crew()) h.gate = null;
     this.world.dirty = true;
   }
@@ -986,8 +1016,8 @@ export class LongSim {
     const i = (this.banished || []).findIndex((b) => this.t - b.t >= SIM.DAY * 3 && !b.back);
     if (i < 0) return null;
     const b = this.banished[i]; b.back = true;
-    const a = Math.random() * Math.PI * 2;
-    const h = this.newPerson({ name: b.name, role: b.role, trait: b.trait, x: Math.sin(a) * 40, z: Math.cos(a) * 40, kit: { knife: 1 } });
+    const a = Math.random() * Math.PI * 2, at = freeGround(this.world, Math.sin(a) * 60, Math.cos(a) * 60, 20) || { x: 0, z: 0 };
+    const h = this.newPerson({ name: b.name, role: b.role, trait: b.trait, ...at, kit: { knife: 1 } });
     Object.assign(h, { persona: b.persona || h.persona, memory: b.memory || h.memory, bonds: b.bonds || h.bonds, hunger: 35, thirst: 30, rest: 45 });
     const lead = this.boss();
     if (lead) h.trust = lead.name === b.by ? 20 : 45;
@@ -1008,8 +1038,17 @@ export class LongSim {
   }
   // How they call a building: house 4, the supermarket, the school.
   houseName(b) { return b.kind === 'house' ? `house ${b.number}` : `${b.name} (${b.number})`; }
+  hoursTo(x, z) { return hoursTo(this, x, z); }
   // Far through the town: the next street corner on the way (streets.js).
-  streetOnTheWay(h, tx, tz) { return this.streets.via(h, tx, tz); }
+  // Work outside the wall but on their own ground, and they are close already: round the wall
+  // (gateOnTheWay), not over the lanes to the gate as if they were going home.
+  streetOnTheWay(h, tx, tz) {
+    const own = this.plans.onPlot(h.x, h.z), R = own || this.plans.onPlot(tx, tz) ? this.ring() : null;
+    if (R && own && R.inside(h.x, h.z)) return null; // out through a gate first
+    if (own && this.plans.onPlot(tx, tz)) return null;
+    if (R && !own && !R.inside(tx, tz) && polyDist(this.plans.yard.plot, h.x, h.z) < 40) return null;
+    return this.streets.via(h, tx, tz);
+  }
   _dayTurns() {
     if (this.founding && this.t - this.founding.t > FOUNDING) this.politics.found(); // the models took too long: by instinct
     const d = dayOf(this.t), p = phaseOf(this.t);
@@ -1057,7 +1096,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);
@@ -1094,7 +1133,7 @@ export class LongSim {
       if (!h.job || h.asleep || ['bandage', 'eat', 'drink', 'treat'].includes(h.job.do)) continue;
       const close = h.bleeding && [...this.world.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 5 && !this.wallBetween(h, z)); // first the one biting
       if (h.bleeding && !close && h.job.label !== 'making a bandage in a hurry') { const r = makeJob(this, h, { do: 'bandage' }); if (r.job) { this.give(h, r.job); continue; } }
-      if (h.job.out && this.expected() < 25 && !this._foughtTonight()) this.drop(h); // time to go home
+      if (h.job.out && this.expected() < Math.max(25, wayTime(this, h.x, h.z, 0, 0) + 10) && !this._foughtTonight()) this.drop(h); // time to go home
     }
   }
 
@@ -1107,7 +1146,7 @@ export class LongSim {
       sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
       v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
-      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen] }, grim: 1, grimFrom: this.grimFrom || 0,
+      focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen], places: [...this.map.places] }, grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
       zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
@@ -1119,7 +1158,7 @@ export class LongSim {
 
   _restore(s) {
     const w = this.world;
-    if (s.map) this.map = { houses: s.map.houses || {}, drops: new Set(s.map.drops), unseen: new Set() };
+    if (s.map) this.map = { houses: s.map.houses || {}, drops: new Set(s.map.drops), unseen: new Set(), places: new Set(s.map.places || []) };
     this.openings = new Set(s.openings || []);
     Object.assign(this, { jarWater: s.jarWater || 0, turned: s.turned || [], id: s.id, t: s.t, wave: s.wave, waves: s.waves, state: s.state, next: s.next, fight: s.fight, over: s.over, focus: s.focus || [], goal: s.goal || '', plan: s.plan || '', lost: new Set(s.lost), tallies: s.tallies, history: s.history, ids: s.ids, dead: s.dead, names: s.names, lastNewcomer: s.lastNewcomer, grimFrom: s.grim ? s.grimFrom : s.wave > SIM.RUNNERS ? s.wave : 0, ringDone: s.ringDone, _dusk: s.dusk, _morning: s.morning, rows: s.rows, seq: s.seq });
     w.time = s.time;
