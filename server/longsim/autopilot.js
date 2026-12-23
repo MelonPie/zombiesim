@@ -3,7 +3,7 @@
 // each survivor picks from the top of their own list (minds.js). From URGENT up nobody is
 // asked: that is blood, hunger and holes in the wall.
 
-import { SIM, BUILD, SIDES, PER_BARREL, phaseOf, isNight, foodPoints } from '../../shared/longsimDefs.js';
+import { SIM, BUILD, SIDES, PER_BARREL, phaseOf, dayOf, isNight, foodPoints } from '../../shared/longsimDefs.js';
 import { sideVec } from '../hordePlans.js';
 import { FX } from './ideas.js';
 import { WEAPONS } from '../../shared/constants.js';
@@ -178,7 +178,10 @@ export function propose(sim, h) {
   }
   if (!night && ph < 0.62 && eta > 130 && fit && !sim.danger() && sim.gunOf(h) && away < Math.max(1, Math.floor(people / 2))) {
     const known = Object.keys(sim.map.animals).length;
-    add(woodsEmpty(sim) && !known ? 5 : 44 + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - away * 4, { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
+    // the work around the house runs at 70 and more all day: 44 as first planned was never reached.
+    // Never urgent, though: that would send them out whatever the hour (`force`)
+    const longAgo = !Object.values(sim.map.grounds).some((d) => d >= dayOf(sim.t)); // nobody was out hunting today
+    add(woodsEmpty(sim) && !known ? 5 : Math.min(URGENT - 2, 56 + (longAgo ? 10 : 0) + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - away * 4), { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
   }
   if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
   const watch = doing('guard'), ruleWatch = sim.rules.has('watch');

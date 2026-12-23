@@ -160,8 +160,10 @@ test('who may go', () => {
 test('how much they want to', () => {
   const sim = leaderCamp(new LongSim({ seed: 7, layout: { ...bareLayout(7), areas: [WOOD] } }), 4), h = sim.crew()[1]; at(sim, 0.35); give(sim, { bullet: 200, food: 60 }); h.role = 'crafter'; closeRing(sim); sim.plans.refresh();
   h.belt = h.belt.map(() => null); h.belt[0] = { id: 'pistol', qty: 1 }; h.belt[1] = { id: 'bullet', qty: 30 };
-  const calm = score(sim, h, 'hunt'); assert.ok(calm > 30, `${calm}`); none(sim, 'food', 'strawberry'); assert.equal(score(sim, h, 'hunt'), calm + 14);
-  sim.map.animals.q = { type: 'deer', x: 0, z: 60, t: sim.t }; assert.equal(score(sim, h, 'hunt'), calm + 20); sim.map.animals = {};
+  const calm = score(sim, h, 'hunt'); assert.ok(calm > 30, `${calm}`); none(sim, 'food', 'strawberry'); assert.ok(score(sim, h, 'hunt') > calm);
+  sim.map.animals.q = { type: 'deer', x: 0, z: 60, t: sim.t }; assert.ok(score(sim, h, 'hunt') < 78, 'never urgent'); sim.map.animals = {};
+  sim.map.grounds[WOOD.name] = dayOf(sim.t); assert.ok(score(sim, h, 'hunt') < calm + 14, 'once a day is enough'); sim.map.grounds = {};
+  { const all = sim.plans.share, was = score(sim, h, 'hunt'); sim.plans.share = () => 0.5; assert.ok(score(sim, h, 'hunt') <= was - 5, 'the wall comes first'); sim.plans.share = all; }
   sim.map.lastAnimal = 0; at(sim, 0.35, 5); sim.map.lastAnimal = 1; assert.ok(woodsEmpty(sim)); assert.ok(score(sim, h, 'hunt') < 10);
   assert.match(new Minds(sim, { readCfg: async () => ({}) }).report(), /woods seem empty/); sim.map.lastAnimal = sim.t; assert.ok(!woodsEmpty(sim));
   at(sim, 0.9); assert.equal(score(sim, h, 'hunt'), 0);

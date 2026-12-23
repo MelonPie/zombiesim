@@ -122,17 +122,17 @@ export function runHunt(sim, h, s, dt) {
   if (H.last && H.idle < PATIENCE / 2) { if (walk(H.last[0], H.last[1], 2) !== null) { H.last = null; H.prey = null; } return 'going'; }
   H.prey = null; H.last = null;
 
-  // ---- nothing here: along the edge of the wood, then to one other place ----
+  // ---- nothing here: along the edge of the wood, half way round it, then to one other place ----
   const area = grounds(sim).find((g) => g.name === H.names.at(-1));
   if (H.goal && walk(H.goal[0], H.goal[1], 2) === null && H.idle < PATIENCE) return 'going';
   if (H.goal) { H.goal = null; H.leg++; }
-  if (area && H.leg < 3 && H.idle < PATIENCE) {
-    const way = Math.atan2(-area.z, -area.x) + [0.55, -0.55, 1.1][H.leg], [x, z] = rim(area, way), p = freeGround(w, x, z, 8);
+  if (area && H.leg < 5 && H.idle < PATIENCE) {
+    const way = Math.atan2(h.z - area.z, h.x - area.x) + (H.turn ||= Math.random() < 0.5 ? -0.6 : 0.6), [x, z] = rim(area, way), p = freeGround(w, x, z, 8);
     if (p) { H.goal = [p.x, p.z]; H.from = null; return 'going'; }
     H.leg++; return 'going';
   }
   const next = H.names.length < 2 && huntingPlace(sim, h, null, H.names);
   if (!next || wayTime(sim, h.x, h.z, next.x, next.z) + wayTime(sim, next.x, next.z, 0, 0) + 60 > Math.min(untilDusk(sim), sim.expected()) || dist(h.x, h.z, next.x, next.z) > 200) return end();
-  H.names.push(next.name); H.goal = [next.x, next.z]; H.leg = -1; H.idle = -wayTime(sim, h.x, h.z, next.x, next.z); H.from = null;
+  H.names.push(next.name); H.goal = [next.x, next.z]; H.leg = -1; H.turn = 0; H.idle = -wayTime(sim, h.x, h.z, next.x, next.z); H.from = null;
   return 'going';
 }

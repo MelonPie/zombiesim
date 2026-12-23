@@ -315,7 +315,7 @@ const MAKE = {
     const p = huntingPlace(sim, h, where) || (where && huntingPlace(sim, h));
     if (!p) return no('nobody knows where animals are');
     const shelter = sim.plans.shelter(sim.crew().indexOf(h)); // home, also with empty hands
-    return { out: true, place: p.name, label: `hunting at ${p.name}`, steps: [{ go: [p.x, p.z], stop: 22 }, { hunt: p.name }, { store: 1 }, { go: [shelter.x, shelter.z], stop: 8, soft: 'way home' }] };
+    return { out: true, place: p.name, label: `hunting at ${p.name}`, steps: [{ go: [p.x, p.z], stop: 22, soft: 'way there' }, { hunt: p.name }, { store: 1 }, { go: [shelter.x, shelter.z], stop: 8, soft: 'way home' }] };
   },
 
   cook(sim, h, { count = 6 }) {
