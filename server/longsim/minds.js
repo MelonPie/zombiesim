@@ -24,6 +24,15 @@ import { stripName, clampWords } from '../hordePlans.js';
 
 const stripLine = (raw, name) => stripName(clampWords(String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').map((l) => l.trim()).filter(Boolean).pop()?.replace(/^["'“]|["'”]$/g, '') || '', 16, 120), name);
 
+// What lies round the house, for whoever draws a defence plan: the lane, the neighbours, and what
+// still stands in the gardens.
+export function aroundText(sim) {
+  const { garden } = sim.plans.yard, lane = garden === 'north' ? 'south' : 'north', count = (t) => [...sim.world.structures.values()].filter((s) => s.clear && s.type === t).length, hedges = count('hedge'), sheds = count('oldshed');
+  const next = Object.values(sim.world.buildings).filter((b) => b.area === 'next').map((b) => `${b.pos.x < 0 ? 'west' : 'east'} of you ${b.name} (x ${b.pos.x - b.size.w / 2} to ${b.pos.x + b.size.w / 2}, z ${b.pos.z - b.size.d / 2} to ${b.pos.z + b.size.d / 2})`);
+  return `AROUND: the lane is on the ${lane} side, 6 m from your door, the village common across it; they can come along it or over the fields into the gardens.${next.length ? ` Your neighbours' houses stand empty: ${next.join(', ')}.` : ''} the gardens are on the ${garden} side. `.replace('. the gardens', '. Remember: the gardens')
+    + (hedges || sheds ? `In them still stand ${hedges} metres of hedge and ${sheds} old shed${sheds === 1 ? '' : 's'}, cleared where something is built.` : 'The gardens have been cleared.');
+}
+
 export const MIND = {
   PER_HOUR: 260, // calls, all together
   LEADER_EVERY: 120, LEADER_SOONEST: 35, // s of simulated time between two decisions
@@ -358,7 +367,7 @@ export class Minds {
     return [this.whoIs(b), `Why now: ${why}.`, `YOUR PEOPLE: ${sim.crew().length}. STORES: ${t.wood || 0} wood, ${t.nails || 0} nails, ${t.metal || 0} metal, ${t.seed || 0} seeds.`,
       `ATTACKS SO FAR: ${Object.keys(from).length ? Object.entries(from).map(([s, n]) => `${n}× from the ${s}`).join(', ') : 'none yet'}. ${this.outlook()}`,
       founding ? 'NOBODY LEADS YET and nothing is built: this is how YOU would do it.' : `THE PLAN NOW: ${describePlan(P)} Corners ${JSON.stringify(P.wall.corners)}, walled sides ${JSON.stringify(P.wall.sides || ['all'])}, gates ${JSON.stringify(P.wall.gates)}. ${wallNow(sim.plans)}: what you keep of it is not built twice.`,
-      'AROUND: the ring road of the town runs 28-34 m from the middle, the houses of the centre beyond it; main streets leave at the middle of each side.',
+      aroundText(sim),
       errors.length ? `YOUR LAST PLAN COULD NOT BE BUILT: ${errors.join('; ')}.` : '', 'Your plan as JSON:'].filter(Boolean).join('\n');
   }
 

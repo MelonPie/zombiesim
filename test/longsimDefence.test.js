@@ -152,3 +152,31 @@ test('a back room that does not fit inside the outline is refused', () => {
   sim.plans.annexDone = (k) => k === 'southwest'; // as if the first room stood
   assert.match(makeJob(sim, sim.crew()[1], { do: 'annex', where: 'farsouthwest' }).no || '', /no room for it inside/);
 });
+
+// ---- what the models are told about the place ----
+import { defenceSystem, LEADER_SYSTEM, MEMBER_SYSTEM, FIRE_SYSTEM, readJson } from '../server/longsim/prompts.js';
+import { aroundText } from '../server/longsim/minds.js';
+test('the defence prompt describes this village: the plot, the lane, the neighbours, what still stands in the gardens', () => {
+  const seen = new Set();
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const sim = new LongSim({ seed }), yard = sim.plans.yard, text = `${defenceSystem(yard)}\n${aroundText(sim)}`, lane = yard.garden === 'south' ? 'north' : 'south';
+    seen.add(yard.garden);
+    assert.ok(text.includes(JSON.stringify(yard.plot)), 'the corners of the plot');
+    assert.ok(text.includes(`the lane is on the ${lane} side`) && text.includes(`the gardens are on the ${yard.garden} side`), text);
+    for (const b of Object.values(sim.world.buildings).filter((x) => x.area === 'next')) assert.ok(text.includes(`x ${b.pos.x - b.size.w / 2} to ${b.pos.x + b.size.w / 2}, z ${b.pos.z - b.size.d / 2} to ${b.pos.z + b.size.d / 2}`), b.name);
+    const n = (t) => [...sim.world.structures.values()].filter((s) => s.clear && s.type === t).length;
+    assert.ok(text.includes(`${n('hedge')} metres of hedge`) && new RegExp(`${n('oldshed')} old shed`).test(text));
+    assert.doesNotMatch(text, /begins at 28|28 m from|ring road|AREA|undefined|NaN/);
+    const example = readJson(/EXAMPLE[^{]*(\{.*\})/.exec(defenceSystem(yard))[1]), r = checkPlan(example, { yard });
+    assert.ok(r.plan, r.errors?.join());
+    assert.ok(!r.notes.some((q) => /gate/.test(q)), r.notes.join());
+  }
+  assert.equal(seen.size, 2, 'both ways round');
+  for (const s of [LEADER_SYSTEM, MEMBER_SYSTEM, FIRE_SYSTEM]) assert.match(s, /village|common/);
+  assert.match(LEADER_SYSTEM, /church/); assert.match(LEADER_SYSTEM, /forest|lake/);
+});
+test('a line about old hedges once they are gone', () => {
+  const sim = new LongSim({ seed: 3 });
+  for (const s of [...sim.world.structures.values()]) if (s.clear) sim.remove(s.id);
+  assert.match(aroundText(sim), /gardens have been cleared/);
+});

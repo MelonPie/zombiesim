@@ -9,6 +9,7 @@ import { FX, LOOKS, VALUE, VERDICTS } from './ideas.js';
 import { kindOf } from './jobs.js';
 import { footprintsOf, coreOf, MAX_WALL } from './defence.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
+import { clipToPlot } from '../../shared/poly.js';
 
 const costText = (c) => Object.entries(c).map(([id, n]) => `${n} ${id}`).join(' + ');
 const line = (s, words = 24, chars = 170) => clampWords(String(s || '').replace(/[<>]/g, ''), words, chars);
@@ -34,6 +35,7 @@ export function catalogue(ideas = []) {
 
 export const LEADER_SYSTEM = [
   'You lead a few survivors in a small settlement among zombies. It has to last for weeks, so you plan days ahead: food that grows back, rain barrels so that nobody dies of thirst, a defence that holds the attacks (a wall, traps, barricades: as you think right), ammunition, beds, tidy stores, replanted trees.',
+  'You live in an ordinary house in a row at a village common, with the church and a pond across the lane and the joined gardens behind the house as your ground. Round the village lies wild country, forests, a lake, a farm, a lonely house, a hunting lodge: hours away on foot, few of the dead, worth the walk in the morning.',
   'Your people know their trade. They look after their own hunger, thirst, sleep and wounds, and always find something useful to do. You set the direction and give the jobs that matter most.',
   'Answer with ONE JSON object and nothing else:',
   '{"thinking":"1-2 sentences: what matters most now and why",',
@@ -113,17 +115,22 @@ function buildingsText(fp) {
 }
 // `yard`: the ground of the run (shared/gardens.js).
 export function defenceSystem(yard = DEFAULT_YARD) {
-  const fp = footprintsOf(yard.garden), CORE_ = coreOf(fp);
+  const fp = footprintsOf(yard.garden), c = coreOf(fp), CORE_ = { x0: Math.floor(c.x0), x1: Math.ceil(c.x1), z0: Math.floor(c.z0), z1: Math.ceil(c.z1) }, s = yard.garden === 'north' ? -1 : 1, lane = s > 0 ? 'north' : 'south';
+  // a plan that works on this very plot, so that they see the shape of an answer
+  const turn = (l) => JSON.stringify(l.map(([x, z]) => [x, z * s])), front = -11, back = 24;
+  const corners = clipToPlot(yard.plot, [[-11, front], [18, front], [18, back], [-11, back]].map(([x, z]) => [x, z * s])); // wider behind the neighbour
+  const example = `{"why":"a wall we can close, wider behind the neighbour for beds","wall":{"corners":${JSON.stringify(corners)},"sides":["all"],"gates":${turn([[3, front], [0, back]])},"loopholes":3},"traps":{"sides":["${lane}","east"],"rows":1},"outer":null,"gardens":${turn([[-6, 19], [6, 19]])},"barrels":${turn([[-3, 15]])},"towers":[],"order":["wall ${lane}","wall","gates","gardens","traps"]}`;
   return [
   'You lead survivors among zombies and draw how your settlement is defended: where the wall runs, its gates, traps, an outer ring of barricades, where the strawberry beds, rain barrels and towers go, and in which order it is all built. Every night zombies attack, more each time.',
   'The map: metres, x grows to the east, z grows to the SOUTH (north is negative z). ' + buildingsText(fp),
-  `The yard is an outline of straight runs from corner to corner, each along x or along z (no diagonals), round the buildings: everything between x ${CORE_.x0} and ${CORE_.x1} and z ${CORE_.z0} and ${CORE_.z1} must be inside (the outline may run along that line, not through it). It must stay on your own ground, the plot with the corners ${JSON.stringify(yard.plot)}: beyond it are the neighbours and the lane. A bigger yard holds more (beds, barrels, towers).`,
+  `The yard is an outline of straight runs from corner to corner, each along x or along z (no diagonals), corners on whole metres, no stretch shorter than 3 m, all the way round the buildings like a fence round a house. So the smallest one is ${JSON.stringify([[CORE_.x0, CORE_.z0], [CORE_.x1, CORE_.z0], [CORE_.x1, CORE_.z1], [CORE_.x0, CORE_.z1]])}: yours may run along those lines or further out, never closer to the house. It must stay on your own ground, the plot with the corners ${JSON.stringify(yard.plot)}; what runs off it is cut away. Beside the house that ground is narrow, about x -11 to 11, because the neighbours' houses stand there; behind them, in the gardens, it widens: the lane is on the ${lane} side, the gardens are on the ${yard.garden} side. A bigger yard holds more: strawberry beds have room behind the house, from z ${17 * s} on, so an outline that ends at ${14 * s} leaves room for two at most.`,
   `A wall may run along every side of the yard ("sides":["all"]), along some of them ("sides":["north","east"]) or along none ("sides":[]): your choice. A wall keeps them out where it stands but costs wood and hands, and the first attack comes tonight: every metre is a piece of 2 wood (a loophole 2 wood and a nail, a gate 4 wood and 2 nails), at most ${MAX_WALL} m of wall. On a side without a wall they come straight in, and the people fight from the house there. Loopholes are pieces one can shoot through.`,
   'Gates are the ways through a wall, on a walled side, not at a corner; a wall all round needs at least one. Traps are rows of spikes just outside the yard on the sides you name, or none ("sides":[]). The outer ring is low barricades 3-5 m further out on the sides you name, or null for none; it leaves a way open at each gate and in the middle of every side without a gate.',
   'What stands now and your plan leaves out (a wall, traps or barricades on a side) is torn down for half its wood back.',
   'Strawberry beds are 3 by 3 m, inside, away from the wall and the gates. The order lists steps from: wall (or wall north / wall east ...), gates, traps, outer, gardens, barrels, towers, torches, beds.',
   'Answer with ONE JSON object and nothing else:',
   '{"why":"1-2 sentences: your idea","wall":{"corners":[[x,z],...],"sides":["north","east","south","west"] or some of them or [],"gates":[[x,z],...],"loopholes":3},"traps":{"sides":["north","east"],"rows":1},"outer":{"distance":4,"sides":["all"]} or null,"gardens":[[x,z],...],"barrels":[[x,z],...],"towers":[[x,z],...],"order":["wall north","gates","gardens","traps"]}',
+  `EXAMPLE of a plan that could be built here (draw your own): ${example}`,
 ].join('\n');
 }
 
@@ -216,7 +223,7 @@ export function parseWish(w) {
 // ---- everybody else ----
 
 export const MEMBER_SYSTEM = [
-  'You are a survivor in a small settlement among zombies. You choose your own next job from a list.',
+  'You are a survivor in a small settlement among zombies, in a house at a village common with its gardens behind it. You choose your own next job from a list.',
   'Think of what the group needs, what you are good at and what the leader wants. Answer with ONE line and nothing else:',
   'NUMBER|WHAT YOU SAY',
   'NUMBER is the job you pick. WHAT YOU SAY is at most 14 words of plain spoken English: why you do it, in your own voice.',
@@ -237,7 +244,7 @@ export function parseMember(raw, n, name = '') {
 
 // In the evening around the fire: what is missing?
 export const FIRE_SYSTEM = [
-  'You are a survivor in a small settlement among zombies, sitting with the others in the evening. Say what is on your mind, or propose ONE thing the group should make that is not in the lists.',
+  'You are a survivor in a small settlement among zombies, sitting with the others in the evening, in a house at a village common. Say what is on your mind, or propose ONE thing the group should make that is not in the lists.',
   'Answer with ONE JSON object and nothing else: {"say":"at most 20 words, in your own voice","wish":null or {"name":"","purpose":"","materials":["wood"]},"rule":null or {"text":"a rule for all of you","replace":null or its number,"drop":null or its number}}',
   'A rule is something all of you have to agree on, at most five of them: how you treat each other, who goes out, how you punish, how you choose your leader. Only when something keeps going wrong; usually rule is null.',
   'Think of small ITEMS as well as of things to build: what one carries, wears, eats, drinks from, stores something in, works or fights with. Glass jars to keep water, a canteen, better shoes, a sling for the rifle.',
