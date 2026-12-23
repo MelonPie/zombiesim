@@ -8,7 +8,7 @@
 
 import { VOXEL } from './constants.js';
 import { terrainHeight } from './terrain.js';
-import { groundMaterial } from './blocks.js';
+import { groundMaterial, variantOf } from './blocks.js';
 
 export const V = VOXEL;
 
@@ -141,7 +141,7 @@ export function computeBuildingVox(b, seed, terrainMod) {
 // ---- buildings drawn from a plan ----
 // b.plan: one map per floor, from the bottom up, a letter per metre and a string per row of z:
 //   '#' solid   '.' room   'w' solid with a window at eye level   'O' room without a floor, open
-//   to the one below
+//   to the one below   'c' cave, floor and ceiling of rock   'r' solid rock
 // b.stairs: [{ level, x0, x1, z0, z1, up: 'e'|'w'|'s'|'n' }] in building-local metres, from the
 // floor `level` to the next one or, from the top one, out to the surface. Their length is
 // divided evenly among the steps, one voxel each. Walls beside them belong into the plan.
@@ -163,10 +163,19 @@ function planOf(v) {
   let p = planCache.get(v);
   if (p) return p;
   const n = v.nx * v.nz;
-  p = { rows: [0, ...v.levels.map((l) => l.k)], code: v.plan.map(() => new Uint8Array(n)), from: new Int16Array(n).fill(-1), top: new Int16Array(n), clear: new Int16Array(n) };
+  p = { rows: [0, ...v.levels.map((l) => l.k)], code: v.plan.map(() => new Uint8Array(n)), from: new Int16Array(n).fill(-1), top: new Int16Array(n), clear: new Int16Array(n), hang: new Uint8Array(n) };
   v.plan.forEach((map, l) => {
-    for (let j = 0; j < v.nz; j++) for (let i = 0; i < v.nx; i++) p.code[l][j * v.nx + i] = { '#': 1, w: 2, O: 3 }[map[j >> 1]?.[i >> 1]] ?? (map[j >> 1]?.[i >> 1] ? 0 : 1);
+    for (let j = 0; j < v.nz; j++) for (let i = 0; i < v.nx; i++) p.code[l][j * v.nx + i] = { '#': 1, w: 2, O: 3, r: 4, c: 5 }[map[j >> 1]?.[i >> 1]] ?? (map[j >> 1]?.[i >> 1] ? 0 : 1);
   });
+  // No cave is smooth: up to two rows hang from its ceiling, and beside its walls (+4) single
+  // voxels stand out from 3 m up. Nothing lower, so that no way gets narrower than it was drawn.
+  const low = p.code[0];
+  for (let j = 0; j < v.nz; j++) for (let i = 0; i < v.nx; i++) {
+    if (low[j * v.nx + i] !== 5 || inHatch(v.roofHatches, v.gx0 + i, v.gz0 + j)) continue;
+    let wall = false;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (low[(j + dj) * v.nx + i + di] === 4) wall = true;
+    p.hang[j * v.nx + i] = variantOf(i, 7, j, 3) + (wall ? 4 : 0);
+  }
   for (const s of v.stairs) {
     for (let gx = s.gx0; gx <= s.gx1; gx++) for (let gz = s.gz0; gz <= s.gz1; gz++) {
       const at = { e: gx - s.gx0, w: s.gx1 - gx, s: gz - s.gz0, n: s.gz1 - gz }[s.up];
@@ -191,12 +200,15 @@ function stairAt(v, gx, gz, k) {
 function planned(v, gx, gz, k) {
   const step = stairAt(v, gx, gz, k);
   if (step !== null) return step ? 'concrete' : null;
-  if (k === 0 || k === v.ny - 1) return 'concrete';
   const p = planOf(v), i = (gz - v.gz0) * v.nx + gx - v.gx0;
+  if (k === v.ny - 1 && inHatch(v.roofHatches, gx, gz)) return null;
+  if (k === 0 || k === v.ny - 1) return p.code[0][i] >= 4 ? 'rock' : 'concrete';
   let l = p.rows.length - 1;
   while (l > 0 && k < p.rows[l]) l--;
   const c = p.code[l][i], up = k - p.rows[l];
-  if (up === 0) return c === 3 ? null : 'concrete';
+  if (p.hang[i] && k > 6 && (c === 3 || c === 5) && (k >= v.ny - 1 - (p.hang[i] & 3) || (p.hang[i] >= 4 && variantOf(gx, k, gz, 2)))) return 'rock';
+  if (up === 0) return c === 3 ? null : c >= 4 ? 'rock' : 'concrete';
+  if (c === 4) return 'rock';
   return c === 1 || (c === 2 && up !== 3 && up !== 4) ? 'concrete' : null;
 }
 

@@ -187,7 +187,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
       if (!m) continue;
       const k = vkey(gx, gy, gz);
       if (world.destroyed.has(k)) continue;
-      if (gy <= BEDROCK_VY || m === 'concrete') return Infinity; // indestructible, or as good as
+      if (gy <= BEDROCK_VY || m === 'concrete' || m === 'rock') return Infinity; // indestructible, or as good as
       c += chewSeconds(world.voxHealth.get(k) ?? durabilityOf(m));
     }
     return c;

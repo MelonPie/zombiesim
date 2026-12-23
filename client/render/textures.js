@@ -74,6 +74,32 @@ function drawConcrete(ctx, x0, y0, variant) {
   if (variant === 1) for (const [x, y] of [[0.2, 0.25], [0.8, 0.25]]) { ctx.beginPath(); ctx.arc(x0 + x * TILE, y0 + y * TILE, 3.5, 0, 7); ctx.fill(); }
 }
 
+// The rock of the mine: layers of brown-grey limestone, cracked across.
+function drawRock(ctx, x0, y0, variant) {
+  const r = rng(6000 + variant);
+  ctx.fillStyle = `rgb(${104 + variant * 5},${92 + variant * 5},${78 + variant * 4})`;
+  ctx.fillRect(x0, y0, TILE, TILE);
+  for (let y = 0; y < TILE;) {
+    const h = 6 + r() * 18, d = (r() - 0.5) * 0.36;
+    ctx.fillStyle = d > 0 ? `rgba(176,158,132,${d})` : `rgba(40,32,26,${-d})`;
+    ctx.fillRect(x0, y0 + y, TILE, Math.min(h, TILE - y));
+    ctx.fillStyle = 'rgba(38,30,24,0.4)';
+    for (let x = 0; x < TILE; x += 8) if (r() > 0.25) ctx.fillRect(x0 + x, y0 + Math.min(TILE - 2, y + Math.round(r() * 2)), 8, 2);
+    y += h;
+  }
+  for (let i = 0; i < 620; i++) {
+    ctx.fillStyle = r() > 0.5 ? 'rgba(44,36,28,0.22)' : 'rgba(196,178,150,0.16)';
+    ctx.fillRect(x0 + r() * TILE, y0 + r() * TILE, 1 + r() * 4, 1 + r() * 2);
+  }
+  ctx.strokeStyle = 'rgba(30,24,18,0.45)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 3; i++) {
+    let x = 14 + r() * (TILE - 28), y = r() * TILE * 0.5;
+    ctx.beginPath(); ctx.moveTo(x0 + x, y0 + y);
+    for (let s = 0; s < 4 && y < TILE - 16; s++) { x = Math.max(2, Math.min(TILE - 2, x + (r() - 0.5) * 18)); y += 6 + r() * 12; ctx.lineTo(x0 + x, y0 + y); }
+    ctx.stroke();
+  }
+}
+
 // Real CC0 textures (ambientCG) drawn over the procedural tiles once loaded.
 const PHOTos = {
   wood: 'planks.jpg',
@@ -155,7 +181,7 @@ function build() {
     for (let v = 0; v < variants; v++) {
       const x0 = v * TILE, y0 = row * TILE;
       if (GROUNDS.includes(mat)) drawGround(ctx, x0, y0, mat);
-      else ({ wood: drawWood, concrete: drawConcrete, brick: drawBrick }[mat] || drawDirt)(ctx, x0, y0, v);
+      else ({ wood: drawWood, concrete: drawConcrete, rock: drawRock, brick: drawBrick }[mat] || drawDirt)(ctx, x0, y0, v);
       rect(v, row, `${mat}:${v}`);
     }
   });

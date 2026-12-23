@@ -208,7 +208,8 @@ export function buildingLadderStructures(buildings) {
       const p = localToWorld(b, l.lx, l.lz);
       // from floor `level` to the one above it; from the topmost, out through the roof
       const at = l.level || 0, from = v.baseVy + rows[at];
-      const to = at + 1 < rows.length ? v.baseVy + rows[at + 1] : v.buried ? v.surfaceVy : v.baseVy + v.ny - 1;
+      // (`out`: straight out, whatever is in between)
+      const to = !l.out && at + 1 < rows.length ? v.baseVy + rows[at + 1] : v.buried ? v.surfaceVy : v.baseVy + v.ny - 1;
       const rise = (to - from) * VOXEL;
       out.push({
         id: i === 0 ? `${b.id}:ladder` : `${b.id}:ladder${i}`,
