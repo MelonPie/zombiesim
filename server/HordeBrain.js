@@ -19,7 +19,7 @@ import { EMPTY_CONFIG } from './llmConfig.js';
 import {
   buildRecon, leaderPrompt, LEADER_SYSTEM, LEADER_PERSONAS, parseLeader, dedupePlans,
   zombiePrompt, ZOMBIE_SYSTEM, parseVote, fallbackShout, FALLBACK_PLANS,
-  chatterPrompt, CHATTER_SYSTEM, parseChatter, cannedChatter, stripName, wallOpenings,
+  chatterPrompt, CHATTER_SYSTEM, parseChatter, cannedChatter, stripName, wallOpenings, fortressOf,
   sideOfDoor, sideVec,
 } from './hordePlans.js';
 
@@ -330,7 +330,7 @@ export class HordeBrain {
     // chewing a door: next to one that lost health since the last check
     for (const [id, d] of this.world.doors) {
       const prev = this._doorHp.get(id);
-      if (prev == null || d.hp >= prev) continue;
+      if (prev == null || d.hp >= prev || d.buildingId !== this._fortress()?.id) continue;
       if ((z.x - d.x) ** 2 + (z.z - d.z) ** 2 > 9) continue;
       if (!seen.has('door')) return 'door';
     }
@@ -414,12 +414,13 @@ export class HordeBrain {
   // ---- orders ----
 
   _fortress() {
-    return Object.values(this.world.buildings || {})[0] || null;
+    return fortressOf(this.world);
   }
 
   _doorOn(side) {
+    const id = this._fortress()?.id;
     for (const d of this.world.doors.values()) {
-      if (d.buildingId && sideOfDoor(d) === side) return d;
+      if (d.buildingId === id && sideOfDoor(d) === side) return d;
     }
     return null;
   }

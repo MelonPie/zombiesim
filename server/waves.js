@@ -63,8 +63,10 @@ export class WaveController {
     const w = this.world;
     const ring = w.layout.spawnRing || { r: 72, count: 12 };
     const a = (Math.floor(Math.random() * ring.count) / ring.count) * Math.PI * 2;
-    const x = ring.r * Math.sin(a) + (Math.random() - 0.5) * 8;
-    const z = ring.r * Math.cos(a) + (Math.random() - 0.5) * 8;
+    // between the houses at the foot of the hill only certain places are free (hordeHill.js)
+    const at = ring.points?.[Math.floor(Math.random() * ring.points.length)];
+    const x = at ? at[0] + (Math.random() - 0.5) * 4 : ring.r * Math.sin(a) + (Math.random() - 0.5) * 8;
+    const z = at ? at[1] + (Math.random() - 0.5) * 4 : ring.r * Math.cos(a) + (Math.random() - 0.5) * 8;
     const zmb = spawnZombie(w, null, x, z); // no home building; groundEntity sets y
     zmb.relentless = true;
     this.brain?.assignZombie(zmb); // organized horde: name it and let it pick a plan

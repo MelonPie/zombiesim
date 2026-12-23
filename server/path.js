@@ -46,7 +46,8 @@ const THIN = new Set(['streetlamp', 'lanterns', 'mirror', 'scarecrow']); // post
 // The town of /longsim is wider than that, and its streets are open: further, with more room.
 // Only those who cross it need that: an attack coming in, people (who go street corner by
 // street corner, streets.js), not the dead in a house after somebody next door.
-const farOf = (world, ent) => (world.sim && (ent.relentless || ent.kind === 'human') ? 150 : MAX_DIST);
+// At the foot of the horde's hill trees and houses stand in the way of those who start behind them.
+const farOf = (world, ent) => (world.sim && (ent.relentless || ent.kind === 'human') ? 150 : world.layout?.spawnRing?.points && ent.relentless ? 95 : MAX_DIST);
 // The bunker of story mode and the wood round it: people need a little more than the usual budget.
 const nodesOf = (world, ent, n) => (world.story && ent.kind === 'human' ? n * 1.6 : world.sim && ent.relentless ? n * 2.5 : world.sim && ent.kind === 'human' ? n * 1.5 : n);
 const REPATH_AGE = 2.5; // s before an en-route path refresh is requested
@@ -698,6 +699,10 @@ export function setCrawl(world, z, want) {
 //    stuck for STUCK_CHEW_DELAY with nothing better (the old blind fallback —
 //    a transient doorway jam or budget wait must not produce wall bites).
 export function chaseMove(world, z, target, dt) {
+  if (z.wedge) {
+    if ((z.wedge.left -= dt) > 0) { moveToward(world, z, z.wedge.x, z.wedge.z, paceOf(z), dt); return; }
+    z.wedge = null; z.path = null; z.stuckTime = 0;
+  }
   if (z.searchCd > 0) z.searchCd -= dt;
   let wantRepath = false;
   if (z.path) {
@@ -746,6 +751,19 @@ export function chaseMove(world, z, target, dt) {
   // in the crowd at the foot of a ladder: another search would only find the same one
   const ladder = stuck && z.path?.slice(0, 12).find((p) => p.climb), foot = ladder && world.structures.get(ladder.climb);
   if (foot && !wantRepath && dist2(z.x, z.z, foot.x, foot.z) < QUEUE2) { z.stuckTime = 0; return; }
+
+  // Run into the corner of a car that stands askew, or a trunk: so close to it every way looks shut, or
+  // leads through it. A step to where there is room, and then a new way from there.
+  if (stuck && z.stuckTime > 0.8 && world.town && !world.sim && !z.path?.[0]?.chew && !z.crawl && (world.carAt(z.x, z.z, 0.9) || world.treeAt(z.x, z.z, 0.9))) {
+    let best = null, bs = -Infinity;
+    for (const [dx, dz] of DIRS) {
+      const l = Math.hypot(dx, dz), x = z.x + (dx / l) * 0.8, y = z.z + (dz / l) * 0.8;
+      if (!bodyOpenAt(world, z.x + (dx / l) * 0.2, z.z + (dz / l) * 0.2, false, z.y) || !bodyOpenAt(world, x, y, false, z.y)) continue;
+      const s = (world.carAt(x, y, 0.45) || world.treeAt(x, y, 0.48) ? -2 : 0) + (dx * gx + dz * gz) / l + Math.random() * 0.5;
+      if (s > bs) { bs = s; best = { x, z: y, left: 0.4 }; }
+    }
+    if (best) { z.wedge = best; return; }
+  }
 
   // jammed on our own path (waypoint newly blocked / crowd shove): re-route
   if (stuck && z.path && !z.path[0]?.chew && z.stuckTime > 0.3) wantRepath = true;

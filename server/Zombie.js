@@ -404,6 +404,8 @@ function moveHouse(world, z, dt) {
   to.at = [z.x, z.z]; to.next = world.time + 2;
   return undefined;
 }
+// From the middle of its house; a school is longer than the leash. On its way home it is a shorter one.
+const leashOf = (world, b, z) => { if (world.sim) return LEASH; const wide = Math.hypot(b.size.w, b.size.d) / 2; return z.migrateTo ? Math.max(LEASH / 2, wide) : Math.max(LEASH, wide + 8); };
 const indoorsOf = (b, z) => !!b && Math.abs(z.x - b.pos.x) <= b.size.w / 2 && Math.abs(z.z - b.pos.z) <= b.size.d / 2;
 
 // Targets = living humans (players + faction survivors).
@@ -426,7 +428,7 @@ export function tickZombie(world, z, dt, humans) {
   // one close by: a whole house coming out at the first step through the door killed looters.
   // And they do not go far from it: past LEASH they lose interest and wander back in.
   const home = world.sleepers && !z.relentless && z.buildingId && world.buildings[z.buildingId];
-  const leashed = home && !(z.migrateTo && !z.migrateTo.home) && dist2(z.x, z.z, home.pos.x, home.pos.z) > (z.migrateTo ? LEASH / 2 : LEASH) ** 2; // on its way home it is not turned round again at the end of the leash
+  const leashed = home && !(z.migrateTo && !z.migrateTo.home) && dist2(z.x, z.z, home.pos.x, home.pos.z) > leashOf(world, home, z) ** 2; // on its way home it is not turned round again at the end of the leash
   const blind = world.sleepers && !z.relentless && !z.target;
   for (const h of humans) {
     if (h.dead || h.hp <= 0 || (leashed && (world.sim || dist2(z.x, z.z, h.x, h.z) > TOUCH * TOUCH))) continue;

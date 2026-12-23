@@ -8,6 +8,7 @@ import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.j
 import { parkCars, carContainer, carFits, CAR } from './cars.js';
 import { generateTown } from './town.js';
 import { drawCountry } from './country.js';
+import { drawHill } from './hordeHill.js';
 export { generateWorld } from './survival.js'; // the world of the front page
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
@@ -34,26 +35,10 @@ function rangeInt(rng, min, max) {
   return Math.floor(range(rng, min, max + 1));
 }
 
-function genContainers(rng, building, count) {
-  const containers = [];
-  const halfW = building.size.w / 2 - 0.8;
-  const halfD = building.size.d / 2 - 0.8;
-  for (let i = 0; i < count; i++) {
-    containers.push({
-      id: `${building.id}:c${i}`,
-      type: pick(rng, CONTAINER_TYPES),
-      // local position within the building footprint (building is axis-aligned)
-      lx: range(rng, -halfW, halfW),
-      lz: range(rng, -halfD, halfD),
-      searched: false,
-    });
-  }
-  return containers;
-}
 
 // ---- Horde arena (the /llmzombie wave-survival map) ----
-// One big fortress on a central hill, open land around it, zombies spawn on a
-// ring far out. Deterministic from the seed; the extra
+// One big fortress on a central hill, an open slope, abandoned houses along four roads at its
+// foot (hordeHill.js); zombies spawn on a ring behind them. Deterministic from the seed; the extra
 // `terrain`/`trees` fields ride along in netLayout so the client's voxel
 // context reproduces the same ground.
 
@@ -62,7 +47,7 @@ function genContainers(rng, building, count) {
 // the halves even (see the height expression below).
 const STOREY_HEADROOM = 3;
 
-function genFortress(rng, seed, terrain) {
+function genFortress(seed, terrain) {
   const size = 22; // footprint edge (m) — much bigger than genBuilding's max 14
   // The upper storey: a slab across the whole footprint with two 1 x 1.5 m
   // hatches, each with a ladder standing in it (report znlke). Local metres,
@@ -106,7 +91,17 @@ function genFortress(rng, seed, terrain) {
   };
   building.vox = computeBuildingVox(building, seed, terrain);
   building.baseY = building.vox.baseVy * VOXEL;
-  building.containers = genContainers(rng, building, 8);
+  // Downstairs a cross of two halls from door to door, 4 m wide, and a room in each corner with a doorway to
+  // either hall, so that whoever comes through a breach gets on. Neither these walls nor a container
+  // may stand at the outer walls 3.5 to 6.5 m from the middle: breaches and tunnels come out there
+  // (HORDE_LLM.BREACH_OFFSET, 5 m). Upstairs it stays open for shooting.
+  const top = building.vox.upper.k - 1, m = (i) => -1 - i, cells = [];
+  for (const [p, q] of [[4, 10], [14, 20]]) cells.push([4, p, 4, q], [p, 4, q, 4]); // cells from the middle; 11 to 13 is the doorway
+  building.vox.inner = cells.flatMap(([x0, z0, x1, z1]) => [[x0, z0, x1, z1], [m(x1), z0, m(x0), z1], [x0, m(z1), x1, m(z0)], [m(x1), m(z1), m(x0), m(z0)]].map((r) => [...r, top]));
+  // store, workshop, kitchen, sick room: one container in the far corner of each, one by the halls
+  const ROOMS = [['store', -1, -1, 'crate', 'locker'], ['workshop', 1, -1, 'toolbox', 'crate'], ['kitchen', -1, 1, 'fridge', 'cupboard'], ['sick room', 1, 1, 'drawer', 'cupboard']];
+  building.containers = ROOMS.flatMap(([room, sx, sz, far, near]) => [[far, 9.4, 9.9, sz > 0 ? Math.PI : 0], [near, 3.5, 3.05, sz > 0 ? 0 : Math.PI]].map(([type, x, z, rot]) => ({ type, lx: sx * x, lz: sz * z, rot, searched: false, room })))
+    .map((c, i) => ({ id: `${building.id}:c${i}`, ...c }));
   return building;
 }
 
@@ -143,12 +138,11 @@ export function buildingLadderStructures(buildings) {
 // Full horde-arena layout: same shape as generateWorld's output plus
 // { mode, terrain, trees:false, spawnRing }.
 export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
-  const rng = makeRng(seed ^ 0x51ab7e);
   // flat 16 m summit: the 22 m fortress footprint (corner radius ~15.6 m) sits
   // entirely on level ground, so its doors open flush onto the plateau; the
   // slope (16..34 m, 6 m drop) stays well under the auto-step height per cell
   const terrain = { hill: { x: 0, z: 0, r: 34, h: 6, flat: 16 }, sea: false };
-  const fortress = genFortress(rng, seed, terrain);
+  const fortress = genFortress(seed, terrain);
   // wrecks on the slope, across it, between the doors: cover for whoever comes up the hill
   const crng = makeRng((seed ^ 0xca75) >>> 0);
   for (let i = 0; i < 8; i++) {
@@ -158,16 +152,16 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
     if (!carFits(x, z, rot, { buildings: [fortress], cars: fortress.containers.filter((c) => c.car).map((c) => c.car) })) continue;
     fortress.containers.push(carContainer(fortress, i, x, z, rot, Math.floor(crng() * CAR.LOOKS), seed, terrain));
   }
-  const cities = [
-    { id: 'arena', name: 'Die Festung', center: { x: 0, z: 0 }, buildings: [fortress] },
-  ];
+  // roads, abandoned houses, trees at the foot of the hill
+  const H = drawHill(makeRng(Math.imul(seed ^ 0x51ab7e, 2654435761) >>> 0), seed, terrain, fortress), buildings = [fortress, ...H.buildings];
   return {
     seed,
     mode: 'horde',
     terrain,
-    trees: false,
-    cities,
-    buildings: { [fortress.id]: fortress },
+    trees: H.trees, lanes: H.lanes, paint: H.paint, props: H.props, fixtures: H.fixtures,
+    fortress: fortress.id, // the one it is all about (hordePlans.js)
+    cities: [{ id: 'arena', name: 'Die Festung', center: { x: 0, z: 0 }, buildings }],
+    buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
     // Where waves come from. Well clear of the hill (r 34) so they walk up the
     // slope in view rather than appearing on the doorstep (report zmf1r).
     //
@@ -177,7 +171,7 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
     // from the centre. Ringing much wider than this would spawn zombies that
     // cannot path at all and just shuffle straight at the walls until they
     // come into range.
-    spawnRing: { r: 72, count: 12 },
+    spawnRing: { r: 72, count: 12, points: H.points },
   };
 }
 

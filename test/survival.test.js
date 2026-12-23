@@ -221,7 +221,7 @@ for (const part of [0, 1, 2, 3]) test(`world: the rules hold, seeds ${SEEDS.filt
 test('world: the same seed gives the same one, quickly', () => {
   const took = [], draw = () => { const t = performance.now(), s = JSON.stringify(generateWorld(5)); took.push(performance.now() - t); return s; }, a = draw();
   assert.equal(draw(), a);
-  assert.ok(Math.min(...took) < 1500, `${took.map(Math.round)} ms`);
+  assert.ok(Math.min(...took) < 5000, `${took.map(Math.round)} ms`); // 650 ms on a quiet machine; this is for one that draws again and again
 });
 test('world: nothing stands in water, in a house or on a road', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
@@ -445,4 +445,13 @@ test('an update leaves out the lamps and furniture nothing has happened to', () 
   w.structures.get('town:prop:1').hp -= 30; w.structures.delete('town:lamp:0');
   w.structures.set('s9', { id: 's9', type: 'wall', x: 0, z: 0, rot: 0, hp: 90 });
   assert.deepEqual(n().structures.map((s) => s.id).sort(), ['s9', 'town:prop:1']); assert.deepEqual(n().gone, ['town:lamp:0']);
+});
+test('the dead of a big house are at home in its last corner too', () => {
+  const w = worldOf(2), b = Object.values(w.buildings).find((q) => q.kind === 'school'), at = [...b.spots].sort((p, q) => Math.hypot(q[0] - b.pos.x, q[1] - b.pos.z) - Math.hypot(p[0] - b.pos.x, p[1] - b.pos.z)).slice(0, 4);
+  assert.ok(Math.hypot(at[0][0] - b.pos.x, at[0][1] - b.pos.z) > 14);
+  const corner = [b.pos.x + Math.sign(at[0][0] - b.pos.x) * (b.size.w / 2 - 1.2), b.pos.z + Math.sign(at[0][1] - b.pos.z) * (b.size.d / 2 - 1.2)];
+  w.zombies.clear(); const z = spawnZombie(w, b.id, ...corner); w.groundEntity(z);
+  const n = [Math.sign(b.pos.x - corner[0]), Math.sign(b.pos.z - corner[1])], h = body(w, corner[0] + n[0] * 3.4, corner[1] + n[1] * 2);
+  w.tick(1 / 15); // at once, not only after strolling nearer to the middle
+  assert.equal(z.target, h.id, `${Math.hypot(z.x - b.pos.x, z.z - b.pos.z).toFixed(1)} m from the middle it does not see somebody 4 m away: ${z.state}`);
 });

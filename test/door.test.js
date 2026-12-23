@@ -26,13 +26,14 @@ function hordeWorld(seed = 4242) {
 }
 
 function doorAt(w, axis, side) {
-  return [...w.doors.values()].find((d) => d.axis === axis && d.side === side);
+  return [...w.doors.values()].find((d) => d.buildingId === w.layout.fortress && d.axis === axis && d.side === side);
 }
 
 test('horde fortress spawns four CLOSED doors that block movement', () => {
   const w = hordeWorld();
-  assert.equal(w.doors.size, 4);
-  for (const d of w.doors.values()) {
+  const four = [...w.doors.values()].filter((d) => d.buildingId === w.layout.fortress);
+  assert.equal(four.length, 4);
+  for (const d of four) {
     assert.equal(d.open, false, 'horde doors start closed');
     assert.equal(d.hp, DOOR.HP);
     assert.ok(w.isSolid(d.x, d.z), 'closed door blocks the doorway');

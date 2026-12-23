@@ -189,12 +189,12 @@ export class World {
     // would be trapped behind closed doors. Horde/pathdebug start sealed:
     // breaking in is the point there.
     this.doors = new Map(); // id -> { id, buildingId, axis, side, x, y, z, open, hp, broken }
-    this._spawnDoors(layout.mode === 'survival');
+    this._spawnDoors((b) => layout.mode === 'survival' || (!!layout.fortress && b.id !== layout.fortress)); // nobody shut the abandoned houses round the hill
 
     // pathdebug course walls + the ladders of multi-storey buildings
     for (const s of courseWallStructures(layout.course)) this.structures.set(s.id, s);
     for (const s of buildingLadderStructures(this.buildings)) this.structures.set(s.id, s);
-    if (layout.mode === 'survival') furnishTown(this, layout); // a loaded save brings its own (applySnapshot)
+    if (['survival', 'horde'].includes(layout.mode)) furnishTown(this, layout); // a loaded save brings its own (applySnapshot)
     // pre-authored course holes (crawl scenario): carved into `destroyed`
     for (const k of layout.course?.holes || []) this.destroyed.add(k);
 
@@ -818,7 +818,7 @@ export class World {
           x: d.axis === 'z' ? along : across,
           z: d.axis === 'z' ? across : along,
           y: (v.baseVy + 1) * V, // gap starts above the floor slab
-          open,
+          open: open(b),
           hp: DOOR.HP,
           broken: false,
         });

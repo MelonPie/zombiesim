@@ -121,7 +121,7 @@ for (const who of ['zombie', 'survivor']) {
 
 test('the same square is crossed on two floors', () => {
   const w = hordeWorld(), [low, up] = floorsOf(w);
-  const path = findPath(w, { x: -9.25, z: 4.25, y: low }, -9.25, 4.25, up);
+  const path = findPath(w, { x: -7.25, z: -6.25, y: low }, -7.25, -6.25, up); // in the room of the ladder: from another one the way there goes through a doorway
   assert.equal(path.filter((p) => p.climb).length, 1);
   const seen = new Map();
   for (const p of path) { const k = `${p.x},${p.z}`; seen.set(k, [...(seen.get(k) || []), p.y]); }
@@ -225,12 +225,12 @@ test('what is built upstairs stands upstairs', () => {
   const w = hordeWorld(), [low, up] = floorsOf(w);
   const me = prey(w, 0.25, 4.25, up);
   w.globalInventory = { wood: 99, nails: 99, metal: 99, electronics: 99, plastic: 99, cloth: 99 };
-  w.handlePlace(me, { recipeId: Object.keys(BUILD_RECIPES).find((k) => BUILD_RECIPES[k].structure === 'wall'), x: 2.25, z: 4.25 });
+  w.handlePlace(me, { recipeId: Object.keys(BUILD_RECIPES).find((k) => BUILD_RECIPES[k].structure === 'wall'), x: 1.25, z: 4.25 }); // over the hall: the walls of the rooms stand at 2.25
   const wall = [...w.structures.values()].find((s) => s.type === 'wall');
   assert.equal(wall.y, up);
-  assert.deepEqual([w.isSolid(2.25, 4.25, false, false, low), w.isSolid(2.25, 4.25, false, false, up)], [false, true]);
+  assert.deepEqual([w.isSolid(1.25, 4.25, false, false, low), w.isSolid(1.25, 4.25, false, false, up)], [false, true]);
   me.y = low;
-  w.handlePlace(me, { recipeId: Object.keys(BUILD_RECIPES).find((k) => BUILD_RECIPES[k].structure === 'wall'), x: 2.25, z: 4.25 });
+  w.handlePlace(me, { recipeId: Object.keys(BUILD_RECIPES).find((k) => BUILD_RECIPES[k].structure === 'wall'), x: 1.25, z: 4.25 });
   const below = [...w.structures.values()].filter((s) => s.type === 'wall');
   assert.equal(below.length, 2, 'room for another one right below it');
   assert.equal(below[1].y, undefined, 'on the ground, as ever');

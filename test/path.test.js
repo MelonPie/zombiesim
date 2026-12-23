@@ -66,7 +66,8 @@ test('generateHordeWorld is deterministic and shaped as expected', () => {
   const b = generateHordeWorld(777);
   assert.deepEqual(a, b);
   assert.equal(a.mode, 'horde');
-  assert.equal(a.trees, false);
+  assert.ok(Array.isArray(a.trees) && a.trees.every((t) => Math.hypot(t.x, t.z) > 44), 'trees behind the slope only');
+  assert.equal(a.fortress, a.cities[0].buildings[0].id);
   assert.equal(a.cities.length, 1);
   const f = a.cities[0].buildings[0];
   assert.equal(f.size.w, 22);
@@ -499,9 +500,8 @@ test('the hill is walkable: adjacent columns never step more than one voxel', ()
   }
 });
 
-test('horde world options: no trees, no water, no boot zombies, no wanderers', () => {
+test('horde world options: no water, no boot zombies, no wanderers', () => {
   const w = hordeWorld();
-  assert.equal(w.trees.length, 0);
   assert.equal(w.water.size, 0);
   assert.equal(w.zombies.size, 0);
   for (let i = 0; i < 500; i++) w.tick(DT);

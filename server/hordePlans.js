@@ -59,6 +59,9 @@ export function sideOfPoint(cx, cz, x, z) {
   return dx > 0 ? 'east' : 'west';
 }
 
+// The house everything here is about: there may be others round it (/llmzombie), or just the one (/battle).
+export const fortressOf = (world) => world.buildings?.[world.layout?.fortress] || Object.values(world.buildings || {})[0] || null;
+
 // Openings the players' fortress already has, per side. Without this the
 // leaders were blind to their own past work and kept ordering a fresh breach
 // two metres from a gaping hole (the play-tested bug) — the recon reported
@@ -75,7 +78,7 @@ export function sideOfPoint(cx, cz, x, z) {
 export function wallOpenings(world) {
   const out = {};
   for (const s of SIDES) out[s] = { standing: 0, crawl: 0, points: [] };
-  const b = Object.values(world.buildings || {})[0];
+  const b = fortressOf(world);
   const vctx = world.vctx;
   if (!b?.vox || !vctx || !world.destroyed) return out;
 
@@ -120,7 +123,7 @@ const BARRICADE_RANGE = 26; // m from the fortress centre still counts as "its" 
 // players fortified that side, plus a defender headcount. Deliberately partial —
 // no defender positions, no health, no inventory.
 export function buildRecon(world, wave = 0) {
-  const b = Object.values(world.buildings || {})[0];
+  const b = fortressOf(world);
   const cx = b?.pos?.x ?? 0;
   const cz = b?.pos?.z ?? 0;
 
