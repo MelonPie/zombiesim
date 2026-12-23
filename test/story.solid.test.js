@@ -6,6 +6,7 @@ import { STORIES } from '../shared/stories/index.js';
 import { generateStoryWorld } from '../shared/worldgen.js';
 import { World } from '../server/World.js';
 import { StoryRunner } from '../server/story/StoryRunner.js';
+import { findHumanPath } from '../server/path.js';
 import { FENCE, GATES } from '../server/story/dressing.js';
 
 const DT = 1 / 15, story = STORIES[0];
@@ -73,4 +74,15 @@ test('an open gate lets the player through, and so does a hole in the fence', ()
   south.open = true; assert.ok(out(gate, z1, 1)); south.open = false;
   const piece = [...w.structures.values()].find((s) => s.look === 'chainlink' && s.z === z0 && s.x === 10.5);
   assert.ok(!out(10.5, z0, -1)); w.structures.delete(piece.id); assert.ok(out(10.5, z0, -1), 'one bitten piece is enough');
+  w.structures.set(piece.id, piece);
+});
+
+test('the way people plan out of the yard leads through its gate, never through a slit', () => {
+  const { x0, x1, z0, z1, gate } = FENCE;
+  for (const [x, z, tx, tz] of [[16.75, z1 - 1, 16.75, z1 + 2], [-9.25, z1 - 1, -9.25, z1 + 2], [16.75, z1 + 2, 16.75, z1 - 1], [x1 - 1, -8, x1 + 2, -8]]) {
+    const { path, done } = findHumanPath(w, { x, z, y: ground(x, z) }, tx, tz, ground(tx, tz));
+    assert.ok(path?.length && done, `no way from ${x},${z}`);
+    const at = path.filter((p) => Math.abs(p.z - z1) < 0.4 && p.x > x0 && p.x < x1), sides = path.filter((p) => Math.min(Math.abs(p.x - x0), Math.abs(p.x - x1)) < 0.4 && p.z > z0 && p.z < z1);
+    assert.ok(at.length && at.every((p) => Math.abs(p.x - gate) < 0.6) && !sides.length, `from ${x},${z} over the fence at ${JSON.stringify([...at, ...sides])}`);
+  }
 });

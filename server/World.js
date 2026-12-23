@@ -100,10 +100,13 @@ const treeCell = (x, z) => Math.floor(x / 4) * 100003 + Math.floor(z / 4);
 // The settlers' walls fill their square for bodies, but they are boards: sight and shots
 // only meet them in the middle, or nobody could hit what is gnawing at the piece next door.
 const missesBoards = (s, x, z) => STRUCTURES[s.type]?.opaque && Math.abs((x - s.x) * Math.sin(s.rot || 0) + (z - s.z) * Math.cos(s.rot || 0)) > 0.16;
-// Half of what it fills along its own line, for the body of a player. `long` closes the slits in a row of
-// pieces (bars, cave gates and fence of story mode, one a metre). Only solidSpan asks: the dead, their
+// Is (x, z) in what it fills for a player? `long` closes the slits in a row of pieces (bars, cave gates and
+// fence of story mode, one a metre). Only solidSpan and the ways of people (rowAt) ask: the dead, their
 // path search and shots go by the square, as with every wall.
-const halfAlong = (s) => (s.long ? s.long / 2 : structHalf(s.type));
+const fills = (s, x, z) => {
+  const half = structHalf(s.type), along = s.long ? s.long / 2 : half, turned = Math.abs(Math.sin(s.rot || 0)) > 0.7;
+  return Math.abs(x - s.x) <= (turned ? half : along) && Math.abs(z - s.z) <= (turned ? along : half);
+};
 const heightOf = (s) => s.high ?? STRUCTURES[s.type]?.height ?? STRUCT_HEIGHT[s.type] ?? 2;
 // Placed structures a melee swing knocks loose again: type -> item dropped.
 const RECLAIMABLE_STRUCT = { torch: 'torch' };
@@ -982,6 +985,9 @@ export class World {
     return false;
   }
 
+  // Is there a piece of such a closed row at (x, z)? Gates people open don't count.
+  rowAt(x, z, y) { return this.structures.near(x, z).some((s) => s.long && s.type !== 'gate' && blocks(s) && fills(s, x, z) && this.sameFloor(s, y)); }
+
   // The height a placed structure stands at. Only those that are not on the ground carry one.
   baseOf(s) { return s.y ?? groundSupportY(this.vctx, s.x, s.z); }
 
@@ -1087,8 +1093,7 @@ export class World {
     }
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s)) continue;
-      const half = structHalf(s.type), along = halfAlong(s), turned = Math.abs(Math.sin(s.rot || 0)) > 0.7;
-      if (Math.abs(x - s.x) > (turned ? half : along) || Math.abs(z - s.z) > (turned ? along : half)) continue;
+      if (!fills(s, x, z)) continue;
       const base = this.baseOf(s);
       const top = base + heightOf(s);
       if (base < yHead && top > yFeet) return true;

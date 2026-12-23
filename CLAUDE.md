@@ -302,7 +302,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     every `GAP` seconds onto `z.lane`. The cage holds one, the rest breaks out. The caught one is then
     chained in the cell of the laboratory.
   - *Bars, gates and fence are rows of `wall` pieces a metre apart, each 0.7 m wide.* `long: 1` on the record closes
-    the slits for players (`halfAlong`, only in `solidSpan`); the dead and shots go by the square as before. A new
+    the slits for players (`fills` in `solidSpan`) and in the ways people plan (`rowAt` in `findHumanPath`; without it
+    they walk at a slit forever); the dead and shots go by the square as before. A new
     row needs it too. `test/story.solid.test.js` pushes at all of them every 5 cm.
   - *The flight* (goal `flee`, for `off` and `loud`): gates, cage and shaft open, the caves hunt, eight
     more come down on the lift. It only counts after having been in the caves, or one walks round over

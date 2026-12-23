@@ -392,6 +392,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
     if (y === null || fromY - y > SURVIVOR.MAX_DROP) return { cost: Infinity };
+    if (world.rowAt?.(wx, wz, y)) return { cost: Infinity }; // a slit in the fence of story mode: no body gets through
     let cost = WALK;
     let d = lanes.get(`${gx},${gz}`);
     if (d && Math.abs(d.y - y) > STOREY) d = null;
