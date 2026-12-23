@@ -7,7 +7,7 @@ import { copyFileSync, mkdtempSync,  rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBoard, fileClaim, main } from '../scripts/board.mjs';
-import { OWNER, COLUMNS, mark, kindOf, readIssue, pick } from '../scripts/lib/board.mjs';
+import { OWNER, COLUMNS, MODES, mark, kindOf, readIssue, pick } from '../scripts/lib/board.mjs';
 
 const c = (body, author = OWNER) => ({ author, body, at: '' });
 const k = (kind) => ({ kind, body: '', at: '' });
@@ -103,8 +103,14 @@ function world({ ready = [], wip = [], items = [], claim = null, alive = false, 
     Issue: ({ number, after }) => {
       const i = all.find((x) => x.number === number);
       return { repository: { issue: { id: `issue${number}`, number, title: i.title, body: i.body, url: 'url',
-        author: { login: i.author },
+        author: { login: i.author }, labels: { nodes: (i.labels || []).map((name) => ({ name })) },
         comments: page(i.comments.map((x) => ({ body: x.body, createdAt: '', author: x.author && { login: x.author } })), after, 2) } } };
+    },
+    Labels: () => ({ repository: { labels: { nodes: ['bug', ...Object.keys(MODES)].map((name) => ({ id: `label-${name}`, name })) } } }),
+    Label: ({ issue, labels }) => {
+      const i = all.find((x) => `issue${x.number}` === issue);
+      i.labels = [...new Set([...(i.labels || []), ...labels.map((l) => l.slice(6))])];
+      return {};
     },
     Comment: ({ subject, body }) => {
       const i = all.find((x) => `issue${x.number}` === subject);
@@ -347,4 +353,13 @@ test('the command line hands the kind on', async () => {
   assert.equal(w.all[0].comments.at(-1).body, mark('finding', 'a trap'));
   await assert.rejects(main(['comment', '7', file, '--kind'], w.board), /value/);
   await assert.rejects(main(['nonsense'], w.board), /usage/);
+});
+test('the game modes of an issue are shown and set, other labels stay', async () => {
+  const w = world({ items: [{ number: 3, column: COLUMNS.todo, labels: ['bug'] }] });
+  assert.match(await w.board.show(3), /^modes: none set$/m);
+  await main(['label', '3', 'lts', 'story'], w.board); // however it is spelled
+  assert.deepEqual(w.all[0].labels, ['bug', 'LTS', 'story']);
+  assert.match(await w.board.show(3), /^modes: LTS \(.*\/longsim\), story \(.*\/story\)$/m);
+  await assert.rejects(main(['label', '3', 'story', 'bug'], w.board), /no game mode/);
+  await assert.rejects(main(['label', '3'], w.board), /usage/);
 });

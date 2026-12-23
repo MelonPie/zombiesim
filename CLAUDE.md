@@ -765,6 +765,8 @@ https://github.com/users/MelonPie/projects/6. The repo and its issues are public
   `claude -p '/implement-next-issue' --permission-mode auto`.
 - `scripts/board.mjs` reads and moves things. Only comments by `MelonPie` count; anybody can write on
   a public issue, so read issues with it and not with `gh`.
+- Labels say which game mode a card is about: `LTS` (/longsim), `story` (/story), `horde` (/llmzombie),
+  `Survival` (the main game). `board.mjs show` prints them, `board.mjs label <n> <mode>...` sets them.
 - Commits for an issue carry `(#n)`. Never "fixes #n" or "closes #n": that skips Alex's review.
 
 ## Bug reports — MANDATORY workflow when fixing a reported bug

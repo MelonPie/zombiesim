@@ -7,6 +7,20 @@ export const COLUMNS = {
 export const KINDS = ['agreement', 'start', 'finding', 'question', 'report'];
 export const MAX_TRIES = 3;
 
+// The labels that say which game mode an issue is about, spelled as on GitHub.
+export const MODES = {
+  LTS: 'long time simulation, /longsim',
+  story: 'story mode, /story',
+  horde: 'organized horde, /llmzombie',
+  Survival: 'the main game, index.html',
+};
+export function modeOf(name) {
+  const mode = Object.keys(MODES).find((m) => m.toLowerCase() === name.toLowerCase());
+  if (!mode) throw new Error(`"${name}" is no game mode, one of: ${Object.keys(MODES).join(', ')}`);
+  return mode;
+}
+export const modesOf = (labels) => Object.keys(MODES).filter((m) => labels.includes(m));
+
 // Claude writes from Alex's account, so its comments say in their first line what they are.
 export function mark(kind, text) {
   if (!KINDS.includes(kind)) throw new Error(`unknown kind "${kind}", one of: ${KINDS.join(', ')}`);
