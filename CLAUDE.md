@@ -550,7 +550,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   had five houses after him. People and dead keep off cars and thin posts (`path.js`), and a
   container keeps the floor in front of it free (`furnish`).
   *The page* draws trees, furniture and people only as far as the picture reaches (`cam.reach()`), the
-  lamps' shadows take turns and lamps are out by day (`setDark`, `paceLampShadows` in `render/world.js`):
+  lamps' shadows take turns and lamps are out by day (`setDark`, `nearShadows` in `render/world.js`):
   two of them stand right at the house now, and each redrew its surroundings six times for a shadow.
   `test/town.test.js`, `test/longsimTrips.test.js` and `test/longsimGarden.test.js` hold twelve seeds to
   all of this. Tests of walls and gates use `bareSim` (`test/longsimHelpers.js`): the home on open ground.
@@ -636,11 +636,27 @@ listed in `vite.config.js` `rollupOptions.input`).
   Lights render through the same FIXED-SIZE POOLS as the torches, for the reason
   in `client/render/world.js`: torches and lamps share the point pool, floodlights
   get a spot pool of their own, and each pool is only created once something of
-  that kind actually exists. **Only the nearest `POINT_LIGHT_POOL` emitters are
-  really lit** — the rest still glow (emissive) but cast no light, which is the
-  price of never changing the scene's light count. Growing either pool costs
+  that kind actually exists. **Only `POINT_LIGHT_POOL` (6) and `SPOT_LIGHT_POOL` (2)
+  emitters are really lit** — the rest still glow (emissive) but cast no light, which
+  is the price of never changing the scene's light count. Growing either pool costs
   every material in the scene a shader recompile, so treat the numbers as a
   budget, not a default.
+
+  Which ones is up to `client/render/lightpick.js` (report z5hqs: the nearest in a
+  straight line were lamps behind walls, and lights went out in plain view):
+  - `LightRanker` follows each light to the floor and walls it falls on and counts what
+    of that the player's eye has a free line to. The direction of view never matters.
+    From above, with the roofs off (build view, `setRoofless`), the nearest count.
+  - `LightSlots`: a light keeps its slot while it is chosen and fades (`FADE`) before the
+    slot moves on. Without power or chewed down it is dark at once; after a jump of more
+    than `JUMP` everything there is lit at once.
+  - Every pooled light casts a shadow, or it shines through walls (on Low and Off it
+    still does). A shadow is six renders, so `_paceShadows` redraws the `nearShadows`
+    nearest always, the others in turn. The lookup in the shader is cut from 9 to 4 taps
+    (`NINE`), which pays for them. Never more than 8 lights: 16 textures per fragment
+    shader is all that is guaranteed.
+  - `test/lights*.test.js` holds it to the plan of the silo. A room that was lit through
+    a wall is dark now: it needs a lamp or torch of its own (`TORCHES` in `StoryRunner.js`).
 
 - **Torches on walls** — looking at a wall within reach hangs the torch there (`_torchSpot`):
   the record has `wall`, its own `y`, `rot` facing out and `on`, the voxel that holds it; when

@@ -726,7 +726,7 @@ const shadowSelect = document.getElementById('set-shadows');
 shadowSelect.value = shadowQuality;
 function applyShadowQuality() {
   sun.castShadow = shadowQuality !== 'off';
-  worldView.setTorchShadows(shadowQuality === 'full' ? 2 : 0);
+  worldView.setTorchShadows(shadowQuality === 'full');
   shadowInterval = shadowQuality === 'full' ? 2 : 3;
   const size = shadowQuality === 'full' ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== size) {
@@ -1111,7 +1111,7 @@ function frame(now) {
 
   // stream/remesh voxel chunks around the viewpoint + tree-fall animations
   t = performance.now();
-  worldView.update(game.buildMode || !me ? camera.position : me.group.position, dt);
+  worldView.update(game.buildMode || !me ? camera.position : me.group.position, dt, me && fps.thirdPerson ? undefined : camera.position);
   perfNow.world = performance.now() - t;
 
   viewModel.update(dt);

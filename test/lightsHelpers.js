@@ -4,7 +4,7 @@ import { makeVoxContext, raycastVoxel } from '../shared/voxel.js';
 import { LAMPS, TORCHES } from '../server/story/StoryRunner.js';
 import { LightRanker } from '../client/render/lightpick.js';
 
-export const POOL = 8, FLOORS = [-5.5, -2];
+export const POOL = 6, FLOORS = [-5.5, -2];
 export const layout = generateStoryWorld(), silo = layout.buildings.silo;
 export const vctx = makeVoxContext({ buildings: layout.buildings, seed: layout.seed, destroyed: new Set(), terrain: layout.terrain });
 export const EMITTERS = FLOORS.flatMap((y, f) => [
@@ -23,13 +23,14 @@ export const needs = (f, s, id) => litBy[f].get(id)?.some((p) => free(eyeAt(f, s
 export function missing(f) {
   const r = new LightRanker(vctx);
   r.setEmitters(EMITTERS);
-  let all = 0, withRoom = 0;
+  let all = 0, withRoom = 0, share = 0; // share: of all the light in view, the most that is ever left out
   for (const s of squares(f)) {
     r.scan(eyeAt(f, s), true);
-    const ranked = r.ranked();
+    const ranked = r.ranked(), sum = (l) => l.reduce((a, x) => a + Math.max(0, x.score), 0);
+    share = Math.max(share, sum(ranked.slice(POOL)) / (sum(ranked) || 1)); // on some steps of the stairs none is in view
     if (!ranked.slice(POOL).some((x) => needs(f, s, x.e.id))) continue;
     all++;
     if (ranked.filter((x) => x.score > 0).length <= POOL) withRoom++;
   }
-  return { all, withRoom };
+  return { all, withRoom, share };
 }

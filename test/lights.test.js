@@ -5,10 +5,11 @@ import { makeVoxContext, raycastVoxel, computeBuildingVox, solidVoxel, vkey, V a
 import { LightRanker, LightSlots, FADE } from '../client/render/lightpick.js';
 import { vctx, EMITTERS, squares, eyeAt, missing } from './lightsHelpers.js';
 
-test('downstairs in the silo every light one can see the effect of is among the first 8', () => {
+test('downstairs in the silo next to every light one can see the effect of is among the first 6', () => {
   assert.equal(squares(0).length, 484);
-  const { all } = missing(0);
-  assert.ok(all <= 3, `${all} squares miss one`); // 163 with the old rule and 6 lights
+  const { all, share } = missing(0);
+  assert.ok(share < 0.05, `${share} of the light in view left out`);
+  assert.ok(all <= 10, `${all} squares miss one`); // 163 with the old rule
 });
 
 // A house on open ground, a lamp in it and the eye outside behind its back wall.
@@ -155,4 +156,23 @@ test('more slots than emitters leaves the rest empty', () => {
   assert.deepEqual(s.slots.map((x) => [x.e?.id ?? null, x.level]), [['a', 1], [null, 0], [null, 0]]);
   s.step([], 0.05);
   assert.deepEqual(s.slots.map((x) => [x.e, x.level]), [[null, 0], [null, 0], [null, 0]]);
+});
+
+test('a floodlight whose beam ends in view is seen although its mast is not', () => {
+  const { ctx, y } = house(), r = new LightRanker(ctx), eye = { x: 8, y: y + 1.6, z: 3 };
+  // the mast stands behind the house, on the far side, and shines past its corner
+  const mast = { id: 'f', x: -8, y: y + 3, z: -9, range: 34, power: 90 }, down = 0.2;
+  const ray = (yaw) => [Math.sin(yaw) * Math.cos(down), -Math.sin(down), Math.cos(yaw) * Math.cos(down)];
+  const rate = (rays) => { r.setEmitters([]); r.setEmitters([{ ...mast, rays }]); r.scan(eye, true); return r.ranked()[0].score; };
+  assert.ok(rate([[-1, 0, 0]]) < 0, 'neither mast nor light in view');
+  assert.ok(rate([ray(Math.PI / 2)]) > 0, 'the end of the beam in view');
+});
+
+test('from above open roofs the nearest are lit, and nothing is looked at', () => {
+  let rays = 0;
+  const r = new LightRanker(vctx, { raycast: (...a) => { rays++; return raycastVoxel(...a); } });
+  r.setEmitters(EMITTERS); r.sight = false;
+  r.scan(eyeAt(0, { x: 17.5, z: -8.5 }), true);
+  assert.equal(rays, 0);
+  assert.equal(r.ranked()[0].e.id, 'lamp0-2');
 });

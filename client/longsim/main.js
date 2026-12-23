@@ -24,6 +24,7 @@ const { renderer, scene, camera, sun, hemi } = createScene(canvas);
 scene.getObjectByName('sky')?.removeFromParent(); // seen from above there is none
 const worldView = new WorldView(scene);
 worldView.setRoofless(true);
+worldView.nearShadows = 0; // two lamps stand right at the house: their shadows only take turns
 const entityView = new EntityView(scene, worldView);
 const cam = new SettlementCamera(canvas, camera);
 camera.fov = 45; camera.updateProjectionMatrix();
@@ -402,7 +403,7 @@ function frame(t) {
   worldView.update(focus, dt);
   if (now.run && !now.run.over) phase = (phase + (dt * now.run.speed) / 900) % 1;
   daylight({ scene, sun, hemi }, window.__phase ?? phase, focus); // __phase: a fixed time of day, for screenshots
-  if (++frameNo % 3 === 0) { const p = window.__phase ?? phase; renderer.shadowMap.needsUpdate = true; worldView.paceLampShadows(frameNo / 3, p < 0.27 || p > 0.73); }
+  if (++frameNo % 3 === 0) renderer.shadowMap.needsUpdate = true;
   drawRings();
   drawLabels();
   renderer.render(scene, camera);

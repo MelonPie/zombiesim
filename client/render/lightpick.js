@@ -21,6 +21,7 @@ export class LightRanker {
     this.known = new Map(); // id -> { e, samples, score, turn }
     this.eye = { x: 0, y: 0, z: 0 };
     this.turn = 0;
+    this.sight = true; // false: nothing is looked at, the nearest count (a camera above open roofs)
   }
 
   setEmitters(list) {
@@ -36,6 +37,7 @@ export class LightRanker {
   // Rate the emitters whose turn it is, or `all` of the nearest at once.
   scan(eye, all = false) {
     this.eye = { x: eye.x, y: eye.y, z: eye.z };
+    if (!this.sight) return;
     const near = [...this.known.values()];
     for (const k of near) k.d = this._distance(k.e);
     near.sort((a, b) => a.d - b.d);
@@ -55,7 +57,7 @@ export class LightRanker {
   // Best first: what is seen, then the rest by distance.
   ranked() {
     const out = [];
-    for (const { e, score } of this.known.values()) out.push({ e, score: score > 0 ? score : -this._distance(e) });
+    for (const { e, score } of this.known.values()) out.push({ e, score: this.sight && score > 0 ? score : -this._distance(e) });
     return out.sort((a, b) => b.score - a.score);
   }
 

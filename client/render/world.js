@@ -14,6 +14,8 @@ import {
   groundSupportY,
   ceilingY,
   solidVoxel,
+  parseVkey,
+  V,
 } from '@shared/voxel.js';
 import { ChunkedVoxelWorld } from './voxelworld.js';
 import { setContainerOpen, tickContainer } from './container.js';
@@ -21,6 +23,7 @@ import { VIEWMODEL_LAYER } from './viewmodel.js';
 import { tickFlames } from './flame.js';
 import { structHalf, STRUCTURES, POWER } from '@shared/constants.js';
 import { isPowered } from '@shared/power.js';
+import { LightRanker, LightSlots } from './lightpick.js';
 
 const DRAW_DIST_DEFAULT = 80; // metres of ground streaming radius (≈ old RENDER_RADIUS 10)
 const TREE_MARGIN = 14;       // trees draw slightly further than the ground
@@ -39,10 +42,24 @@ const TREE_MARGIN = 14;       // trees draw slightly further than the ground
 // per-pixel lighting cost no longer grows with every torch the players plant.
 // Torches and ceiling lamps share the POINT pool; floodlights need a cone, so
 // they get their own (equally fixed) SPOT pool.
+// Which emitters get one is worked out in lightpick.js. Every pooled light casts a shadow, or it
+// would shine through walls. Never more than 8: a fragment shader is only guaranteed 16 textures, and
+// 8 + 2 floodlights + the sun + up to 4 of a model make 15. It is 6 because every one that reaches a
+// pixel costs shadow lookups there; what 6 leave out in the silo is 5% of the light in view at most.
 const POINT_LIGHT_POOL = 6;
 const SPOT_LIGHT_POOL = 2;
 const TORCH_LIGHT_RANGE = 11; // m (matches the old per-torch light)
-const LIGHT_REFRESH = 0.25;   // s between nearest-emitter rescans (nothing here moves)
+const LIGHT_REFRESH = 0.25;   // s between two looks at what burns (nothing here moves)
+const SHADOW_TURN = 0.2;      // s between two redraws of the shadows that take turns
+const LOOK = 1 / 30;          // s between two looks at which light is in view
+const JUMP = 6;               // m in one frame: a teleport, a respawn, the first look around
+
+// three.js softens the shadow of a point light with 9 lookups per pixel and light. Four, at the corners
+// of a tetrahedron, look the same on maps this small and pay for all the lights casting one.
+const NINE = /shadow = \(\s*texture2DCompare\( shadowMap, cubeToUV\([^;]*\) \* \( 1\.0 \/ 9\.0 \);/;
+const lookup = (o) => `texture2DCompare( shadowMap, cubeToUV( bd3D + offset.${o}, texelSize.y ), dp )`;
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
+  .replace(NINE, `shadow = ( ${['yyy', 'xxy', 'xyx', 'yxx'].map(lookup).join(' + ')} ) * 0.25;`);
 
 // Turn a container's front (+Z) away from the wall it stands nearest to, so its
 // doors open into the room.
@@ -74,6 +91,8 @@ export class WorldView {
     this.water = new Map(); // vkey -> fill (mirrors server; deltas via S2C.WATER)
     this._healthSig = '';
     this._roofless = false;
+    this.torchShadows = true;
+    this.nearShadows = 2; // see _paceShadows
   }
 
   // Full water state from WELCOME.
@@ -135,6 +154,7 @@ export class WorldView {
     // (layout.terrain = optional per-map terrain modifier, e.g. the horde hill)
     this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
     this.voxelWorld = new ChunkedVoxelWorld(this.scene, this.vctx, this.water);
+    this._points = this._spots = null; // the rankers look through this vctx
     this.waters = layout.waters || []; this.areas = layout.areas || [];
     for (const w of this.waters) this.scene.add(makeWater(w, this.groundY(w.x, w.z))); // a pond, a lake
     for (const b of this.buildingList) if (b.kind === 'church') this.scene.add(makeSteeple(b));
@@ -175,7 +195,8 @@ export class WorldView {
 
   // Stream/remesh chunks around the player + advance tree-fall animations
   // (called once per frame).
-  update(pos, dt = 0.016) {
+  // `eye`: where the player looks from; it decides which lights matter (lightpick.js).
+  update(pos, dt = 0.016, eye = pos && { x: pos.x, y: pos.y + 1.6, z: pos.z }) {
     if (this.voxelWorld && pos) {
       this.voxelWorld.update(pos);
       this.voxelWorld.tickWaterSurface(dt);
@@ -198,7 +219,7 @@ export class WorldView {
       }
     }
     if (pos) {
-      this._updateLights(pos, dt);
+      this._updateLights(pos, dt, eye);
       this._cullStatics(pos, dt);
     }
   }
@@ -253,30 +274,30 @@ export class WorldView {
     }
   }
 
-  // How many pooled point lights cast (cube map) shadows — 6 renders each, so
-  // the graphics setting can turn them down; the spots follow the same switch
-  // (one pass each). This changes the program cache key, so it must stay a
-  // settings-only action and never be driven per frame.
-  setTorchShadows(n) {
-    this.torchShadowMax = n;
-    for (const [i, l] of (this._pointLights || []).entries()) l.castShadow = i < n;
-    for (const l of this._spotLights || []) l.castShadow = n > 0;
+  // Do the pooled lights cast shadows (six renders for a lamp, one for a floodlight)? This changes
+  // the program cache key, so it must stay a settings-only action and never be driven per frame.
+  setTorchShadows(on) {
+    this.torchShadows = on;
+    for (const l of [...(this._pointLights || []), ...(this._spotLights || [])]) { l.castShadow = on; l.shadow.needsUpdate = true; }
   }
 
   // Street lamps burn after dark only (/longsim; without this call always).
   setDark(dark) { if (dark !== this.dark) { this.dark = dark; this._lightTimer = 0; } }
 
-  // The shadows of the lamps one at a time, called for every shadow frame (`turn` counts them): each is
-  // six renders of all that stands round it, and in /longsim two of them stand right at the house. By
-  // day (`night` false) only when a lamp of the pool has moved to another place. Touches neither the
-  // number of lights nor `castShadow`, so nothing is compiled again.
-  paceLampShadows(turn, night) {
-    const casting = (this._pointLights || []).filter((l) => l.castShadow);
-    casting.forEach((l, i) => {
-      const at = `${l.position.x.toFixed(1)},${l.position.z.toFixed(1)}`, moved = l.userData.shadowAt !== at;
-      l.shadow.autoUpdate = false;
-      if (moved || (night && turn % casting.length === i)) { l.shadow.needsUpdate = true; l.userData.shadowAt = at; }
-    });
+  // Which lamp shadows the next shadow frame draws again: the `nearShadows` lit ones nearest to the
+  // eye always, those whose slot moved on or near which somebody dug at once, the others in turn. By
+  // day (setDark) none in turn. Touches neither the number of lights nor `castShadow`.
+  _paceShadows(moved, eye, dt) {
+    const lights = this._pointLights;
+    for (const i of moved) lights[i].shadow.needsUpdate = true;
+    const d = (l) => l.position.distanceToSquared(eye), lit = lights.filter((l) => l.intensity > 0).sort((a, b) => d(a) - d(b));
+    for (const l of lit.splice(0, this.nearShadows)) l.shadow.needsUpdate = true;
+    this._shadowTimer = (this._shadowTimer ?? 0) - dt;
+    this._dug = Math.max(0, (this._dug ?? 0) - dt); // the walls are meshed anew some frames after the change
+    if (this._shadowTimer > 0 || !lit.length || (this.dark === false && !this._dug)) return;
+    this._shadowTimer = SHADOW_TURN;
+    this._shadowTurn = (this._shadowTurn ?? 0) + 1;
+    lit.sort((a, b) => a.id - b.id)[this._shadowTurn % lit.length].shadow.needsUpdate = true;
   }
 
   // Create a light pool. Deferred until an emitter of that kind is actually in
@@ -292,7 +313,9 @@ export class WorldView {
       l.shadow.mapSize.set(256, 256); // cube shadow = 6 passes; keep them tiny
       l.shadow.bias = -0.005;
       l.shadow.camera.near = 0.15;
-      l.castShadow = i < (this.torchShadowMax ?? 2);
+      l.shadow.autoUpdate = false; // six renders each: _paceShadows says when
+      l.shadow.needsUpdate = true;
+      l.castShadow = this.torchShadows;
       this.scene.add(l);
       this._pointLights.push(l);
     }
@@ -306,7 +329,7 @@ export class WorldView {
       l.layers.enable(VIEWMODEL_LAYER);
       l.shadow.mapSize.set(512, 512);
       l.shadow.bias = -0.004;
-      l.castShadow = (this.torchShadowMax ?? 2) > 0;
+      l.castShadow = this.torchShadows;
       // a spot aims at its target object, so each pooled light owns one
       l.target = new THREE.Object3D();
       this.scene.add(l.target);
@@ -315,107 +338,117 @@ export class WorldView {
     }
   }
 
-  // Re-scan which emitters are nearest (and, for the powered ones, whether a
-  // generator is still feeding them), then point the pools at them.
-  _updateLights(pos, dt) {
-    this._lightTimer = (this._lightTimer ?? 0) - dt;
-    if (!this._nearPoints || this._lightTimer <= 0) {
-      this._lightTimer = LIGHT_REFRESH;
-      const records = Object.values(this.structureData);
-      const points = [];
-      const spots = [];
-      for (const mesh of Object.values(this.structures)) {
-        const t = mesh.userData.type;
-        if (mesh.userData.glows) { // a fire or lantern the settlers came up with
-          const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
-          points.push({ mesh, torch: true, d: dx * dx + dz * dz });
-          continue;
-        }
-        if (mesh.userData.streetlight) { // a street lamp of the town of /longsim that still burns
-          const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
-          if (mesh.userData.streetlight.glass) mesh.userData.streetlight.glass.emissiveIntensity = this.dark === false ? 0.15 : 1.6;
-          points.push({ mesh, street: mesh.userData.streetlight, d: dx * dx + dz * dz });
-          continue;
-        }
-        if (t !== 'torch' && t !== 'lamp' && t !== 'floodlight') continue;
-        // powered fixtures go dark the moment their generator does
-        const lit = t === 'torch' || isPowered(records, mesh.position.x, mesh.position.z);
-        const glow = mesh.userData.lampGlow;
-        if (glow) glow.material.emissiveIntensity = lit ? 1.8 : 0;
-        if (!lit) continue;
-        const dx = pos.x - mesh.position.x, dz = pos.z - mesh.position.z;
-        // what burns on another floor comes last: no light gets through the slab between
-        const dy = mesh.position.y - pos.y, far = dy < -2.7 || dy > 3.7 ? 1e4 : 0;
-        (t === 'floodlight' ? spots : points).push({ mesh, torch: t === 'torch', d: dx * dx + dz * dz + far });
+  // What burns, as emitters for lightpick.js: `power` is the intensity of the light, the position
+  // that of the flame or bulb. Returns [for the point pool, for the spot pool].
+  _emitters() {
+    const records = Object.values(this.structureData), points = [], spots = [];
+    for (const [id, mesh] of Object.entries(this.structures)) {
+      const t = mesh.userData.type, p = mesh.position, r = mesh.rotation.y, street = mesh.userData.streetlight;
+      if (street && !mesh.userData.glows) { // a street lamp of the town of /longsim that still burns
+        if (street.glass) street.glass.emissiveIntensity = this.dark === false ? 0.15 : 1.6;
+        this._ensurePointPool(); // by day already, or everything is compiled again at dusk
+        if (this.dark === false) continue; // they go out by day (setDark)
+        // the lamp hangs at the end of its arm, over the street
+        points.push({ id, x: p.x + Math.sin(r) * street.out, y: p.y + street.y, z: p.z + Math.cos(r) * street.out, color: 0xffdca0, range: 17, power: 26 });
+        continue;
       }
-      points.sort((a, b) => a.d - b.d);
-      spots.sort((a, b) => a.d - b.d);
-      points.length = Math.min(points.length, POINT_LIGHT_POOL);
-      spots.length = Math.min(spots.length, SPOT_LIGHT_POOL);
-      this._nearPoints = points;
-      this._nearSpots = spots;
+      if (!mesh.userData.glows && t !== 'torch' && t !== 'lamp' && t !== 'floodlight') continue;
+      const flame = mesh.userData.glows || t === 'torch'; // glows: a fire or lantern the settlers came up with
+      // powered fixtures go dark the moment their generator does
+      const lit = flame || isPowered(records, p.x, p.z);
+      const glow = mesh.userData.lampGlow;
+      if (glow) glow.material.emissiveIntensity = lit ? 1.8 : 0;
+      if (!lit) continue;
+      if (flame) {
+        const f = mesh.userData.flameAt; // on a wall: out in front of it
+        const at = f ? f.clone().applyQuaternion(mesh.quaternion).add(p) : { x: p.x, y: p.y + 1.25, z: p.z }; // flame height
+        points.push({ id, x: at.x, y: at.y, z: at.z, color: 0xffa64d, range: TORCH_LIGHT_RANGE, power: 14, flicker: true });
+      } else if (t === 'lamp') { // the group sits ON the ceiling, the bulb hangs below it
+        points.push({ id, x: p.x, y: p.y - POWER.LAMP_DROP - 0.16, z: p.z, color: 0xfff3d0, range: POWER.LAMP_RANGE, power: POWER.LAMP_INTENSITY });
+      } else { // the beam runs along the structure's facing (local +Z), tilted down
+        const ray = (yaw, down) => [Math.sin(r + yaw) * Math.cos(down), -Math.sin(down), Math.cos(r + yaw) * Math.cos(down)], tilt = POWER.FLOOD_TILT;
+        spots.push({ id, x: p.x, y: p.y + POWER.FLOOD_HEIGHT, z: p.z, range: POWER.FLOOD_RANGE, power: POWER.FLOOD_INTENSITY,
+          rays: [ray(0, tilt), ray(0.3, tilt), ray(-0.3, tilt), ray(0, tilt + 0.3), ray(0, tilt - 0.3)] });
+      }
+    }
+    return [points, spots];
+  }
+
+  // Look at what burns now and then, let lightpick.js choose, and put the pooled lights there.
+  _updateLights(pos, dt, eye) {
+    if (!this.vctx) return;
+    if (!this._points) {
+      this._points = { ranker: new LightRanker(this.vctx), slots: new LightSlots(POINT_LIGHT_POOL) };
+      this._spots = { ranker: new LightRanker(this.vctx), slots: new LightSlots(SPOT_LIGHT_POOL) };
+      this._lightEye = null;
+      this._lightTimer = 0;
+    }
+    this._lightTimer -= dt;
+    if (this._lightTimer <= 0) {
+      this._lightTimer = LIGHT_REFRESH;
+      const [points, spots] = this._emitters();
+      this._points.ranker.setEmitters(points);
+      this._spots.ranker.setEmitters(spots);
       if (points.length) this._ensurePointPool();
       if (spots.length) this._ensureSpotPool();
     }
+    // From above, with the roofs off, one sees into every room at once: then the nearest count.
+    const above = this._roofless || this._buildView, from = above ? pos : eye, was = this._lightEye;
+    const jumped = !was || this._lightAbove !== above || Math.hypot(from.x - was.x, from.y - was.y, from.z - was.z) > JUMP;
+    this._lightEye = { x: from.x, y: from.y, z: from.z };
+    this._lightAbove = above;
+    this._lookTimer = (this._lookTimer ?? 0) - dt;
+    const look = this._lookTimer <= 0;
+    if (look) this._lookTimer = LOOK;
+    const choose = ({ ranker, slots }) => {
+      const all = jumped || slots.slots.every((s) => !s.e);
+      ranker.sight = !above;
+      if (look || all) ranker.scan(from, all);
+      if (jumped) slots.clear();
+      return slots.step(ranker.ranked(), dt);
+    };
+    const moved = choose(this._points);
+    choose(this._spots);
     this._flicker = (this._flicker || 0) + dt;
-    const wobble = 1 + Math.sin(this._flicker * 11) * 0.08;
+    const wobble = 1 + Math.sin(this._flicker * 11) * 0.08; // subtle flame flicker
 
     for (const [i, light] of (this._pointLights || []).entries()) {
-      const e = this._nearPoints[i];
-      if (e) {
-        const p = e.mesh.position;
-        if (e.street) { // the lamp hangs at the end of its arm, over the street
-          const r = e.mesh.rotation.y;
-          light.position.set(p.x + Math.sin(r) * e.street.out, p.y + e.street.y, p.z + Math.cos(r) * e.street.out);
-          light.color.setHex(0xffdca0);
-          light.distance = 17;
-          light.intensity = this.dark === false ? 0 : 26; // they go out by day (setDark), and an unlit pixel costs nothing
-        } else if (e.torch) {
-          const f = e.mesh.userData.flameAt; // on a wall: out in front of it
-          if (f) light.position.copy(f).applyQuaternion(e.mesh.quaternion).add(p);
-          else light.position.set(p.x, p.y + 1.25, p.z); // flame height
-          light.color.setHex(0xffa64d);
-          light.distance = TORCH_LIGHT_RANGE;
-          light.intensity = 14 * wobble; // subtle flame flicker
-        } else {
-          // ceiling lamp: the group sits ON the ceiling, the bulb hangs below it
-          light.position.set(p.x, p.y - POWER.LAMP_DROP - 0.16, p.z);
-          light.color.setHex(0xfff3d0);
-          light.distance = POWER.LAMP_RANGE;
-          light.intensity = POWER.LAMP_INTENSITY; // mains power: no flicker
-        }
-      } else {
-        // Spare light: dark, and parked out of the world on a near-zero range so
-        // its shadow cube renders nothing. castShadow is deliberately NOT
-        // touched — the shadow count is part of the program key too.
-        light.intensity = 0;
-        light.distance = 0.1;
-        light.position.set(pos.x, pos.y + 200, pos.z);
-      }
+      const { e, level } = this._points.slots.slots[i];
+      if (!e) { this._park(light, pos); continue; }
+      light.position.set(e.x, e.y, e.z);
+      light.color.setHex(e.color);
+      light.distance = e.range;
+      light.intensity = e.power * level * (e.flicker ? wobble : 1);
     }
+    if (this._pointLights) this._paceShadows(moved, from, dt);
 
     for (const [i, light] of (this._spotLights || []).entries()) {
-      const e = this._nearSpots[i];
-      if (e) {
-        const p = e.mesh.position;
-        const rot = e.mesh.rotation.y;
-        const head = p.y + POWER.FLOOD_HEIGHT;
-        light.position.set(p.x, head, p.z);
-        light.distance = POWER.FLOOD_RANGE;
-        light.intensity = POWER.FLOOD_INTENSITY;
-        // beam runs along the structure's facing (local +Z), tilted down
-        const reach = POWER.FLOOD_RANGE * Math.cos(POWER.FLOOD_TILT);
-        light.target.position.set(
-          p.x + Math.sin(rot) * reach,
-          head - POWER.FLOOD_RANGE * Math.sin(POWER.FLOOD_TILT),
-          p.z + Math.cos(rot) * reach
-        );
-        light.target.updateMatrixWorld();
-      } else {
-        light.intensity = 0;
-        light.distance = 0.1;
-        light.position.set(pos.x, pos.y + 200, pos.z);
-      }
+      const { e, level } = this._spots.slots.slots[i];
+      if (!e) { this._park(light, pos); continue; }
+      const [dx, dy, dz] = e.rays[0];
+      light.position.set(e.x, e.y, e.z);
+      light.distance = e.range;
+      light.intensity = e.power * level;
+      light.target.position.set(e.x + dx * e.range, e.y + dy * e.range, e.z + dz * e.range);
+      light.target.updateMatrixWorld();
+    }
+  }
+
+  // Spare light: dark, and out of the world on a near-zero range so its shadow cube renders nothing.
+  // castShadow is deliberately NOT touched — the shadow count is part of the program key too.
+  _park(light, pos) {
+    light.intensity = 0;
+    light.distance = 0.1;
+    light.position.set(pos.x, pos.y + 200, pos.z);
+  }
+
+  // Somebody dug or built: what the lamps light and the shadows they cast may be another now.
+  _lightsNear(keys) {
+    if (!this._points) return;
+    for (const { ranker } of [this._points, this._spots]) ranker.voxelsChanged(keys);
+    this._dug = 1;
+    for (const l of this._pointLights || []) {
+      if (l.intensity > 0 && keys.some((k) => { const [x, y, z] = parseVkey(k); return Math.hypot((x + 0.5) * V - l.position.x, (y + 0.5) * V - l.position.y, (z + 0.5) * V - l.position.z) < l.distance; })) l.shadow.needsUpdate = true;
     }
   }
 
@@ -478,7 +511,7 @@ export class WorldView {
           mesh.userData.shape = shape;
           this.scene.add(mesh);
           this.structures[s.id] = mesh;
-          this._nearPoints = null; // a new emitter (or generator) reshuffles the pools
+          this._lightTimer = 0; // a new emitter (or generator) reshuffles the pools
         }
         // gates swing open and shut like the containers' doors (container.js)
         if (s.type === 'gate') {
@@ -503,7 +536,7 @@ export class WorldView {
           this.movingContainers.delete(this.structures[id]);
           delete this.structures[id];
           delete this.structureData[id];
-          this._nearPoints = null; // a pooled light may be pointing at it
+          this._lightTimer = 0; // a pooled light may be standing at it
         }
       }
     }
@@ -547,7 +580,7 @@ export class WorldView {
       const changed = [];
       for (const k of next) if (!this.destroyed.has(k)) { this.destroyed.add(k); changed.push(k); }
       for (const k of this.destroyed) if (!next.has(k)) { this.destroyed.delete(k); changed.push(k); }
-      if (changed.length) this.voxelWorld.markDirtyByKeys(changed);
+      if (changed.length) { this.voxelWorld.markDirtyByKeys(changed); this._lightsNear(changed); }
       // damaged-voxel cracks (signature-gated: entries are [vkey, frac])
       const health = world.vox.health || [];
       const sig = health.map((e) => `${e[0]}:${e[1]}`).join('|');
@@ -602,6 +635,7 @@ export class WorldView {
 
   // In build mode, make walls/roofs see-through so you can place inside.
   setBuildView(on) {
+    this._buildView = !!on;
     if (this.voxelWorld) this.voxelWorld.setBuildView(on);
   }
 
