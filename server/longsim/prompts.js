@@ -57,8 +57,9 @@ export const LEADER_SYSTEM = [
   'A wish must be something people could knock together from scrap. No vehicles, no electronics wonders, no miracle weapons. Usually the answer is null.',
 ].join('\n');
 
-export const leaderPrompt = (name, report, refused, reason) => [
-  `You are ${name}.${reason ? ` Why you are thinking again now: ${reason}.` : ''}`, report,
+// `who`: what Minds.person says about whoever is asked; the same in every prompt of theirs
+export const leaderPrompt = (who, report, refused, reason) => [
+  `${who}${reason ? ` Why you are thinking again now: ${reason}.` : ''}`, report,
   refused.length ? `YOUR LAST ORDERS THAT DID NOT WORK:\n${refused.slice(-5).map((r) => `- ${r}`).join('\n')}` : '', 'Your decision as JSON:',
 ].filter(Boolean).join('\n');
 
@@ -174,6 +175,23 @@ export function parseGroup(raw, name = '') {
   return null;
 }
 
+// In the night after something heavy: what they make of it.
+export const CONVICTION_SYSTEM = [
+  'You are a survivor in a small settlement among zombies, lying awake at night. Something happened that you cannot get out of your head. Say in one sentence what you believe from now on: about one of the others, about this place, or about yourself.',
+  'Answer with ONE line and nothing else: ABOUT|GOOD or BAD or NEUTRAL|SENTENCE',
+  'ABOUT is a NAME, PLACE or MYSELF. SENTENCE is at most 14 words, a plain belief of your own, not a report of what happened.',
+  'Example: PLACE|BAD|A wall is only as good as whoever stands behind it.',
+].join('\n');
+export function parseConviction(raw, names) {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^\W*([A-Za-zÄÖÜäöüß0-9 ]+?)\W*\|\W*(good|bad|neutral)\W*\|(.+)$/i.exec(l.trim());
+    if (!m) continue;
+    const k = m[1].toLowerCase(), about = names.find((n) => n.toLowerCase() === k) || (/^(the |this )?place$/.test(k) ? 'place' : /^(myself|me|self|i)$/.test(k) ? 'self' : null), text = line(m[3], 16, 120).replace(/^["']|["']$/g, '');
+    if (about && text.length > 4) return { about, sign: { good: 1, bad: -1, neutral: 0 }[m[2].toLowerCase()], text };
+  }
+  return null;
+}
+
 export const RULE_SYSTEM = [
   'You are a survivor in a small settlement among zombies. Somebody proposes a rule for all of you, and it only counts if everybody agrees. You talk it over round by round.',
   'Agree if you can live with it. If not, say what you would change so that you could agree: be concrete, the proposer will rewrite it. Think with your own character.',
@@ -231,8 +249,7 @@ export const MEMBER_SYSTEM = [
   'Example: 2|If that gap stays open tonight we are all supper. Hand me the nails.',
 ].join('\n');
 export const memberPrompt = (p, options) => [
-  `You are ${p.name}, ${p.trait}. Your trade: ${p.role}.${p.state ? ` You feel: ${p.state}.` : ''}`,
-  p.goal ? `The leader wants: ${p.goal}` : '', p.now, 'JOBS:', ...options.map((o, i) => `${i + 1}. ${o}`), 'One line only.',
+  p.who, p.goal ? `The leader wants: ${p.goal}` : '', p.now, 'JOBS:', ...options.map((o, i) => `${i + 1}. ${o}`), 'One line only.',
 ].filter(Boolean).join('\n');
 export function parseMember(raw, n, name = '') {
   for (const l of String(raw || '').split('\n').reverse()) {

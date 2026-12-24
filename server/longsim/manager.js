@@ -13,6 +13,7 @@ import { install, uninstall } from '../../shared/inventions.js';
 import { personaWords, PUNISH } from './politics.js';
 import { describePlan } from './defence.js';
 import { ruleReads, MAX_RULES, ROUNDS } from './rules.js';
+import { pickMemories, tell } from './memories.js';
 import { planStep } from './autopilot.js';
 import * as files from './store.js';
 
@@ -180,7 +181,7 @@ export class SimManager {
         doing: s.state !== 'calm' && h.order?.type === 'post' ? (h.order.post === 'shelter' ? 'sheltering' : `defending the ${h.order.post} side`) : h.job?.label || (h.mind === 'fight' ? 'fighting' : 'looking around'), why: h.job?.why || '', by: h.job?.by || '',
         todo: h.todo.map((j) => `${j.do} ${j.what || ''} ${j.where || ''}`.replace(/\s+/g, ' ').trim()), thought: h.thought, gun: s.gunOf(h), rounds: s.gunOf(h) ? (h.belt || []).reduce((n, b) => n + (b && (b.id === 'bullet' || b.id === 'arrow') ? b.qty : 0), 0) : 0,
         load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), model: h.model || '', flask: h.flask || 0, worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
-        trust: h.trust == null ? null : Math.round(h.trust), sulk: h.sulk && s.t < h.sulk.until ? h.sulk.cause : null, character: h.persona ? personaWords(h.persona) : '', punished: h.punished ? PUNISH[h.punished.how].text : null, refused: h.refused || 0, memory: (h.memory || []).slice(-4).map((m) => `day ${m.day}: ${m.text}`), group: s.politics.groupOf(h)?.cause || null,
+        trust: h.trust == null ? null : Math.round(h.trust), sulk: h.sulk && s.t < h.sulk.until ? h.sulk.cause : null, character: h.persona ? personaWords(h.persona) : '', punished: h.punished ? PUNISH[h.punished.how].text : null, refused: h.refused || 0, memory: pickMemories(h, { day: dayOf(s.t), n: 4 }).map(tell), group: s.politics.groupOf(h)?.cause || null,
       })),
       stock: t, water: s.barrels().map((b) => Math.floor((b.water || 0) / BARREL.CUP)), jars: s.jarRoom() ? [Math.floor(s.jarWater || 0), s.jarRoom()] : null,
     };

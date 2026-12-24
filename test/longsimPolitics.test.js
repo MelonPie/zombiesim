@@ -48,12 +48,12 @@ test('they like a little more who works on the same thing, and lean towards frie
   assert.ok(sim.politics.likes(a, b) > 0 && sim.politics.likes(b, a) > 0);
 });
 
-test('every person has a character in words and remembers at most 8 things', () => {
+test('every person has a character in words and remembers at most 24 things', () => {
   const sim = new LongSim({ seed: 7 }), h = sim.crew()[0];
   assert.equal(personaWords(h.persona).split(';').length, 4);
-  for (let i = 0; i < 10; i++) sim.politics.remember(h, `thing ${i}`);
-  assert.equal(h.memory.length, 8);
-  assert.equal(h.memory.at(-1).text, 'thing 9');
+  for (let i = 0; i < 30; i++) sim.politics.remember(h, `thing ${i}`);
+  assert.equal(h.memory.length, 24);
+  assert.equal(h.memory.at(-1).text, 'thing 29');
 });
 
 test('being bandaged makes one like the one who did it; a friend\'s job is a little more tempting', () => {

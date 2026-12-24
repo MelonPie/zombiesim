@@ -12,6 +12,7 @@
 
 import { SIM, SIDES, dayOf, phaseOf, foodPoints, pastOf } from '../../shared/longsimDefs.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
+import { makeMemory, remember, tidy, holdConviction } from './memories.js';
 import { checkPlan, describePlan, footprintsOf, coreOf, MAX_WALL } from './defence.js';
 
 export const POLITICS = {
@@ -63,8 +64,18 @@ export class Politics {
   constructor(sim) { this.sim = sim; this.leaderSince = 0; this.nextElection = null; this.lastPlan = -Infinity; this.electing = false; this.history = []; }
 
   // ---- what they are and what they remember ----
-  join(h) { h.persona ||= personaOf(h.name); h.memory ||= []; h.bonds ||= {}; h.refused ||= 0; if (this.leader() && h !== this.leader() && h.trust == null) h.trust = 45 + h.persona.loyalty * 15; }
-  remember(h, text) { if (!h?.memory) return; h.memory.push({ day: dayOf(this.sim.t), text }); if (h.memory.length > 8) h.memory.shift(); }
+  join(h) { h.persona ||= personaOf(h.name); h.memory = tidy(h.memory); h.convictions ||= []; h.bonds ||= {}; h.refused ||= 0; if (this.leader() && h !== this.leader() && h.trust == null) h.trust = 45 + h.persona.loyalty * 15; }
+  // `kind`: memories.js KIND_WEIGHT. Whom it is about follows from the names in it unless said.
+  remember(h, text, { kind = 'other', about = null, w, from = null, lie = false } = {}) {
+    if (!h?.memory) return;
+    remember(h.memory, makeMemory(text, { day: dayOf(this.sim.t), kind, ...(w ? { w } : {}), about: about || this.namesIn(text, h.name), from, lie }));
+  }
+  namesIn(text, but = null) {
+    const s = this.sim, all = new Set([...s.crew().map((h) => h.name), ...(s.dead || []).map((d) => d.name), ...(s.banished || []).map((d) => d.name)]);
+    return [...all].filter((n) => n !== but && new RegExp(`(^|\\W)${n.replace(/[^\w\sÄÖÜäöüß]/g, '')}(\\W|$)`).test(text));
+  }
+  // What h believes from now on; about a person it moves what they think of them a little.
+  conclude(h, c) { holdConviction(h, c); if (c.sign) this.bond(h, c.about, 0.05 * c.sign); }
   bond(h, name, d) {
     if (!h?.bonds || !name || name === h.name) return;
     // who holds a grudge loses more liking, and a shared evening does not make up for anything
@@ -74,7 +85,8 @@ export class Politics {
   relate(a, b, event) { const [d, both] = RELATE[event] || [0, false]; this.bond(a, b?.name, d); if (both) this.bond(b, a?.name, d); }
   likes(a, b) { return a?.bonds?.[b?.name] || 0; }
   // b was bandaged or treated by a
-  helped(a, b) { if (a !== b) { this.relate(b, a, 'helped'); this.remember(b, `${a.name} took care of your wounds`); } }
+  // (`near`: they would hardly have lived without it)
+  helped(a, b, near = false) { if (a !== b) { this.relate(b, a, 'helped'); this.remember(b, near ? `${a.name} saved your life` : `${a.name} took care of your wounds`, { kind: near ? 'saved' : 'helped' }); } }
   // h finished work on `what`; whoever finished the same in the last minute worked with them
   workedOn(h, what) {
     const t = this.sim.t;
@@ -83,7 +95,7 @@ export class Politics {
   }
   leader() { return this.sim.crew().find((h) => h.boss) || null; }
   others() { const b = this.leader(); return this.sim.crew().filter((h) => h !== b); }
-  trust(h, d, why = '') { if (h.trust == null || h.boss) return; h.trust = Math.max(0, Math.min(100, h.trust + d)); if (why && Math.abs(d) >= 6) this.remember(h, why); }
+  trust(h, d, why = '', kind = 'other') { if (h.trust == null || h.boss) return; h.trust = Math.max(0, Math.min(100, h.trust + d)); if (why && Math.abs(d) >= 6) this.remember(h, why, { kind }); }
   mean() { const o = this.others().filter((h) => h.trust != null); return o.length ? o.reduce((n, h) => n + h.trust, 0) / o.length : null; }
 
   // ---- the beginning: a plan of their own, no leader yet ----
@@ -174,9 +186,9 @@ export class Politics {
       if (o === h) continue;
       o.refused = 0;
       o.trust = Math.max(POLITICS.TRUST_FLOOR, Math.min(90, 42 + o.persona.loyalty * 16 + (voted.has(o.name) ? 14 : -6) + (o.bonds[h.name] || 0) * 20));
-      this.remember(o, voted.has(o.name) ? `you voted for ${h.name}, who leads now` : `${h.name} leads now, you did not vote for them`);
+      this.remember(o, voted.has(o.name) ? `you voted for ${h.name}, who leads now` : `${h.name} leads now, you did not vote for them`, { kind: 'voted' });
     }
-    this.remember(h, old === h ? 'they kept you as leader' : 'they chose you to lead');
+    this.remember(h, old === h ? 'they kept you as leader' : 'they chose you to lead', { kind: 'elected' });
     const tally = [...count].sort((a, b) => b[1].length - a[1].length).map(([c, v]) => `${c.name} ${v.length}`).join(', ');
     sim.log('politics', `${h.name} ${old === h ? 'stays' : 'is'} the leader (${tally}). ${(count.get(h) || []).slice(0, 2).map((v) => `${v.voter}: "${v.why}"`).join(' ')}`, h, { votes: [...count].flatMap(([, v]) => v).map((v) => ({ who: v.voter, yes: v.vote === h.name, why: `for ${v.vote === v.voter ? 'themselves' : v.vote}: ${v.why}` })) });
     this.history.push({ day: dayOf(sim.t), who: h.name });
@@ -202,8 +214,8 @@ export class Politics {
     this.grieve(h, h.sulk.cause);
     const ladder = sim.rules?.has('punishLadder'); // their rule decides, not the leader's mood
     if (ladder && h.refused >= ladder.n) this.punish(b, h, ladder.x, `the rule: ${ladder.text}`);
-    this.remember(h, `you refused ${b.name}'s order to ${spec.do}${spec.what ? ` ${spec.what}` : ''}`);
-    this.remember(b, `${h.name} refused your order to ${spec.do}${spec.what ? ` ${spec.what}` : ''}`);
+    this.remember(h, `you refused ${b.name}'s order to ${spec.do}${spec.what ? ` ${spec.what}` : ''}`, { kind: 'refused' });
+    this.remember(b, `${h.name} refused your order to ${spec.do}${spec.what ? ` ${spec.what}` : ''}`, { kind: 'refused' });
     this.sim.log('politics', `${h.name} refuses ${b.name}'s order (${spec.do}${spec.what ? ` ${spec.what}` : ''}${spec.where ? `, ${spec.where}` : ''}): "${why}"`, h);
     this.sim.minds?.grumble(h, spec, b);
     return `${h.name} refused: ${why}`;
@@ -221,7 +233,7 @@ export class Politics {
     if (cap && P.severity > (PUNISH[cap.x]?.severity ?? 5)) return `our rule: "${cap.text}"`;
     const offence = h.refused;
     h.refused = 0; this.trouble = sim.t;
-    this.trust(h, -P.severity * 8, `${by.name} punished you: ${P.text}`);
+    this.trust(h, -P.severity * 8, `${by.name} punished you: ${P.text}`, 'punished');
     this.bond(h, by.name, -0.1 * P.severity);
     sim.log('politics', `${by.name} punishes ${h.name} with ${P.text}${why ? `: "${why}"` : ''}.`, by);
     if (how === 'banish') this._banish(h, by);
@@ -244,8 +256,8 @@ export class Politics {
   _banish(h, by) {
     const sim = this.sim;
     sim.log('politics', `${h.name} has to leave the settlement and walks away with what they carry.`, h);
-    for (const o of sim.crew()) if (o !== h) this.remember(o, `${by.name} banished ${h.name}`);
-    this.remember(h, `${by.name} banished you`);
+    for (const o of sim.crew()) if (o !== h) this.remember(o, `${by.name} banished ${h.name}`, { kind: 'banished' });
+    this.remember(h, `${by.name} banished you`, { kind: 'banished' });
     sim.banish(h, by);
   }
 
@@ -256,7 +268,7 @@ export class Politics {
     const sim = this.sim, groups = (sim.groups ||= []);
     h.grievance = { cause, t: sim.t };
     const mine = groups.find((g) => g.cause === cause);
-    if (mine) { if (!mine.members.includes(h.name) && !this.groupOf(h)) { for (const m of this.membersOf(mine)) this.relate(h, m, 'solidarity'); mine.members.push(h.name); this.remember(h, `you stand with ${mine.members.filter((n) => n !== h.name).join(', ')} against: ${cause}`); } return; }
+    if (mine) { if (!mine.members.includes(h.name) && !this.groupOf(h)) { for (const m of this.membersOf(mine)) this.relate(h, m, 'solidarity'); mine.members.push(h.name); this.remember(h, `you stand with ${mine.members.filter((n) => n !== h.name).join(', ')} against: ${cause}`, { kind: 'group' }); } return; }
     if (this.groupOf(h) || groups.length >= 2) return;
     const like = this.others().filter((o) => o !== h && !this.groupOf(o) && o.grievance?.cause === cause && sim.t - o.grievance.t < SIM.DAY);
     if (!like.length) return;
@@ -264,7 +276,7 @@ export class Politics {
     for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) this.relate(members[i], members[j], 'solidarity');
     const g = { id: `g${sim.t.toFixed(0)}`, cause, members: members.map((m) => m.name), speaker: speaker.name, since: sim.t };
     groups.push(g);
-    for (const m of members) this.remember(m, `you stand with ${members.filter((o) => o !== m).map((o) => o.name).join(', ')} against: ${cause}`);
+    for (const m of members) this.remember(m, `you stand with ${members.filter((o) => o !== m).map((o) => o.name).join(', ')} against: ${cause}`, { kind: 'group' });
     sim.log('politics', `${g.members.join(' and ')} stand together against ${this.leader()?.name || 'the others'} (${cause}). ${speaker.name} speaks for them.`, speaker);
   }
   groupOf(h) { return (this.sim.groups || []).find((g) => g.members.includes(h.name)) || null; }
@@ -302,7 +314,7 @@ export class Politics {
   }
   concede(g) {
     const sim = this.sim, b = this.leader();
-    for (const m of this.membersOf(g)) { this.trust(m, 10); this.remember(m, `${b?.name || 'the leader'} gave in to you (${g.cause})`); }
+    for (const m of this.membersOf(g)) { this.trust(m, 10); this.remember(m, `${b?.name || 'the leader'} gave in to you (${g.cause})`, { kind: 'group' }); }
     sim.log('politics', `${b?.name || 'The leader'} gives in to ${g.members.join(', ')} (${g.cause}).`, b);
     this.dissolve(g);
   }
@@ -326,7 +338,7 @@ export class Politics {
     const sim = this.sim;
     if (!this.leader()) return;
     const days = foodDays(sim);
-    for (const h of this.others()) { if (h.hunger < 25 || days < 0.7) this.trust(h, -4, 'there was not enough to eat'); else if (days > 3) this.trust(h, 1); }
+    for (const h of this.others()) { if (h.hunger < 25 || days < 0.7) this.trust(h, -4, 'there was not enough to eat', 'hungry'); else if (days > 3) this.trust(h, 1); }
   }
 
   // ---- a plan of the leader, voted on ----
@@ -340,7 +352,7 @@ export class Politics {
       sim.log('politics', `${by.name} proposes a new defence plan: ${describePlan(plan)} ${why ? `"${why}" ` : ''}${yes} of ${votes.length} are for it. ${won ? 'It is the plan now.' : `${by.name} is outvoted.`}`, by, { votes });
       for (const v of votes) { const h = sim.byName(v.who); if (h && h !== by) { if (won && !v.yes) { this.trust(h, -3); this.grieve(h, `${by.name}'s defence plan`); } if (!won) this.trust(h, v.yes ? -1 : 2); } }
       for (let i = 0; i < votes.length; i++) for (let j = i + 1; j < votes.length; j++) { const x = sim.byName(votes[i].who), y = sim.byName(votes[j].who); if (x && y) this.relate(x, y, votes[i].yes === votes[j].yes ? 'sameVote' : 'otherVote'); }
-      if (won) { sim.setPlan(plan, by.name, 'voted'); this.lastPlan = sim.t; } else { this.remember(by, 'your defence plan was voted down'); sim.refusals.push(`your defence plan was voted down: ${votes.filter((v) => !v.yes).map((v) => `${v.who}: ${v.why}`).join('; ')}`); this.lastPlan = sim.t - POLITICS.REPLAN * 0.6; }
+      if (won) { sim.setPlan(plan, by.name, 'voted'); this.lastPlan = sim.t; } else { this.remember(by, 'your defence plan was voted down', { kind: 'voted' }); sim.refusals.push(`your defence plan was voted down: ${votes.filter((v) => !v.yes).map((v) => `${v.who}: ${v.why}`).join('; ')}`); this.lastPlan = sim.t - POLITICS.REPLAN * 0.6; }
     };
     if (sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.planVote(plan, by, why, voters).then((l) => done(l.map((v, i) => v || this.instinctPlanVote(voters[i], plan, by)))).catch(() => done(voters.map((v) => this.instinctPlanVote(v, plan, by))));
     else done(voters.map((v) => this.instinctPlanVote(v, plan, by)));

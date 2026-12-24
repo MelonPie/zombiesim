@@ -31,6 +31,7 @@ import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH, foodDays } from './politics.js';
 import { Rules } from './rules.js';
+import { heaviest, convictionFrom, tidy } from './memories.js';
 import { describePlan, insidePoly, polyDist } from './defence.js';
 const FOUNDING = 120; // s of game time the founding talk may take
 import { takeGear, giveGear } from '../survivorGear.js';
@@ -911,9 +912,11 @@ export class LongSim {
       if (h.boss && this.crew().length) { // nobody takes over: they elect again
         this.log('politics', `${h.name} led them. Until they choose again, nobody does.`);
         this.politics.nextElection = this.t + SIM.DAY * 0.3;
-        for (const o of this.crew()) { o.trust = null; this.politics.remember(o, `${h.name}, who led you, died`); }
+        for (const o of this.crew()) o.trust = null;
       }
-      for (const o of this.crew()) if ((o.bonds?.[h.name] || 0) > 0.3) this.politics.remember(o, `your friend ${h.name} died`);
+      // everybody remembers it, whoever liked them more
+      const of = { 'died of thirst': 'there was nothing to drink', starved: 'there was nothing to eat', 'bled to death': 'nobody stopped the bleeding' }[how] || 'the dead got them';
+      for (const o of this.crew()) { const friend = (o.bonds?.[h.name] || 0) > 0.3; this.politics.remember(o, `${friend ? 'your friend ' : ''}${h.name}${h.boss ? ', who led you,' : ''} died: ${of}`, { kind: friend ? 'friendDied' : h.boss ? 'leaderDied' : 'died', about: [h.name] }); }
       this.minds?.urge(`${h.name} died`);
     }
     this.world.deadHumans = [];
@@ -1049,7 +1052,7 @@ export class LongSim {
     const leave = (id) => { const n = takeGear(h, id); const c = this.stock.chestFor(id); if (c && n) this.stock.put(c, id, n); };
     if (!guns && this.gunOf(h)) leave(this.gunOf(h));
     if (!this.stock.count('medkit') && !others.some((o) => ammoCount(o, 'medkit') > 0) && ammoCount(h, 'medkit') > 0) leave('medkit');
-    (this.banished ||= []).push({ name: h.name, role: h.role, trait: h.trait, day: dayOf(this.t), t: this.t, by: by?.name || null, persona: h.persona, memory: h.memory, bonds: h.bonds });
+    (this.banished ||= []).push({ name: h.name, role: h.role, trait: h.trait, day: dayOf(this.t), t: this.t, by: by?.name || null, persona: h.persona, memory: h.memory, bonds: h.bonds, convictions: h.convictions });
     this.world.humans.delete(h.id);
     this.world.dirty = true;
   }
@@ -1061,11 +1064,11 @@ export class LongSim {
     const b = this.banished[i]; b.back = true;
     const a = Math.random() * Math.PI * 2, at = freeGround(this.world, Math.sin(a) * 60, Math.cos(a) * 60, 20) || { x: 0, z: 0 };
     const h = this.newPerson({ name: b.name, role: b.role, trait: b.trait, ...at, kit: { knife: 1 } });
-    Object.assign(h, { persona: b.persona || h.persona, memory: b.memory || h.memory, bonds: b.bonds || h.bonds, hunger: 35, thirst: 30, rest: 45 });
+    Object.assign(h, { persona: b.persona || h.persona, memory: tidy(b.memory), convictions: b.convictions || [], bonds: b.bonds || h.bonds, hunger: 35, thirst: 30, rest: 45 });
     const lead = this.boss();
     if (lead) h.trust = lead.name === b.by ? 20 : 45;
-    this.politics.remember(h, 'you came back to the settlement that sent you away');
-    for (const o of this.crew()) if (o !== h) this.politics.remember(o, `${b.name}, who was banished, came back`);
+    this.politics.remember(h, 'you came back to the settlement that sent you away', { kind: 'banished' });
+    for (const o of this.crew()) if (o !== h) this.politics.remember(o, `${b.name}, who was banished, came back`, { kind: 'banished' });
     this.log('politics', `${b.name}, banished on day ${b.day}, comes back and asks to be let in again.`, h);
     return h;
   }
@@ -1107,6 +1110,7 @@ export class LongSim {
         for (const n of houses) if (Math.random() < 0.7) for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) this._lurker(n);
         this.world.dirty = true;
         this.politics.morning();
+        this._ponder();
         const t = this.stock.total();
         this.log('day', `Day ${d} begins. ${many(this.crew().length, 'survivor')}, ${t.food || 0} food, ${t.meat ? `${t.meat} cooked meat, ` : ''}${t.rawmeat ? `${t.rawmeat} raw meat, ` : ''}${t.strawberry || 0} strawberries, ${this._rounds()} bullets, wall ${Math.round(this.plans.share() * 100)}%.${houses.size ? ` Somebody passed through house ${[...houses].join(' and ')} at night and left things behind.` : ''}`);
       }
@@ -1114,6 +1118,18 @@ export class LongSim {
     if (p > SIM.DUSK && this._dusk !== d) { this._dusk = d; this.minds?.council(); this.politics.council(); this._leadByInstinct(); if (!this.minds || this.minds.offline) this.rules.council(); }
   }
 
+  // In the morning everybody makes up their mind about the heaviest thing of the day before: with
+  // their own model while there are calls to spare, else in a plain sentence.
+  _ponder() {
+    const yesterday = dayOf(this.t) - 1;
+    for (const h of this.crew()) {
+      const m = heaviest(h, yesterday), own = m && convictionFrom(h, yesterday);
+      if (!m) continue;
+      for (const x of h.memory) if (x.w >= 6) x.thought = true;
+      const take = (c) => { if (this.crew().includes(h)) this.politics.conclude(h, { ...(c || own), day: dayOf(this.t) }); };
+      if (this.minds?.mayThink()) this.minds.conviction(h, m).then(take, () => take(null)); else take(null);
+    }
+  }
   // A leader nobody's model speaks for decides by character: a plan of their own when they are
   // new, punishment for who refuses again and again.
   _leadByInstinct() {
@@ -1193,7 +1209,7 @@ export class LongSim {
   snapshot() {
     const w = this.world;
     const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, thirst: h.thirst, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0, flask: h.flask || 0, model: h.model || null,
-      persona: h.persona, memory: h.memory, bonds: h.bonds, trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
+      persona: h.persona, memory: h.memory, convictions: h.convictions || [], bonds: h.bonds, trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
       sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
       v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
@@ -1225,7 +1241,7 @@ export class LongSim {
     for (const d of s.doors) { const x = w.doors.get(d.id); if (x) Object.assign(x, { open: d.open, hp: d.hp ?? DOOR.HP, broken: d.broken }); this._doors.set(d.id, d.broken); }
     const boxes = new Map(s.boxes);
     for (const b of Object.values(w.buildings)) for (const c of b.containers) if (boxes.has(c.id)) { c.searched = true; w.containerItems.set(c.id, boxes.get(c.id)); }
-    for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt() }); }
+    for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt(), memory: tidy(p.memory), convictions: p.convictions || [] }); }
     for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
     loadAnimals(w, s.animals); // a run from before them gets its animals here, once
     this.politics.restore(s.politics);

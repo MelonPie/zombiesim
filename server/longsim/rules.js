@@ -119,7 +119,7 @@ export class Rules {
     const finish = (read) => {
       const r = { id: `r${this.ids++}`, text: talk.text, ...read, by: talk.by, day: dayOf(sim.t), rounds: talk.round };
       if (talk.replace != null) { const [old] = this.list.splice(talk.replace - 1, 1, r); this.done.push({ ...old, ended: dayOf(sim.t), how: 'replaced' }); } else this.list.push(r);
-      for (const h of sim.crew()) if (h !== by) { sim.politics.remember(h, `you all agreed on a rule: ${talk.text}`); if (by) sim.politics.relate(h, by, 'sameVote'); }
+      for (const h of sim.crew()) if (h !== by) { sim.politics.remember(h, `you all agreed on a rule: ${talk.text}`, { kind: 'rule' }); if (by) sim.politics.relate(h, by, 'sameVote'); }
       sim.log('politics', `A rule, agreed by everybody${talk.round > 1 ? ` after ${talk.round} rounds` : ''}: "${r.text}"${r.kind ? ` (the game reads it as: ${ruleReads(r)})` : ''}`, by);
     };
     const own = readRule(talk.text);
