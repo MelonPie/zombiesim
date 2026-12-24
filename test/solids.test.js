@@ -432,3 +432,20 @@ test('a lane as wide as a body is a way, also between the cells of the search', 
   const at = besideOf(w, [...w.solids.boxes.values()][4], { x: 0.2, z: 0 });
   assert.ok(Math.hypot(at.x - 0.2, at.z) < 0.6 && bodyOpenAt(w, at.x, at.z), JSON.stringify(at));
 });
+
+test('every window of the home keeps its post, whatever stands in front of it', () => {
+  const sim = bareSim(7), w = sim.world, P = sim.plans;
+  const check = (what) => {
+    for (const side of ['north', 'east', 'south', 'west']) {
+      const posts = P.posts(side, { house: true }), out = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[side];
+      assert.equal(posts.length, P.windows(side).length, `${what}: ${side}`);
+      for (const [i, p] of posts.entries()) {
+        const y = groundSupportY(w.vctx, p.x, p.z) + 1.4, win = P.windows(side)[i], to = { x: win.x + out[0] * 3, y: y - 0.3, z: win.z + out[1] * 3 };
+        assert.ok(!w.isSolid(p.x, p.z) && !w.losBlocked(p.x, y, p.z, to.x, to.y, to.z) && !shotStopped(w, { x: p.x, y, z: p.z }, to), `${what}: ${side} at ${p.x},${p.z}`);
+      }
+    }
+  };
+  check('at the start');
+  for (let i = 0; i < 6; i++) { const p = P.place('bed'); sim.add('bed', p.x, p.z, { rot: p.rot }); }
+  check('with six beds');
+});

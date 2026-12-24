@@ -1177,7 +1177,7 @@ export class World {
   // no path search leads out of it.
   _offSolid(e) {
     if (e.asleep) return; // in bed
-    const b = this.solids.within(e.x, e.z, e.y ?? groundSupportY(this.vctx, e.x, e.z), (e.y ?? 0) + 1);
+    const y = e.y ?? groundSupportY(this.vctx, e.x, e.z), b = this.solids.within(e.x, e.z, y, y + 1);
     if (!b || (b.ground && e.y !== undefined && e.y + 1 <= groundSupportY(this.vctx, e.x, e.z))) return; // or in a tunnel under it
     const dx = e.x - b.x, dz = e.z - b.z, along = dx * b.sin + dz * b.cos, across = dx * b.cos - dz * b.sin;
     let best = null, least = Infinity;

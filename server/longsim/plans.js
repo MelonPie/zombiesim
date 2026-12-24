@@ -14,6 +14,7 @@ import { V } from '../../shared/voxel.js';
 import { bedHalves } from '../../shared/solids.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
+import { shotStopped } from '../solids.js';
 import { perimeterOf, squarePlan, checkPlan, insidePoly, polyDist } from './defence.js';
 
 // The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
@@ -379,7 +380,25 @@ export class Plans {
         .map((s) => ({ x: s.x - v.x * 0.95, z: s.z - v.z * 0.95, face: { x: s.x + v.x * 40, z: s.z + v.z * 40 }, at: 'wall' }))
         .filter((p) => !this.world.isSolid(p.x, p.z));
     }
-    return this.windows(side).map((p) => ({ ...p, face, at: 'house' })).filter((p) => !this.world.isSolid(p.x, p.z));
+    return this.windows(side).map((p) => this._behind(p, v)).filter(Boolean).map((p) => ({ ...p, face, at: 'house' }));
+  }
+  // Where to stand at a window with something in front of it (a bed, the fridge): further back or a step aside,
+  // as long as a shot still gets out. In the first days the windows are all the defence there is.
+  _behind(p, v) {
+    const w = this.world, y = w.baseOf(p), out = { x: p.x + v.x * 3, y: y + 1.1, z: p.z + v.z * 3 };
+    if (!w.isSolid(p.x, p.z)) return p;
+    if (this._posts?.v !== w.structures.version) this._posts = { v: w.structures.version, at: new Map() };
+    const key = `${p.x},${p.z}`;
+    if (!this._posts.at.has(key)) this._posts.at.set(key, this._aside(p, v, out, y));
+    return this._posts.at.get(key);
+  }
+  _aside(p, v, out, y) {
+    const w = this.world;
+    for (let back = 0; back <= 2.5; back += 0.25) for (const aside of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75]) {
+      const x = p.x - v.x * back + v.z * aside, z = p.z - v.z * back + v.x * aside;
+      if (bodyOpenAt(w, x, z) && !w.solids.tooNear(x, z, undefined, 0.45) && !w.losBlocked(x, y + 1.4, z, out.x, out.y, out.z) && !shotStopped(w, { x, y: y + 1.4, z }, out)) return { x, z };
+    }
+    return null;
   }
   // The windows of the house, read off its walls, and where to stand behind each.
   windows(side) {
