@@ -336,7 +336,7 @@ test('blood, hunger and holes come before any feeling', () => {
 
 test('what somebody wants follows from how they feel', () => {
   const sim = bareSim(); clearTown(sim); noon(sim); const [g, o, i, k] = sim.crew(), has = (h, d) => wishes(sim, h).find((w) => w.spec.do === d);
-  assert.deepEqual(wishes(sim, g).map((w) => w.spec.do), []);
+  assert.deepEqual(wishes(sim, g).map((w) => w.spec.do), ['chat'], 'nothing weighs on them: at most a word with somebody'); assert.ok(wishes(sim, g)[0].score < 0.2);
   k.guilt = { name: 'Ilse', until: 1e9, heavy: true }; assert.ok(has(k, 'apologise').strong && has(k, 'apologise').spec.who === 'Ilse');
   i.unsaid = [{ kind: 'saved', about: 'Greta', to: null, t: sim.t }, { kind: 'promiseBroken', about: 'Otto', to: null, t: sim.t }]; assert.ok(has(i, 'thank') && has(i, 'speakout').strong);
   g.bonds.Klaus = 0.5; k.mood = 20; assert.equal(has(g, 'sit').spec.who, 'Klaus');

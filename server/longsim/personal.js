@@ -100,6 +100,9 @@ export function wishes(sim, h) {
   const dear = friends.find((o) => P.likes(h, o) > 0.4 && SHARED.includes(o.job?.do) && !o.job.personal && !o.job.out);
   if (dear) add(0.3, 'helpfriend', `${dear.name} could use a hand`, `help ${dear.name}, who is ${dear.job.label}`, { who: dear.name });
   if ((h.mood < 30 && h.persona.boldness < 0.5 && pastOf(h.name).burden !== 'lonely') || h.cold?.day === today && h.cold.n >= 2) add(0.4, 'alone', 'leave me be', 'be alone for a while');
+  // and now and then just a word with somebody who is not far, rather with those they like
+  const by = friends.find((o) => P.likes(h, o) > -0.15 && dist(o.x, o.z, h.x, h.z) < 30 && !me.did?.[`chat:${o.name}`]);
+  if (by) add(0.12, 'chat', `I have not talked to ${by.name} today`, `have a word with ${by.name}`, { who: by.name });
   return out.sort((a, b) => b.strong - a.strong || b.score - a.score);
 }
 // Counts what goes into it, and that it was done today.
@@ -150,6 +153,7 @@ export const PERSONAL = {
     return mine({ needs: { cigarettes: 1 }, label: `bringing ${p.name} a cigarette`, steps: [{ fetch: { cigarettes: 1 } }, { to: p.id }, { do: 'hand' }, { store: 1 }] });
   },
   sit: (sim, h, { who }) => seeing(sim, h, who, 'lowFriend', (p) => `sitting with ${p.name}`),
+  chat: (sim, h, { who }) => seeing(sim, h, who, 'work', (p) => `having a word with ${p.name}`),
   apologise: (sim, h, { who }) => seeing(sim, h, who, 'ran', (p) => `going to ${p.name} to say sorry`, h.name),
   thank: (sim, h, { who }) => seeing(sim, h, who, said(h, who, ['saved', 'promiseKept']) || 'saved', (p) => `thanking ${p.name}`),
   speakout: (sim, h, { who }) => seeing(sim, h, who, said(h, who, ['ran', 'theft', 'promiseBroken']) || 'ran', (p) => `having it out with ${p.name}`),
