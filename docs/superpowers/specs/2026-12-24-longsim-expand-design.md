@@ -38,6 +38,8 @@ new one was begun, a room shut off by furniture, or settlements that die sooner 
 - **They have a front door only**, towards the lane. The gardens cannot be reached from inside.
 - **64 of 80 have 2 m or more of free ground beside them** (no lane, pavement or house), so a wall fits. In 38 of 40
   villages that is true of at least one of the two.
+- **36 of 40 have room for three beds or more** beside the furniture (seeds 1 to 20, kitchen, bath and hall left out), without
+  shutting anything off; 4 only for one or none.
 - Inner walls are voxels (`vox.inner`), not boards: they stay where they are.
 
 ## Growing
@@ -55,7 +57,8 @@ Somebody proposes to take a house over when all of this holds:
 
 - 7 people or more, or the stores over 90 % full and no further room fits (`annexFits`);
 - the wall stands (`closed >= 0.9`), nobody died for a day, no attack is on;
-- there is a neighbour that can be taken: 2 m of ground beside it, 3 m behind it.
+- there is a neighbour that can be taken: 2 m of ground beside it, 3 m behind it, room for
+  three beds **(call)**.
 
 Anybody can propose, not only the leader. With a model it is a choice among their options, without one the most
 ambitious proposes **(call)**. Everybody votes, by model while `Minds.spare()` allows it, else by character: bold and
@@ -63,7 +66,7 @@ ambitious for it, careful against it while the wall is thin, whoever has no bed 
 Outvoted, the same house is not proposed again for two days **(call)**. Votes count for relations and trust as those
 on a defence plan do. A rule on the vote share for plans applies here too.
 
-With both sides possible they take the one with more bedrooms, then the one with more ground **(call)**.
+With both sides possible they take the one with room for more beds **(call)**.
 
 ## Taking over, in this order
 
