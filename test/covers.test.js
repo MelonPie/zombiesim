@@ -43,6 +43,19 @@ test('painted rectangles are the whole blocks they touch', () => {
   assert.deepEqual(cellAt(f(3, 0, 1, 5, 'paving'), 4, 4), { base: 'grass', over: [], mark: null }, 'turned inside out it covers no block');
 });
 
+test('painted rectangles that touch are one surface', () => {
+  // the strips of a field, and a third one across their ends
+  const index = coverIndex([[0, 0, 10, 2, 'soil'], [0, 2, 10, 4, 'soil'], [10, 0, 12, 4, 'soil']]);
+  for (let gz = 1; gz < 7; gz++) for (let gx = 1; gx < 23; gx++) assert.deepEqual(cellAt(index, gx, gz), { base: 'soil', over: [], mark: null }, `${gx},${gz}`);
+  assert.equal(cellAt(index, 5, 7).over.length, 1, 'the border round it stays');
+  assert.equal(cellAt(index, 23, 3).over.length, 1);
+});
+
+test('a strip one block wide between two painted rectangles stays what it is', () => {
+  const index = coverIndex([[0, 0, 10, 2, 'paving'], [0, 2.5, 10, 4, 'paving']], [{ kind: 'asphalt', w: 20, walk: 0, p: [[-20, 0], [20, 0]] }]);
+  assert.deepEqual(cellAt(index, 8, 4), { base: 'asphalt', over: [], mark: null });
+});
+
 test('two roads that meet are one surface', () => {
   const index = coverIndex([], [{ kind: 'asphalt', w: 6, walk: 2, p: [[-20, 0.2], [20, 0.2]] }, { kind: 'asphalt', w: 4, walk: 2, p: [[0.2, 0], [0.2, 30]] }]);
   for (let gz = -14; gz < 30; gz++) for (let gx = -20; gx < 20; gx++) {

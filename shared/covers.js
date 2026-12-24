@@ -9,6 +9,7 @@ const BUCKET = 8; // metres, a chunk of the client
 const REACH = 0.2; // a border frays no further than this
 const MARGIN = 1; // beyond the field: what decides a corner of a cell must be found from both sides
 const key = (bx, bz) => bx * 131071 + bz;
+const AROUND = [[-V / 2, -V / 2], [V / 2, -V / 2], [-V / 2, V / 2], [V / 2, V / 2]]; // the cells that meet in a corner
 const GRASS = Object.freeze({ base: 'grass', over: Object.freeze([]), mark: null });
 
 // strokes: { kind, r, p: [[ax, az, bx, bz]] } or { kind, rect: [x0, z0, x1, z1] }, in painter's order.
@@ -47,6 +48,8 @@ export function cellStrokes(index, gx0, gz0, n) {
     for (const it of index.buckets.get(key(bx, bz)) || []) { const f = found.get(it.n); if (f) f.add(it); else found.set(it.n, new Set([it])); }
   }
   if (!found.size) return () => GRASS;
+  const rects = [...found.keys()].map((i) => index.strokes[i]).filter((s) => s.rect);
+  const covered = (kind, x, z) => rects.some(({ kind: k, rect: r }) => k === kind && x > r[0] && x < r[2] && z > r[1] && z < r[3]);
   const W = n + 1, layers = [], marks = [], mx = x0 + size / 2, mz = z0 + size / 2, half = size * Math.SQRT1_2 + MARGIN;
   for (const i of [...found.keys()].sort((a, b) => a - b)) {
     const s = index.strokes[i];
@@ -58,7 +61,11 @@ export function cellStrokes(index, gx0, gz0, n) {
     if (s.rect) {
       const [a, b, c, e] = s.rect;
       any = true;
-      for (let j = 0, at = 0; j < W; j++) for (let k = 0; k < W; k++, at++) { const x = x0 + k * V, z = z0 + j * V; d[at] = Math.min(x - a, c - x, z - b, e - z); }
+      for (let j = 0, at = 0; j < W; j++) for (let k = 0; k < W; k++, at++) {
+        const x = x0 + k * V, z = z0 + j * V, q = Math.min(x - a, c - x, z - b, e - z);
+        // where another of its kind goes on, its edge is none
+        d[at] = Math.abs(q) < 1e-6 && AROUND.every(([u, v]) => covered(s.kind, x + u, z + v)) ? V / 2 : q;
+      }
     } else for (const { e: [ax, az, bx, bz] } of found.get(i)) {
       const dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz || 1;
       const from = (x, z) => { const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len)), u = x - ax - dx * t, v = z - az - dz * t; return s.r - Math.sqrt(u * u + v * v); };
@@ -90,7 +97,10 @@ export function cellStrokes(index, gx0, gz0, n) {
       if ((below?.kind || base) === kind) { if (below) below.d = [Math.max(below.d[0], a), Math.max(below.d[1], b), Math.max(below.d[2], c), Math.max(below.d[3], e)]; } else over.push({ kind, d: [a, b, c, e] });
       painted ||= paint;
     }
-    if (layers.length > 1) for (const o of over) join(o, at);
+    if (layers.length > 1 && over.length) {
+      for (const o of over) join(o, at);
+      over = over.filter((o) => o.d.some((v) => Math.abs(v) > 1e-6)); // a gap one block wide between two of them, not covered
+    }
     return { base, over, mark: painted || !marks.length ? null : nearest(marks, x0 + cx * V, z0 + cz * V) };
   };
 }

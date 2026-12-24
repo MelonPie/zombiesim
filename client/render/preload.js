@@ -5,7 +5,7 @@ import { publicUrl } from '../publicUrl.js';
 import { LOOKS, DEFAULT_MODELS, REPLACED_MODELS } from '@shared/looks.js';
 
 // Warms the GLBs the game will actually render (via models.js's cache) and the
-// texture atlas's photo overlays before gameplay starts, reporting progress as
+// photos of the block textures before gameplay starts, reporting progress as
 // (loaded, total) so a startup loading bar can track it. Assets are still
 // consumed through the normal loadGLTF/loadModel/modelGroup calls elsewhere —
 // this just makes sure those calls are always cache hits once the player is

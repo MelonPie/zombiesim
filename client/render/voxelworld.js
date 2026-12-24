@@ -6,10 +6,13 @@ import {
   columnInfo,
   columnMaterialAt,
 } from '@shared/voxel.js';
-import { BLOCK_MATERIALS, CRACK_STAGES, GROUND_TOPS, variantOf, crackStage } from '@shared/blocks.js';
+import { CRACK_STAGES, crackStage, groundMaterial } from '@shared/blocks.js';
+import { coverIndex, coverField } from '@shared/covers.js';
 import { WATER } from '@shared/constants.js';
 import { buildGlass, geometryOf, glassMaterials } from './glass.js';
-import { getAtlas, getWaterNormal, GRASS_VARIANTS } from './textures.js';
+import { getAtlas, getWaterNormal } from './textures.js';
+import { blockMaterial } from './blockMaterial.js';
+import { layerOf } from './tiles.js';
 
 const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // the water table; ponds in basins stand higher
 
@@ -42,8 +45,8 @@ export function materials() {
       atlas,
       // separate earth/wood materials so build view can fade ONLY wood (walls +
       // roofs) while the ground and floor slabs stay opaque
-      earthMat: new THREE.MeshStandardMaterial({ map: atlas.tex, roughness: 1 }),
-      woodMat: new THREE.MeshStandardMaterial({ map: atlas.tex, roughness: 0.95 }),
+      earthMat: blockMaterial({ roughness: 1 }),
+      woodMat: blockMaterial({ roughness: 0.95 }),
       crackMat: new THREE.MeshStandardMaterial({
         map: atlas.tex, transparent: true, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -58,24 +61,22 @@ export function materials() {
   return _mats;
 }
 
-// Atlas UV rects indexed by variant/stage instead of by `${mat}:${v}` string:
-// the mesher looks one up per voxel, so the keys alone were thousands of throwaway
-// strings per chunk. Rect objects are stable (the async photo overlay redraws the
-// canvas, it does not re-lay it out), so caching the references is safe.
-let _rects = null;
-function rects() {
-  if (!_rects) {
-    const { uv } = getAtlas();
-    const byVariant = (id, n) => Array.from({ length: n }, (_, v) => uv[`${id}:${v}`]);
-    _rects = {
-      ...Object.fromEntries(Object.entries(BLOCK_MATERIALS).map(([m, d]) => [m, byVariant(m, d.variants)])),
-      grass: byVariant('grass', GRASS_VARIANTS),
-      tops: Object.fromEntries(Object.keys(GROUND_TOPS).map((k) => [k, uv[`top:${k}`]])),
-      // crack stage 0 (undamaged) has no tile — the undefined entry reads as "no overlay"
-      crack: Array.from({ length: CRACK_STAGES + 1 }, (_, s) => uv[`crack:${s}`]),
-    };
-  }
-  return _rects;
+// UV rects of the crack stages; stage 0 (undamaged) has none, which reads as "no overlay".
+let _cracks = null;
+const cracks = () => (_cracks ||= Array.from({ length: CRACK_STAGES + 1 }, (_, s) => getAtlas().uv[`crack:${s}`]));
+
+// What lies on a face: `lay` the bottom layer and up to two over it (-1: none), `over` how deep those are at
+// the corners, `mark` a road marking (shared/covers.js, whose cell this is). Only the open ground follows the
+// true lines. Everything else, a hole in the road too, shows the material of its block.
+const NONE = [];
+const plain = {}; // material -> its answer, the same object for every face
+const only = (m) => (plain[m] ||= { lay: [layerOf(m), -1, -1], over: NONE, mark: null });
+export function faceLayers(ci, m, gy, normalY, cell) {
+  if (normalY !== 1 || (ci.b && !ci.b.vox.buried)) return only(m);
+  if (gy !== ci.tVy || m !== groundMaterial(ci.cover)) return only(m === 'earth' && !ci.cover && gy >= ci.tVy - 1 ? 'grass' : m); // grass is not only skin deep
+  const { base, over, mark } = cell;
+  if (!over.length && !mark) return only(base);
+  return { lay: [layerOf(base), over[0] ? layerOf(over[0].kind) : -1, over[1] ? layerOf(over[1].kind) : -1], over, mark };
 }
 
 // Push one axis-aligned quad (4 explicit corners, triangulated a,b,c / a,c,d)
@@ -89,7 +90,7 @@ function pushQuad(bucket, a, b, c, d, n) {
   }
 }
 
-// Push the 6 corner positions of a face + UVs (into atlas rect) into buffers.
+// Push the 6 corner positions of a face + UVs (into atlas rect) into buffers, for the crack overlay.
 function pushFace(positions, normals, uvs, ctr, f, rect, inflate = 0) {
   const [a, bb, c, d] = f.c;
   const corners = [a, bb, c, a, c, d];
@@ -112,10 +113,47 @@ function makeGeo(positions, normals, uvs) {
   return geo;
 }
 
+// The corners of a face of a block, four for the two triangles. For a top face they are the corners 0, 2, 3
+// and 1 of a cell in covers.js.
+const TOP = [0, 2, 3, 1];
+const blockBucket = () => ({ p: [], n: [], lay: [], i: [], borders: [] }); // borders: [first corner, over, mark] of the few faces that have any
+function pushBlockFace(b, ctr, f, { lay, over, mark }) {
+  const at = b.p.length / 3;
+  for (let m = 0; m < 4; m++) {
+    const v = f.c[m];
+    b.p.push(ctr.x + v[0], ctr.y + v[1], ctr.z + v[2]);
+    b.n.push(f.n[0], f.n[1], f.n[2], 0);
+    b.lay.push(lay[0], lay[1], lay[2], 0);
+  }
+  // cut along the deeper diagonal, or the corner of a square of paving loses a triangle
+  const d = over.length ? over[over.length - 1].d : null;
+  if (d || mark) b.borders.push([at, over, mark]);
+  if (d && d[1] + d[2] > d[0] + d[3]) b.i.push(at + 1, at + 2, at + 3, at + 1, at + 3, at);
+  else b.i.push(at, at + 1, at + 2, at, at + 2, at + 3);
+}
+function blockGeo(b) {
+  if (!b.i.length) return null;
+  const n = b.p.length / 3, edge = new Float32Array(n * 2).fill(-9), marks = new Float32Array(n * 4);
+  for (const [at, over, mark] of b.borders) for (let m = 0; m < 4; m++) {
+    const c = TOP[m];
+    over.forEach((o, i) => { edge[(at + m) * 2 + i] = o.d[c]; });
+    if (mark) marks.set([mark.across[c], mark.along[c], mark.halfW, mark.halfLen], (at + m) * 4);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+  geo.setAttribute('normal', new THREE.Int8BufferAttribute(b.n, 4)); // four bytes each, graphics cards want them aligned
+  geo.setAttribute('lay', new THREE.Int8BufferAttribute(b.lay, 4));
+  geo.setAttribute('edge', new THREE.BufferAttribute(edge, 2));
+  geo.setAttribute('mark', new THREE.BufferAttribute(marks, 4));
+  geo.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(b.i, 1) : new THREE.Uint16BufferAttribute(b.i, 1));
+  return geo;
+}
+
 export class ChunkedVoxelWorld {
   constructor(scene, vctx, water) {
     this.scene = scene;
     this.vctx = vctx;
+    this.covers = coverIndex(vctx.paintList, vctx.lanes);
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
     this.waterTop = Math.max(WATER_TOP_VY, ...(vctx.terrain?.basins || []).map((b) => b.top)); // no water higher than this
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
@@ -313,11 +351,10 @@ export class ChunkedVoxelWorld {
       return !this.vctx.destroyed.has(vkey(gx, gy, gz));
     };
 
-    const earth = { p: [], n: [], u: [] };
-    const wood = { p: [], n: [], u: [] };
+    const earth = blockBucket(), wood = blockBucket();
     const crack = { p: [], n: [], u: [] };
     const water = { p: [], n: [], u: [] };
-    const rt = rects();
+    const stages = cracks(), cover = coverField(this.covers, gx0, gz0, CHUNK);
     const ctr = { x: 0, y: 0, z: 0 }; // reused per voxel (pushFace only reads it)
     for (let dz = 0; dz < CHUNK; dz++) {
       for (let dx = 0; dx < CHUNK; dx++) {
@@ -344,20 +381,12 @@ export class ChunkedVoxelWorld {
           const k = vkey(gx, gy, gz);
           if (this.vctx.destroyed.has(k)) continue;
           ctr.x = (gx + 0.5) * V; ctr.y = (gy + 0.5) * V; ctr.z = (gz + 0.5) * V;
-          const rect = rt[m][variantOf(gx, gy, gz, BLOCK_MATERIALS[m].variants)];
-          // natural surface tops get grass (not dug-out pit floors deep below, nor the earth
-          // under a road or a field); markings and fields have a top of their own
-          const open = !ci.b || ci.b.vox.buried;
-          const topRect = !open ? null
-            : ci.cover ? (gy === ci.tVy && rt.tops[ci.cover]) || null
-            : m === 'earth' && gy >= ci.tVy - 1 ? rt.grass[variantOf(gx, gy, gz, GRASS_VARIANTS)] : null;
           const bucket = m === 'wood' ? wood : earth;
           const hp = this.health.size ? this.health.get(k) : undefined;
-          const crackRect = hp !== undefined ? rt.crack[crackStage(hp)] : null;
+          const crackRect = hp !== undefined ? stages[crackStage(hp)] : null;
           for (const f of FACES) {
             if (solid(gx + f.off[0], gy + f.off[1], gz + f.off[2])) continue;
-            const r = topRect && f.n[1] === 1 ? topRect : rect;
-            pushFace(bucket.p, bucket.n, bucket.u, ctr, f, r);
+            pushBlockFace(bucket, ctr, f, faceLayers(ci, m, gy, f.n[1], f.n[1] === 1 && gy === ci.tVy ? cover(dx, dz) : null));
             if (crackRect) pushFace(crack.p, crack.n, crack.u, ctr, f, crackRect, 0.01);
           }
         }
@@ -365,13 +394,13 @@ export class ChunkedVoxelWorld {
     }
 
     this._disposeChunk(ch);
-    const earthGeo = makeGeo(earth.p, earth.n, earth.u);
+    const earthGeo = blockGeo(earth);
     if (earthGeo) {
       ch.earth = new THREE.Mesh(earthGeo, earthMat);
       ch.earth.receiveShadow = true;
       this.scene.add(ch.earth);
     }
-    const woodGeo = makeGeo(wood.p, wood.n, wood.u);
+    const woodGeo = blockGeo(wood);
     if (woodGeo) {
       ch.wood = new THREE.Mesh(woodGeo, woodMat);
       ch.wood.castShadow = true;

@@ -3,15 +3,15 @@
 // when digging). Shared by server (durability/damage) and client (textures).
 
 export const BLOCK_MATERIALS = {
-  wood: { durability: 100, variants: 3, tint: 0x8a6a3a },
-  earth: { durability: 60, variants: 3, tint: 0x6b5a3a },
-  concrete: { durability: 2500, variants: 3, tint: 0x8c9092 }, // nobody gnaws through it (path.js)
-  rock: { durability: 2500, variants: 3, tint: 0x6e6256 }, // caves of a building drawn from a plan, as hard
-  brick: { durability: 220, variants: 3, tint: 0x9a5a44 }, // the walls of the town's houses (b.wall)
+  wood: { durability: 100, tint: 0x8a6a3a },
+  earth: { durability: 60, tint: 0x6b5a3a },
+  concrete: { durability: 2500, tint: 0x8c9092 }, // nobody gnaws through it (path.js)
+  rock: { durability: 2500, tint: 0x6e6256 }, // caves of a building drawn from a plan, as hard
+  brick: { durability: 220, tint: 0x9a5a44 }, // the walls of the town's houses (b.wall)
   // the top voxel of the ground where layout.paint covers it, earth below
-  gravel: { durability: 80, variants: 1, tint: 0x807666 },
-  paving: { durability: 150, variants: 1, tint: 0x96928a },
-  asphalt: { durability: 240, variants: 1, tint: 0x3a3c3e },
+  gravel: { durability: 80, tint: 0x807666 },
+  paving: { durability: 150, tint: 0x96928a },
+  asphalt: { durability: 240, tint: 0x3a3c3e },
 };
 
 // Kinds of layout.paint that are one of the materials above with a top face of its own: road
@@ -31,7 +31,7 @@ export function durabilityOf(mat) {
   return BLOCK_MATERIALS[mat]?.durability || 100;
 }
 
-// Deterministic texture variant for a voxel (multiple textures per material).
+// One of n for a voxel, always the same (voxel.js: how far the rock hangs down).
 export function variantOf(i, k, j, n) {
   let h = (i * 73856093) ^ (k * 19349663) ^ (j * 83492791);
   h = (h ^ (h >>> 13)) >>> 0;

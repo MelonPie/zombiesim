@@ -170,6 +170,15 @@ listed in `vite.config.js` `rollupOptions.input`).
   - Panes sit in the middle of their cells and frames go where no pane of the same line is beside them. `BUILD_RECIPES.glass`
     has no structure behind it (`placeGlass`) and no `about`: `test/yard.test.js` counts those.
 
+- **Block looks** (#34) — only in the browser. The pictures are layers of one array texture (`client/render/tiles.js`, 2 m wide each,
+  drawn in code or a photo) and are chosen by the place in the world (`blockMaterial.js`), so a surface runs on from block to block.
+  A new material needs a layer there and a drawing that tiles (draw through `wrap`). The crack stages of damage are all that is left of the atlas.
+  - *Borders on the ground follow the true lines*: `shared/covers.js` works out per cell what lies on it and how deep its corners are
+    inside. Its strokes are those of `paintLanes` and `paintCells`: change one and the other has to follow (`test/covers.test.js` compares them).
+  - Only top faces of the surface under the open sky have borders (`faceLayers` in `voxelworld.js`). Holes and steps show their block.
+  - Painted rectangles count as whole blocks, so their edges lie exactly on corners, depth 0: strips that touch, strips one block wide
+    and gaps one block wide each have a rule of their own in `covers.js`.
+
 - **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in Survival, in
   `/longsim` and in the story (`opts.animals` of `World`), nowhere else. They are a kind of their own,
   `world.animals`, on purpose: dozens of places loop over `world.zombies`, and one of them that forgot

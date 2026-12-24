@@ -1,0 +1,79 @@
+import * as THREE from 'three';
+import { layerOf, tileTexture } from './tiles.js';
+
+// The material of all blocks: a MeshStandardMaterial whose colour comes from the layers of tiles.js by the
+// place in the world. What the mesher (voxelworld.js) hands it per corner, the same for a whole face but
+// for the distances:
+//   lay   bottom layer and up to two over it, -1 for none
+//   edge  how deep the corner lies inside those two, in metres (shared/covers.js)
+//   mark  distance across and along the middle line of a road marking, half its width (0: none) and length
+const is = (l, ...names) => names.map((n) => `${l} == ${layerOf(n)}.`).join(' || ');
+
+const VERTEX = `
+in vec4 lay; in vec2 edge; in vec4 mark;
+flat out vec3 vLay; out highp vec2 vEdge; out highp vec4 vMark; out highp vec2 vPlace;`;
+
+const FRAGMENT = `
+precision highp sampler2DArray;
+uniform sampler2DArray tiles;
+flat in vec3 vLay; in highp vec2 vEdge; in highp vec4 vMark; in highp vec2 vPlace;
+highp float hash2(highp vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+highp float soft(highp vec2 p) { // noise from 0 to 1, a hill or a hollow per unit
+  highp vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+}
+// textureGrad throughout: inside of a branch there are no derivatives
+vec3 layer(float l, highp vec2 p, highp vec2 dx, highp vec2 dy, float big) {
+  vec3 c = textureGrad(tiles, vec3(p / 2., l), dx / 2., dy / 2.).rgb;
+  if (${is('l', 'grass', 'earth', 'asphalt', 'gravel', 'rock')}) { // no pattern in it: a second look, turned and scaled, hides the repeat
+    float k = smoothstep(.35, .65, soft(p * .55 + 7.));
+    mat2 r = mat2(.8, .6, -.6, .8) * .365;
+    if (k > 0.) c = mix(c, textureGrad(tiles, vec3(r * p + .37, l), r * dx, r * dy).rgb, k);
+  }
+  if (${is('l', 'asphalt', 'concrete')}) {
+    float k = smoothstep(.3, .5, soft(p * .13 + 3.));
+    if (k > 0.) c *= mix(1., textureGrad(tiles, vec3(p / 7., ${layerOf('cracks')}.), dx / 7., dy / 7.).r, k);
+  }
+  return c * (${is('l', 'brick', 'wood')} ? mix(.93, 1.07, big) : mix(.82, 1.16, big));
+}
+// hard things keep a crisp edge, what grows or rolls about does not
+bool loose(float l) { return ${is('l', 'grass', 'earth', 'gravel', 'soil')}; }
+// how much of the pixel is inside, by the depth and how much that changes from pixel to pixel
+float inside(highp float d, highp float w) { return smoothstep(-w, w, d); }`;
+
+const COLOUR = `{
+  highp vec2 dx = dFdx(vPlace), dy = dFdy(vPlace), we = max(fwidth(vEdge), vec2(1e-4)), wm = max(fwidth(vMark.xy), vec2(1e-4));
+  float px = max(length(dx), length(dy)), big = soft(vPlace * .21) * .65 + soft(vPlace * .7 + 9.) * .35, under = vLay.x;
+  vec3 c = vec3(0.);
+  float a1 = 0., a2 = 0.;
+  if (vLay.y >= 0.) {
+    // frayed by a hand's width, less where that is finer than the pixels and would only flicker
+    float fray = (soft(vPlace * 7.) - .5) * .22 * (1. - smoothstep(.07, .2, px)) + (soft(vPlace * 23.) - .5) * .12 * (1. - smoothstep(.02, .06, px));
+    a1 = inside(vEdge.x + (loose(under) || loose(vLay.y) ? fray : 0.), we.x);
+    if (a1 > .5) under = vLay.y;
+    if (vLay.z >= 0.) a2 = inside(vEdge.y + (loose(under) || loose(vLay.z) ? fray : 0.), we.y);
+  }
+  if (a1 < 1. && a2 < 1.) c = layer(vLay.x, vPlace, dx, dy, big);
+  if (a1 > 0. && a2 < 1.) c = mix(c, layer(vLay.y, vPlace, dx, dy, big), a1);
+  if (a2 > 0.) c = mix(c, layer(vLay.z, vPlace, dx, dy, big), a2);
+  if (vMark.z > 0.) {
+    // far away it is narrower than a pixel and covers only part of it
+    float a = inside(vMark.z - abs(vMark.x), wm.x) * inside(vMark.w - abs(vMark.y), wm.y) * min(1., 2. * vMark.z / wm.x);
+    if (a > 0.) c = mix(c, layer(${layerOf('line')}., vPlace, dx, dy, big), a);
+  }
+  diffuseColor.rgb *= c;
+}`;
+
+export function blockMaterial(params) {
+  const mat = new THREE.MeshStandardMaterial(params);
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.tiles = { value: tileTexture() };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${VERTEX}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vLay = lay.xyz; vEdge = edge; vMark = mark;
+  vPlace = abs(normal.y) > .5 ? position.xz : abs(normal.x) > .5 ? position.zy : position.xy; // chunks stand at the origin`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT}`).replace('#include <map_fragment>', COLOUR);
+  };
+  mat.customProgramCacheKey = () => 'blocks';
+  return mat;
+}
