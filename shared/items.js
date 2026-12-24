@@ -37,6 +37,8 @@ export const ITEMS = {
 
   // What animals give (server/hunting.js). Not in MATERIALS: the starting gear hands those out.
   rawmeat: { id: 'rawmeat', name: 'Raw Meat', category: 'material', stack: 20, color: 0xb3423f }, // cook it first
+  // For the windows (shared/glass.js), not in MATERIALS for the same reason.
+  glass: { id: 'glass', name: 'Glass', category: 'material', stack: 99, color: 0xbfe3ea },
   hide: { id: 'hide', name: 'Hide', category: 'material', stack: 20, color: 0x9b7653 },
   meat: { id: 'meat', name: 'Cooked Meat', category: 'consumable', stack: 20, color: 0x7b4a2b, heal: 15, feeds: 50 },
   // owning one (belt or own inventory) is enough, like the hand cart
@@ -77,10 +79,12 @@ export const LOOT_TABLES = {
     ['cloth', 1, 2, 3],
     ['plastic', 1, 2, 2],
     ['medkit', 1, 1, 0.6],
+    ['glass', 2, 4, 1.6],
   ],
   fridge: [
     ['food', 2, 5, 6],
     ['plastic', 1, 1, 1],
+    ['glass', 2, 4, 1.2],
   ],
   drawer: [
     ['nails', 2, 6, 4],
@@ -120,6 +124,7 @@ export const LOOT_TABLES = {
     ['medkit', 1, 1, 0.8],
     ['bullet', 2, 6, 0.8],
     ['flashlight', 1, 1, 0.3],
+    ['glass', 2, 4, 2],
   ],
   // the big buildings of the town of /longsim: a supermarket and a school
   shelf: [
@@ -127,10 +132,12 @@ export const LOOT_TABLES = {
     ['plastic', 1, 2, 2],
     ['cloth', 1, 2, 1.5],
     ['medkit', 1, 1, 0.5],
+    ['glass', 2, 4, 1.7],
   ],
   cooler: [
     ['food', 3, 6, 6],
     ['plastic', 1, 1, 1],
+    ['glass', 2, 4, 1.2],
   ],
   desk: [
     ['cloth', 1, 2, 3],

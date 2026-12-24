@@ -75,8 +75,8 @@ import { furnishTown } from './furnish.js';
 import { handleSit, tickSeat, getUp, netSeat } from './seats.js';
 import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
-import { shotThrough, smash, strike, handOf, settle, blast, biteGlass } from './glass.js';
-import { glassBlocks, glassSolid, intactOn } from '../shared/glass.js';
+import { shotThrough, smash, strike, handOf, settle, blast, biteGlass, placeGlass, clearRuins } from './glass.js';
+import { glassBlocks, glassSolid, intactOn, saveGlass, loadGlass } from '../shared/glass.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
@@ -1852,6 +1852,7 @@ export class World {
     if (h.dead) return;
     const recipe = BUILD_RECIPES[msg.recipeId];
     if (!recipe) return;
+    if (recipe.structure === 'glass') { placeGlass(this, h, msg, recipe.cost); return; }
     // snap to the center of a voxel cell (matches the client ghost)
     const x = (Math.floor(msg.x / WORLD.GRID) + 0.5) * WORLD.GRID;
     const z = (Math.floor(msg.z / WORLD.GRID) + 0.5) * WORLD.GRID;
@@ -2344,7 +2345,7 @@ export class World {
       doors,
       destroyedTrees: [...this.destroyedTrees],
       ...(this.planted.length ? { planted: this.planted } : {}),
-      vox: { destroyed: [...this.destroyed], health: this._voxHealthFracs() },
+      vox: { destroyed: [...this.destroyed], health: this._voxHealthFracs(), glass: saveGlass(this.vctx) },
     };
   }
 
@@ -2439,6 +2440,7 @@ export class World {
       destroyedTrees: [...this.destroyedTrees],
       voxDestroyed: [...this.destroyed],
       voxHealth: [...this.voxHealth],
+      glass: saveGlass(this.vctx),
       water: this.waterSnapshot(),
       doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
     };
@@ -2469,6 +2471,8 @@ export class World {
     this.destroyed.clear();
     for (const k of snap.voxDestroyed || []) this.destroyed.add(k);
     this.voxHealth = new Map(snap.voxHealth || []);
+    loadGlass(this.vctx, snap.glass || []);
+    if (!snap.glass) clearRuins(this); // saved before there was any
     this.restoreWater(snap.water);
     this.structures = new StructMap();
     for (const s of snap.structures || []) {

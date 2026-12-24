@@ -8,6 +8,7 @@ import {
   SIM, FOOD, foodPoints, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
 } from '../../shared/longsimDefs.js';
 import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE, ANIMAL } from '../../shared/constants.js';
+import { clearGlass, saveGlass, loadGlass } from '../../shared/glass.js';
 import { ITEMS, getItem } from '../../shared/items.js';
 import { groundSupportY, parseVkey, BODY_K } from '../../shared/voxel.js';
 import { BARREL } from '../../shared/yard.js';
@@ -58,6 +59,8 @@ export class LongSim {
     this.id = id; this.seed = saved?.seed ?? seed;
     this.world = newWorld(this.seed, layout); // layout: another place than the seed's, for tests
     this.world.sim = this;
+    this.glazed = !saved || !!saved.glass; // a run from before there was glass goes on without
+    if (!this.glazed) { for (const b of Object.values(this.world.buildings)) delete b.glass; clearGlass(this.world.vctx); }
     this.stock = new Stock(this.world);
     this.plans = new Plans(this.world);
     this.streets = new Streets(this.world.layout);
@@ -1198,7 +1201,7 @@ export class LongSim {
       people: this.crew().map(person),
       zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
       animals: saveAnimals(w),
-      structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], water: w.waterSnapshot(), trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
+      structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], ...(this.glazed ? { glass: saveGlass(w.vctx) } : {}), water: w.waterSnapshot(), trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
       doors: [...w.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
       boxes: Object.values(w.buildings).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [c.id, w.containerItems.get(c.id) || []])),
     };
@@ -1213,6 +1216,7 @@ export class LongSim {
     for (const x of s.structures) w.structures.set(x.id, x);
     for (const k of s.destroyed) w.destroyed.add(k);
     w.voxHealth = new Map(s.voxHealth);
+    if (s.glass) loadGlass(w.vctx, s.glass);
     w.restoreWater(s.water);
     for (const id of s.trees) w.destroyedTrees.add(id);
     for (const t of s.planted) w.plantTree(t);

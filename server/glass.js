@@ -1,7 +1,8 @@
 // Panes break, are cleared away and placed (#33). Where glass is: shared/glass.js.
 
-import { V, BODY_K, CRAWL_BODY_K, parseVkey, perimeterColumn, buildingAtCell, buildingBlockedAt } from '../shared/voxel.js';
-import { slotAt, slotsIn, setSlot, held, beside, intactOn, panesOn, panesInWay, mayHaveGlass, INTACT, BROKEN, CLEARED } from '../shared/glass.js';
+import { PLAYER } from '../shared/constants.js';
+import { V, BODY_K, CRAWL_BODY_K, vkey, parseVkey, perimeterColumn, buildingAtCell, buildingBlockedAt } from '../shared/voxel.js';
+import { slotAt, slotsIn, setSlot, held, beside, intactOn, panesOn, panesInWay, mayHaveGlass, glassFloor, placeSpot, axisOf, INTACT, BROKEN, CLEARED } from '../shared/glass.js';
 
 const mid = (s) => ({ x: (s.gx + 0.5) * V, y: (s.gy + 0.5) * V, z: (s.gz + 0.5) * V });
 const SHOWN = 12; // panes of one event the client lets splinters fly from
@@ -101,4 +102,47 @@ export function cutOut(world, keys) {
     for (let gy = lo; gy <= hi; gy++) { const s = slotAt(world.vctx, gx, gy, gz); if (s) setSlot(world.vctx, gx, gy, gz, s.axis, CLEARED); }
   }
   for (const c of cells) settle(world, ...c);
+}
+
+// Loading a world saved before there was glass: windows with a piece of their wall gone are empty.
+export function clearRuins(world) {
+  const { vctx } = world, seen = new Set(), at = (s) => vkey(s.gx, s.gy, s.gz);
+  if (!vctx.destroyed.size) return;
+  for (const first of slotsIn(vctx, -8192, -8192, 16384)) {
+    if (seen.has(at(first))) continue;
+    const win = [first]; let ruined = false;
+    seen.add(at(first));
+    for (let i = 0; i < win.length; i++) for (const c of Object.values(beside(win[i]))) {
+      if (vctx.destroyed.has(vkey(...c))) ruined = true;
+      const n = slotAt(vctx, ...c);
+      if (n?.axis === first.axis && !seen.has(at(n))) { seen.add(at(n)); win.push(n); }
+    }
+    if (ruined) for (const s of win) setSlot(vctx, s.gx, s.gy, s.gz, s.axis, CLEARED);
+  }
+}
+
+// Is there anything in the cell of this pane: a body, a door, a tree, a thing somebody built?
+function occupied(world, s) {
+  const c = mid(s), y0 = s.gy * V, y1 = y0 + V;
+  if (world.waterAt(c.x, c.z) || world.solidPointAt(c.x, c.y, c.z)) return true;
+  for (const o of world.structures.near(c.x, c.z)) if (Math.abs(o.x - c.x) < V / 2 && Math.abs(o.z - c.z) < V / 2 && Math.abs((o.y ?? world.baseOf(o)) - y0) < 1.5) return true;
+  for (const all of [world.humans, world.zombies, world.animals]) for (const e of all.values()) {
+    if (e.dead || e.spectator || Math.abs(e.x - c.x) > V / 2 + 0.3 || Math.abs(e.z - c.z) > V / 2 + 0.3) continue;
+    const feet = e.y ?? 0;
+    if (feet < y1 && feet + PLAYER.HEIGHT > y0) return true;
+  }
+  return false;
+}
+
+// Build mode: the next pane of the column that was clicked (placeSpot says which).
+export function placeGlass(world, h, msg, cost) {
+  const gx = Math.floor(msg.x / V), gz = Math.floor(msg.z / V), x = (gx + 0.5) * V, z = (gz + 0.5) * V;
+  if (!Number.isFinite(x + z)) return;
+  const spot = placeSpot(world.vctx, gx, gz, glassFloor(world.vctx, h, x, z), axisOf(msg.rot));
+  if (!spot || occupied(world, spot)) { world.events.push({ kind: 'placeBlocked', target: h.id, reason: 'No place for a pane here' }); return; }
+  if (!world.canAffordCombined(h, cost)) { world.events.push({ kind: 'cantAfford', recipe: 'glass', target: h.id }); return; }
+  world.payCostCombined(h, cost);
+  setSlot(world.vctx, spot.gx, spot.gy, spot.gz, spot.axis, INTACT);
+  world.events.push({ kind: 'place', structure: 'glass', x, z });
+  world.dirty = true;
 }

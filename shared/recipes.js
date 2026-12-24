@@ -125,6 +125,8 @@ export const BUILD_RECIPES = {
     structure: 'wall',
     footprint: { w: 2, d: 0.4 },
   },
+  // No structure: a pane in the voxel grid (shared/glass.js, placeGlass in server/glass.js).
+  glass: { label: 'Glass pane', cost: { glass: 1 }, structure: 'glass', footprint: { w: 0.5, d: 0.1 }, about: 'stacks up to 3 m; mends windows' },
   gate: {
     label: 'Gate',
     cost: { wood: 6, metal: 3 },

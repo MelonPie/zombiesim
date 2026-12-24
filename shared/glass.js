@@ -4,7 +4,7 @@
 // follow from the building (`b.glass`); `vctx.glass.slots` holds only what differs from that, and that is
 // what is saved and sent. Sight and aim (raycastVoxel, losBlocked) do not know glass, hands and bodies do.
 
-import { V, BODY_K, CRAWL_BODY_K, vkey, windowCell, doorCell, buildingAtCell, perimeterColumn, solidVoxel, groundSupportY, floorFor, floorRows } from './voxel.js';
+import { V, BODY_K, CRAWL_BODY_K, vkey, parseVkey, windowCell, doorCell, buildingAtCell, perimeterColumn, solidVoxel, groundSupportY, floorFor, floorRows } from './voxel.js';
 
 export const CLEARED = 0, INTACT = 1, BROKEN = 2;
 export const MAX_ROWS = 6; // 3 m above the floor
@@ -64,6 +64,21 @@ export function setSlot(vctx, gx, gy, gz, axis, state) {
 }
 // Back to how the houses were made (also after `b.glass` changed).
 export function clearGlass(vctx) { vctx.glass.slots.clear(); vctx.glass.cols = null; }
+
+// What is saved and sent: [[vkey, axis, state], ...], everything that differs from how the houses were made.
+export const saveGlass = (vctx) => [...vctx.glass.slots].map(([k, s]) => [k, s.axis, s.state]);
+// Takes over such a list; the keys of what is different now.
+export function loadGlass(vctx, rows = []) {
+  const { slots } = ready(vctx), changed = [], there = new Set();
+  for (const [k, axis, state] of rows) {
+    there.add(k);
+    const old = slots.get(k);
+    if (old?.axis === axis && old.state === state) continue;
+    setSlot(vctx, ...parseVkey(k), axis, state); changed.push(k);
+  }
+  for (const k of slots.keys()) if (!there.has(k)) { slots.delete(k); changed.push(k); }
+  return changed;
+}
 
 export const mayHaveGlass = (vctx, gx, gz) => ready(vctx).cols.has(colKey(gx, gz));
 
@@ -166,6 +181,9 @@ export function frameSides(vctx, slot) {
   const c = beside(slot), edge = (at) => slotAt(vctx, ...at)?.axis !== slot.axis;
   return { lo: edge(c.lo), hi: edge(c.hi), down: edge(c.down), up: edge(c.up) };
 }
+
+// The way a pane runs that was turned by `rot` in build mode.
+export const axisOf = (rot) => (Math.abs(Math.sin(rot || 0)) < 0.7 ? 'x' : 'z');
 
 // The floor somebody building at (x, z) means: of a house the storey nearest to their feet, else what
 // they stand on, else the ground.
