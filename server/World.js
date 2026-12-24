@@ -1370,7 +1370,7 @@ export class World {
     }
     // ladder: hanging on it replaces gravity entirely (jumping lets go)
     const lad = h.jump ? null : this.ladderAt(h.x, h.z, h.y);
-    if (lad) { this._climbLadder(h, lad, dt); return; }
+    if (lad) { h.swim = false; this._climbLadder(h, lad, dt); return; }
     h.ladderIdle = 0; // off the rungs: the next grab starts with a fresh grip
     if (tickSwim(this, h, dt)) return;
     // jump

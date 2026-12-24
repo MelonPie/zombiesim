@@ -155,6 +155,14 @@ listed in `vite.config.js` `rollupOptions.input`).
     those nothing has happened to and names the fallen in `gone`.
   - Look at it: `test/survival.test.js` walks to everything in twelve seeds. Tick times: the baseline file beside the plan.
 
+- **Water slows, players swim** (#36) — `server/swim.js`, numbers in `WATER`, asked of the water around the body (`waterTop` in
+  `shared/lakes.js`, the browser too), never of `layout.waters`. `wade` sits in `moveToward`: whoever moves a body by another way calls it.
+  - *Only players swim*: too deep to stand they float, eyes 10 cm over the surface; `C` down and `Space` up are held there (`h.down`, `h.up`).
+    `h.swim` goes out in the state, and the eyes follow the server's `crouch` then, not the key. The dead walk along the bottom.
+  - *Earth stops nobody on land* (`columnBlocked`), but it does stop who is in water to the hips (`bankStops`), or they swim into the bank.
+  - *Out over a rim* is a leap as high as it takes (`bankAhead`, up to `BANK` over the water), marked `h.leapt` and `h.outOfWater`. A
+    change of the jump (#47) has to leave it alone: from the float it is 1.6 m up to the surface. `test/swim.test.js` digs the pits.
+
 - **Glass** (#33) — `shared/glass.js` (rules, both sides), `server/glass.js` (breaking, placing), `client/render/glass.js`.
   Panes are a layer of their own on the voxel grid: a slot is a cell with an axis and a state (intact, broken = an empty
   frame, cleared). Those of the houses follow from the building (`b.glass`, set by `townBuilding` and on the home of
@@ -691,7 +699,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   house, a hunting lodge, a copse behind the gardens, tracks to all of them; `layout.areas` names
   them for later (#7). Pond and lake are `layout.waters`, ellipses with a basin of
   voxel water under each (see Survival's map; there is no water table here, `terrain.table: false`, or
-  hollows far outside would fill). Everybody wades through, the dead too. `World.waterAt` stops nobody:
+  hollows far outside would fill). Everybody wades through, the dead too, only slower (`server/swim.js`). `World.waterAt` stops nobody:
   it is for whoever looks for a place to build, plant or appear, and every new one has to ask it.
   *One building at a time* is `shared/townBuildings.js`: drawn in a frame of its own (i along the door
   wall, j into the depth) and turned to where the door looks; inner walls are voxels (`vox.inner`,

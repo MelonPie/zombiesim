@@ -163,3 +163,10 @@ test('in the browser C is held in the water and a switch on land, and the eyes f
   fps.inWater(0, {}); assert.equal(fps.low, false); press(); key('keyup', 'KeyC'); assert.equal(fps.low, true, 'on land again');
   key('keydown', 'Space'); assert.equal(fps.up, true); key('keyup', 'Space'); assert.equal(fps.up, false);
 });
+
+test('whoever takes hold of a ladder in the water swims no more', () => {
+  const { w, bed, surface } = pool(6, 6), h = player(w, 0, 0, surface - 1.6);
+  run(w, h, 1); assert.equal(h.swim, true);
+  w.structures.set('l1', { id: 'l1', type: 'ladder', x: 0, z: 0.3, y: bed, rot: 0, h: 4, hp: 100, maxHp: 100 });
+  run(w, h, DT); assert.equal(h.swim, false);
+});
