@@ -208,7 +208,7 @@ export class MapView {
   // Contour lines and shores, in world metres: marching squares over the terrain.
   _terrain() {
     if (this.lines) return this.lines;
-    const { x: x0, z: z0, size } = this.bounds, { seed, terrain } = this.layout;
+    const { x: x0, z: z0, size } = this.bounds, { seed } = this.layout, terrain = { ...this.layout.terrain, basins: undefined }; // ponds are drawn on their own, no height lines in them
     const n = Math.ceil(size / GRID) + 1, h = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = terrainHeight(x0 + i * GRID, z0 + j * GRID, seed, terrain);
     const thin = new Path2D(), thick = new Path2D(), water = new Path2D(), shore = new Path2D();
