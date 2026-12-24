@@ -170,7 +170,7 @@ for (const models of [false, true]) test(`a death is spoken about the same eveni
   await step(0.075); // dusk is near, and then they come
   if (sim.vigil) { sim._alarm(b, 'saw'); assert.ok(sim.vigil && !sim.vigil.on); await step(0.01); sim.state = 'calm'; sim.t = SIM.DAY * 0.53; sim.waves.push({ n: 1, t: sim.t, sides: ['north'], result: '' }); for (const h of sim.crew()) h.order = null; await step(0.12); }
   assert.equal(sim.vigil, null); assert.equal(sim.tallies.vigils, 1);
-  assert.ok(sim.rows.some((r) => r.kind === 'talk' && r.who === b.name && (models ? /laugh/ : new RegExp(a.name)).test(r.text)));
+  assert.ok(sim.rows.some((r) => r.kind === 'talk' && r.who && (models ? /laugh/ : new RegExp(a.name)).test(r.text)));
   if (models) assert.ok(asked.some((q) => q.tag === 'longsim-evening' && q.user.includes(`${a.name} died`) ));
 });
 
@@ -199,4 +199,10 @@ test('forgiving one thing does not lift the guilt towards somebody else', () => 
   const o = pair(); o.b.guilt = { name: 'Ilse', until: 1e9, heavy: true }; o.a.bonds.Klaus = -0.4;
   o.T.settle(o.a, o.b, { kind: 'theft', about: 'Klaus', w: 7 }, { Otto: { act: 'forgive' } });
   assert.equal(o.b.guilt?.name, 'Ilse');
+});
+
+test('of those who sit there, the one who was closest speaks', () => {
+  const sim = bareSim(); clearTown(sim); const [a, b, c, d] = sim.crew(); c.bonds[a.name] = 0.8; b.bonds[a.name] = 0.3;
+  sim.vigil = { names: [a.name], on: sim.t, spoken: false }; sim.talks._eulogy([b, c, d]); assert.equal(sim.rows.at(-1).who, c.name);
+  sim.talks._eulogy([b, d]); assert.equal(sim.rows.at(-1).who, b.name);
 });
