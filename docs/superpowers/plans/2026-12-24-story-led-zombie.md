@@ -17,6 +17,7 @@
 - No new voice lines, no paid assets, no credits spent. Work on `main`, commits carry `(#38)`, never "fixes" or "closes".
 - Numbers (`LEAD` in `lead.js`): `PACE` 2 m/s, `RUN` 3.6, `GAP` 1.5 m between two of them, `COLLAR` 1.5 s, `PUSH` 1.2 m/s, `GHOST` 4 s, `SKIP` 15 s.
 - Goal text during the walk: `Emre and Henning are bringing it to the laboratory`. While they fetch the next one after a breakout: `Emre and Henning are fetching another one from the cage`.
+- #37 (trial desk) and #40 (shutter in the laboratory doorway) touch the same code and may be built first: pull and read `git log --grep '(#37)'` and `'(#40)'`. The shutter of #40 is only down during the goals `back` and `pavel`, when nobody is led; it must be up whenever a `lead` exists.
 - Coordinates below come from the plan of the bunker. If the test "every place can be stood on" rejects one, move it by at most 0.5 m.
 
 ## Review Focus
@@ -143,7 +144,7 @@ test('the door does not shut the player in', () => {
   - `dress()`: with `f.subject && !f.stopped`: `delivered` and no subject: `cage()` as today. Not `delivered` and no `lead`: `this.lead = new Lead(this, this.subject || <one spawned at pen, held and subject>)`.
   - `begin()`: when the goal's kind is `lock`, Emre and Henning get posts with `wait: true` at `cagefront` and `cageside`; `_live` leaves an order with `wait` alone, and anybody with `convoy`.
   - `tick()`: after the loop over the people, `if (this.lead?.tick(dt)) { this.lead = null; flags.delivered = true; this.checkpoint(); }`. This also runs while the player is dead, until `restore()`.
-  - `_trial`, `play` in `handle`, `view().trial`: nothing while there is a `lead`. `objects()`: the trial desk is there with `on: false`.
+  - On the first walk (`lead` set, trial not `broke`) `_trial`, `play` in `handle` and `view().trial` do nothing, and in `objects()` the trial desk is switched off (`on: false`, the dark look if #37 is built already). After a breakout it stays lit until the next one is in the cell, as agreed in #37; `play` does nothing then because the trial is `broke`.
   - `view().goal.text` as in Global Constraints, `target()` is the zombie while `lead` is set.
   - effect `stopped`: `lead.end()`, `lead = null`, then the zombie is deleted as today.
   - `quietHours.js`: the `say` of `catch` becomes `Emre and Henning put the collar on it.`; the note of `threshold` becomes `One of them is chained in the cell of the laboratory now.`
@@ -182,7 +183,7 @@ test('it breaks out through the door, and the next one is brought', () => {
 
 - [ ] **Step 2:** Run it. Expected: FAIL, `r.lock.cell` is false.
 
-- [ ] **Step 3: Implement.** On `broke`: `lock.cell = true`, `apply()`, `held = false`, `relentless = true`, no change of position. 2 s after it is dead: `this.trial = new Trial(t.kind, t.secret)`, `this.subject` = a new one at `pen` (`held`, `subject`), `this.lead = new Lead(this, this.subject)`, and `say('Emre and Henning get another one out of the caves. Go easier on this one.')`. The flag `delivered` stays, so a reload in between has one in the cell. Update "pushed too hard it breaks out" in `test/story.test.js` to the new time, and drop its check of `z.x < 34.5` right after the breakout.
+- [ ] **Step 3: Implement.** On `broke`: `lock.cell = true`, `apply()`, `held = false`, `relentless = true`, no change of position. 2 s after it is dead: `this.subject` = a new one at `pen` (`held`, `subject`), `this.lead = new Lead(this, this.subject)`, and `say('Emre and Henning get another one out of the caves. Go easier on this one.')`. The `broke` trial stays until this lead has delivered; only then `this.trial = new Trial(t.kind, t.secret)`. The flag `delivered` stays, so a reload in between has one in the cell. Update "pushed too hard it breaks out" in `test/story.test.js` to the new time, and drop its check of `z.x < 34.5` right after the breakout.
 
 - [ ] **Step 4:** `node --test test/story*.test.js`. Expected: PASS. Commit `Story: after a breakout the next one is brought as well (#38)`.
 
