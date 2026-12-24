@@ -3,9 +3,8 @@
 Talked through with Alex and approved by Alex on 2026-12-22. **(call)** and **(call, new)** mark what Claude
 proposed and Alex approved with the rest; the numbers among them may be tuned, the decisions not.
 
-**This waits for #4** (town in the middle of wild country, start in an ordinary house). File names and
-functions below are those of 2026-12-22 (`e9e9b91`): check them again before planning. The step by step
-plan is written when #4 is done. Order of the issues: #4 → #7 (animals) → #2 → #5 → #6.
+#4 is done. What changed in the code since then is in the last section, the step by step plan in
+`docs/superpowers/plans/2026-12-24-longsim-people.md`. Order of the issues: #4 → #7 (animals) → #2 → #5 → #6.
 
 ## Why
 
@@ -247,3 +246,18 @@ for this issue** (#4 will end the run anyway).
 
 Exact numbers within the ranges, the wording of prompts, the other 13 pasts, file layout (a file of its own
 for feelings and one for talks is sensible, `Sim.js` is over 1100 lines), the look of the tab.
+
+## Checked against the code on 2026-12-24 (`4fd4f68`)
+
+#4, #7, #24, #30, #31 and #33 are in since this was written. The design stands as it is; what changed around it:
+
+- `_choose`, `_fire`, `_vote`, `_diary`, `_battle` still get no memories, `flee` still throws without a `threat` while a friend is near, and
+  `Sim.bite` still counts every `flee` as `harmed`.
+- **The fire** is a real thing now (`campfire`). Evenings and the talk about a death are held there, in the living room while there is none.
+- **Everything is solid.** The cross of a grave is as well; its mound is only picture and lower than a step. So no new exception in `NOT_SOLID`.
+- **Food** is counted with meat (`foodPoints`, `foodDays`), also for "never when the food is under one day". Raw meat is not stolen.
+- **Personal things are drawn by chance, not by score.** Everyday work scores 70 to 77 all day; hunting at 44 never happened.
+- **Twenty seeds** instead of ten before and after: ten were too noisy for #7.
+- People who are not in `PEOPLE` ("Stranger 12") get a past by a hash of their name.
+
+Plan: `docs/superpowers/plans/2026-12-24-longsim-people.md`.
