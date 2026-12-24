@@ -44,13 +44,14 @@ function noiseTo(out, dur, gain = 0.25, filterFreq = 1000) {
 // The way to the loudspeaker for something at a volume and a side. A panner halves the power of a
 // mono sound in the middle, LOUD makes up for it.
 const LOUD = Math.SQRT2;
-export function placeAt({ volume = 1, pan = 0 }) {
+export function placeAt(where) { return wayOut(where).g; }
+function wayOut({ volume = 1, pan = 0 }) {
   const a = ac(), g = a.createGain(), side = a.createStereoPanner();
   g.channelCount = 1; g.channelCountMode = 'explicit'; // a stereo recording would be panned otherwise
   g.gain.value = volume * LOUD;
   side.pan.value = pan;
   g.connect(side).connect(a.destination);
-  return g;
+  return { g, side };
 }
 
 // The one sound that never pauses: a machine running. Started the first time it can be heard, then
@@ -116,6 +117,64 @@ function blowHorn(a, t) {
   return { lips, sources, end };
 }
 
+// The trial desk of story mode: one burst per Play, a tone or four thuds of the thumper.
+const DESK = { LONG: 2, IN: 0.05, OUT: 0.15, STEPS: [0.2, 0.3, 0.45, 0.67, 1], GAIN: 0.25, HUSH: 0.5, DULL: 220, THUDS: 4, EVERY: 0.5, THUD: [90, 45, 0.3], KNOCK: [0.05, 500] };
+let burst = null; // { g, side, level, sources, end }
+
+// A pitch as [[frequency, share], ...]. Small loudspeakers play next to nothing below 100 Hz, so the
+// lower it is, the more overtones it gets; the pitch itself stays the strongest.
+export function partsOf(pitch) {
+  const w = Math.max(0, Math.min(1, (160 - pitch) / 140)), parts = [[pitch, 1]];
+  if (w > 0) for (let n = 2; n <= Math.ceil(240 / pitch); n++) parts.push([pitch * n, w / 2]);
+  const sum = parts.reduce((s, [, share]) => s + share, 0);
+  return parts.map(([f, share]) => [f, share / sum]);
+}
+
+// Both return the sources they started, each as [source, when it ends].
+function deskTone(a, out, t, pitch) {
+  const lips = a.createGain(), end = t + DESK.LONG;
+  lips.gain.setValueAtTime(0, t);
+  lips.gain.linearRampToValueAtTime(1, t + DESK.IN);
+  lips.gain.setValueAtTime(1, end - DESK.OUT);
+  lips.gain.linearRampToValueAtTime(0, end);
+  lips.connect(out);
+  return partsOf(pitch).map(([freq, share]) => {
+    const osc = a.createOscillator(), g = a.createGain();
+    osc.frequency.value = freq; g.gain.value = share;
+    osc.connect(g).connect(lips); osc.start(t); osc.stop(end);
+    return [osc, end];
+  });
+}
+function deskThuds(a, out, t0) {
+  const [from, to, secs] = DESK.THUD, [knock, below] = DESK.KNOCK, sources = [];
+  const buf = a.createBuffer(1, Math.ceil(a.sampleRate * knock), a.sampleRate), data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const hit = (source, first, dur, t) => { // struck, then dying away
+    const g = a.createGain();
+    g.gain.setValueAtTime(first, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.connect(out); source.start(t); source.stop(t + dur); sources.push([source, t + dur]);
+    return g;
+  };
+  for (let i = 0; i < DESK.THUDS; i++) {
+    const t = t0 + i * DESK.EVERY, osc = a.createOscillator(), air = a.createBufferSource(), dull = a.createBiquadFilter();
+    osc.frequency.value = from;
+    osc.frequency.setValueAtTime(from, t); osc.frequency.exponentialRampToValueAtTime(to, t + secs);
+    osc.connect(hit(osc, 1, secs, t));
+    air.buffer = buf; dull.type = 'lowpass'; dull.frequency.value = below;
+    air.connect(dull).connect(hit(air, 0.6, knock, t));
+  }
+  return sources;
+}
+function cutBurst() {
+  if (!burst) return;
+  const t = ac().currentTime, { g, sources, end } = burst;
+  burst = null;
+  if (t >= end) return;
+  g.gain.cancelScheduledValues(t);
+  g.gain.setTargetAtTime(0, t, 0.04);
+  for (const [s, to] of sources) if (to > t + 0.2) s.stop(t + 0.2); // thuds still to come never begin
+}
+
 // Every short sound, made of notes and noise that go where the caller wants, late ones included.
 const sounds = (tone, noise) => ({
   swing() { noise(0.15, 0.2, 800); },
@@ -158,6 +217,7 @@ const sounds = (tone, noise) => ({
   dig() { noise(0.12, 0.25, 1600); tone(180, 0.08, 'square', 0.12); },
   bell() { for (const t of [0, 420, 840]) setTimeout(() => { tone(880, 0.5, 'triangle', 0.2); tone(1318, 0.35, 'sine', 0.1); }, t); },
   drink() { for (const t of [0, 170, 340]) setTimeout(() => tone(230 + t * 0.3, 0.09, 'sine', 0.16, 330), t); },
+  click() { tone(1800, 0.02, 'square', 0.06); }, // a switch
   // eating: a soft bite, then the little rising chime of being healed
   eat() { noise(0.09, 0.18, 900); setTimeout(() => tone(520, 0.1, 'sine', 0.14), 90); },
   // medkit: tape tearing, then a soft two-note "patched up"
@@ -174,6 +234,25 @@ export const sfx = {
   at(name, where) {
     const out = placeAt(where);
     sounds((...n) => toneTo(out, ...n), (...n) => noiseTo(out, ...n))[name](where.n);
+  },
+  // One press of Play at the trial desk; the one before is cut off. pitch in Hz, loud 1 to 5.
+  desk({ pitch, loud, hush, thumper, volume, pan }) {
+    cutBurst();
+    const a = ac(), t = a.currentTime, level = DESK.STEPS[loud - 1] * DESK.GAIN * (hush ? DESK.HUSH : 1);
+    const { g, side } = wayOut({ volume: volume * level, pan });
+    let into = g;
+    if (hush) { into = a.createBiquadFilter(); into.type = 'lowpass'; into.frequency.value = DESK.DULL; into.connect(g); }
+    const sources = thumper ? deskThuds(a, into, t) : deskTone(a, into, t, pitch);
+    burst = { g, side, level, sources, end: Math.max(...sources.map(([, end]) => end)) };
+  },
+  // Called every frame with { volume, pan }, null when one has left the desk. It ends by itself.
+  deskAt(where) {
+    if (!burst) return;
+    if (!where) { cutBurst(); return; }
+    const t = ac().currentTime;
+    if (t >= burst.end) { burst = null; return; }
+    burst.g.gain.setTargetAtTime(where.volume * burst.level * LOUD, t, 0.05);
+    burst.side.pan.setTargetAtTime(where.pan, t, 0.05);
   },
   // Called every frame with 0 to 1, 0 when it is silenced. Each blast ends by itself, so without
   // frames (another tab) there is no next one.

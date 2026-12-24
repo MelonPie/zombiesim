@@ -68,6 +68,7 @@ const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, c
   setDay: (phase) => setDayPhase(phase), me: () => entityView.getLocal()?.group.position, person: (id) => entityView.humans.get(id)?.group.position, zombie: (id) => entityView.zombies.get(id)?.group.position,
   bone: (id, name) => (entityView.humans.get(id) || entityView.zombies.get(id))?.character?.bone(name) || null, reach: (id, to) => entityView.humans.get(id)?.character?.reach(to),
   solids: () => worldView.solids,
+  ear: () => { listen(); return ear; },
   engine: () => worldView.structures['st-generator']?.position, // stands there from the moment it is mended
 }) : null;
 const buildMenu = new BuildMenu(net, inventory);

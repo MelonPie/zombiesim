@@ -10,6 +10,7 @@ import { SILO } from '@shared/worldgen.js';
 import { STORY_SIZES, storyBox } from '@shared/solids.js';
 import { Voices } from './voice.js';
 import { sfx } from '../audio/sfx.js';
+import { hear } from '../audio/hearing.js';
 import { storyById } from '@shared/stories/index.js';
 import { endingParts, chapterLine } from '@shared/voicelines.js';
 
@@ -19,11 +20,14 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const HUM = { REACH: 14, NEAR: 1, FAR: 2.5, UNDER: 0.4 };
 // The horn at the cave gates carries much further; a metre up or down counts as UP metres.
 const HORN = { REACH: 60, UP: 3, UNDER: 0.4 };
+// The speakers of the trial desk: REACH in metres, BACK is what is left of the one behind the cell.
+const DESK = { REACH: 30, BACK: 0.7, UNDER: 0.4, AGAIN: 100 }; // AGAIN: ms between two presses of Play
 const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 
 export class StoryUI {
   // hooks: grab() frees the mouse for a panel, release() gives it back, setDay(phase),
-  // me() and person(id) are positions, engine() that of the generator once it runs; more in poles.js
+  // me() and person(id) are positions, engine() that of the generator once it runs,
+  // ear() where one listens from and looks ({ x, y, z, yaw }); more in poles.js
   constructor(net, scene, camera, hooks) {
     Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, levers: false, pitch: 100, loud: 2, speaker: 'left' });
     const root = document.getElementById('uiroot');
@@ -230,14 +234,34 @@ export class StoryUI {
     Object.assign(this, { dark: false, hush: false, thumper: false });
     this.deskTitle = el('h3'); this.rage = el('div', 'st-rage'); this.rage.append(el('i')); this.readings = el('ol', 'st-log');
     this.forPitch = [range('Pitch', 20, 400, 10, 'pitch', ' Hz'), choice('Speaker', [['left', 'Left'], ['right', 'Right'], ['back', 'Back']], () => this.speaker, (v) => { this.speaker = v; })];
-    this.forSilence = [choice('Lamp', [[false, 'On'], [true, 'Off']], () => this.dark, (v) => { this.dark = v; }), choice('Pen', [[false, 'Open'], [true, 'Muffled']], () => this.hush, (v) => { this.hush = v; }),
+    this.forSilence = [choice('Lamp', [[false, 'On'], [true, 'Off']], () => this.dark, (v) => this._lamp(v)), choice('Pen', [[false, 'Open'], [true, 'Muffled']], () => this.hush, (v) => { this.hush = v; }),
       choice('Source', [[false, 'Speaker'], [true, 'Thumper']], () => this.thumper, (v) => { this.thumper = v; })];
     const play = el('button', 'st-main', 'Play'), leave = el('button', '', 'Get up'), row = el('div', 'st-row');
     play.addEventListener('click', () => this._play()); leave.addEventListener('click', () => this._leaveDesk());
     row.append(play, leave);
     this.bench.append(this.deskTitle, el('span', 'st-dim', 'Agitation'), this.rage, ...this.forPitch, ...this.forSilence, range('Loudness', 1, 5, 1, 'loud', ''), row, el('h4', '', 'What it does'), this.readings);
   }
-  _play() { this.send('play', { pitch: this.pitch, loud: this.loud, speaker: this.speaker, dark: this.dark, hush: this.hush, thumper: this.thumper }); }
+  _lamp(off) { if (off === this.dark) return; this.dark = off; sfx.click(); }
+  _play() {
+    const now = this._t || 0, t = this.view?.trial;
+    if (now - this._played < DESK.AGAIN) return; // Enter with the focus on the button arrives twice
+    this._played = now;
+    this.send('play', { pitch: this.pitch, loud: this.loud, speaker: this.speaker, dark: this.dark, hush: this.hush, thumper: this.thumper });
+    if (!t || t.solved || t.broke) return; // the server does not take it either
+    const second = t.kind === 'silence', thumper = second && this.thumper; // the switches of the second trial stay set in the third
+    this._from = t.kind === 'threshold' ? this.speaker : t.kind === 'counter' ? 'left' : thumper ? 'right' : 'back';
+    sfx.desk({ pitch: second ? t.pitch : this.pitch, loud: this.loud, hush: second && this.hush, thumper, ...this._heard(t) });
+  }
+  // What reaches the player of the speaker that plays.
+  _heard(t) {
+    const { volume, pan } = hear(t.speakers[this._from], this.hooks.ear(), DESK.REACH) || { volume: 0, pan: 0 };
+    return { volume: volume * (this._from === 'back' ? DESK.BACK : 1) * (this.voices.lines.now ? DESK.UNDER : 1), pan };
+  }
+  // Every frame. The burst goes on when the trial is solved by it, and stops when one leaves.
+  _deskSound() {
+    const t = this.view?.trial;
+    sfx.deskAt(this.desk && t && !this.view.ending && this._from ? this._heard(t) : null);
+  }
   _leaveDesk() { this.desk = false; this._desk(this.view.trial); this.hooks.release(); }
   _desk(t) {
     const open = !!(this.desk && t);
@@ -310,7 +334,7 @@ export class StoryUI {
   // ---- every frame: the marker over the goal, turning fans ----
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
-    this._lift(dt); this._hum(); this._horn();
+    this._lift(dt); this._hum(); this._horn(); this._deskSound();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
     const g = this.view?.goal, me = this.hooks.me();
     if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }

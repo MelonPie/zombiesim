@@ -418,6 +418,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *The horn of the cave gates* (`StoryUI._horn`, `sfx.horn`) is blast after blast while `view().horn` says where it
     sounds, apart from `lock`, which only comes to whoever stands at the levers. Tests of both sounds run the real
     `StoryUI` on `test/storySpeaker.js`.
+  - *The trial desk plays* (#41) one burst per Play (`StoryUI._deskSound`, `sfx.desk`). Low pitches carry overtones, small
+    loudspeakers play nothing below 100 Hz (`partsOf`). The speakers are heard `HEARD` metres from the middle of the cell, or
+    left and right could not be told apart. The second trial's pitch comes from the server; nothing in the view may give away
+    one in the first or third. Muffled pen and thumper stay set after the second trial: they only count in there.
   - The trials (`trials.js`) must stay solvable from their readings alone, the pitches differ
     per save. Lure and repeller live in `tools.js`, not in `ITEMS` or any loot table.
   - `world.story` is the only hook: `steer` in `tickZombie`, `essential` / `held` in
