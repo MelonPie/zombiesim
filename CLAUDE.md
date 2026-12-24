@@ -148,7 +148,7 @@ listed in `vite.config.js` `rollupOptions.input`).
     grass and at rest from the start. A new pond needs level ground; make its basin last, everything else asks
     for the ground without it.
   - *The dead sleep* while nobody is within 40 m, follow no further than `LEASH`, then walk home (`World.sleepers`,
-    `moveHouse` in `Zombie.js`). `World.town` (a layout with `lanes`) switches on the path rules for trees, lamp
+    `moveHouse` in `Zombie.js`), but not after an alarm ("Shots alarm the dead"). `World.town` (a layout with `lanes`) switches on the path rules for trees, lamp
     posts and cars. In rooms a cell no body fits squarely into costs `TIGHT` more: before, 73 of 120 hung in
     the doorways between two rooms. `/longsim` does without.
   - Lamps, benches and furniture are structures with `town: true` (`server/furnish.js`); a WORLD update leaves out
@@ -168,6 +168,19 @@ listed in `vite.config.js` `rollupOptions.input`).
   `shared/looks.js`, nothing else has to change.
   `server/hunting.js`: holding `E` at a carcass or a campfire (`world.holds`). Raw meat, hide and vest are not in
   `MATERIALS`, or the starting gear would hand out 99 of each.
+
+- **Shots alarm the dead** (`server/alarm.js`, numbers in `ALARM`, the same in every mode) — two triggers that do not
+  depend on each other: a zombie that is hit and lives (any weapon, crossbow and towers too), and a gun or an
+  explosion within `HEAR` (25 m), hit or not. It runs to the PLACE of the shot, never to the shooter, looks around
+  and stays there. Those within `FOLLOW` of one that starts to run walk after it and draw nobody themselves.
+  Seeing a human beats it. The state is `z.alarm`.
+  - *Every new source of damage calls `hitFrom`, every new gun `hear`.* The crossbow is silent, and the noise of a
+    tower calls nobody, or a base with one had no peace.
+  - *Nobody gnaws on the way* (`findHumanPath`), *nobody walks home afterwards*: outside its house a zombie has no
+    house any more (`buildingId` null). So houses can be lured empty, and the dead may gather round the yard of `/longsim`.
+  - Not for `relentless` ones, those with an `order`, on a ladder, `held`, the story's `cave` dead, nor whoever hunts a human.
+  - One search a tick for all of them, and the old way is walked until the new one is found: dropping the path at every
+    shot left them standing in line under steady fire.
 
 - **Hunger** (`server/hunger.js`, numbers in `HUNGER`) — only players of Survival (`opts.hunger`): not on the
   horde hill (no food there), not in the story (it must stay winnable). Kept with the account. Below 25 nothing
