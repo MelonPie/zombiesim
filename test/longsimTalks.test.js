@@ -64,10 +64,10 @@ test('with something unsaid they talk as soon as they meet; the log has one plai
   T.unsaid(a, { kind: 'ran', about: 'Klaus' }); assert.equal(T.reason(a, b).kind, 'ran');
   run(sim, 3 / 900); assert.equal(T.now.length, 1); const x = [a.x, b.x], i = a.job.i;
   assert.ok(T.of(a) && Math.abs(a.yaw - Math.atan2(b.x - a.x, b.z - a.z)) < 0.01, 'turned to each other');
-  run(sim, 42 / 900); assert.equal(T.now.length, 0); assert.ok(a.job && a.job.i === i && Math.abs(a.x - x[0]) < 0.5);
-  const rows = sim.rows.filter((r) => r.kind === 'talk'); assert.equal(rows.length, 1);
-  assert.match(rows[0].text, /^Otto and Klaus talked about .+\. .+\.$/); assert.equal(a.unsaid.length, 0); assert.equal(sim.tallies.talks, 1);
-  run(sim, 100 / 900); assert.equal(sim.rows.filter((r) => r.kind === 'talk').length, 1, 'not again at once');
+  run(sim, 42 / 900); assert.ok(!T.of(a) && !T.of(b)); assert.ok(a.job && a.job.i === i && Math.abs(a.x - x[0]) < 0.5);
+  const theirs = () => sim.rows.filter((r) => r.kind === 'talk' && r.text.startsWith('Otto and Klaus')), rows = theirs(); assert.equal(rows.length, 1); // others may talk elsewhere
+  assert.match(rows[0].text, /^Otto and Klaus talked about .+\. .+\.$/); assert.equal(a.unsaid.length, 0); assert.ok(sim.tallies.talks >= 1);
+  run(sim, 100 / 900); assert.equal(theirs().length, 1, 'not again at once');
 });
 
 test('what is unsaid is at most four things and gone after two days', () => {
