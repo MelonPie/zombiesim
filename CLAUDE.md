@@ -155,6 +155,21 @@ listed in `vite.config.js` `rollupOptions.input`).
     those nothing has happened to and names the fallen in `gone`.
   - Look at it: `test/survival.test.js` walks to everything in twelve seeds. Tick times: the baseline file beside the plan.
 
+- **Glass** (#33) — `shared/glass.js` (rules, both sides), `server/glass.js` (breaking, placing), `client/render/glass.js`.
+  Panes are a layer of their own on the voxel grid: a slot is a cell with an axis and a state (intact, broken = an empty
+  frame, cleared). Those of the houses follow from the building (`b.glass`, set by `townBuilding` and on the home of
+  /longsim, not on the fortress); about one window in four is broken from the start, by a hash of seed and place. `vctx.glass.slots`
+  only holds what differs, and that is saved and sent (`glass` beside `voxDestroyed`).
+  - *Everything is written through `setSlot`* (or `loadGlass`): it keeps the set of columns that makes "no glass here" cheap.
+  - *Sight and aim do not know glass, hands and bodies do.* `losBlocked`, `raycastVoxel`, `solidPointAt` and `shotBlocked` stay
+    without; whoever adds a blow asks `smash`, a new kind of shot calls `shotThrough`, a new hole in a wall `settle` or `cutOut`.
+  - *A cell with glass is never priced as shut* (`cellEval`): one blow, and only where no wall is left to chew. Whether a body fits
+    is asked as if there were no glass, so a glazed house is entered like one without (`test/glass.path.test.js`).
+  - A save without `glass`: in Survival windows with a piece of wall missing are empty (`clearRuins`), a run of /longsim
+    stays without for good (`Sim.glazed`).
+  - Panes sit in the middle of their cells and frames go where no pane of the same line is beside them. `BUILD_RECIPES.glass`
+    has no structure behind it (`placeGlass`) and no `about`: `test/yard.test.js` counts those.
+
 - **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in Survival, in
   `/longsim` and in the story (`opts.animals` of `World`), nowhere else. They are a kind of their own,
   `world.animals`, on purpose: dozens of places loop over `world.zombies`, and one of them that forgot

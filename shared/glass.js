@@ -130,7 +130,7 @@ export function glassBlocks(vctx, x, z, crawl, y) {
 export function panesOn(vctx, ax, ay, az, bx, by, bz) {
   const out = [], dx = bx - ax, dy = by - ay, dz = bz - az;
   const cross = (a, d, axis) => {
-    if (Math.abs(d) < 1e-9) return;
+    if (Math.abs(d) < 1e-9 || !(Math.abs(a) < 1e5 && Math.abs(d) < 1e4)) return; // (a client may send any number: counting up from 1e300 never ends)
     const lo = Math.ceil(Math.min(a, a + d) / V - 0.5), hi = Math.floor(Math.max(a, a + d) / V - 0.5);
     for (let g = lo; g <= hi; g++) {
       const t = ((g + 0.5) * V - a) / d;

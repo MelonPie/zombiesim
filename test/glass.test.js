@@ -77,6 +77,13 @@ test('a segment crosses exactly the panes on its line', () => {
   assert.equal(intactOn(w.vctx, 21.2, y + 0.6, 19.7, 22.2, y + 0.6, 21.2).length, 1);
 });
 
+test('a shot from nowhere does not hang the server', async () => {
+  const { spawnSync } = await import('node:child_process'), glass = new URL('../shared/glass.js', import.meta.url).href, vox = new URL('../shared/voxel.js', import.meta.url).href;
+  const run = `import { panesOn } from '${glass}'; import { makeVoxContext } from '${vox}'; const c = makeVoxContext({ buildings: [], seed: 1, destroyed: new Set() });
+    for (const n of [1e300, 1e17, Infinity, NaN, -1e300]) if (panesOn(c, n, 1, n, n + 4, 1, n * 2).length) process.exit(2);`;
+  assert.equal(spawnSync(process.execPath, ['--input-type=module', '-e', run], { timeout: 5000 }).status, 0);
+});
+
 test('held by wall, floor or glass in the same line', () => {
   const w = houseWorld(), H = (s) => held(w.vctx, s.gx, s.gy, s.gz);
   assert.ok(allSlots(w.vctx).every(H));
