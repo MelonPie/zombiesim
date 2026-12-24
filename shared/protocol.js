@@ -32,6 +32,7 @@ export const C2S = {
   HOLD: 'hold', // { what: 'cut'|'cook', id } start (hold) cutting up a carcass / cooking at a campfire
   HOLD_STOP: 'holdStop', // { } let go of E before it was done
   USE: 'use', // { structureId } drink from a rain barrel, take from an ammo crate or weapon rack
+  SIT: 'sit', // { structureId } sit down on a bench, a sofa...; without one: get up
   CONSUME: 'consume', // { } eat the equipped consumable (heals)
   EAT: 'eat', // { id } eat one of these: own things first, then the stash (normal world, where one gets hungry)
   LONGSIM: 'longsim', // { action: start|stop|speed|approve|revert, value?, id? } the long time simulation

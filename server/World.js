@@ -72,6 +72,7 @@ import {
 import { laneGap } from '../shared/lanes.js';
 import { MAP_VERSION } from '../shared/survival.js';
 import { furnishTown } from './furnish.js';
+import { handleSit, tickSeat, getUp, netSeat } from './seats.js';
 import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
@@ -133,6 +134,7 @@ export class World {
     this.buildings = layout.buildings;
     this.globalInventory = {}; // materialId -> qty
     this.humans = new Map(); // id -> human (survivors + player bodies)
+    this.sitters = new Set(); // those of them on a bench or sofa (seats.js)
     this.zombies = new Map();
     this.animals = new Map(); // id -> deer or rabbit (animals.js documents these)
     this.day = opts.day || DAYCYCLE.LENGTH;
@@ -425,7 +427,8 @@ export class World {
 
     // humans: player-controlled bodies run the 3D controller; AI snaps to ground.
     for (const h of this.humans.values()) {
-      if (h.controller) this.applyControlledInput(h, dt);
+      if (h.seat && tickSeat(this, h)) { /* nothing moves them */ }
+      else if (h.controller) this.applyControlledInput(h, dt);
       else { tickHuman(this, h, dt); this.groundEntity(h); }
       if (h.attackCd > 0 && h.controller) h.attackCd -= dt;
       // a finished reload moved rounds belt -> magazine: resend the belt
@@ -483,6 +486,7 @@ export class World {
     for (const h of this.humans.values()) {
       if (h.hp <= 0 && !h.dead) {
         h.dead = true;
+        if (h.seat) getUp(this, h); // or they would rise again inside the bench
         // free a tower this survivor was manning
         if (h.stationedStructure) {
           const t = this.structures.get(h.stationedStructure);
@@ -1122,7 +1126,7 @@ export class World {
   separateEntities() {
     const ents = [];
     for (const z of this.zombies.values()) if (!z.dead && !z.climb) ents.push(z);
-    for (const h of this.humans.values()) if (!h.dead && !h.climb) ents.push(h);
+    for (const h of this.humans.values()) if (!h.dead && !h.climb && !h.seat) ents.push(h);
     const minDist = PLAYER.RADIUS * 2; // ~0.8 m
     const min2 = minDist * minDist;
     ents.sort((p, q) => p.x - q.x); // then only neighbours along x can touch
@@ -1489,6 +1493,7 @@ export class World {
 
   handleAttack(h, msg) {
     if (h.dead || h.attackCd > 0) return;
+    if (h.seat) { getUp(this, h); return; } // first on one's feet
     const wId = equippedWeaponId(h);
     const w = weaponFor(wId);
     if (w.type === 'ranged' && usesMag(w)) {
@@ -1874,6 +1879,7 @@ export class World {
   // person placement, no build mode). Consumes one torch from the belt.
   handlePlaceTorch(h) {
     if (h.dead || h.attackCd > 0) return;
+    if (h.seat) { getUp(this, h); return; }
     const slot = h.belt[h.equipped];
     if (!slot || slot.id !== 'torch' || slot.qty <= 0) return;
     const onWall = this._torchSpot(h);
@@ -1930,6 +1936,8 @@ export class World {
 
   handleEat(h, msg) { eat(this, h, msg.id); }
   handleUse(h, msg) { yard.use(this, h, msg); }
+  handleSit(h, msg) { handleSit(this, h, msg); }
+  blocks(s) { return blocks(s); }
 
   // Use the equipped consumable (left-click, like planting the torch). A plain
   // consumable (a berry) only ever heals its user; one flagged `assist` (the
@@ -2179,7 +2187,8 @@ export class World {
         x: +h.x.toFixed(2),
         y: +((h.y || 0) + (h.asleep ? h.bedTop || 0 : 0)).toFixed(2),
         z: +h.z.toFixed(2),
-        yaw: +h.yaw.toFixed(2),
+        yaw: +(h.seat ? h.seat.yaw : h.yaw).toFixed(2),
+        ...(h.seat ? { sit: netSeat(h) } : {}),
         hp: Math.round(h.hp),
         maxHp: h.maxHp,
         faction: h.faction,
@@ -2188,11 +2197,11 @@ export class World {
         stationed: h.stationedBuilding || null,
         tower: h.stationedStructure || null,
         ...(h.look ? { look: h.look } : {}), // story mode: people with a face of their own
-        weapon: WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
+        weapon: h.seat ? 'fists' : WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
-        ...(h.crouch ? { crouch: 1 } : {}), // drives the client's crawl pose
-        ...(h.belt[h.equipped]?.id === 'torch' ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it
+        ...(h.crouch && !h.seat ? { crouch: 1 } : {}), // drives the client's crawl pose
+        ...(h.belt[h.equipped]?.id === 'torch' && !h.seat ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it
         // AI humans: what they are doing (wheel), calling for help, mid-swing
         ...(h.controller ? {} : {
           mind: h.mind || 'idle',

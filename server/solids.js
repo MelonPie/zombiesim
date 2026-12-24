@@ -2,6 +2,7 @@
 import { solidHit, Solids } from '../shared/solids.js';
 import { V, groundSupportY } from '../shared/voxel.js';
 import { bodyOpenAt } from './combat.js';
+import { besideSitter } from './seats.js';
 
 export { Solids };
 const cell = (v) => (Math.floor(v / V) + 0.5) * V;
@@ -70,7 +71,8 @@ export function besideOf(world, box, from, y = box.ground ? undefined : box.y) {
 // The goal of a way: (x, z) itself, or, where a box keeps bodies out of its cell, the nearest cell that
 // takes one, rather on the same side of the box. Somebody pressed against a fridge or standing on a crate is no more than that.
 export function goalCell(world, x, z, y = undefined) {
-  const S = world.solids;
+  const S = world.solids, sits = world.sitters?.size && besideSitter(world, x, z);
+  if (sits) return { x: sits.x, z: sits.z };
   if (!S?.tooNear(cell(x), cell(z), y, 0.45)) return { x, z };
   // (looked up again and again for a crowd round one player: kept until something changes, two seconds at most)
   const stamp = `${S.version}:${world.structures.version}:${world.destroyed.size}:${Math.floor(world.time / 2)}`;

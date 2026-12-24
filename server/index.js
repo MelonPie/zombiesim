@@ -80,7 +80,7 @@ function actionDetail(msg) {
     case C2S.STATION: return { survivorId: msg.survivorId, buildingId: msg.buildingId };
     case C2S.RECRUIT: return { survivorId: msg.survivorId };
     case C2S.USE_DOOR: return { doorId: msg.doorId };
-    case C2S.USE: return { structureId: msg.structureId };
+    case C2S.USE: case C2S.SIT: return { structureId: msg.structureId };
     case C2S.EAT: return { id: msg.id };
     case C2S.HOLD: return { what: msg.what, id: msg.id };
     case C2S.HARVEST: return { structureId: msg.structureId };
@@ -890,6 +890,7 @@ wss.on('connection', async (ws, req) => {
         case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
         case C2S.HARVEST: w.handleHarvest(h, msg); break;
         case C2S.USE: w.handleUse(h, msg); break;
+        case C2S.SIT: w.handleSit(h, msg); break;
         case C2S.EAT: w.handleEat(h, msg); break;
         case C2S.HOLD: w.handleHold(h, msg); break;
         case C2S.HOLD_STOP: w.handleHoldStop(h); break;
