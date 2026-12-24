@@ -9,6 +9,7 @@
 import { VOXEL } from './constants.js';
 import { terrainHeight } from './terrain.js';
 import { groundMaterial, variantOf } from './blocks.js';
+import { makeGlass } from './glass.js';
 
 export const V = VOXEL;
 
@@ -217,6 +218,39 @@ const inHatch = (hatches, gx, gz) => hatches.some((h) => gx >= h.hx0 && gx <= h.
 // Shell rows one can stand on, from the bottom up: the floor slab and every level.
 export const floorRows = (b) => [0, ...b.vox.levels.map((l) => l.k)];
 
+// Window bands: a run of open cells every WIN_PITCH, corners kept solid. The axis the wall runs along, or null.
+// Corner columns belong to both walls; WIN_MARGIN keeps them out of any band.
+function windowAxis(v, gx, gz, k) {
+  for (const [lo, hi] of v.windows || []) {
+    if (k < lo || k > hi) continue;
+    const alongZ = gx === v.gx0 || gx === v.gx0 + v.nx - 1; // wall running along z
+    const c = alongZ ? gz - v.gz0 : gx - v.gx0;
+    const n = alongZ ? v.nz : v.nx;
+    if (c < WIN_MARGIN || c >= n - WIN_MARGIN) continue;
+    if ((c - WIN_MARGIN) % WIN_PITCH < WIN_WIDTH) return alongZ ? 'z' : 'x';
+  }
+  return null;
+}
+
+// Door gaps on their walls, above the floor slab.
+function inDoor(v, gx, gz, k) {
+  if (k > DOOR_HEIGHT_K) return false;
+  for (const d of v.doors || [v.door]) {
+    const onWall = d.axis === 'z'
+      ? gz === (d.side > 0 ? v.gz0 + v.nz - 1 : v.gz0)
+      : gx === (d.side > 0 ? v.gx0 + v.nx - 1 : v.gx0);
+    if (!onWall) continue;
+    const c = d.axis === 'z' ? gx : gz;
+    if (c >= d.c0 && c <= d.c1) return true;
+  }
+  return false;
+}
+
+// Is this cell a window gap of the building? The axis its wall runs along ('x' | 'z'), or null.
+export const windowCell = (b, gx, gy, gz) => (!b.vox.plan && perimeterColumn(b, gx, gz) ? windowAxis(b.vox, gx, gz, gy - b.vox.baseVy) : null);
+// Is it in a doorway?
+export const doorCell = (b, gx, gy, gz) => gy > b.vox.baseVy && !b.vox.plan && inDoor(b.vox, gx, gz, gy - b.vox.baseVy);
+
 // Material of the building shell at a global cell: 'earth' (floor slab),
 // 'wood' (walls/roof/upper-storey floor), or null (outside / hollow interior /
 // door gap / window opening / ladder hatch).
@@ -235,27 +269,7 @@ export function buildingMaterialAt(b, gx, gy, gz) {
     if (v.inner && innerWall(v, gx, gz, k)) return 'wood'; // the walls between the rooms
     return null; // hollow interior
   }
-  // window bands: a run of open cells every WIN_PITCH, corners kept solid.
-  // Corner columns belong to both walls; WIN_MARGIN keeps them out of any band.
-  for (const [lo, hi] of v.windows || []) {
-    if (k < lo || k > hi) continue;
-    const alongZ = gx === v.gx0 || gx === v.gx0 + v.nx - 1; // wall running along z
-    const c = alongZ ? gz - v.gz0 : gx - v.gx0;
-    const n = alongZ ? v.nz : v.nx;
-    if (c < WIN_MARGIN || c >= n - WIN_MARGIN) continue;
-    if ((c - WIN_MARGIN) % WIN_PITCH < WIN_WIDTH) return null;
-  }
-  // door gaps on their walls, above the floor slab
-  if (k <= DOOR_HEIGHT_K) {
-    for (const d of v.doors || [v.door]) {
-      const onWall = d.axis === 'z'
-        ? gz === (d.side > 0 ? v.gz0 + v.nz - 1 : v.gz0)
-        : gx === (d.side > 0 ? v.gx0 + v.nx - 1 : v.gx0);
-      if (!onWall) continue;
-      const c = d.axis === 'z' ? gx : gz;
-      if (c >= d.c0 && c <= d.c1) return null;
-    }
-  }
+  if (windowAxis(v, gx, gz, k) || inDoor(v, gx, gz, k)) return null;
   return v.wall || 'wood';
 }
 
@@ -367,7 +381,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lan
       }
     }
   }
-  return { buildings: list, seed, destroyed, terrain, buckets, ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
+  return { buildings: list, seed, destroyed, terrain, buckets, glass: makeGlass(), ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
 }
 
 // The building whose footprint claims column (gx,gz), or null.

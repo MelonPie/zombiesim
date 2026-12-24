@@ -578,7 +578,7 @@ export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   const home = {
     id: 'ls-home', cityId: 'ls', name: 'Home', kind: 'home', street: 'Dorfplatz', number: 0,
     pos: { x: 0, z: 0 }, size: { w: HOME.w, d: HOME.d }, floors: 1, height: snap(3.5), rot: 0,
-    doors: [{ axis: 'z', side: 1 }, { axis: 'z', side: -1 }], door: { lx: 0, lz: HOME.d / 2 }, windows: true, safety: 'safe',
+    doors: [{ axis: 'z', side: 1 }, { axis: 'z', side: -1 }], door: { lx: 0, lz: HOME.d / 2 }, windows: true, glass: true, safety: 'safe',
     containers: HOME.containers
       .map(([type, lx, lz], i) => ({ id: `ls-home:c${i}`, type, lx, lz, searched: false })),
   };

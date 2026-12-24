@@ -286,7 +286,7 @@ export function townBuilding(rng, { id, number, kind, name, x, z, W, D, door, ba
   const NW = W / V, ND = D / V, w = door.axis === 'z' ? W : D, d = door.axis === 'z' ? D : W;
   const b = {
     id, cityId: 'ls', name, kind, street: 'Dorf', number, pos: { x, z }, size: { w, d }, floors: 1, height, rot: 0,
-    doors: back ? [door, { axis: door.axis, side: -door.side }] : [door], door: { lx: 0, lz: d / 2 }, windows: true, wall, safety: 'safe', containers: [],
+    doors: back ? [door, { axis: door.axis, side: -door.side }] : [door], door: { lx: 0, lz: d / 2 }, windows: true, glass: true, wall, safety: 'safe', containers: [],
   };
   b.vox = computeBuildingVox(b, seed, terrain);
   b.baseY = b.vox.baseVy * V;
