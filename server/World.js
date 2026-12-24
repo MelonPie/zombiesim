@@ -119,6 +119,9 @@ const heightOf = (s) => s.high ?? STRUCTURES[s.type]?.height ?? STRUCT_HEIGHT[s.
 // Placed structures a melee swing knocks loose again: type -> item dropped.
 const RECLAIMABLE_STRUCT = { torch: 'torch' };
 
+// Looks of placed pieces that are wire netting (server/story/dressing.js).
+const NETS = new Set(['chainlink', 'chaingate']);
+
 export class World {
   // opts (all default to the classic open world):
   //   layout    — pregenerated layout (e.g. generateHordeWorld(seed))
@@ -560,7 +563,7 @@ export class World {
         }
       }
       // wall / structure / tree / ground (terrain voxels are solid cells now)
-      if (this.solidPointAt(x, y, z)) return { x, y, z };
+      if (this.solidPointAt(x, y, z, !p.explosive)) return { x, y, z };
     }
     return null;
   }
@@ -1033,8 +1036,9 @@ export class World {
   underground(x, z, y) { return y !== undefined && y < groundSupportY(this.vctx, x, z) - 2; }
 
   // 3D solidity test for projectiles: a building voxel at the point, or a placed
-  // structure occupying that cell within its height.
-  solidPointAt(x, y, z) {
+  // structure occupying that cell within its height. `shot`: a bullet or bolt, which goes through
+  // the meshes of a chain-link fence; grenades and rockets do not.
+  solidPointAt(x, y, z, shot = false) {
     const { gx, gy, gz } = cellOf(x, y, z);
     if (solidVoxel(this.vctx, gx, gy, gz)) return true;
     const dr = this.doorBlockingAt(x, z);
@@ -1047,7 +1051,7 @@ export class World {
     const box = this.solids.within(x, z, y, y);
     if (box && y >= box.y && y <= box.y + box.h) return true; // cover, below its top
     for (const s of this.structures.near(x, z)) {
-      if (!blocks(s) || STRUCTURES[s.type]?.leafy) continue;
+      if (!blocks(s) || STRUCTURES[s.type]?.leafy || (shot && NETS.has(s.look))) continue;
       const half = structHalf(s.type);
       if (Math.abs(x - s.x) > half || Math.abs(z - s.z) > half || missesBoards(s, x, z)) continue;
       const base = this.baseOf(s), slit = STRUCTURES[s.type]?.slit;

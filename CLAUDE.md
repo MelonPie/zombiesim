@@ -405,6 +405,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     saved goal number still fits.
   - *The compound is closed*, so attackers bite through the fence. That costs more than all of the wood
     around it, and an even-handed search flooded that first, six times the work: `STORM` in `path.js`.
+    Bullets and bolts fly through the net and its gate (`NETS` in `World.js`), grenades and rockets do not, nor does
+    any shot through bars and cave gates (#39).
   - *Spoken lines*: see Voices. Juna speaks the answers, a narrator the intros and endings;
     each person's recorded voice is `voice` in the story's `cast`. Switch and volume in Settings.
   - *The mended generator hums* (`StoryUI._hum`, `sfx.hum`), the only sound that never pauses. It is told its volume

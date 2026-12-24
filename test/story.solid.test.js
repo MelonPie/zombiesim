@@ -11,6 +11,7 @@ import { spawnZombie } from '../server/Zombie.js';
 import { walkTo } from '../server/humanNav.js';
 import { findHumanPath } from '../server/path.js';
 import { FENCE, GATES } from '../server/story/dressing.js';
+import { WEAPONS } from '../shared/constants.js';
 
 const DT = 1 / 15, story = STORIES[0];
 const w = new World(story.seed, { wanderers: false, migration: false, water: false, populate: false, layout: generateStoryWorld(story.seed) });
@@ -116,4 +117,64 @@ test('from everywhere outside people find home to the posts in the yard, and out
     for (const [from, to, name] of [[a, b, `${post} to ${far}`], [b, a, `${far} to ${post}`]]) if (!findHumanPath(w, { ...from, kind: 'human' }, to.x, to.z, to.y).done) lost.push(name);
   }
   assert.deepEqual(lost, []);
+});
+
+// Shoots across a barrier (see leaks) at a zombie right behind it: the spots where it was not hit.
+function stops(weapon, axis, at, from, a, b, y, step = 0.05) {
+  const out = [];
+  for (let s = a; s <= b + 1e-9; s += step) {
+    const p = (d) => { const [x, z] = axis === 'x' ? [at + d, s] : [s, at + d]; return { x, z, y: y(x, z) }; };
+    const o = p(from * 1.2), t = p(-from * 1.2), z = Object.assign(spawnZombie(w, null, t.x, t.z), t), hp = z.hp;
+    fire(weapon, { ...o, y: o.y + 1.3 }, { x: t.x - o.x, y: t.y - o.y, z: t.z - o.z });
+    if (z.hp === hp) out.push(s.toFixed(2)); else assert.equal(hp - z.hp, weapon.damage, 'loses no force');
+    w.zombies.delete(z.id);
+  }
+  return out;
+}
+function fire(weapon, origin, dir, ticks = 6) {
+  w.projectiles.clear(); w.events.length = 0;
+  const p = w.spawnProjectile(r.player, weapon, origin, dir);
+  for (let i = 0; i < ticks && w.projectiles.has(p.id); i++) w.tickProjectiles(DT);
+  w.projectiles.clear();
+  return p;
+}
+const ranged = (kind) => Object.values(WEAPONS).find((x) => x.type === 'ranged' && (kind === 'bullet' ? !x.explosive && x.ammo !== 'arrow' : kind === 'rocket' ? x.explosive && x.ammo !== 'grenade' : x.ammo === kind));
+const { x0, x1, z0, z1, gate } = FENCE;
+
+test('bullets and bolts fly through the fence and its gate, both ways, and leave the net whole (#39)', () => {
+  const south = w.structures.get('st-gate'), net = [...w.structures.values()].filter((s) => /^st-(fence|gate)/.test(s.id)), hp = net.map((s) => s.hp);
+  south.open = false;
+  // what stops a shot without the fence as well (the mast of a floodlight, a tree) is none of its business
+  const bare = (...how) => { for (const s of net) w.structures.delete(s.id); const l = stops(...how); for (const s of net) w.structures.set(s.id, s); return l; };
+  for (const kind of ['bullet', 'arrow']) for (const from of [-1, 1]) {
+    for (const [axis, at, a, b] of [['x', x0, z0, z1], ['x', x1, z0, z1], ['z', z0, x0, x1], ['z', z1, x0, x1]]) {
+      const how = [ranged(kind), axis, at, from, a + 1.5, b - 1.5, ground], other = bare(...how);
+      assert.ok(other.length < 40, `${other.length} spots at ${axis} ${at} say nothing about the fence`);
+      assert.deepEqual(stops(...how), other, `${kind} at ${axis} ${at} from ${from}`);
+    }
+    for (const open of [false, true]) { south.open = open; assert.deepEqual(stops(ranged(kind), 'z', z1, from, gate - 0.4, gate + 0.4, ground), [], `gate, open: ${open}`); }
+    south.open = false;
+  }
+  assert.deepEqual(net.map((s) => s.hp), hp);
+});
+
+test('a grenade still bounces off the fence and its gate, a rocket goes off there (#39)', () => {
+  w.structures.get('st-gate').open = false;
+  for (const x of [gate, gate + 5]) {
+    const o = { x, z: z1 - 1.5, y: ground(x, z1 - 1.5) + 1.3 }, g = fire(ranged('grenade'), o, { x: 0, y: 0, z: 1 }, 4);
+    assert.ok(g.vz < 0 && g.z < z1, `grenade at ${g.z}`);
+    const put = [...w.structures.values()].map((s) => [s, s.hp]);
+    fire(ranged('rocket'), o, { x: 0, y: 0, z: 1 });
+    const bang = w.events.find((e) => e.kind === 'explosion');
+    assert.ok(bang && Math.abs(bang.z - z1) < 0.6, `rocket at ${bang?.z}`);
+    for (const [s, hp] of put) { s.hp = hp; w.structures.set(s.id, s); }
+  }
+});
+
+test('bars and cave gates still stop bullets and bolts (#39)', () => {
+  lock({ inner: false, outer: false, cage: false });
+  for (const kind of ['bullet', 'arrow']) for (const at of [6.5, GATES.inner, GATES.outer]) for (const from of [-1, 1]) {
+    // square on each piece: between two of them there have always been slits for a shot
+    assert.equal(stops(ranged(kind), 'x', at, from, 11.5, 14.5, deep, 1).length, 4, `${kind} at ${at} from ${from}`);
+  }
 });
