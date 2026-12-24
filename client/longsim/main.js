@@ -13,6 +13,7 @@ import { bugReport } from '../ui/devbar.js';
 import { captureCanvas } from '../ui/bugreport.js';
 import { GROUPS } from '@shared/longsimDefs.js';
 import { SettlementCamera, daylight } from './view.js';
+import { relationsView } from './relations.js';
 
 const el = (id) => document.getElementById(id);
 const node = (tag, cls = '', text = null, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; e.append(...kids); return e; };
@@ -307,14 +308,16 @@ function showRules() {
   if (R.failed.length) out.push(node('h3', '', 'No agreement'), ...R.failed.map((f) => row(`“${f.text}”`, `day ${f.day}`, 'dim')));
   el('panel').replaceChildren(...out);
 }
-const SHOW = { log: showLog, stores: showStores, ideas: showIdeas, plan: showPlan, rules: showRules };
+let related = null; // whoever is picked on the Relations tab
+function showRelations() { el('panel').replaceChildren(...relationsView(slow.relations, { picked: related, onPick: (n) => { related = n; showRelations(); } })); }
+const SHOW = { relations: showRelations, log: showLog, stores: showStores, ideas: showIdeas, plan: showPlan, rules: showRules };
 function openTab(t) { tab = SHOW[t] ? t : 'log'; localStorage.setItem('longsim-tab', tab); for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab); SHOW[tab](); if (tab !== 'log') el('panel').scrollTop = 0; }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => openTab(b.dataset.tab);
 // rebuilt only when something changed, and where it was scrolled to
 let tabKey = '';
 function refreshTab() {
   if (tab === 'log') return;
-  const key = JSON.stringify([tab, slow.ideas, tab === 'ideas' ? 0 : [slow.history?.length, slow.chests, now.stock, slow.waves, slow.sides, now.run?.plan, tab === 'plan' && now.people?.map((p) => p.doing), slow.rules, slow.groups, slow.defence, slow.politics]]);
+  const key = JSON.stringify(tab === 'relations' ? [tab, slow.relations] : [tab, slow.ideas, tab === 'ideas' ? 0 : [slow.history?.length, slow.chests, now.stock, slow.waves, slow.sides, now.run?.plan, tab === 'plan' && now.people?.map((p) => p.doing), slow.rules, slow.groups, slow.defence, slow.politics]]);
   if (key === tabKey) return;
   tabKey = key;
   const y = el('panel').scrollTop; SHOW[tab](); el('panel').scrollTop = y;

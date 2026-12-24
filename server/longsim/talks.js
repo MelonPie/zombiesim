@@ -18,7 +18,7 @@ const NEAR = 4, REST = 90, PAIR = SIM.DAY / 2, LONG = 40, SHORT = 9; // m; s bet
 const UNSAID = 4, KEPT = SIM.DAY * 2, CALM = 40, EVENING = 0.66;
 const alive = (e) => e && !e.dead && e.hp > 0;
 // `w`: how much it matters. From HEAVY on they do not wait for half a day to pass, and take four lines.
-const WEIGHT = { ran: 9, saved: 8, theft: 7, promiseKept: 7, promiseBroken: 8, report: 8, rumour: 7, death: 6, lowFriend: 5, meal: 3, watch: 2, fire: 2 }, HEAVY = 7;
+const WEIGHT = { ran: 9, saved: 8, theft: 7, promiseKept: 7, promiseBroken: 8, report: 8, rumour: 7, death: 6, lowFriend: 5, meal: 3, watch: 2, fire: 2, work: 1 }, HEAVY = 7;
 const RUMOURS = ['ran', 'leftAlone', 'stolen', 'saved', 'promiseBroken', 'promiseKept', 'punished', 'reported', 'refused', 'heard'];
 
 // What somebody remembers in the second person, as they would tell it themselves.
@@ -47,9 +47,10 @@ export class Talks {
     const died = (sim.dead || []).filter((d) => dayOf(sim.t) - d.day <= 1).at(-1);
     if (died && a.grief?.name === died.name && !(a.spoke?.[died.name] > 1)) return { kind: 'death', about: died.name, w: WEIGHT.death };
     if (b.mood < 38 && P.likes(a, b) > 0.3) return { kind: 'lowFriend', about: b.name, w: WEIGHT.lowFriend };
-    if (sim.t - (a.ateAt ?? -Infinity) < 60 && sim.t - (b.ateAt ?? -Infinity) < 60) return { kind: 'meal', about: null, w: WEIGHT.meal };
+    if (sim.t - (a.ateAt ?? -Infinity) < 120 && sim.t - (b.ateAt ?? -Infinity) < 120) return { kind: 'meal', about: null, w: WEIGHT.meal };
     if (a.job?.do === 'guard' && b.job?.do === 'guard') return { kind: 'watch', about: null, w: WEIGHT.watch };
     if (phaseOf(sim.t) > 0.62 && phaseOf(sim.t) < 0.95 && [a, b].every((h) => ['rest', 'cook', 'guard', 'organize'].includes(h.job?.do))) return { kind: 'fire', about: null, w: WEIGHT.fire };
+    if (a.job && b.job && !a.job.personal && !b.job.personal) return { kind: 'work', about: null, w: WEIGHT.work }; // side by side, each at their own
     return null;
   }
   reasonOf(kind, about) { return { kind, about, w: WEIGHT[kind] || 5 }; }
@@ -284,7 +285,7 @@ export class Talks {
 
   topic(a, b, r) {
     return { ran: `about ${r.about} running away`, saved: `about how ${r.about} helped`, theft: 'about what is missing from the stores', promiseKept: 'about a promise that was kept', promiseBroken: 'about a promise that was broken',
-      report: `about what ${a.name} saw ${r.about} do`, rumour: `about ${r.about}, who was not there`, death: `about ${r.about}`, lowFriend: `about how ${r.about} is doing`, meal: 'over a meal', watch: 'on watch', fire: 'in the evening' }[r.kind] || 'for a while';
+      report: `about what ${a.name} saw ${r.about} do`, rumour: `about ${r.about}, who was not there`, death: `about ${r.about}`, lowFriend: `about how ${r.about} is doing`, meal: 'over a meal', watch: 'on watch', fire: 'in the evening', work: 'while they worked' }[r.kind] || 'for a while';
   }
   // What h is told of why they are talking.
   why(h, o, k) {
@@ -301,6 +302,7 @@ export class Talks {
       case 'lowFriend': return me ? `You are low, and ${o.name} has noticed.` : `${o.name} is low, and you are their friend.`;
       case 'meal': return `You are eating together.`;
       case 'watch': return `You are both on watch and it is quiet.`;
+      case 'work': return `You are working close to each other (you: ${h.job?.label || 'nothing much'}; ${o.name}: ${o.job?.label || 'nothing much'}). There is a moment to talk, about anything: the work, the others, what was before.`;
       default: return `It is evening, the work is done and you sit together.`;
     }
   }

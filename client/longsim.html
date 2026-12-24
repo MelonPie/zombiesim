@@ -20,7 +20,7 @@
       .person:hover, .person.on { background: rgba(88,166,255,0.1); } .person.boss { border-color: #f1c40f; } .person .say { color: #a5b4c3; font-style: italic; }
       .bars { display: grid; grid-template-columns: 44px 1fr; gap: 1px 6px; align-items: center; font-size: 10.5px; color: #8b949e; margin: 2px 0; }
       .bar { height: 4px; background: #30363d; border-radius: 2px; } .bar i { display: block; height: 100%; border-radius: 2px; background: #3fb950; }
-      #tabs { display: flex; gap: 4px; } #tabs button { flex: 1; }
+      #tabs { display: flex; gap: 4px; } #tabs button { flex: 1 1 auto; padding: 5px 6px; }
       button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
       button:hover { background: #30363d; } button.on { background: #1f6feb; border-color: #1f6feb; } button:disabled { opacity: 0.45; cursor: default; }
       button.go { background: #238636; border-color: #2ea043; } button.stop { background: #6e2a2a; border-color: #8e3a3a; }
@@ -47,6 +47,9 @@
       #mind .answer { color: #a5d6ff; } #mind .came { color: #7ee787; } #mind summary { cursor: pointer; color: #8b949e; } #mind .err { color: #ff7b72; }
       .rule { border: 1px solid #30363d; border-left: 3px solid #f0a6ff; border-radius: 0 7px 7px 0; padding: 6px 9px; margin-bottom: 7px; } .rule b { color: #f0a6ff; } .rule .reads { font-size: 11px; color: #7ee787; }
       .round { margin: 4px 0 6px 8px; } .round .agree { color: #3fb950; } .round .object { color: #e3b341; } .tag.group { background: #4a2a55; }
+      svg.relations { width: 100%; display: block; } .relations .who { cursor: pointer; } .relations circle { fill: #1b3f70; stroke: #58a6ff; stroke-width: 1.5; } .relations .boss circle { fill: #4d3f0c; stroke: #f1c40f; } .relations .on circle { stroke: #fff; stroke-width: 2.5; }
+      .relations text { fill: #e6edf3; font-size: 11px; paint-order: stroke; stroke: #0d1117; stroke-width: 3px; } .relations .letter { stroke: none; font-size: 11px; font-weight: 600; } .relations .dead { opacity: 0.45; } .relations .dead circle { fill: #30363d; stroke: #8b949e; }
+      .relkey { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; margin: 2px 0 6px; } .relkey span { display: inline-flex; gap: 5px; align-items: center; }
       @media (max-width: 900px) { #left { width: 210px; } #right { width: 250px; } #mind { left: 228px; width: 360px; } }
     </style>
   </head>
@@ -57,7 +60,7 @@
       <div class="box scroll" id="people"></div>
     </div>
     <div id="right" class="side">
-      <div class="box" id="tabs"><button data-tab="log">Log</button><button data-tab="stores">Stores</button><button data-tab="ideas">Ideas</button><button data-tab="plan">Plan</button><button data-tab="rules">Rules</button></div>
+      <div class="box" id="tabs"><button data-tab="log">Log</button><button data-tab="stores">Stores</button><button data-tab="ideas">Ideas</button><button data-tab="plan">Plan</button><button data-tab="rules">Rules</button><button data-tab="relations">Relations</button></div>
       <div class="box scroll" id="panel"></div>
     </div>
     <div id="mind" class="box scroll"></div>

@@ -2,7 +2,7 @@
 // resuming after a restart, and what the page gets to see.
 
 import { generateVillageWorld } from '../../shared/worldgen.js';
-import { SIM, BUILD, dayOf, phaseOf, clockOf, isNight, SIDES, CHEST_ROOM } from '../../shared/longsimDefs.js';
+import { SIM, BUILD, dayOf, phaseOf, clockOf, isNight, SIDES, CHEST_ROOM, STRENGTHS, BURDENS, pastOf } from '../../shared/longsimDefs.js';
 import { World } from '../World.js';
 import { TOWN_V, LongSim, sizeOfAll } from './Sim.js';
 import { Minds, MIND } from './minds.js';
@@ -191,7 +191,7 @@ export class SimManager {
     if (!s) return out;
     const names = Object.fromEntries([...new Set([...Object.keys(s.stock.total()), ...s.ideas.keys()])].map((id) => [id, s.nameOf(id)]));
     return {
-      ...out, names, dead: s.dead || [], history: s.history, waves: s.waves.slice(-12).reverse(), tallies: Object.fromEntries(Object.entries(s.tallies).filter(([k]) => !k.startsWith('failed:'))),
+      ...out, names, dead: (s.dead || []).map(({ bonds, ...d }) => d), history: s.history, waves: s.waves.slice(-12).reverse(), tallies: Object.fromEntries(Object.entries(s.tallies).filter(([k]) => !k.startsWith('failed:'))),
       chests: s.stock.chests().map((c) => ({ id: c.id, name: c.name || 'Chest', label: c.label || '', fill: Math.round((100 * sizeOfAll(c.items)) / (c.room || CHEST_ROOM)), items: c.items, x: c.x, z: c.z })),
       sides: SIDES.map((x) => { const d = s.plans.side(x); return { side: x, walled: d.walled, share: Math.round(d.share * 100), hp: Math.round(d.hp * 100), traps: d.traps, outer: s.plans.outer.some((q) => q.side === x) ? Math.round(d.outer * 100) : null }; }),
       built: Object.fromEntries([...Object.keys(BUILD), ...s.ideas.keys()].map((k) => [s.ideas.get(k)?.name || BUILD[k].name, s.countOf(k)]).filter((e) => e[1])),
@@ -204,10 +204,24 @@ export class SimManager {
         talk: t && { by: t.by, text: t.text, round: t.round, replace: t.replace, drop: t.drop, history: t.history.map((h) => ({ round: h.round, text: h.text, answers: h.answers.map((x) => ({ who: x.who, agree: x.agree, text: x.text })) })) },
         done: R.done.slice(-8).reverse().map((r) => ({ text: r.text, how: r.how, day: r.day, ended: r.ended })), failed: R.failed.slice(-5).reverse().map((f) => ({ text: f.text, day: dayOf(f.t) })),
       }; })(),
+      relations: relationsOf(s),
       houses: Object.values(s.world.buildings).filter((b) => b.number).map((b) => ({ n: b.number, name: b.name, kind: b.kind, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
     };
   }
   rows(after = 0) { return this.sim ? this.sim.rows.filter((r) => r.i > after) : []; }
+}
+// Who they are to each other, for the Relations tab: the living, and the dead of the last three days.
+function relationsOf(s) {
+  const day = dayOf(s.t), round = (b) => Object.fromEntries(Object.entries(b || {}).map(([n, v]) => [n, +v.toFixed(2)]).filter(([, v]) => v));
+  const who = (name) => { const p = pastOf(name); return { past: p.past, strength: STRENGTHS[p.strength].text, burden: BURDENS[p.burden].text }; };
+  // the heaviest thing they remember about somebody
+  const why = (h, n) => (h.memory || []).filter((m) => m.about.includes(n)).sort((a, b) => b.w - a.w)[0]?.text || '';
+  return { people: [
+    ...s.crew().map((h) => ({ name: h.name, dead: null, boss: !!h.boss, ...who(h.name), mood: Math.round((h.mood ?? 50) / 5) * 5, feels: s.feelings.words(h), weighs: s.feelings.weighs(h), convictions: (h.convictions || []).map((c) => c.text), memories: pickMemories(h, { day, n: 8 }).map(tell),
+      bonds: round(h.bonds), trust: h.trust == null ? null : Math.round(h.trust / 5) * 5, owes: (h.owes || []).map((p) => ({ to: p.to, kind: p.kind })),
+      close: Object.entries(h.bonds || {}).filter(([, v]) => Math.abs(v) >= 0.15).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 5).map(([name, v]) => ({ name, like: v > 0, why: why(h, name) })) })),
+    ...(s.dead || []).filter((d) => d.bonds && s.t - d.t <= SIM.DAY * 3).map((d) => ({ name: d.name, dead: d.day, how: d.how, boss: false, ...who(d.name), mood: null, feels: '', weighs: '', convictions: [], memories: [], bonds: round(d.bonds), trust: null, owes: [], close: [] })),
+  ] };
 }
 // Ideas that were taken over into the normal game as well (shared/recipes.js).
 const LABELS = new Set([...Object.values(BUILD_RECIPES), ...Object.values(CRAFT_RECIPES)].map((r) => slugOf(r.label)));

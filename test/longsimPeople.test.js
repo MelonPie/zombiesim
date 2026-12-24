@@ -386,3 +386,21 @@ test('nobody likes to work beside somebody they resent', () => {
   const sim = bareSim(); clearTown(sim); noon(sim); const [a, h] = sim.crew(); sim.stock.take(sim.stock.nearestWith(['bandage'], 0, 0), 'bandage', 4); sim.stock.put(sim.stock.chests()[0], 'cloth', 30); const score = () => propose(sim, h).find((p) => p.key === 'craft:bandage')?.score;
   a.job = { do: 'craft', what: 'bandage', claims: [], needs: {}, steps: [], i: 0 }; const even = score(); h.bonds[a.name] = -0.5; assert.ok(score() < even);
 });
+
+// ---- the Relations tab ----
+
+test('the page gets everybody and what is between them, and the dead for three days', async () => {
+  const { pageManager } = await import('./longsimHelpers.js');
+  const m = await pageManager(), sim = m.sim; clearTown(sim); const [a, b, c] = sim.crew();
+  sim.politics.conclude(a, { about: 'place', text: 'nobody is safe here', sign: -1, day: 1 }); a.bonds[b.name] = 0.6; sim.politics.remember(a, `${b.name} saved your life`, { kind: 'saved' });
+  c.bonds[a.name] = -0.5; c.hp = 0; run(sim, 0.002);
+  const R = JSON.parse(JSON.stringify(m.slow().relations)), p = R.people.find((x) => x.name === a.name), d = R.people.find((x) => x.name === c.name);
+  assert.ok(p.convictions.includes('nobody is safe here') && p.bonds[b.name] === 0.6 && p.past.length > 20 && p.strength && p.burden && p.memories.length && p.dead === null);
+  assert.deepEqual(p.close.map((x) => [x.name, x.why])[0], [b.name, `${b.name} saved your life`]);
+  assert.ok(d.dead >= 1 && d.bonds[a.name] === -0.5);
+  sim.t += 3.1 * SIM.DAY; assert.ok(!m.slow().relations.people.some((x) => x.name === c.name));
+});
+test('without a run there are no relations, and nothing throws', async () => {
+  const { SimManager } = await import('../server/longsim/manager.js');
+  assert.equal(new SimManager({ readCfg: async () => ({}) }).slow().relations, undefined);
+});

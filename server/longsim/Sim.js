@@ -954,7 +954,8 @@ export class LongSim {
       if (this.fight) this.fight.deaths++;
       const how = h.thirst <= 0 ? 'died of thirst' : h.hunger <= 0 ? 'starved' : h.bleeding && !(this.world.time - h.bitten < 3) ? 'bled to death' : 'was killed';
       this.log('death', `${h.name} ${how} on day ${dayOf(this.t)} after ${((this.t - h.came) / SIM.DAY).toFixed(1)} days and ${many(h.kills, 'kill')}.`, h);
-      this.dead = [...(this.dead || []), { name: h.name, day: dayOf(this.t), how, days: +((this.t - h.came) / SIM.DAY).toFixed(1) }].slice(-40);
+      this.dead = [...(this.dead || []), { name: h.name, day: dayOf(this.t), how, days: +((this.t - h.came) / SIM.DAY).toFixed(1), t: this.t, bonds: h.bonds }].slice(-40);
+      for (const d of this.dead) if (this.t - d.t > SIM.DAY * 3) delete d.bonds; // the Relations tab shows them for three days
       if (h.boss && this.crew().length) { // nobody takes over: they elect again
         this.log('politics', `${h.name} led them. Until they choose again, nobody does.`);
         this.politics.nextElection = this.t + SIM.DAY * 0.3;
