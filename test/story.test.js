@@ -148,6 +148,8 @@ test('the trial desk goes dark when the trial is solved, stays lit when one brea
   r.trial.broke = true; step(0.2);
   assert.ok(!r.subject.held && desk().on, 'one is loose');
   applyDamage(r.subject, 1e6); step(9);
+  assert.ok(r.lead && desk().on, 'while they bring the next one');
+  step(90);
   assert.ok(r.subject.held && desk().on, 'the next one is in the cell');
   r.trial.solved = true; step(3);
   assert.equal(r.goal.id, 'talk');
@@ -247,7 +249,7 @@ test('pushed too hard it breaks out, and the trial can be run again', () => {
   assert.ok(r.trial.broke); step(0.2);
   const z = r.subject;
   assert.ok(!z.held);
-  applyDamage(z, 1e6); step(9);
+  applyDamage(z, 1e6); step(100);
   assert.ok(r.subject !== z && r.subject.held && !r.trial.broke && !r.trial.solved);
   assert.equal(r.goal.id, 'threshold');
 });
@@ -458,7 +460,9 @@ test('the caught one stands in the cell of the laboratory, and outside its bars 
   for (let i = 0; i < 12 && !r.trial.broke; i++) r.handle(r.player, { action: 'play', pitch: r.state.secret.draw, loud: 5, speaker: 'left' });
   r.player.god = true; r.tick(DT);
   const z = r.subject;
-  assert.ok(!z.held && z.x < 34.5 && z.x > 24 && !w.isSolid(z.x, z.z, false, false, z.y));
+  assert.ok(!z.held && r.lock.cell, 'the door is open');
+  step(6);
+  assert.ok(z.x < 34.5 && z.x > 24 && !w.isSolid(z.x, z.z, false, false, z.y));
 });
 
 test('a gate does not come down on anybody, not even at its edge', () => {

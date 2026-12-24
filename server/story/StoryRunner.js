@@ -158,6 +158,7 @@ export class StoryRunner {
 
   _delivered() {
     this.lead = null;
+    if (this.trial?.broke) this.trial = new Trial(this.trial.kind, this.trial.secret); // afresh with the next one
     this.state.flags.delivered = true;
     this.checkpoint();
   }
@@ -507,13 +508,16 @@ export class StoryRunner {
 
   _trial(dt) {
     const t = this.trial, z = this.subject, c = this.at('cell');
+    if (this.lead) return; // it, or the next one, is on its way
     if (t.broke) {
-      if (z && this.world.zombies.has(z.id)) { if (z.held) { z.held = false; z.relentless = true; z.x = c.x - 4.75; z.z = c.z; this.say('The bars give way. It is loose!'); } return; }
+      if (z && this.world.zombies.has(z.id)) {
+        if (z.held) { this.lock.open('cell'); Object.assign(z, { held: false, relentless: true }); this.say('The door gives way. It is loose!'); }
+        return;
+      }
       this.wait = (this.wait || 0) + dt;
-      if (this.wait > 8) { this.wait = 0; this.cage(); this.trial = new Trial(t.kind, t.secret); this.say('Edda has let another one out of the caves. Go easier on this one.'); }
+      if (this.wait > 2) { this.wait = 0; this.subject = null; this.bring(); this.say('Emre and Henning get another one out of the caves. Go easier on this one.'); }
       return;
     }
-    if (this.lead) return;
     t.tick(dt);
     if (z && t.look) {
       const [dx, dz] = t.look === 'away' ? [0.8, 0.8] : SPEAKERS[t.look];

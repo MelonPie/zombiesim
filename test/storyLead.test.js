@@ -181,3 +181,35 @@ test('called off in the middle of it: the zombie is gone and both are free', () 
   assert.ok(!r.lead && !w.zombies.has(z.id) && !r.people.emre.convoy && !r.people.henning.convoy);
   step(3); assert.ok(!r.lock.cage && !r.lock.cell);
 });
+
+for (const [ch, goal] of [[2, 2], [4, 4], [4, 5]]) test(`it breaks out through the door, and the next one is brought (${story.chapters[ch].goals[goal].id})`, () => {
+  const { r, w, step, put } = start(at(ch, goal, { flags: { power: true, subject: true, delivered: true } }));
+  put(r.at('desk')); r.player.god = true;
+  const kind = r.trial.kind, z = r.subject;
+  for (let i = 0; i < 20 && !r.trial.broke; i++) r.handle(r.player, { action: 'play', pitch: r.state.secret.draw, loud: 5, speaker: 'left' });
+  assert.ok(r.trial.broke);
+  const was = { x: z.x, z: z.z }; step(0.05);
+  assert.ok(!z.held && r.lock.cell, 'the door is open'); assert.ok(flat(z, was) < 0.5, 'and it walks through it');
+  step(6); assert.ok(z.x < 34.5, `it came out by itself: ${z.x},${z.z}`);
+  r.people.emre.knocked = true;
+  applyDamage(z, 1e6); step(3);
+  assert.ok(r.lead); assert.match(r.view().goal.text, /fetching another one/);
+  assert.ok(r.objects().find((o) => o.id === 'trialdesk').on, 'the desk stays lit (#37)');
+  let secs = 0; while (r.lead && secs < 150) { step(1); secs++; }
+  console.log(`the next one after ${secs + 3} s`);
+  assert.ok(!r.lead && r.subject !== z && r.subject.held && r.subject.x > 35);
+  step(0.2); assert.ok(!r.lock.cell && !r.lock.cage);
+  assert.ok(!r.trial.broke && !r.trial.solved && r.trial.log.length === 0 && r.trial.kind === kind);
+  assert.equal(chained(w).length, 1);
+});
+
+test('the next one is brought even when the two are far away on another floor', () => {
+  const { r, step, put } = start(at(2, 2, { flags: { power: true, subject: true, delivered: true } }));
+  put(r.at('desk')); r.player.god = true;
+  const yard = r.at('yard'), up = r.at('families');
+  Object.assign(r.people.emre, { ...yard }); Object.assign(r.people.henning, { ...up });
+  r.trial.broke = true; step(0.1); applyDamage(r.subject, 1e6); step(3);
+  assert.ok(r.lead);
+  let secs = 0; while (r.lead && secs < 180) { step(1); secs++; }
+  assert.ok(!r.lead, `${secs} s, ${JSON.stringify([r.lead?.phase, r.people.emre.x, r.people.emre.y, r.people.emre.z])}`);
+});
