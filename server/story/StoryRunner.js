@@ -334,6 +334,7 @@ export class StoryRunner {
     const g = this.goal, out = [];
     for (const [id, o] of Object.entries(this.story.objects)) {
       if (o.if && !this.cond(o.if)) continue;
+      if (this.state.got[id] && o.leaves) { out.push({ id, name: o.name, look: o.leaves, hold: 0, ...this.at(o.at), on: false }); continue; }
       if (this.state.got[id] || (id === 'deadengine' && this.state.flags.power)) continue;
       const wanted = g?.object === id;
       if (o.supply && g?.kind !== 'carry') continue;

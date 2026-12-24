@@ -188,3 +188,16 @@ test('a browser voice that never reports its end does not silence the rest', asy
   for (let s = 0; s < 60 && heard()[0] === mine(said); s++) t.mock.timers.tick(1000);
   assert.deepEqual(heard(), [narrator(chapterLine(chapter(1)))]);
 });
+
+test('taking the belt takes the box off the bench in front of the player, not the bench', () => {
+  const shown = new Set(), scene = { add: (...o) => o.forEach((x) => shown.add(x)), remove: (o) => shown.delete(o) };
+  const ui = new StoryUI({ send() {} }, scene, null, { grab() {}, release() {}, setDay() {}, me: () => null });
+  const bench = (look, on) => ({ id: 'beltbox', name: 'Tool bench', look, x: 1, y: 2, z: 3, on });
+  const parts = () => { assert.equal(shown.size, 1); const [g] = shown; assert.deepEqual(g.position.toArray(), [1, 2, 3]); return g.children.map((c) => [...Object.values(c.geometry.parameters).slice(0, 3), ...c.position.toArray()].join(' ')); };
+  ui.apply(view({ objects: [bench('bench', true)] }));
+  const before = parts();
+  assert.equal(ui.things().length, 1);
+  ui.apply(view({ objects: [bench('benchbare', false)] }));
+  assert.deepEqual(parts(), before.slice(0, 3), 'top and both sides, no box');
+  assert.deepEqual(ui.things(), [], 'no prompt');
+});

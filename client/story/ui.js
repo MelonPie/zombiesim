@@ -83,10 +83,10 @@ export class StoryUI {
     const want = new Map();
     for (const o of v.objects) if (o.look !== 'none' && o.look !== 'mark') want.set(o.id, o);
     v.placed.forEach((p, i) => want.set(`placed${p.kind}${i}${p.x}`, { ...p, look: p.kind }));
-    for (const [id, g] of this.props) if (!want.has(id)) { this.scene.remove(g); this.props.delete(id); }
+    for (const [id, g] of this.props) if (want.get(id)?.look !== g.userData.look) { this.scene.remove(g); this.props.delete(id); }
     for (const [id, o] of want) {
       let g = this.props.get(id);
-      if (!g) { g = makeProp(o.look); this.scene.add(g); this.props.set(id, g); }
+      if (!g) { g = makeProp(o.look); g.userData.look = o.look; this.scene.add(g); this.props.set(id, g); }
       g.position.set(o.x, o.y, o.z);
     }
   }

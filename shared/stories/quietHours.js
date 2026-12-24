@@ -58,9 +58,10 @@ export const quietHours = {
   carry: 3, // how much of it fits on one supply run
 
   // A thing to walk up to and use. `if`: only there with these flags. `take`: goes into the bag.
+  // `leaves`: the look of what stays there afterwards; without it nothing does.
   objects: {
     deadengine: { name: 'Generator', look: 'engine', at: 'engine', hold: 2, text: 'The belt is gone and the cover is cold.' },
-    beltbox: { name: 'Tool bench', look: 'bench', at: 'tooldesk', hold: 1.5, take: 'belt', text: 'A drive belt, under a stack of museum leaflets.' },
+    beltbox: { name: 'Tool bench', look: 'bench', at: 'tooldesk', hold: 1.5, take: 'belt', leaves: 'benchbare', text: 'A drive belt, under a stack of museum leaflets.' },
     garagefuse: { name: 'Fuse box', look: 'box', at: 'garage', hold: 1.5, take: 'fuse', supply: true },
     garagediesel: { name: 'Diesel canister', look: 'canister', at: 'farmyard', hold: 1, take: 'diesel', supply: true },
     pharmacyshelf: { name: 'Medicine cabinet', look: 'box', at: 'pharmacy', hold: 1.5, take: 'medicine', supply: true },

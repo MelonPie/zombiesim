@@ -88,6 +88,26 @@ test('the needed item is asked for and used up', () => {
   assert.ok([...w.structures.values()].some((s) => s.type === 'generator'), 'and the lights have something to burn on');
 });
 
+test('the tool bench stays when the belt is taken, also after a reload', () => {
+  const a = start(at(0, 2)), bench = (r) => r.view().objects.find((o) => o.id === 'beltbox');
+  const before = bench(a.r);
+  assert.ok(before.on);
+  a.put(a.r.at('tooldesk'));
+  a.r.handle(a.r.player, { action: 'use', id: 'beltbox' }); a.step(1.8);
+  const loaded = start(JSON.parse(JSON.stringify(a.saves.at(-1))));
+  const later = start(at(5, 0, { got: { beltbox: true }, flags: { power: true, subject: true } }));
+  for (const [when, { r, put, step }] of Object.entries({ taken: a, loaded, later })) {
+    const o = bench(r);
+    assert.ok(o, `${when}: it is gone`);
+    assert.equal(o.look, 'benchbare', when);
+    assert.equal(o.on, false, `${when}: nothing to press E for`);
+    assert.deepEqual([o.x, o.y, o.z], [before.x, before.y, before.z], when);
+    const belts = r.state.bag.belt;
+    put(r.at('tooldesk')); r.handle(r.player, { action: 'use', id: 'beltbox' }); step(1.8);
+    assert.equal(r.state.bag.belt, belts, `${when}: no second belt`);
+  }
+});
+
 test('three things fit, and one is enough to go on', () => {
   const full = start(at(1, 1));
   for (const id of ['garagefuse', 'garagediesel', 'bakerysack']) { const { r, put, step } = full; put(r.at(story.objects[id].at)); for (const z of [...full.w.zombies.keys()]) full.w.zombies.delete(z); r.handle(r.player, { action: 'use', id }); step(1.7); }
