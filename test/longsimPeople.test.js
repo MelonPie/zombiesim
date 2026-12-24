@@ -120,9 +120,10 @@ test('a night after something heavy leaves a conviction, a quiet day none', () =
   assert.equal(convictionFrom(b, dayOf(sim.t)), null);
   run(sim, 1);
   assert.ok(a.convictions.some((x) => x.about === 'Klaus'), 'drawn in the morning');
-  const n = sim.politics.likes(a, sim.byName('Klaus')); run(sim, 1);
+  const n = sim.politics.likes(a, sim.byName('Klaus')); for (const h of sim.crew()) h.memory = h.memory.filter((m) => m.thought || m.w < 6); // what the day itself brought is not asked here
+  sim._ponder(); sim._ponder();
   assert.equal(a.convictions.filter((x) => x.about === 'Klaus').length, 1);
-  assert.ok(sim.politics.likes(a, sim.byName('Klaus')) > n - 0.05, 'the same night is not thought about twice');
+  assert.equal(sim.politics.likes(a, sim.byName('Klaus')), n, 'the same night is not thought about twice');
 });
 
 test('a conviction a model draws is read, nonsense is not', () => {
