@@ -177,7 +177,7 @@ export function parseGroup(raw, name = '') {
 
 // Two of them talk. Each line comes from the speaker's own model; the stance is what it changes.
 export const TALK_SYSTEM = [
-  'You are a survivor in a small settlement among zombies, talking to one of the others. Say your next line to them, in your own voice, out of your own past, mood and memories: short, plain, spoken words. Answer what they said. People stumble, dodge, joke, go quiet; they do not make speeches and do not talk like a report. Never mention numbers about how you feel.',
+  'You are a survivor in a small settlement among zombies, talking to one of the others. Say your next line to them, in your own voice, out of your own past, mood and memories: short, plain, spoken words. Answer what they said. Keep apart who did what: what you remember is about whoever it names. People stumble, dodge, joke, go quiet; they do not make speeches and do not talk like a report. Never mention numbers about how you feel.',
   'Answer with ONE line and nothing else: WORDS|STANCE',
   'WORDS is at most 18 words. STANCE is what this does to you, one of:',
   'warmer (you like them better), colder (you like them less), forgive (you forgive what they did), promise stand (you will stand by them in the next attack), promise cigarettes (you will bring them some), promise watch (you take their next watch), tell (you confide something to them), comfort (you lift them up), nothing.',
@@ -274,11 +274,11 @@ export const MEMBER_SYSTEM = [
   'You are a survivor in a small settlement among zombies, in a house at a village common with its gardens behind it. You choose your own next job from a list.',
   'Think of what the group needs, what you are good at and what the leader wants, but you are a person and no tool: when something weighs on you, or somebody means something to you, that may come first. Answer with ONE line and nothing else:',
   'NUMBER|WHAT YOU SAY',
-  'NUMBER is the job you pick. WHAT YOU SAY is at most 14 words of plain spoken English: why you do it, in your own voice.',
+  'NUMBER is the job you pick. WHAT YOU SAY is at most 14 words of plain spoken English: why you do it, in your own voice. Mostly about the job, the day or whoever is with you; what weighs on you slips out only now and then, not in every line.',
   'Example: 2|If that gap stays open tonight we are all supper. Hand me the nails.',
 ].join('\n');
 export const memberPrompt = (p, options) => [
-  p.who, p.goal ? `The leader wants: ${p.goal}` : '', p.now, 'JOBS:', ...options.map((o, i) => `${i + 1}. ${o}`), 'One line only.',
+  p.who, p.goal ? `The leader wants: ${p.goal}` : '', p.now, p.last ? `YOU LAST SAID: "${line(p.last)}" Say something else, in other words.` : '', 'JOBS:', ...options.map((o, i) => `${i + 1}. ${o}`), 'One line only.',
 ].filter(Boolean).join('\n');
 export function parseMember(raw, n, name = '') {
   for (const l of String(raw || '').split('\n').reverse()) {

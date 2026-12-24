@@ -405,3 +405,9 @@ test('without a run there are no relations, and nothing throws', async () => {
   const { SimManager } = await import('../server/longsim/manager.js');
   assert.equal(new SimManager({ readCfg: async () => ({}) }).slow().relations, undefined);
 });
+
+test('whoever chooses is told what they said last, so that they say something else', async () => {
+  const sim = bareSim(); noon(sim); const h = sim.crew()[1], asked = listening(sim, () => '1|Straight walls for Greta.');
+  await sim.minds._choose(h); assert.ok(!/YOU LAST SAID/.test(asked[0].user));
+  await sim.minds._choose(h); assert.ok(/YOU LAST SAID: "Straight walls for Greta\."/.test(asked[1].user));
+});

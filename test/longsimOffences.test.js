@@ -143,3 +143,9 @@ test('a thief, a witness or a leader who died meanwhile: nothing throws, nothing
   const o = camp(); stole(o); const b = new LongSim({ saved: JSON.parse(JSON.stringify(o.sim.snapshot())), layout: bareLayout(7) });
   assert.deepEqual(b.offences.list, JSON.parse(JSON.stringify(o.O.list))); const s = JSON.parse(JSON.stringify(o.sim.snapshot())); delete s.offences; run(new LongSim({ saved: s, layout: bareLayout(7) }), 0.01);
 });
+
+test('two who had it out are done with it: the witness does not bring it up again', () => {
+  const { sim, h, w, x, O } = camp(); const f = O.add('ran', h, { what: 'left Klaus behind', saw: [w.name, x.name] });
+  sim.talks.settle(w, h, { kind: 'ran', about: h.name, w: 9 }, { [w.name]: { act: 'warmer' } });
+  assert.deepEqual(f.open, [x.name]); assert.ok(!w.unsaid.some((u) => u.about === h.name));
+});

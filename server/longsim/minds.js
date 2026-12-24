@@ -436,7 +436,7 @@ export class Minds {
     const sim = this.sim, list = [...choices(sim, h, 4), ...wishes(sim, h).filter((w) => !makeJob(sim, h, w.spec).no).slice(0, 2)];
     if (list.length < 2) return;
     const name = (p) => p.text ? `${p.text} (${p.spec.why})` : `${p.spec.do}${p.spec.what ? ` ${sim.nameOf(p.spec.what)}` : ''}${p.spec.who ? ` ${p.spec.who}` : ''}${p.spec.where ? ` (${p.spec.where})` : ''}: ${p.spec.why}`;
-    const raw = await this._call('survivor', MEMBER_SYSTEM, memberPrompt({ who: this.person(h), goal: h.boss || !sim.boss() ? '' : `${sim.goal || 'nothing said'} (you ${trustWords(h.trust ?? 50)} ${sim.boss().name})`, now: this.outlook() }, list.map(name)), { tokens: 90, who: h });
+    const raw = await this._call('survivor', MEMBER_SYSTEM, memberPrompt({ who: this.person(h), last: h.thought, goal: h.boss || !sim.boss() ? '' : `${sim.goal || 'nothing said'} (you ${trustWords(h.trust ?? 50)} ${sim.boss().name})`, now: this.outlook() }, list.map(name)), { tokens: 90, who: h });
     const o = raw && parseMember(raw, list.length, h.name);
     if (!o || !sim.crew().includes(h)) return;
     h.next = { ...list[o.pick].spec, by: 'choice' };

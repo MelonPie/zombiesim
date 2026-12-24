@@ -67,6 +67,8 @@ export class Offences {
 
   // After a talk (talks.js): a said to b what they came for.
   talked(a, b, r) {
+    // they had it out between the two of them: nothing left to decide for whoever saw it
+    if (r.kind === 'ran' || r.kind === 'theft') for (const o of this.list) if (o.who === r.about && o.kind === (r.kind === 'ran' ? 'ran' : 'theft')) o.open = o.open.filter((n) => n !== a.name && n !== b.name);
     if (r.kind !== 'report' && r.kind !== 'rumour') return;
     const o = this.list.filter((x) => x.who === r.about && !x.settled && x.saw.includes(a.name)).at(-1);
     if (!o) return;
