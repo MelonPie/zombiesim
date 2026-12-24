@@ -1300,6 +1300,7 @@ export class LongSim {
     for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt(), memory: tidy(p.memory), convictions: p.convictions || [] }); this.feelings.join(h); this.panic.join(h); this.talks.join(h); }
     for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
     loadAnimals(w, s.animals); // a run from before them gets its animals here, once
+    w.liftOntoSlabs();
     this.politics.restore(s.politics);
     this.offences.restore(s.offences);
     this.rules.restore(s.rules);

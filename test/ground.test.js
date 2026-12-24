@@ -61,6 +61,15 @@ test('roads take more hits of the pickaxe than earth: gravel 3, asphalt 8', () =
   assert.equal(durabilityOf('earth'), 60);
 });
 
+test('paving takes five from above, and two more for the earth under it', () => {
+  const w = village(), { x, z } = spotOn(w, 'paving'), top = w.surfaceY(x, z), hits = [];
+  while (hits.at(-1) !== 'earth gone' && hits.length < 20) {
+    w._damageAimedBlock({ x, y: top + 1.5, z }, { x: 0, y: -1, z: 0 }, 4, 34);
+    hits.push(topMaterialAt(w.vctx, x, z) === 'paving' ? 'slab' : w.surfaceY(x, z) > top - 0.2 ? 'earth' : 'earth gone');
+  }
+  assert.deepEqual(hits, ['slab', 'slab', 'slab', 'slab', 'earth', 'earth', 'earth gone']);
+});
+
 test('where the road is broken open, the top is earth', () => {
   const w = village(), { x, z, gx, gz } = spotOn(w, 'asphalt');
   w.destroyed.add(vkey(gx, surfaceVyTerrain(gx, gz, w.seed, w.layout.terrain), gz));

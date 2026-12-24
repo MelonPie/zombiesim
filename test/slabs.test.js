@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import { generateWorld } from '../shared/survival.js';
 import { generateVillageWorld, generateHordeWorld } from '../shared/worldgen.js';
 import { V, vkey, makeVoxContext, columnInfo, groundSupportY, surfaceY, supportY, solidVoxel, surfaceVyTerrain, topMaterialAt, voxelMaterialAt } from '../shared/voxel.js';
+import { World } from '../server/World.js';
+import { makeHuman } from '../server/Survivor.js';
+import { EXPLOSION } from '../shared/constants.js';
+import { LongSim } from '../server/longsim/Sim.js';
 import { SLAB, slabKey, slabIn, slabTop } from '../shared/slabs.js';
 
 const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
@@ -100,4 +104,107 @@ test('not in houses, and the same height as the blocks say everywhere else', () 
     }
     if (name !== 'horde') assert.ok(paved > 1000 && road > 1000, `${name}: ${paved} ${road}`);
   }
+});
+
+// ---- digging, blasts and saves ----
+
+const LAID = { ...generateHordeWorld(7331), buildings: {}, cities: [], trees: false, terrain: FLAT, lanes: [ROAD], paint: undefined, lamps: [], props: [], mode: 'test' };
+const field = () => new World(1, { layout: structuredClone(LAID), wanderers: false, migration: false, water: false, populate: false });
+const P = { x: 0.25, z: 4.25 }; // a paved block
+const spot = (w, { x, z } = P) => { const c = cell(w.vctx, x, z); return { ...c, slab: slabKey(c.ci, c.gx, c.gz), earth: vkey(c.gx, c.ci.tVy, c.gz) }; };
+const dig = (w, { x, z } = P, opts = undefined) => w._damageAimedBlock({ x, y: g + 1.5, z }, { x: 0, y: -1, z: 0 }, 4, 34, opts);
+
+test('five blows for the slab, then two for the earth', () => {
+  const w = field(), { slab, earth, gx, gz } = spot(w);
+  for (let i = 0; i < 4; i++) { w.dirty = false; assert.equal(dig(w), `${slab}:damaged`); assert.ok(w.dirty); }
+  assert.equal(w.voxHealth.get(slab), 150 - 4 * 34);
+  assert.equal(dig(w), `${slab}:broken`);
+  assert.ok(w.destroyed.has(slab) && !w.destroyed.has(earth) && !w.voxHealth.size);
+  assert.equal(w.damageSlab(gx, gz, 34), null, 'there is none any more');
+  assert.equal(dig(w), `${earth}:damaged`); assert.equal(dig(w), `${earth}:broken`);
+  near(w.surfaceY(P.x, P.z), g - V);
+});
+
+test('a weapon that may not dig does nothing to a slab', () => {
+  const w = field();
+  assert.equal(dig(w, P, { tree: false, ground: false }), null); assert.equal(w.voxHealth.size, 0);
+});
+
+test('a road is dug as before', () => {
+  const w = field(), { earth } = spot(w, { x: 0.25, z: 0.25 });
+  assert.equal(dig(w, { x: 0.25, z: 0.25 }), `${earth}:damaged`);
+});
+
+test('out of a hole beside it one hits the earth, and what is undermined is gone', () => {
+  const w = field(), hole = spot(w, { x: 0.75, z: 4.25 }), { slab, earth, ci, gx, gz } = spot(w);
+  w.destroyed.add(hole.earth);
+  w.damageSlab(gx, gz, 34);
+  const hit = () => w._damageAimedBlock({ x: 0.75, y: g - 0.2, z: 4.25 }, { x: -1, y: 0, z: 0 }, 2, 34);
+  assert.equal(hit(), `${earth}:damaged`); assert.equal(w.voxHealth.get(slab), 116);
+  assert.equal(hit(), `${earth}:broken`);
+  assert.ok(!w.voxHealth.has(slab)); assert.equal(slabIn(w.vctx, ci, gx, gz), false); near(w.surfaceY(P.x, P.z), g - V);
+});
+
+test('a blast takes slab and earth in its core, and hits the slab first around it', () => {
+  const w = field(), y = g + 0.2, { CARVE_RADIUS, BLOCK_DAMAGE } = EXPLOSION; let core = 0, fringe = 0, through = 0;
+  const cells = [];
+  for (let gx = -8; gx <= 8; gx++) for (let gz = 6; gz < 10; gz++) { const s = spot(w, { x: (gx + 0.5) * V, z: (gz + 0.5) * V }); if (slabIn(w.vctx, s.ci, gx, gz)) cells.push(s); }
+  w.explode(0.25, y, 4.25);
+  for (const s of cells) {
+    const d = Math.hypot((s.gx + 0.5) * V - 0.25, (s.ci.tVy + 0.5) * V - y, (s.gz + 0.5) * V - 4.25);
+    if (d <= CARVE_RADIUS * 0.62) { core++; assert.ok(w.destroyed.has(s.earth) && !slabIn(w.vctx, s.ci, s.gx, s.gz)); assert.ok(!w.voxHealth.has(s.slab)); continue; }
+    if (d > CARVE_RADIUS) { assert.ok(!w.voxHealth.has(s.slab) && slabIn(w.vctx, s.ci, s.gx, s.gz)); continue; }
+    fringe++;
+    const dmg = BLOCK_DAMAGE * (1 - d / CARVE_RADIUS);
+    if (dmg < 150) { near(w.voxHealth.get(s.slab), 150 - dmg, 'slab'); assert.ok(!w.voxHealth.has(s.earth), 'the earth is spared'); continue; }
+    through++; assert.ok(w.destroyed.has(s.slab) || w.destroyed.has(s.earth));
+    if (dmg - 150 < 60) near(w.voxHealth.get(s.earth) ?? 60, 60 - (dmg - 150), 'earth');
+  }
+  assert.ok(core && fringe, `${core} ${fringe} ${through}`);
+});
+
+test('what a slab leaves over of a blow goes into the earth', () => {
+  const w = field(), { slab, earth, gx, gz, ci } = spot(w);
+  w.voxHealth.set(slab, 10); w.damageGround(gx, ci.tVy, gz, 40);
+  assert.ok(w.destroyed.has(slab)); assert.equal(w.voxHealth.get(earth), 30);
+});
+
+test('saved and loaded: one slab gone, one cracked', () => {
+  const w = field(), a = spot(w), b = spot(w, { x: 1.25, z: 4.25 });
+  w.damageSlab(a.gx, a.gz, 999); w.damageSlab(b.gx, b.gz, 68);
+  const fracs = (q) => new Map(q._voxHealthFracs());
+  assert.equal(fracs(w).get(b.slab), +(82 / 150).toFixed(3));
+  const back = field(); back.applySnapshot(JSON.parse(JSON.stringify(w.snapshot())));
+  assert.ok(back.destroyed.has(a.slab)); assert.equal(back.voxHealth.get(b.slab), 82); assert.equal(fracs(back).get(b.slab), 0.547);
+  near(back.surfaceY(P.x, P.z), g); near(back.surfaceY(1.25, 4.25), g + SLAB);
+  assert.deepEqual(back.netWorld().vox.health, [[b.slab, 0.547]]);
+});
+
+test('an old save: what lies on a pavement is lifted onto the slab, once', () => {
+  const w = field(), dug = spot(w), hurt = spot(w, { x: 1.25, z: 4.25 }), snap = JSON.parse(JSON.stringify(w.snapshot()));
+  snap.voxDestroyed = [dug.earth]; snap.voxHealth = [[hurt.earth, 100]];
+  const at = (id, z, y) => ({ id, type: 'torch', x: 3.25, z, rot: 0, y, hp: 10, maxHp: 10 });
+  snap.structures = [at('s1', 4.25, g), at('s2', 8.25, g), at('s3', 4.25, g + 3), at('s4', 4.25, g - 2), { ...at('s5', 4.25, g), x: P.x }, { ...at('s6', 4.25, 0), y: undefined }];
+  const back = field();
+  const item = (id, x, z, y) => back.droppedItems.set(id, { id, itemId: 'wood', qty: 1, x, y, z });
+  item('d1', 3.25, 4.25, g + 0.3); item('d2', 3.25, 8.25, g + 0.3); item('d3', 3.25, 4.25, g + 3.3); item('d4', 3.25, 4.25, g - 1.7); item('d5', 3.25, 4.25, g + 0.05);
+  const h = makeHuman(back, { x: 3.25, z: 4.25 }); h.y = g;
+  back.applySnapshot(snap);
+  const look = () => [[...back.structures.values()].map((s) => (s.y === undefined ? null : +(s.y - g).toFixed(3))), [...back.droppedItems.values()].map((d) => +(d.y - g).toFixed(3)), +(h.y - g).toFixed(3)];
+  const want = [[0.1, 0, 3, -2, 0, null], [0.4, 0.3, 3.3, -1.7, 0.4], 0.1];
+  assert.deepEqual(look(), want);
+  near(back.surfaceY(P.x, P.z), g - V, 'no slab where it was dug out');
+  back.liftOntoSlabs(); assert.deepEqual(look(), want, 'not again');
+  const blows = []; back.damageSlab(hurt.gx, hurt.gz, 999);
+  while (blows.at(-1) !== 'broken' && blows.length < 9) blows.push(back.damageVoxel(hurt.gx, hurt.ci.tVy, hurt.gz, 34));
+  assert.deepEqual(blows, ['damaged', 'broken'], 'earth is not harder for having been paving');
+});
+
+test('an old run of /longsim is lifted the same way', () => {
+  const sim = new LongSim({ seed: 7 }), w = sim.world, v = w.vctx;
+  const k = [...v.paint].find(([key, c]) => { const gx = Math.round(key / 131071), gz = key - gx * 131071, ci = columnInfo(v, gx, gz); return c === 'paving' && !ci.b && v.slabs((gx + 0.5) * V, (gz + 0.5) * V).s > 0.5; })[0];
+  const gx = Math.round(k / 131071), x = (gx + 0.5) * V, z = (k - gx * 131071 + 0.5) * V, base = (columnInfo(v, gx, k - gx * 131071).tVy + 1) * V;
+  w.droppedItems.set('dx', { id: 'dx', itemId: 'wood', qty: 1, x, y: base + 0.3, z });
+  const back = new LongSim({ seed: 7, saved: JSON.parse(JSON.stringify(sim.snapshot())) });
+  near(back.world.droppedItems.get('dx').y, base + 0.3 + SLAB);
 });

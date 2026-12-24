@@ -34,6 +34,8 @@ import {
   buildingAtCell,
   buildingMaterialAt,
   voxelMaterialAt,
+  columnInfo,
+  columnMaterialAt,
   solidVoxel,
   buildingBlockedAt,
   surfaceY,
@@ -84,7 +86,7 @@ import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as yard from './yard.js';
 import { help, cheaper, BARREL } from '../shared/yard.js';
-import { offSlab } from '../shared/slabs.js';
+import { SLAB, offSlab, slabKey, slabIn, slabTop } from '../shared/slabs.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
@@ -1270,7 +1272,7 @@ export class World {
         this.damageVoxel(gx, gy, gz, Infinity);
       } else {
         // fringe: falloff damage — durable blocks may only crack
-        this.damageVoxel(gx, gy, gz, BLOCK_DAMAGE * (1 - d / CARVE_RADIUS));
+        this.damageGround(gx, gy, gz, BLOCK_DAMAGE * (1 - d / CARVE_RADIUS));
       }
     });
     // Doors go before the wall they hang in (report 8uu1d). Measured to the nearest point
@@ -1655,6 +1657,7 @@ export class World {
     if (cur <= 0) {
       this.destroyed.add(k);
       this.voxHealth.delete(k);
+      if (this.vctx.slabs) { const ci = columnInfo(this.vctx, gx, gz); if (gy === ci.tVy) this.voxHealth.delete(slabKey(ci, gx, gz)); } // its slab goes with it
       for (const s of this.structures.values()) if (s.on === k) this._reclaimStructure(s); // its torch falls
       activateAround(this, gx, gy, gz); // nearby water equalizes into the hole
       settle(this, gx, gy, gz); // and panes it held fall
@@ -1662,6 +1665,32 @@ export class World {
     }
     this.voxHealth.set(k, cur);
     return 'damaged';
+  }
+
+  // The same for the slab of a pavement (slabs.js), which lies on the block; null where there is none.
+  damageSlab(gx, gz, dmg) {
+    if (!this.vctx.slabs) return null;
+    const ci = columnInfo(this.vctx, gx, gz);
+    if (!slabIn(this.vctx, ci, gx, gz)) return null;
+    const k = slabKey(ci, gx, gz), cur = (this.voxHealth.get(k) ?? durabilityOf('paving')) - dmg;
+    this.dirty = true;
+    if (cur > 0) { this.voxHealth.set(k, cur); return 'damaged'; }
+    this.voxHealth.delete(k);
+    this.destroyed.add(k);
+    return 'broken';
+  }
+
+  // Damage from outside: what lies on a block takes it first, the block what is left over.
+  damageGround(gx, gy, gz, dmg) {
+    if (this.vctx.slabs) {
+      const ci = columnInfo(this.vctx, gx, gz);
+      if (gy === ci.tVy && slabIn(this.vctx, ci, gx, gz)) {
+        const hp = this.voxHealth.get(slabKey(ci, gx, gz)) ?? durabilityOf('paving');
+        this.damageSlab(gx, gz, dmg);
+        dmg -= hp;
+      }
+    }
+    if (dmg > 0) this.damageVoxel(gx, gy, gz, dmg);
   }
 
   // A chasing zombie that can't reach its target gnaws whatever blocks the way:
@@ -1823,6 +1852,14 @@ export class World {
       this.dirty = true;
       this.events.push({ kind: 'dig', x: tree.x, y: tree.y, z: tree.z });
       return `tree:${tree.id}`;
+    }
+    // from above one meets the slab first, out of a hole beside it the earth (rays only know whole blocks)
+    if (dir.y < 0 && hit.y > (hit.gy + 1) * V - 1e-3) {
+      const ci = columnInfo(this.vctx, hit.gx, hit.gz), slab = hit.gy === ci.tVy && this.damageSlab(hit.gx, hit.gz, blockDamage);
+      if (slab) {
+        this.events.push({ kind: 'dig', x: hit.x, y: hit.y + SLAB, z: hit.z });
+        return `${slabKey(ci, hit.gx, hit.gz)}:${slab}`;
+      }
     }
     const res = this.damageVoxel(hit.gx, hit.gy, hit.gz, blockDamage);
     if (!res) return null; // bedrock at the dig cap
@@ -2323,7 +2360,7 @@ export class World {
     const out = [];
     for (const [k, hp] of this.voxHealth) {
       const [gx, gy, gz] = parseVkey(k);
-      const m = voxelMaterialAt(this.vctx, gx, gy, gz) || 'wood';
+      const ci = columnInfo(this.vctx, gx, gz), m = gy === ci.tVy + 1 && slabIn(this.vctx, ci, gx, gz) ? 'paving' : columnMaterialAt(ci, gx, gy, gz) || 'wood';
       out.push([k, +(hp / durabilityOf(m)).toFixed(3)]);
     }
     return out;
@@ -2427,6 +2464,25 @@ export class World {
     this._waterUnsettled = this.waterActive.size > 0;
   }
 
+  // Saved before pavements were slabs (#45): what lay or stood on one with a height of its own is in it now.
+  // Ask once `destroyed` is filled; a second time changes nothing.
+  liftOntoSlabs() {
+    if (!this.vctx.slabs) return;
+    // the block's own top where a slab lies on it, else null
+    const under = (x, z) => { const ci = columnInfo(this.vctx, Math.floor(x / V), Math.floor(z / V)); return slabTop(this.vctx, ci, x, z) ? (ci.tVy + 1) * V : null; };
+    const lift = (e, over = 0) => {
+      if (typeof e.y !== 'number') return; // it follows the ground
+      const g = under(e.x, e.z);
+      if (g !== null && e.y > g - 0.01 && e.y < g + over + SLAB - 0.01) e.y = +(g + over + SLAB).toFixed(3);
+    };
+    for (const m of [this.structures, this.humans, this.zombies, this.animals]) for (const e of m.values()) lift(e);
+    for (const d of this.droppedItems.values()) lift(d, 0.3); // they float a little, see handleDropItem
+    for (const [k, hp] of this.voxHealth) { // the block was paving with 150 hp
+      const [gx, gy, gz] = parseVkey(k), ci = columnInfo(this.vctx, gx, gz);
+      if (gy === ci.tVy && ci.cover === 'paving' && !ci.b && hp >= durabilityOf('earth')) this.voxHealth.delete(k);
+    }
+  }
+
   // ---- persistence ----
   // Current time of day as a 0..1 phase (0 midnight, .25 sunrise, .5 noon).
   // Sent on WELCOME rather than the raw origin so a client whose wall clock is
@@ -2521,6 +2577,7 @@ export class World {
       if (d) { d.open = ds.open; d.hp = ds.hp; d.broken = ds.broken; }
     }
     loadAnimals(this, snap.animals);
+    this.liftOntoSlabs();
     // survivors restored in index.js (needs makeHuman wiring)
     this._restoreSurvivors = snap.survivors || [];
   }
