@@ -65,7 +65,7 @@ export class Lock {
   }
   inside(what) {
     const w = this.world, p = this.places, humans = [...w.humans.values()].filter((h) => !h.dead && !h.spectator);
-    if (what === 'cell') return humans.some((h) => Math.abs(h.y - p.cell.y) < 2 && h.x > 34.3 && h.z < -15.5);
+    if (what === 'cell') return humans.some((h) => Math.abs(h.y - p.cell.y) < 2 && h.x > 34.3 && h.z < -16); // the bars stand at -16, one may lean on them from outside
     return [...humans, ...w.zombies.values()].some((e) => Math.abs(e.y - p.pen.y) < 2 && e.x > 5.7 && e.x < p.gateIn && Math.abs(e.z - p.pen.z) < 2.4);
   }
 

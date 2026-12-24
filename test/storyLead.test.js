@@ -174,6 +174,12 @@ test('the door does not shut the player in', () => {
   put(r.at('lab')); step(5); assert.ok(!r.lock.cell && !r.lead);
 });
 
+test('somebody at the bars outside the cell does not keep its door open (#40)', () => {
+  const { r } = start(at(2, 0)), e = r.people.edda, y = r.at('cell').y, inside = (x, z) => { Object.assign(e, { x, y, z }); return r.lock.inside('cell'); };
+  for (const [x, z] of [[36.5, -15.6], [34.6, -15.7], [33.8, -18]]) assert.ok(!inside(x, z), `outside at ${x}, ${z}`);
+  for (const [x, z] of [[37.25, -17.75], [36.5, -16.5], [38.5, -19.5], [35, -18], [34.5, -17.5]]) assert.ok(inside(x, z), `in it or under the door at ${x}, ${z}`);
+});
+
 test('called off in the middle of it: the zombie is gone and both are free', () => {
   const s = start(at(2, 1)), { r, w, step } = s, z = caught(s); step(20);
   assert.ok(r.lead);
