@@ -7,15 +7,19 @@ import { makeProp } from './props.js';
 import { makeLift } from '../render/mine.js';
 import { SILO } from '@shared/worldgen.js';
 import { Voices } from './voice.js';
+import { sfx } from '../audio/sfx.js';
 import { storyById } from '@shared/stories/index.js';
 import { endingParts, chapterLine } from '@shared/voicelines.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+// How far the mended generator is heard, in metres: along the floor, and up or down (a storey is
+// 3.5 m), where it is whole up to NEAR and gone at FAR. UNDER: what is left while somebody speaks.
+const HUM = { REACH: 14, NEAR: 1, FAR: 2.5, UNDER: 0.4 };
 const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 
 export class StoryUI {
   // hooks: grab() frees the mouse for a panel, release() gives it back, setDay(phase),
-  // me() and person(id) are positions
+  // me() and person(id) are positions, engine() that of the generator once it runs
   constructor(net, scene, camera, hooks) {
     Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, levers: false, pitch: 100, loud: 2, speaker: 'left' });
     const root = document.getElementById('uiroot');
@@ -290,10 +294,19 @@ export class StoryUI {
     vol.addEventListener('input', () => { out.textContent = `${vol.value}%`; this.voices.set(this.voices.on, vol.value / 100); });
   }
 
+  // ---- the generator ----  only the mended one is a structure, so there is nothing to hear before
+  _hum() {
+    const e = this.hooks.engine?.(), me = this.hooks.me();
+    if (!e || !me || !this.view || this.view.ending) { sfx.hum(0); return; }
+    const near = Math.max(0, 1 - Math.hypot(e.x - me.x, e.z - me.z) / HUM.REACH);
+    const floor = Math.max(0, Math.min(1, (HUM.FAR - Math.abs(e.y - me.y)) / (HUM.FAR - HUM.NEAR)));
+    sfx.hum(near ** 2 * floor * (this.voices.lines.now ? HUM.UNDER : 1));
+  }
+
   // ---- every frame: the marker over the goal, turning fans ----
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
-    this._lift(dt); this._chain();
+    this._lift(dt); this._chain(); this._hum();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
     const g = this.view?.goal, me = this.hooks.me();
     if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }

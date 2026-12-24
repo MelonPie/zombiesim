@@ -318,6 +318,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     around it, and an even-handed search flooded that first, six times the work: `STORM` in `path.js`.
   - *Spoken lines*: see Voices. Juna speaks the answers, a narrator the intros and endings;
     each person's recorded voice is `voice` in the story's `cast`. Switch and volume in Settings.
+  - *The mended generator hums* (`StoryUI._hum`, `sfx.hum`), the only sound that goes on. It is told its volume
+    every frame and fades out by itself without one; it follows the structure `st-generator`, not a flag.
   - The trials (`trials.js`) must stay solvable from their readings alone, the pitches differ
     per save. Lure and repeller live in `tools.js`, not in `ITEMS` or any loot table.
   - `world.story` is the only hook: `steer` in `tickZombie`, `essential` / `held` in

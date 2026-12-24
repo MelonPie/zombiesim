@@ -40,7 +40,37 @@ function noise(dur, gain = 0.25, filterFreq = 1000) {
   src.stop(a.currentTime + dur);
 }
 
+// The one sound that goes on: a machine running. Started the first time it can be heard, then
+// only its volume changes. Two of the tones are a little apart, so it throbs instead of beeping.
+const HUM = { TONES: [[52, 'sawtooth', 0.5], [52.7, 'sawtooth', 0.4], [104, 'triangle', 0.5], [208, 'sine', 0.12]], GAIN: 0.13 };
+let humGain = null;
+function startHum(a) {
+  const filter = a.createBiquadFilter();
+  humGain = a.createGain();
+  filter.type = 'lowpass';
+  filter.frequency.value = 240;
+  humGain.gain.value = 0;
+  for (const [freq, type, part] of HUM.TONES) {
+    const osc = a.createOscillator(), g = a.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    g.gain.value = part;
+    osc.connect(g).connect(filter);
+    osc.start();
+  }
+  filter.connect(humGain).connect(a.destination);
+}
+
 export const sfx = {
+  // Called every frame with 0 to 1. Left alone (another tab, no frames) it fades out by itself.
+  hum(level) {
+    if (!humGain && !(level > 0)) return;
+    const a = ac(), t = a.currentTime;
+    if (!humGain) startHum(a);
+    humGain.gain.cancelScheduledValues(t);
+    humGain.gain.setTargetAtTime(level * HUM.GAIN, t, 0.12);
+    humGain.gain.setTargetAtTime(0, t + 1.5, 0.3);
+  },
   swing() { noise(0.15, 0.2, 800); },
   meleeHit() { tone(120, 0.12, 'square', 0.25); noise(0.1, 0.2, 500); },
   crossbow() { tone(600, 0.12, 'sawtooth', 0.18, 200); },
