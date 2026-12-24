@@ -433,9 +433,9 @@ export class World {
 
     // humans: player-controlled bodies run the 3D controller; AI snaps to ground.
     for (const h of this.humans.values()) {
-      if (h.seat && tickSeat(this, h)) { /* nothing moves them */ }
+      if (h.seat && (h.controller || !h.seat.crew) && tickSeat(this, h)) { /* nothing moves them */ }
       else if (h.controller) this.applyControlledInput(h, dt);
-      else { tickHuman(this, h, dt); this.groundEntity(h); }
+      else { tickHuman(this, h, dt); if (!h.seat) this.groundEntity(h); }
       if (h.attackCd > 0 && h.controller) h.attackCd -= dt;
       // a finished reload moved rounds belt -> magazine: resend the belt
       if (tickReload(h, dt)) this.pushBeltUpdate(h);
@@ -2433,8 +2433,9 @@ export class World {
     for (const h of this.humans.values()) {
       // persist faction survivors (not transient player controllers, not wanderers)
       if (h.faction && !h.controller) {
+        const at = h.seat?.out || h; // beside the bed, not in it
         survivors.push({
-          id: h.id, name: h.name, x: h.x, z: h.z, hp: h.hp, maxHp: h.maxHp,
+          id: h.id, name: h.name, x: at.x, z: at.z, hp: h.hp, maxHp: h.maxHp,
           stationedBuilding: h.stationedBuilding, belt: h.belt, faction: true,
           inventory: h.inventory, mags: h.mags, order: savedOrder(h),
         });

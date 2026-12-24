@@ -13,7 +13,7 @@ function takeOver(world, h, connId) {
   if (post) post.garrison = null;
   Object.assign(h, {
     controller: connId, order: null, stationedStructure: null, stationedBuilding: null,
-    talkTo: null, greetUntil: 0, helping: null, foe: null, fleeing: false, nav: null,
+    talkTo: null, greetUntil: 0, helping: null, foe: null, fleeing: false, nav: null, bed: null,
   });
   world.searches.delete(h.id);
   if (world.opts.hunger) h.hunger = HUNGER.NEW_BODY;

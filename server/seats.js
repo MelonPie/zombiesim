@@ -18,6 +18,7 @@ function* sitting(world) { for (const h of world.sitters || []) if (world.humans
 const holder = (world, id, n) => { for (const h of sitting(world)) if (h.seat.id === id && h.seat.n === n) return h; return null; };
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
+export const taken = (world, id, n) => !!holder(world, id, n);
 export const inBed = (world, h) => !!h.seat && !!seatOf(h.seat.s)?.lie;
 // Does something else stand where the body would be? (The box of the bed itself does not count here, but
 // for whoever wants to stand it does.)
@@ -87,7 +88,7 @@ export function handleSit(world, h, msg) {
   if (!near.some(({ p, n }) => take(world, h, s, n, p))) world.events.push({ kind: 'noSeat', target: h.id, ...(seatOf(s).lie ? { lie: true } : {}) });
 }
 
-// Once a tick for everybody who sits: is it time to get up? True while they stay.
+// Once a tick for every player who sits (crew in bed: bedtime.js), and for the body of one who has left: is it time to get up? True while they stay.
 export function tickSeat(world, h) {
   const seat = h.seat, moves = Math.hypot(h.input?.x || 0, h.input?.z || 0) >= 0.01;
   if (!moves || world.time - seat.since > LET_GO) seat.held = false; // the key they came with

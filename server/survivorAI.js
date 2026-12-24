@@ -6,6 +6,7 @@
 //   help   a friend in sight is calling
 //   talk   a player stopped them, or has their wheel / bag open
 //   post / order   tower, guard, follow, stay, patrol, loot
+//   bed    at night, in Survival: a free bed close by (bedtime.js)
 //   idle   stroll about
 //
 // `h.mind` names the winner; the test tab and the speech bubbles read it. Looking
@@ -22,6 +23,8 @@ import { equipBest, healSelf } from './survivorGear.js';
 import { startSearch } from './search.js';
 import { smash, handOf } from './glass.js';
 import { besideOf, shotStopped } from './solids.js';
+import { getUp } from './seats.js';
+import { goToBed, staysInBed } from './bedtime.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard'];
 
@@ -256,6 +259,12 @@ function anchorOf(world, h) {
 export function tickHuman(world, h, dt) {
   if (h.dead || h.hp <= 0 || h.controller || h.frozen) return;
   if (h.attackCd > 0) h.attackCd -= dt;
+  if (h.seat) { // in bed they look about like everybody else
+    h.lookIn = (h.lookIn ?? 0) - dt;
+    if (h.lookIn <= 0) { h.lookIn = LOOK_EVERY; look(world, h); }
+    if (staysInBed(world, h, nearestSeen(world, h) || grudge(world, h))) { h.mind = 'bed'; return; }
+    getUp(world, h); h.pitch = 0;
+  }
   if (h.downUntil > world.time) { h.climb = null; lieDown(world, h, dt); return; }
   if (h.climb) { tickClimb(world, h, dt); return; } // both hands busy
   if (h.asleep) { h.mind = 'sleep'; return; }
@@ -299,6 +308,7 @@ export function tickHuman(world, h, dt) {
   if (talk(world, h)) { h.mind = 'talk'; return; }
   if (h.stationedStructure || h.stationedBuilding) { if (post(world, h, dt)) return; }
   if (h.order) { h.mind = h.order.type; ACTIONS[h.order.type](world, h, dt); return; }
+  if (goToBed(world, h, dt)) return;
   h.mind = 'idle';
   stroll(world, h, { x: h.x, y: h.y, z: h.z }, 10, 3 + Math.random() * 4, dt);
 }
