@@ -50,10 +50,11 @@ const COLOUR = `{
   float a1 = 0., a2 = 0.;
   if (vLay.y >= 0.) {
     // frayed by a hand's width, less where that is finer than the pixels and would only flicker
-    float fray = vLay.w > .5 ? 0. : (soft(vPlace * 7.) - .5) * .22 * (1. - smoothstep(.07, .2, px)) + (soft(vPlace * 23.) - .5) * .12 * (1. - smoothstep(.02, .06, px));
-    a1 = inside(vEdge.x + (loose(under) || loose(vLay.y) ? fray : 0.), we.x);
+    float fray = vLay.w > .5 ? .015 : (soft(vPlace * 7.) - .5) * .22 * (1. - smoothstep(.07, .2, px)) + (soft(vPlace * 23.) - .5) * .12 * (1. - smoothstep(.02, .06, px));
+    bool kerb = vLay.w > .5; // then the road reaches a little under the stone, or a line of light stands at its foot
+    a1 = inside(vEdge.x + (kerb || loose(under) || loose(vLay.y) ? fray : 0.), we.x);
     if (a1 > .5) under = vLay.y;
-    if (vLay.z >= 0.) a2 = inside(vEdge.y + (loose(under) || loose(vLay.z) ? fray : 0.), we.y);
+    if (vLay.z >= 0.) a2 = inside(vEdge.y + (kerb || loose(under) || loose(vLay.z) ? fray : 0.), we.y);
   }
   if (a1 < 1. && a2 < 1.) c = layer(vLay.x, vPlace, dx, dy, big);
   if (a1 > 0. && a2 < 1.) c = mix(c, layer(vLay.y, vPlace, dx, dy, big), a1);

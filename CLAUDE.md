@@ -182,10 +182,22 @@ listed in `vite.config.js` `rollupOptions.input`).
   drawn in code or a photo) and are chosen by the place in the world (`blockMaterial.js`), so a surface runs on from block to block.
   A new material needs a layer there and a drawing that tiles (draw through `wrap`). The crack stages of damage are all that is left of the atlas.
   - *Borders on the ground follow the true lines*: `shared/covers.js` works out per cell what lies on it and how deep its corners are
-    inside. Its strokes are those of `paintLanes` and `paintCells`: change one and the other has to follow (`test/covers.test.js` compares them).
+    inside. Its strokes are those of `paintLanes` and `paintCells`: change one and the other has to follow, and `slabs.js` too (`test/covers.test.js` compares them).
   - Only top faces of the surface under the open sky have borders (`faceLayers` in `voxelworld.js`). Holes and steps show their block.
   - Painted rectangles count as whole blocks, so their edges lie exactly on corners, depth 0: strips that touch, strips one block wide
     and gaps one block wide each have a rule of their own in `covers.js`.
+
+- **Pavements** (#45) — a slab of 10 cm on a block of earth (`shared/slabs.js`), on every cell whose cover is `paving`. It ends at
+  the true line of the road, so a block of the road beside it may carry a sliver, which belongs to that block.
+  - *It is no voxel.* A gone slab is the key of the empty cell over its block in `destroyed`, a damaged one has its hp there in
+    `voxHealth`; saves and messages did not change. Whoever reads those two asks `slabIn` before taking such a key for a block.
+  - *`supportY` and `surfaceY` know it, rays, sight and bullets do not.* So heights are no longer multiples of 0.5: whoever counts
+    the rows of a body from its feet takes `offSlab(y)` first, or two rows of gap are too low for somebody on a pavement.
+  - *From above the slab is hit first* (`_damageAimedBlock`, `damageGround` for blasts), from a hole beside it the earth, and a
+    block that goes takes its slab along (`damageVoxel`). `liftOntoSlabs` runs on every load, for saves from before.
+  - The picture is `client/render/slabMesh.js`: most cells are one piece, only where the outline bends (`field.bent`) they are cut
+    finer. A finer cell beside a whole one needs its points on their common edge, or the seam sparkles. The ground below is drawn
+    without paving (`underSlab` in `voxelworld.js`); the fourth number of `lay` means "a kerb stands here": crisp edge, tufts.
 
 - **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in Survival, in
   `/longsim` and in the story (`opts.animals` of `World`), nowhere else. They are a kind of their own,
