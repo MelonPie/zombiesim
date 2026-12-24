@@ -19,6 +19,7 @@ import { magRounds, usesMag, ammoCount, equippedWeaponId } from './Survivor.js';
 import { walkTo, stopWalking } from './humanNav.js';
 import { equipBest, healSelf } from './survivorGear.js';
 import { startSearch } from './search.js';
+import { besideOf, shotStopped } from './solids.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard'];
 
@@ -345,7 +346,7 @@ function swing(world, h, z, w) {
   h.attackCd = w.cooldown;
   h.struckAt = world.time;
   h.shooting = false;
-  if (world.losBlocked(h.x, (h.y ?? 0) + 1.2, h.z, z.x, (z.y ?? 0) + (z.crawl ? 0.4 : 1.2), z.z)) return;
+  if (world.reachBlocked(h, z, z.crawl ? 0.4 : 1.2)) return;
   applyDamage(z, w.damage * (h.edge || 1), pushFrom(z.x - h.x, z.z - h.z, w.damage));
   z.lastDamage = world.time;
   world.events.push({ kind: 'meleeHit', x: z.x, z: z.z });
@@ -362,17 +363,23 @@ export function shootAt(world, h, z, d, id, w, dt) {
   face(h, z);
   if (h.reload || h.attackCd > 0) return;
   if (usesMag(w) && magRounds(h, id, w) <= 0) { if (!world.startReload(h)) h.lookIn = 0; return; } // dry: look again, take something else
-  if (friendInLine(world, h, z, d) || world.sim?.shotBlocked(h, z, d)) { // step aside until the shot is clear
+  const origin = { x: h.x, y: (h.y ?? 0) + 1.4, z: h.z }, mark = (z.y ?? 0) + (z.kind === 'animal' ? ANIMAL[z.type].aim : z.crawl ? 0.35 : 1.05);
+  const boxed = shotStopped(world, origin, { x: z.x, y: mark, z: z.z });
+  if (!boxed) h.boxedAt = null; else h.boxedAt ??= world.time;
+  if (boxed && world.time - h.boxedAt > 1.5) { // a step aside did not help: round it
+    walkTo(world, h, z.x, z.z, SURVIVOR.RUN_SPEED, dt, 2, z.y);
+    return;
+  }
+  if (boxed || friendInLine(world, h, z, d) || world.sim?.shotBlocked(h, z, d)) { // step aside until the shot is clear
     const a = h.yaw + (hash(h.id) % 2 ? Math.PI / 2 : -Math.PI / 2);
     tryMove(world, h, h.x + Math.sin(a) * SURVIVOR.MOVE_SPEED * dt, h.z + Math.cos(a) * SURVIVOR.MOVE_SPEED * dt);
     return;
   }
-  const origin = { x: h.x, y: (h.y ?? 0) + 1.4, z: h.z };
   const t = d / (w.projectileSpeed || 35);
   const aim = (n) => n + (Math.random() - 0.5) * 0.05 * d * (h.shaky || 1); // steady, not perfect
   const shot = world.spawnProjectile(h, w, origin, {
     x: aim(z.x) - origin.x,
-    y: (z.y ?? 0) + (z.kind === 'animal' ? ANIMAL[z.type].aim : z.crawl ? 0.35 : 1.05) - origin.y + 4.9 * t * t, // the drop on the way
+    y: mark - origin.y + 4.9 * t * t, // the drop on the way
     z: aim(z.z) - origin.z,
   });
   if (z.controller && shot) shot.foe = z.id; // bullets pass players otherwise
@@ -546,7 +553,9 @@ const ACTIONS = {
     if (o.at !== t.key) { o.at = t.key; o.since = 0; }
     o.since += dt;
     if (o.since > LOOT_PATIENCE || h.nav?.blocked) { o.skip.push(t.key); o.at = null; if (h.nav) h.nav.blocked = false; return; }
-    if (!walkTo(world, h, t.x, t.z, SURVIVOR.MOVE_SPEED, dt, 1.3, t.y)) return;
+    // beside it, not at it: nobody stands where a cupboard stands
+    if (!o.to || o.to.key !== t.key) { const box = t.c && !t.c.car && world.solids.get(t.c.id), p = box ? besideOf(world, box, h) : null; o.to = { key: t.key, p }; }
+    if (!walkTo(world, h, o.to.p?.x ?? t.x, o.to.p?.z ?? t.z, SURVIVOR.MOVE_SPEED, dt, o.to.p ? 0.4 : 1.3, t.y)) return;
     face(h, t);
     if (t.item) world.handlePickupItem(h, { id: t.item });
     else if (!world.searches.has(h.id)) startSearch(world, h, { buildingId: t.b.id, containerId: t.c.id, quick: true });

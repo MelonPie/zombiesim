@@ -28,7 +28,9 @@ import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
 import { Lift } from './lift.js';
 import { LAMPS, TORCHES, POWERED, FURNITURE, BARS, GATES, YARD, FENCE, fence, lampAt } from './dressing.js';
-import { ceilingY } from '../../shared/voxel.js';
+import { ceilingY, groundSupportY } from '../../shared/voxel.js';
+import { STORY_SIZES, storyBox } from '../../shared/solids.js';
+import { goalCell } from '../solids.js';
 
 export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35 };
 
@@ -52,6 +54,14 @@ export class StoryRunner {
   get goal() { return this.ending ? null : this.chapter?.goals[this.state.goal]; }
   get startPlace() { return this.goal?.from || this.chapter.start; }
   at(place) { return placeXYZ(this.world.layout, this.story.places[place]); }
+  // Where a body goes that belongs there: beside whatever stands on it.
+  spot(place) { const p = this.at(place); return { ...p, ...goalCell(this.world, p.x, p.z, p.y) }; }
+  // The things one uses are solid as long as they are there (shared/solids.js).
+  _solid() {
+    const S = this.world.solids, want = new Map(this.objects().filter((o) => STORY_SIZES[o.look]).map((o) => [`story:${o.id}`, o]));
+    for (const id of this.solid ||= new Set()) if (S.get(id)?.type !== want.get(id)?.look) { S.remove(id); this.solid.delete(id); }
+    for (const [id, o] of want) if (!this.solid.has(id)) { S.add(storyBox(o, o.y > groundSupportY(this.world.vctx, o.x, o.z) - 1)); this.solid.add(id); }
+  }
   cond(c) {
     return [].concat(c || []).every((f) => {
       const no = f.startsWith('!'), name = no ? f.slice(1) : f;
@@ -79,8 +89,9 @@ export class StoryRunner {
     this.dress();
     this.lift = new Lift(w, { power: () => !!this.state.flags.power });
     if (this.story.places[this.startPlace].floor === 'surface') this.lift.jump('up');
+    this._solid();
     for (const [id, c] of Object.entries(this.story.cast)) {
-      const at = this.at(this.chapter.people[id] || c.home);
+      const at = this.spot(this.chapter.people[id] || c.home);
       const h = makeHuman(w, { name: c.name, x: at.x, z: at.z, faction: true });
       Object.assign(h, { y: at.y, cast: id, look: c.look, essential: true, order: { type: 'post', ...at }, greetAt: Infinity, rest: Math.random() * 8 });
       h.home = at;
@@ -135,7 +146,7 @@ export class StoryRunner {
   // ---- the player ----
   spawnPlayer(connId, username = this.username) {
     this.connId = connId; this.username = username;
-    const s = this.state.body, at = this.at(this.startPlace);
+    const s = this.state.body, at = this.spot(this.startPlace);
     const h = makeHuman(this.world, { x: at.x, z: at.z, faction: true, belt: s ? structuredClone(s.belt) : newBelt(), inventory: s ? { ...s.inventory } : {} });
     Object.assign(h, { y: at.y, controller: connId, username, mags: s ? { ...s.mags } : {}, equipped: s?.equipped ?? -1 });
     if (!s) addToBelt(h, 'flashlight', 1, getItem('flashlight'));
@@ -161,7 +172,7 @@ export class StoryRunner {
       this.state.ch++; this.state.goal = 0;
       for (const [id, p] of Object.entries(this.people)) {
         const place = this.chapter.people[id];
-        if (place || p.follows) { p.home = this.at(place || this.story.cast[id].home); p.order = { type: 'post', ...p.home }; p.rest = 4 + Math.random() * 10; }
+        if (place || p.follows) { p.home = this.spot(place || this.story.cast[id].home); p.order = { type: 'post', ...p.home }; p.rest = 4 + Math.random() * 10; }
         p.follows = false;
       }
       this.begin();
@@ -388,6 +399,7 @@ export class StoryRunner {
     const w = this.world, h = this.player;
     this.tools.tick();
     this.lift.shaft = this.lock.cage; this.lift.tick(dt);
+    this._solid();
     if (this.ending) return;
     for (const p of Object.values(this.people)) {
       if (p.knocked && !p.outUntil) p.outUntil = p.downUntil = w.time + STORY.GET_UP;

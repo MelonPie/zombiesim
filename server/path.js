@@ -10,6 +10,7 @@
 // ladders (floors.js) and, for whoever dares, the edges.
 
 import { yardWay } from './yardWay.js';
+import { goalCell } from './solids.js';
 import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR, SURVIVOR, LADDER } from '../shared/constants.js';
 import { styledAim } from './moveStyle.js';
 import {
@@ -150,7 +151,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
   // look free one by one, and zombies got stuck on them for whole nights.
   if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
-  if (world.carAt?.(wx, wz, world.town ? 0.45 : 0.3)) return { cost: Infinity }; // nor cars: round them (in a town with room for a body between a car and the corner of a house)
+  if (world.solids?.tooNear(wx, wz, fromY, world.town ? 0.45 : 0.3)) return { cost: Infinity }; // nor cars and containers: round them (in a town with room for a body between a car and the corner of a house)
   if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
   // a street lamp is thinner than a cell: one stood pushed against it for a whole attack
   if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
@@ -335,6 +336,7 @@ function reconstruct(node) {
 // blind wall-gnawing. Behavior therefore degrades door -> wall -> old blind
 // chew, never to freezing.
 export function findPath(world, ent, tx, tz, ty = undefined) {
+  ({ x: tx, z: tz } = goalCell(world, tx, tz, ty));
   if (dist2(ent.x, ent.z, tx, tz) > farOf(world, ent) ** 2) return null;
   const structMap = structureCells(world);
   const doorMap = doorCells(world);
@@ -374,6 +376,7 @@ export function findPath(world, ent, tx, tz, ty = undefined) {
 // (humanNav.js). Returns { path, done }: `done` false means the goal cannot be
 // reached and the path only leads as close as possible.
 export function findHumanPath(world, ent, tx, tz, ty = undefined) {
+  ({ x: tx, z: tz } = goalCell(world, tx, tz, ty));
   if (dist2(ent.x, ent.z, tx, tz) > farOf(world, { kind: 'human' }) ** 2) return { path: null, done: false };
   const lanes = new Map(); // doorway cell -> door
   for (const d of world.doors?.values() ?? []) {
@@ -389,10 +392,10 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
     // a slanted car's corner, a thin post (a street lamp) poke out between the points a body
     // is tested at, and between two cells of the path: keep off them
-    if (world.carAt?.(wx, wz, 0.45) || world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
+    if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
     if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
-    if (y === null || fromY - y > SURVIVOR.MAX_DROP) return { cost: Infinity };
+    if (y === null || fromY - y > SURVIVOR.MAX_DROP || world.solids?.tooNear(wx, wz, y, 0.45)) return { cost: Infinity };
     if (world.rowAt?.(wx, wz, y)) return { cost: Infinity }; // a slit in the fence of story mode: no body gets through
     let cost = WALK;
     let d = lanes.get(`${gx},${gz}`);
@@ -773,14 +776,14 @@ export function chaseMove(world, z, target, dt) {
   const ladder = stuck && z.path?.slice(0, 12).find((p) => p.climb), foot = ladder && world.structures.get(ladder.climb);
   if (foot && !wantRepath && dist2(z.x, z.z, foot.x, foot.z) < QUEUE2) { z.stuckTime = 0; return; }
 
-  // Run into the corner of a car that stands askew, or a trunk: so close to it every way looks shut, or
+  // Run into the corner of a car or container that stands askew, or a trunk: so close to it every way looks shut, or
   // leads through it. A step to where there is room, and then a new way from there.
-  if (stuck && z.stuckTime > 0.8 && world.town && !world.sim && !z.path?.[0]?.chew && !z.crawl && (world.carAt(z.x, z.z, 0.9) || world.treeAt(z.x, z.z, 0.9))) {
+  if (stuck && z.stuckTime > 0.8 && world.town && !world.sim && !z.path?.[0]?.chew && !z.crawl && (world.solidAt(z.x, z.z, 0.9, z.y) || world.treeAt(z.x, z.z, 0.9))) {
     let best = null, bs = -Infinity;
     for (const [dx, dz] of DIRS) {
       const l = Math.hypot(dx, dz), x = z.x + (dx / l) * 0.8, y = z.z + (dz / l) * 0.8;
       if (!bodyOpenAt(world, z.x + (dx / l) * 0.2, z.z + (dz / l) * 0.2, false, z.y) || !bodyOpenAt(world, x, y, false, z.y)) continue;
-      const s = (world.carAt(x, y, 0.45) || world.treeAt(x, y, 0.48) ? -2 : 0) + (dx * gx + dz * gz) / l + Math.random() * 0.5;
+      const s = (world.solidAt(x, y, 0.45, z.y) || world.treeAt(x, y, 0.48) ? -2 : 0) + (dx * gx + dz * gz) / l + Math.random() * 0.5;
       if (s > bs) { bs = s; best = { x, z: y, left: 0.4 }; }
     }
     if (best) { z.wedge = best; return; }

@@ -8,6 +8,7 @@ import { ITEMS } from '../../shared/items.js';
 import { STRUCTURES, WEAPONS, SEARCH, COOK } from '../../shared/constants.js';
 import { V, parseVkey, topMaterialAt } from '../../shared/voxel.js';
 import { dist, bodyOpenAt } from '../combat.js';
+import { besideOf } from '../solids.js';
 import { walkTo, stopWalking } from '../humanNav.js';
 import { startSearch } from '../search.js';
 import { ammoCount, consumeAmmo } from '../Survivor.js';
@@ -49,7 +50,7 @@ export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6]) {
   let best = null, bs = Infinity;
   for (const r of radii) for (let k = 0; k < 16; k++) {
     const cc = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5, x = cc(s.x + Math.sin((k * Math.PI) / 8) * r), z = cc(s.z + Math.cos((k * Math.PI) / 8) * r);
-    if (!bodyOpenAt(sim.world, x, z) || (!s.scale && sim.world.treeAt(x, z, 0.45))) continue;
+    if (!bodyOpenAt(sim.world, x, z) || sim.world.solids.tooNear(x, z, undefined, 0.45) || (!s.scale && sim.world.treeAt(x, z, 0.45))) continue;
     // a spot behind the wall of the room is free as well, but the way there goes round
     // the house: chests in the living room were served from the yard outside. Looked at
     // below the windows, which start at one metre
@@ -69,7 +70,7 @@ export function cellFor(world, x, z) {
   let best = null, bd = Infinity;
   for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) {
     const px = cx + i * 0.5, pz = cz + k * 0.5, d = Math.hypot(px - x, pz - z) + (world.losBlocked(x, y, z, px, y, pz) ? 50 : 0);
-    if (d < bd && bodyOpenAt(world, px, pz)) { bd = d; best = [px, pz]; }
+    if (d < bd && bodyOpenAt(world, px, pz) && !world.solids.tooNear(px, pz, undefined, 0.45)) { bd = d; best = [px, pz]; }
   }
   return best || [x, z];
 }
@@ -298,7 +299,10 @@ const MAKE = {
       const n = rest.shift(); mine.push(n); x = n.p.x; z = n.p.z;
     }
     // the cars in front of it first, then in through the door
-    const visit = (l) => l.flatMap((m) => [{ go: [m.p.x, m.p.z], stop: 1.2 }, { search: [b.id, m.c.id] }]), cars = mine.filter((m) => m.c.car), rooms = mine.filter((m) => !m.c.car);
+    // (beside a cupboard, on the side one comes from; behind a car one stands where its record says)
+    let from = { x: h.x, z: h.z };
+    const spotOf = (m) => { const box = !m.c.car && sim.world.solids.get(m.c.id), p = box && besideOf(sim.world, box, from); from = p || m.p; return p ? { go: [p.x, p.z], stop: 0.4 } : { go: [m.p.x, m.p.z], stop: 1.2 }; };
+    const visit = (l) => l.flatMap((m) => [spotOf(m), { search: [b.id, m.c.id] }]), cars = mine.filter((m) => m.c.car), rooms = mine.filter((m) => !m.c.car);
     return { out: b.number > 0, house: b.number, claims: mine.map((m) => m.c.id), label: b.number ? `searching ${sim.houseName(b)}` : 'searching our own house',
       steps: [...visit(cars), ...(rooms.length ? [...doorOf(sim, b), ...visit(rooms), ...doorOf(sim, b).reverse()] : []), { do: 'looted', n: b.number }, { store: 1 }] };
   },

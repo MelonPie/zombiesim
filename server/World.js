@@ -47,8 +47,8 @@ import {
 import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { CAR, carTop, carLean } from '../shared/cars.js';
-import { boxTop, solidHit } from '../shared/solids.js';
-import { Solids } from './solids.js';
+import { boxTop, solidHit, containerBox } from '../shared/solids.js';
+import { Solids, shotStopped, goalCell } from './solids.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
@@ -180,11 +180,11 @@ export class World {
     this.destroyedTrees = new Set();
     this.treeBuckets = new Map();
     for (const t of this.trees) this._indexTree(t);
-    // whatever else stands in the way (shared/solids.js): the cars in the streets
+    // whatever else stands in the way (shared/solids.js): the cars in the streets, the containers in the houses
     this.solids = new Solids();
     this.cars = [];
     this.carBoxes = new Map(); // car -> its box
-    for (const b of Object.values(this.buildings)) for (const c of b.containers) if (c.car) this._addCar(c);
+    for (const b of Object.values(this.buildings)) for (const c of b.containers) { if (c.car) this._addCar(c); else this.solids.add(containerBox(b, c, this._containerWorld(b, c))); }
     this.platforms = null; // floors that are no voxels: lift and lids of story mode (floors.js)
     this.story = null; // the story played in this world (story/StoryRunner.js), if any
     this.sim = null; // the settlement this world belongs to (longsim/Sim.js), if any
@@ -793,6 +793,9 @@ export class World {
   // `y`: the height of the feet; without it the ground floor is meant.
   solidAt(x, z, pad = 0, y = undefined) { return this.solids.at(x, z, pad, y); }
 
+  // Where something let go at (x, z) comes to lie: beside a box, not in it.
+  dropSpot(x, z, y = undefined) { return this.solids.at(x, z, 0.1, y) ? goalCell(this, x, z, y) : { x, z }; }
+
   // Only cars: the car whose body covers (x, z), and the height of its skin there.
   carAt(x, z, pad = 0) { return this.solids.at(x, z, pad, undefined, 'car')?.car || null; }
   carTopAt(c, x, z) { return boxTop(this.carBoxes.get(c), x, z); }
@@ -1062,6 +1065,13 @@ export class World {
     // closed doors block sight/bites too (they're only 0.4 m thick — without
     // this, zombies bite players straight through the panel)
     return this._doorLosBlocked(ax, ay, az, bx, by, bz) || this._wallLosBlocked(ax, ay, az, bx, by, bz);
+  }
+
+  // Can the hands (or the bat) of a not get at b? A wall between them, or a container too high to reach
+  // over. What one of them stands on is not in the way.
+  reachBlocked(a, b, up = 1.2) {
+    const from = { x: a.x, y: (a.y ?? 0) + 1.2, z: a.z }, to = { x: b.x, y: (b.y ?? 0) + up, z: b.z };
+    return this.losBlocked(from.x, from.y, from.z, to.x, to.y, to.z) || shotStopped(this, from, to, [this.solids.at(a.x, a.z, 0, a.y), this.solids.at(b.x, b.z, 0, b.y)]);
   }
 
   // The settlers' walls (STRUCTURES[..].opaque) block sight, except through a loophole.
@@ -1505,10 +1515,10 @@ export class World {
     } else {
       let target = meleeHit(h.x, h.z, h.yaw, w, this.weaponTargets());
       // walls block player melee too (no punching zombies through walls)
-      if (target && this.losBlocked(
+      if (target && (this.losBlocked(
         h.x, (h.y ?? 0) + 1.4, h.z,
         target.x, (target.y ?? 0) + 1.2, target.z
-      )) target = null;
+      ) || this.reachBlocked(h, target))) target = null;
       // nothing to fight: a placed torch under the crosshair pops back out as a
       // dropped item — checked before digging so you reclaim it instead of
       // mining the ground behind it
@@ -1704,10 +1714,10 @@ export class World {
   _reclaimStructure(s) {
     this.structures.delete(s.id);
     const itemId = RECLAIMABLE_STRUCT[s.type];
-    const y = (s.y !== undefined ? this.supportHeight(s.x, s.z, s.y) : groundSupportY(this.vctx, s.x, s.z)) + 0.3;
+    const at = this.dropSpot(s.x, s.z, s.y), y = (s.y !== undefined ? this.supportHeight(at.x, at.z, s.y) : groundSupportY(this.vctx, at.x, at.z)) + 0.3;
     const id = `d${dropSeq++}`;
     this.droppedItems.set(id, {
-      id, itemId, qty: 1, x: +s.x.toFixed(2), y: +y.toFixed(2), z: +s.z.toFixed(2),
+      id, itemId, qty: 1, x: +at.x.toFixed(2), y: +y.toFixed(2), z: +at.z.toFixed(2),
     });
     this.events.push({ kind: 'drop', item: itemId, x: s.x, z: s.z });
     this.dirty = true;
@@ -2062,7 +2072,7 @@ export class World {
     } else return;
     if (!getItem(itemId) || qty <= 0) return;
     const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
-    const x = h.x + fx * 1.2, z = h.z + fz * 1.2;
+    const { x, z } = this.dropSpot(h.x + fx * 1.2, h.z + fz * 1.2, h.y);
     // support at the player's height so an indoor drop lands on the floor, not the roof
     const y = supportY(this.vctx, x, z, (h.y ?? 0) + PLAYER.STEP) + 0.3;
     const id = `d${dropSeq++}`;
@@ -2116,12 +2126,12 @@ export class World {
     if (this.sim) { this.sim.drops(z); return; }
     if (Math.random() >= ZOMBIE.DROP_CHANCE) return;
     if (this.droppedItems.size > 150) return;
-    const y = supportY(this.vctx, z.x, z.z, (z.y ?? 0) + PLAYER.STEP) + 0.3;
+    const at = this.dropSpot(z.x, z.z, z.y), y = supportY(this.vctx, at.x, at.z, (z.y ?? 0) + PLAYER.STEP) + 0.3;
     for (const [itemId, qty] of this._rollLootTable(ZOMBIE_DROPS, 1)) {
       const id = `d${dropSeq++}`;
       this.droppedItems.set(id, {
         id, itemId, qty,
-        x: +z.x.toFixed(2), y: +y.toFixed(2), z: +z.z.toFixed(2),
+        x: +at.x.toFixed(2), y: +y.toFixed(2), z: +at.z.toFixed(2),
       });
     }
   }

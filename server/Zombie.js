@@ -1,5 +1,6 @@
 // Zombie spawning + per-tick AI: wander, chase, attack, migrate.
 
+import { goalCell } from './solids.js';
 import { ZOMBIE, HORDE_LLM } from '../shared/constants.js';
 import { V, CRAWL_BODY_K, solidVoxel } from '../shared/voxel.js';
 import { makeRng } from '../shared/worldgen.js';
@@ -59,7 +60,8 @@ export function populateZombies(world, seed, safeBuildingIds = new Set()) {
     for (let i = 0; i < count; i++) {
       const x = b.pos.x + (rng() - 0.5) * 2 * ex;
       const z = b.pos.z + (rng() - 0.5) * 2 * ez;
-      spawnZombie(world, b.id, x, z);
+      const at = goalCell(world, x, z); // not in a cupboard
+      spawnZombie(world, b.id, at.x, at.z);
     }
     if (count > 0) b.safety = 'unsafe';
   }
@@ -172,8 +174,8 @@ function preyInReach(world, z, humans) {
     const d = dist2(z.x, z.z, h.x, h.z);
     if (d >= bd) continue;
     const y = z.y ?? 0, hy = h.y ?? 0;
-    // no lane leads onto a car, but standing beside it is near enough
-    if (world.carAt?.(h.x, h.z) ? Math.abs(hy - y) < 2.6 && !world.losBlocked(z.x, y + 1.2, z.z, h.x, hy + 1.2, h.z)
+    // no lane leads onto a car or a crate, but standing beside it is near enough
+    if (world.solidAt?.(h.x, h.z, 0, h.y) ? Math.abs(hy - y) < 2.6 && !world.losBlocked(z.x, y + 1.2, z.z, h.x, hy + 1.2, h.z)
       : Math.abs(hy - y) < 2 && laneClear(world, z, h.x, h.z, h.y)) { bd = d; z.prey = h; }
   }
   return z.prey;
@@ -446,14 +448,11 @@ export function tickZombie(world, z, dt, humans) {
     z.target = target.id;
     const d = dist(z.x, z.z, target.x, target.z);
     z.yaw = Math.atan2(target.x - z.x, target.z - z.z); // face the target while chasing/attacking
-    // somebody on top of a car is in reach of whoever stands beside it: hands go for the legs
-    const onCar = !!world.carAt?.(target.x, target.z);
-    if (d <= ZOMBIE.ATTACK_RANGE + (onCar ? 0.5 : 0) && Math.abs((target.y ?? 0) - (z.y ?? 0)) < (onCar ? 2.6 : 2)) {
+    // somebody on top of a car or a crate is in reach of whoever stands beside it: hands go for the legs
+    const onTop = !!world.solidAt?.(target.x, target.z, 0, target.y);
+    if (d <= ZOMBIE.ATTACK_RANGE + (onTop ? 0.5 : 0) && Math.abs((target.y ?? 0) - (z.y ?? 0)) < (onTop ? 2.6 : 2)) {
       // a wall between the two blocks the bite (no more hitting through walls)
-      const blocked = world.losBlocked(
-        z.x, (z.y ?? 0) + 1.2, z.z,
-        target.x, (target.y ?? 0) + 1.2, target.z
-      );
+      const blocked = world.reachBlocked(z, target);
       if (!blocked) {
         setCrawl(world, z, false); // stand up to bite (unless still in a hole)
         if (z.attackCd <= 0) {

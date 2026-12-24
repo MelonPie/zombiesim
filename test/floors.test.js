@@ -87,10 +87,10 @@ test('a hole upstairs is a way through upstairs only', () => {
 
 test('doors and placed things block on their own floor only', () => {
   const w = hordeWorld(), b = fortress(w), low = b.baseY + V, up = (b.vox.baseVy + b.vox.upper.k + 1) * V;
-  w.structures.set('w1', { id: 'w1', type: 'wall', x: 3.25, z: 3.25, rot: 0, hp: 100 });
-  w.structures.set('w2', { id: 'w2', type: 'wall', x: -3.25, z: 3.25, rot: 0, hp: 100, y: up });
-  assert.deepEqual([w.isSolid(3.25, 3.25, false, false, low), w.isSolid(3.25, 3.25, false, false, up)], [true, false]);
-  assert.deepEqual([w.isSolid(-3.25, 3.25, false, false, low), w.isSolid(-3.25, 3.25, false, false, up)], [false, true]);
+  w.structures.set('w1', { id: 'w1', type: 'wall', x: 0.25, z: 3.25, rot: 0, hp: 100 });
+  w.structures.set('w2', { id: 'w2', type: 'wall', x: 0.25, z: -3.25, rot: 0, hp: 100, y: up });
+  assert.deepEqual([w.isSolid(0.25, 3.25, false, false, low), w.isSolid(0.25, 3.25, false, false, up)], [true, false]);
+  assert.deepEqual([w.isSolid(0.25, -3.25, false, false, low), w.isSolid(0.25, -3.25, false, false, up)], [false, true]);
   const d = [...w.doors.values()][0];
   assert.ok(w.doorBlockingAt(d.x, d.z, low) && !w.doorBlockingAt(d.x, d.z, up), 'the front door is downstairs');
 });

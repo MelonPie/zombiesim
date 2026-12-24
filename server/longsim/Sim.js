@@ -490,7 +490,7 @@ export class LongSim {
   spill(x, z, items, y = null) {
     for (const [id, n] of items) {
       if (!(n > 0) || this.world.droppedItems.size > 160) continue;
-      const px = x + (Math.random() - 0.5) * 0.8, pz = z + (Math.random() - 0.5) * 0.8, key = `ld${this.ids++}`;
+      const { x: px, z: pz } = this.world.dropSpot(x + (Math.random() - 0.5) * 0.8, z + (Math.random() - 0.5) * 0.8, y ?? undefined), key = `ld${this.ids++}`;
       this.world.droppedItems.set(key, { id: key, itemId: id, qty: n, x: +px.toFixed(2), y: +((y ?? groundSupportY(this.world.vctx, px, pz)) + 0.3).toFixed(2), z: +pz.toFixed(2) });
     }
   }

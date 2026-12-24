@@ -38,6 +38,7 @@ function deadGenerator() {
   return g;
 }
 
+export const LOOKS = [...Object.keys(BUILD), 'generator', 'mark']; // each has a size in shared/solids.js
 export function makeProp(look) {
   if (look === 'generator') return deadGenerator();
   const g = new THREE.Group();

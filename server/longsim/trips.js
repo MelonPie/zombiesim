@@ -39,7 +39,7 @@ export function backInTime(sim, h, job) {
 
 // The nearest point to (x, z) where a body fits, outside of houses, trees, cars and water.
 export function freeGround(world, x, z, r = 14) {
-  const ok = (px, pz) => bodyOpenAt(world, px, pz) && !world.treeAt(px, pz, 0.5) && !world.waterAt(px, pz, 0.5) && !world.carAt(px, pz, 0.6) && !Object.values(world.buildings).some((b) => pointInBuilding(b, px, pz));
+  const ok = (px, pz) => bodyOpenAt(world, px, pz) && !world.treeAt(px, pz, 0.5) && !world.waterAt(px, pz, 0.5) && !world.solidAt(px, pz, 0.6) && !Object.values(world.buildings).some((b) => pointInBuilding(b, px, pz));
   if (ok(x, z)) return { x, z };
   for (let d = 0.75; d <= r; d += 0.75) for (let k = 0, n = Math.ceil(d * 5); k < n; k++) { const a = (k / n) * Math.PI * 2, px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d; if (ok(px, pz)) return { x: px, z: pz }; }
   return null;

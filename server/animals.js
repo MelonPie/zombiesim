@@ -218,6 +218,7 @@ export function tickAnimals(world, dt, people) {
     a.was = a.hp;
     if (a.leap > 0) a.leap -= t;
     if (a.dug !== world.destroyed.size) { a.dug = world.destroyed.size; a.y = Math.min(a.y, world.supportHeight(a.x, a.z, a.y + 0.1)); } // somebody dug: the ground may have gone
+    if (world.solids.at(a.x, a.z, 0, a.y)) world._offSolid(a); // something was put there
     if (a.alarm > 0) { a.alarm -= t; if (a.state === 'run') { run(world, a, t); continue; } if (a.alarm > 0) continue; a.state = 'walk'; a.to = { ...a.home }; a.t = (far(a, a.home.x, a.home.z) / ANIMAL[a.type].walk) * 1.5 + 4; }
     stroll(world, a, t);
   }

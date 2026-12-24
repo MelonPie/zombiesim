@@ -64,7 +64,7 @@ export class Plans {
   _taken(x, z) {
     const w = this.world, L = w.layout || {};
     return Object.values(w.buildings).some((b) => b.number && Math.abs(x - b.pos.x) < b.size.w / 2 + 0.6 && Math.abs(z - b.pos.z) < b.size.d / 2 + 0.6)
-      || !!w.carAt?.(x, z, 0.6) || !!w.waterAt?.(x, z, 0.5) || [...(L.lamps || []), ...(L.props || [])].some((q) => Math.abs(q.x - x) < 0.9 && Math.abs(q.z - z) < 0.9);
+      || !!w.solidAt?.(x, z, 0.6) || !!w.waterAt?.(x, z, 0.5) || [...(L.lamps || []), ...(L.props || [])].some((q) => Math.abs(q.x - x) < 0.9 && Math.abs(q.z - z) < 0.9);
   }
   // Which side of the yard a point lies on, counted from the middle of the plot, not from the house.
   sideAt(x, z) { return sideOfPoint(this.yard.centre[0], this.yard.centre[1], x, z); }
@@ -121,7 +121,7 @@ export class Plans {
       const h = (STRUCTURES[s.type]?.half ?? 0.7) + half - 0.05;
       if (Math.abs(s.x - x) < h && Math.abs(s.z - z) < h) return false;
     }
-    for (const b of Object.values(w.buildings)) for (const c of b.containers) { const p = w._containerWorld(b, c); if (Math.abs(p.x - x) < half + 0.3 && Math.abs(p.z - z) < half + 0.3) return false; }
+    if (w.solids.meeting(x, z, half)) return false;
     const t = w.treeAt(x, z);
     return !t || this.onPlot(t.x, t.z);
   }
