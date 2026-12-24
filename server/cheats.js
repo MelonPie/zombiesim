@@ -3,7 +3,7 @@
 
 import { grantDebugLoadout } from './Player.js';
 import { dist } from './combat.js';
-import { DAYCYCLE } from '../shared/constants.js';
+import { turnClock } from './night.js';
 
 const WORD = 'romero';
 export const CLEAR_RADIUS = 60; // metres
@@ -39,9 +39,7 @@ export function runCheat(room, h, action) {
     }
     case 'day':
     case 'night':
-      w.dayOrigin = Date.now() - PHASE[action] * DAYCYCLE.LENGTH * 1000;
-      w.dirty = true;
-      w.events.push({ kind: 'dayPhase', phase: PHASE[action] });
+      turnClock(w, PHASE[action]);
       return action === 'day' ? 'It is morning.' : 'It is night.';
     default:
       return null;

@@ -72,6 +72,7 @@ import {
 import { laneGap } from '../shared/lanes.js';
 import { MAP_VERSION } from '../shared/survival.js';
 import { furnishTown, addBeds } from './furnish.js';
+import { tickNight } from './night.js';
 import { handleSit, tickSeat, getUp, netSeat } from './seats.js';
 import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
@@ -126,6 +127,7 @@ export class World {
   //   populate  — false: no boot-time building zombies (a wave controller spawns)
   //   animals   — { deer, rabbit }: how many live here (none without it)
   //   hunger    — true: players get hungry (hunger.js)
+  //   nights    — true: all players in bed skip the night, crew go to bed (night.js, bedtime.js)
   //   day       — s a carcass lies there
   constructor(seed = WORLD.SEED_DEFAULT, opts = {}) {
     this.opts = opts;
@@ -438,6 +440,8 @@ export class World {
       // a finished reload moved rounds belt -> magazine: resend the belt
       if (tickReload(h, dt)) this.pushBeltUpdate(h);
     }
+
+    tickNight(this, dt); // is everybody in bed?
 
     // keep entities from overlapping (soft separation)
     this.separateEntities();

@@ -37,6 +37,7 @@ import { loadAssetConfig } from './render/assetConfig.js';
 import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
 import { seatOf, placesOf } from '@shared/seats.js';
+import { sleepDark } from './ui/sleep.js';
 
 installErrorCapture();
 import { pointInBuilding } from '@shared/worldgen.js';
@@ -151,6 +152,7 @@ function setDead(on, text = '') {
   game.dead = on;
   hud.setDowned(on, text);
   if (on) {
+    sleepDark();
     map.close();
     stopSearch();
     wheel.close();
@@ -309,6 +311,7 @@ net.on(S2C.RESPAWN, (m) => {
   if (!story) hud.toast('You took over a survivor.', '#3498db');
 });
 
+net.on('close', () => sleepDark());
 net.on('open', () => { console.log('[net] connected'); hideLogin(); });
 net.on(S2C.AUTH_ERROR, (m) => { if (net.onAuthError) net.onAuthError(m.reason); });
 // Preload every model/texture (with a progress bar) before the player can
@@ -375,7 +378,10 @@ function handleEvents(events) {
       case 'explosion':
         if (e.hit && e.by === game.localId) hud.hitMarker(e.kill);
         entityView.spawnExplosion(e.x, e.y, e.z, e.radius); break;
-      case 'dayPhase': setDayPhase(e.phase); break; // someone turned the clock
+      case 'dayPhase': setDayPhase(e.phase); sleepDark(); break; // someone turned the clock, or all slept
+      case 'inBed': hud.toast(`${e.n} of ${e.of} players are in bed`, '#9bb8e8'); break;
+      case 'sleepIn': if (!game.dead && entityView.getLocal()?.data.sit) sleepDark(e.in); break;
+      case 'sleepOff': sleepDark(); break;
       case 'doorBlockedBy': if (e.target === game.localId) { hud.toast('Something is in the way', '#e74c3c'); sfx.error(); } break;
       case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push); break;
       case 'cutUp': if (e.target === game.localId) { stopSearch(); hud.toast(`Got ${e.got.map(([id, n]) => `${n} ${getItem(id).name.toLowerCase()}`).join(', ')}`, '#2ecc71'); sfx.scavenge(); } break;

@@ -173,6 +173,7 @@ body {
   background: rgba(28, 88, 148, 0.35);
 }
 #watertint.hidden { display: none; }
+#sleepdark { position: fixed; inset: 0; z-index: 7; pointer-events: none; background: #000; opacity: 0; }
 .drag-ghost {
   position: fixed; z-index: 1000; pointer-events: none; opacity: 0.85;
   zoom: var(--uiscale, 1); /* lives outside #uiroot; match the UI scale setting */

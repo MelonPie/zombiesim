@@ -386,6 +386,9 @@ export const DAYCYCLE = {
   START: 0.28, // phase a fresh world starts at — early morning, just after sunrise
 };
 
+// It is night before TO and after FROM (phases of the day); all players in bed for SLEEP s skip it (server/night.js).
+export const NIGHT = { FROM: 0.75, TO: 0.25, SLEEP: 5 };
+
 // Deer and rabbits (server/animals.js). `cut`: s it takes to cut one up, `gives` what comes of it,
 // `wide`/`high`/`aim`: what a shot has to hit, and where people aim.
 export const ANIMAL = {

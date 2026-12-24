@@ -90,7 +90,7 @@ function actionDetail(msg) {
 
 let snap;
 try { snap = await loadSnapshot(); } catch (e) { console.error(`[server] not started, the saved world is at risk: ${e.message}`); process.exit(1); }
-const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.survival, hunger: true });
+const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.survival, hunger: true, nights: true });
 if (snap) {
   world.applySnapshot(snap);
   for (const s of world._restoreSurvivors || []) {
