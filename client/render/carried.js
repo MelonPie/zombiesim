@@ -3,7 +3,7 @@
 // What the light of every torch is like, planted or carried.
 export const TORCH_LIGHT = { color: 0xffa64d, range: 11, power: 14, flicker: true };
 
-const AHEAD = 0.28, RIGHT = 0.2, UP = 1.5, UP_CROUCHED = 0.8; // m from the feet
+const AHEAD = 0.28, RIGHT = 0.2, UP = 1.62, UP_CROUCHED = 0.8; // m from the feet; above the raised arm, or its shadow covers the ground ahead
 
 // Where it stands: towards the right hand, but within the radius of the body. The flame itself is further
 // out, and with the nose to a wall it is inside of it, where a light would shine on nothing.

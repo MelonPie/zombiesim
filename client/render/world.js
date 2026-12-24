@@ -22,7 +22,7 @@ import {
 import { ChunkedVoxelWorld } from './voxelworld.js';
 import { setContainerOpen, tickContainer } from './container.js';
 import { VIEWMODEL_LAYER } from './viewmodel.js';
-import { tickFlames } from './flame.js';
+import { tickFlames, makeFlame } from './flame.js';
 import { structHalf, STRUCTURES, POWER } from '@shared/constants.js';
 import { isPowered } from '@shared/power.js';
 import { initWater } from '@shared/lakes.js';
@@ -56,6 +56,7 @@ const LIGHT_REFRESH = 0.25;   // s between two looks at what burns (what is carr
 const SHADOW_TURN = 0.2;      // s between two redraws of the shadows that take turns
 const LOOK = 1 / 30;          // s between two looks at which light is in view
 const SHADOW_STEP = 0.25;     // m a carried light may move away from its last shadow
+const WARM_UP = 3;            // s, see preparePointLights
 const JUMP = 6;               // m in one frame: a teleport, a respawn, the first look around
 
 // three.js softens the shadow of a point light with 9 lookups per pixel and light. Four, at the corners
@@ -64,6 +65,13 @@ const NINE = /shadow = \(\s*texture2DCompare\( shadowMap, cubeToUV\([^;]*\) \* \
 const lookup = (o) => `texture2DCompare( shadowMap, cubeToUV( bd3D + offset.${o}, texelSize.y ), dp )`;
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
   .replace(NINE, `shadow = ( ${['yyy', 'xxy', 'xyx', 'yxx'].map(lookup).join(' + ')} ) * 0.25;`);
+
+// A light is a point, a flame is not: with the square of the distance, whatever is a hand's breadth away
+// gets a hundred times too much, and the torch in the hand and the face behind it burn out to white.
+// Nearer than this it gets no brighter (three.js stops at 0.1 m). One text for all, so no more programs.
+const CLOSE = 0.9; // m
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin
+  .replace('max( pow( lightDistance, decayExponent ), 0.01 )', `max( pow( lightDistance, decayExponent ), ${(CLOSE ** 2).toFixed(3)} )`);
 
 // Renders the voxel world (via the chunk manager) + building markers,
 // containers, placed structures and trees; keeps structural state in sync.
@@ -297,8 +305,31 @@ export class WorldView {
   }
 
   // Make the lights before the first one burns: every material is compiled again for them, which
-  // nobody should feel while drawing the torch.
-  preparePointLights() { this._ensurePointPool(); }
+  // nobody should feel while drawing the torch. For the first seconds a dark light stands at the
+  // player and a speck of flame burns there, so that shadow and flame are compiled as well.
+  preparePointLights() {
+    if (this._warm !== undefined) return;
+    this._ensurePointPool();
+    this._warm = WARM_UP;
+    this._speck = makeFlame(0.001);
+    this._speck.frustumCulled = false;
+    this.scene.add(this._speck);
+  }
+
+  _warmUp(pos, dt) {
+    if (!(this._warm > 0)) return;
+    this._warm -= dt;
+    this._speck.position.set(pos.x, pos.y + 1, pos.z);
+    const i = this._points.slots.slots.findLastIndex((s) => !s.e), l = this._pointLights[i];
+    if (l) { // dark still, it only draws its shadow
+      l.position.set(pos.x, pos.y + 1.6, pos.z);
+      l.distance = TORCH_LIGHT.range;
+      l.shadow.needsUpdate = true;
+    }
+    if (this._warm > 0) return;
+    this.scene.remove(this._speck);
+    this._speck.geometry.dispose(); // the material belongs to every flame
+  }
 
   // Which lamp shadows the next shadow frame draws again: the `nearShadows` lit ones nearest to the
   // eye always, those whose slot moved on, near which somebody dug or that were carried away
@@ -445,6 +476,7 @@ export class WorldView {
       light.intensity = e.power * level * (e.flicker ? wobble : 1);
     }
     if (this._pointLights) this._paceShadows(moved, from, dt);
+    this._warmUp(pos, dt);
 
     for (const [i, light] of (this._spotLights || []).entries()) {
       const { e, level } = this._spots.slots.slots[i];

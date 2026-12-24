@@ -1,6 +1,8 @@
 // The torch in the hand gives light (#29): the server says who holds one, the client puts a light there.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ShaderChunk } from 'three';
 import { World } from '../server/World.js';
 import { makeHuman } from '../server/Survivor.js';
 import { generateBattleWorld } from '../shared/worldgen.js';
@@ -34,4 +36,9 @@ test('the light of a carried torch stays within the body, so that no wall swallo
   }
   const p = carriedLight({ x: 0, y: 0, z: 0, yaw: 0 }); // looking along +z the right hand is at -x
   assert.ok(p.z > 0.2 && p.x < -0.1);
+});
+
+test('the line of three.js that keeps near things from burning out is still there to be replaced', () => {
+  const line = /\.replace\('(max\( pow\( lightDistance[^']+)'/.exec(readFileSync(new URL('../client/render/world.js', import.meta.url), 'utf8'))[1];
+  assert.ok(ShaderChunk.lights_pars_begin.includes(line));
 });

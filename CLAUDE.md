@@ -779,6 +779,17 @@ listed in `vite.config.js` `rollupOptions.input`).
   that breaks it drops as an item. Raised beds (`garden`) block a 3 m square but are lower
   than a step, so they have their own test, `bedAt`, beside the body spans.
 
+- **Torch in the hand** (#29) lights like a planted one (`TORCH_LIGHT` in `client/render/carried.js`), for everybody
+  who sees it. `torch: 1` in the state is apart from `weapon`, which only names weapons. `EntityView.carriedLights`
+  makes emitters of them that move (`moves`: one object, changed in place, followed over the floor anew after 1 m).
+  The player's own goes by their belt and has a slot of the pool to itself (`own` in `LightSlots.step`).
+  - *The light stays within the radius of the body*, not at the flame: with the nose to a wall or a cupboard that
+    is inside of it and shines on nothing.
+  - *Nearer than `CLOSE` (0.9 m) no light gets brighter* (`world.js`, a line of three.js replaced): torch and face of
+    whoever carries it were burnt out to white. It holds for every light.
+  - *Nothing is compiled on drawing it*: with a torch in the belt `preparePointLights` makes the pool and warms up
+    shadow and flame. Check `renderer.info.programs.length` after touching it.
+
 - **Crouch (`C`)** — `PLAYER.CROUCH_*`, sent as a level on the existing INPUT message.
   `_moveHoriz` lowers **both** ends of the collision span (the feet too, not just the
   head) — that is what actually admits a crouched player to a 2-voxel gap. Step-up stays
