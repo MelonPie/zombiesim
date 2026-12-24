@@ -88,6 +88,18 @@ test('the needed item is asked for and used up', () => {
   assert.ok([...w.structures.values()].some((s) => s.type === 'generator'), 'and the lights have something to burn on');
 });
 
+test('the broken generator stands exactly where the mended one will, and feeds nothing (#20)', () => {
+  const { r, w, step, put } = start(at(0, 3, { bag: { belt: 1 } }));
+  const sets = () => [...w.structures.values()].filter((s) => s.type === 'generator'), dead = () => r.view().objects.find((o) => o.id === 'deadengine');
+  const before = dead();
+  assert.equal(before.look, 'generator');
+  assert.deepEqual(sets(), [], 'no power yet');
+  put(r.at('engine')); r.handle(r.player, { action: 'use', id: 'deadengine' }); step(2.3);
+  const after = w.structures.get('st-generator');
+  assert.deepEqual([after.x, after.y, after.z, after.rot], [before.x, before.y, before.z, 0]);
+  assert.equal(dead(), undefined, 'not two of them in one place');
+});
+
 test('the tool bench stays when the belt is taken, also after a reload', () => {
   const a = start(at(0, 2)), bench = (r) => r.view().objects.find((o) => o.id === 'beltbox');
   const before = bench(a.r);

@@ -341,7 +341,7 @@ export class StoryRunner {
       if (o.listen && g?.kind !== 'find') continue;
       if (o.trial && g?.kind !== 'trial') continue;
       if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' }); continue; }
-      if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'engine', 'panel', 'fan', 'pump'].includes(o.look)) continue;
+      if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'generator', 'panel', 'fan', 'pump'].includes(o.look)) continue;
       out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...(o.take ? { item: this.story.items[o.take].name } : {}) });
     }
     // the buttons of the lift: one in the hall, one in the yard, one on the platform itself
@@ -518,7 +518,7 @@ export class StoryRunner {
 
   view() {
     const s = this.state, t = this.talk, left = this.waves ? this.waves.left + [...this.world.zombies.values()].filter((z) => z.wave).length : 0;
-    const r1 = (p) => p && { x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) };
+    const round = (n) => (p) => p && { x: +p.x.toFixed(n), y: +p.y.toFixed(n), z: +p.z.toFixed(n) }, r1 = round(1), r2 = round(2);
     if (this.ending) return { story: s.story, ending: { id: this.ending.id, title: this.ending.title, text: this.ending.text, lines: this.ending.lines.filter((l) => this.cond(l.if)).map((l) => l.t) }, endings: s.endings };
     return {
       story: s.story, you: this.story.you, chapter: { n: s.ch + 1, of: this.story.chapters.length, title: this.chapter.title, intro: this.chapter.intro }, time: this.chapter.time,
@@ -526,7 +526,8 @@ export class StoryRunner {
       notes: s.notes, bag: Object.entries(s.bag).map(([id, n]) => ({ id, n, name: this.story.items[id].name, text: this.story.items[id].text })),
       tools: { ...(s.tools.lure ? { lure: s.tools.lure } : {}), ...(s.tools.repeller ? { repeller: 1 } : {}) },
       people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),
-      objects: this.objects().map((o) => ({ ...o, ...r1(o) })),
+      // places are on quarters of a metre: rounded to 10 cm the generator jumped when it was mended
+      objects: this.objects().map((o) => ({ ...o, ...r2(o) })),
       placed: this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })),
       lift: this.lift.view(), ...(this.subject?.held ? { subject: this.subject.id } : {}),
       lock: this.atLevers ? this.lock.view() : null,

@@ -1,5 +1,6 @@
 // The things of a story one can use, built from simple shapes.
 import * as THREE from 'three';
+import { makeStructure } from '../render/assets.js';
 
 const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.2, ...more });
 const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; return o; };
@@ -29,7 +30,16 @@ const BUILD = {
   levers: (g) => { g.add(box(1.3, 0.8, 0.45, steel(), 0, 0.4)); for (const [i, c] of [0xe0a84a, 0xe0564a, 0xe0564a].entries()) { const l = box(0.06, 0.6, 0.06, dark(), -0.4 + i * 0.4, 1.02); l.rotation.x = -0.35; g.add(l, box(0.1, 0.1, 0.1, light(c), -0.4 + i * 0.4, 1.3, -0.1)); } },
 };
 
+// The big set before it is mended: the very machine that runs afterwards, its light out. Only a
+// picture, no structure, or the lamps near it would burn (shared/power.js).
+function deadGenerator() {
+  const g = makeStructure('generator'), lamp = g.userData.lampGlow?.material; // none on a model chosen in /debug
+  if (lamp) { lamp.emissiveIntensity = 0; lamp.color.set(0x1c2a16); }
+  return g;
+}
+
 export function makeProp(look) {
+  if (look === 'generator') return deadGenerator();
   const g = new THREE.Group();
   BUILD[look]?.(g);
   return g;
