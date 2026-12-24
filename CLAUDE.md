@@ -143,7 +143,10 @@ listed in `vite.config.js` `rollupOptions.input`).
     `world.<date>.json` and a new world begins (`server/reset.js`); when that fails, or the save cannot be read,
     the server does not start. Players keep what they carry. The old world is `test/oldTown.js`, a plain world for tests.
   - *Lakes are voxel water* (`shared/lakes.js` fills them, in the browser as well), only what changed is saved
-    and sent; the village pond is in `layout.waters`, a surface like those of `/longsim`.
+    and sent. The village pond lies in a basin of its own (`terrain.basins`, made from `layout.waters` by
+    `basinsOf`), cut one voxel deep at the shore so that a body steps out again, filled to 12 cm below the
+    grass and at rest from the start. A new pond needs level ground; make its basin last, everything else asks
+    for the ground without it.
   - *The dead sleep* while nobody is within 40 m, follow no further than `LEASH`, then walk home (`World.sleepers`,
     `moveHouse` in `Zombie.js`). `World.town` (a layout with `lanes`) switches on the path rules for trees, lamp
     posts and cars. In rooms a cell no body fits squarely into costs `TIGHT` more: before, 73 of 120 hung in
@@ -622,8 +625,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   the same of a finished one. The two houses beside the home (`area: 'next'`) start without dead.
   *The country* (`shared/country.js`) goes out to 250 m: forests, a lake, meadows, a farm, a lonely
   house, a hunting lodge, a copse behind the gardens, tracks to all of them; `layout.areas` names
-  them for later (#7). Water is `layout.waters`, ellipses solid for everybody and seen across
-  (`World.waterAt`); it has nothing to do with the voxel water.
+  them for later (#7). Pond and lake are `layout.waters`, ellipses with a basin of
+  voxel water under each (see Survival's map; there is no water table here, `terrain.table: false`, or
+  hollows far outside would fill). Everybody wades through, the dead too. `World.waterAt` stops nobody:
+  it is for whoever looks for a place to build, plant or appear, and every new one has to ask it.
   *One building at a time* is `shared/townBuildings.js`: drawn in a frame of its own (i along the door
   wall, j into the depth) and turned to where the door looks; inner walls are voxels (`vox.inner`,
   rectangles of columns, a `top` makes a low one such as a shop shelf), the outer ones in the

@@ -1,14 +1,22 @@
 // Ponds and lakes: basins in the ground, filled with the water that flows (shared/lakes.js, server/water.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { generateWorld } from '../shared/survival.js';
 import { generateVillageWorld } from '../shared/worldgen.js';
 import { surfaceVyTerrain, makeVoxContext, V, vkey } from '../shared/voxel.js';
 import { initWater } from '../shared/lakes.js';
 import { World } from '../server/World.js';
 import { LongSim } from '../server/longsim/Sim.js';
+import { makeJob } from '../server/longsim/jobs.js';
+import { freeGround } from '../server/longsim/trips.js';
+import { maybeSpawnWanderer, makeHuman } from '../server/Survivor.js';
+import { spawnZombie } from '../server/Zombie.js';
+import { moveToward, bodyOpenAt } from '../server/combat.js';
+import { findPath, findHumanPath } from '../server/path.js';
 import { tickWater, levelWater, activateAround } from '../server/water.js';
 import { WATER } from '../shared/constants.js';
+import { BUILD_RECIPES } from '../shared/recipes.js';
 
 const SEEDS = Array.from({ length: 12 }, (_, i) => i + 1);
 const MODES = { survival: generateWorld, longsim: generateVillageWorld }, made = new Map();
@@ -99,4 +107,61 @@ test('a run of /longsim remembers its water', () => {
   const again = new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) }).world;
   assert.deepEqual([...again.water].sort(), [...w.water].sort()); assert.ok(again.waterActive.size > 0);
   settle(again); settle(w); assert.equal(sum(again.water), sum(w.water));
+});
+
+// ---- everybody wades, nothing is put in it ----
+
+for (const mode of Object.keys(MODES)) test(`in and out again on every side, ${mode}`, () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const w = worldOf(mode, seed);
+    w.layout.terrain.basins.forEach((b, i) => {
+      for (const kind of ['zombie', 'survivor']) for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8, tx = b.x + Math.cos(a) * (b.rx + 2), tz = b.z + Math.sin(a) * (b.rz + 2), at = `${mode} ${seed} basin ${i} ${kind} ${k}`;
+        if (!bodyOpenAt(w, tx, tz)) continue; // a tree or a bench stands there
+        const e = kind === 'zombie' ? spawnZombie(w, null, b.x, b.z) : makeHuman(w, { x: b.x, z: b.z });
+        w.groundEntity(e); assert.ok(e.y < b.top * V, `${at}: starts on the bed`);
+        for (let t = 0; t < 60 * 15 && Math.hypot(e.x - tx, e.z - tz) > 0.4; t++) { moveToward(w, e, tx, tz, 2, 1 / 15); w.groundEntity(e); }
+        assert.ok(!w.waterAt(e.x, e.z), `${at}: still in it at ${e.x},${e.z}`); assert.ok(!w.buriedAt(e.x, e.y, e.z), at);
+        // and in again
+        for (let t = 0; t < 60 * 15 && Math.hypot(e.x - b.x, e.z - b.z) > 0.4; t++) { moveToward(w, e, b.x, b.z, 2, 1 / 15); w.groundEntity(e); }
+        assert.ok(Math.hypot(e.x - b.x, e.z - b.z) < 0.5 && e.y < b.top * V, `${at}: not in again`);
+        w.zombies.delete(e.id); w.humans.delete(e.id);
+      }
+    });
+  }
+});
+test('the ways of the dead and of people lead through', () => {
+  for (const mode of Object.keys(MODES)) {
+    const w = worldOf(mode, 3), b = w.layout.terrain.basins[0], y = (b.top + 1) * V, e = { x: b.x - b.rx - 2, y, z: b.z }, wet = (r) => (r?.path ?? r)?.some?.((q) => w.waterAt(q.x, q.z));
+    assert.ok(wet(findHumanPath(w, e, b.x + b.rx + 2, b.z)), `${mode}: people`);
+    assert.ok(wet(findPath(w, { ...e, kind: 'zombie' }, b.x + b.rx + 2, b.z)), `${mode}: the dead`);
+  }
+});
+test('nothing is planted, placed or born in the water', () => {
+  const sim = new LongSim({ seed: 3 }), w = sim.world, lake = w.layout.waters.at(-1), h = sim.crew()[0];
+  assert.equal(freeGround(w, lake.x, lake.z, 5), null);
+  // the only ground the tree job may look at lies in the lake
+  sim.stock.put(sim.stock.chests()[0], 'sapling', 4); w.isSolid = () => false;
+  sim.plans.onPlot = () => true; sim.plans.beyond = () => true;
+  sim.plans.yard = { ...sim.plans.yard, plot: [[lake.x - 4, lake.z - 4], [lake.x + 4, lake.z - 4], [lake.x + 4, lake.z + 4], [lake.x - 4, lake.z + 4]] };
+  const poly = sim.plans.yard.plot, r = makeJob(sim, h, { do: 'planttree', count: 4 });
+  for (const s of r.job?.steps || []) if (s.do === 'sapling') assert.ok(!w.waterAt(s.x, s.z), `a tree in the lake at ${s.x},${s.z}, plot ${poly}`);
+  // survivors who come along
+  const v = worldOf('survival', 3), b = v.layout.terrain.basins[0], home = v.cities[0], real = Math.random;
+  v._corners = [[b.x, b.z]]; v.cities = [{ ...home, center: { x: b.x, z: b.z } }];
+  Math.random = () => 0; try { maybeSpawnWanderer(v); } finally { Math.random = real; }
+  assert.equal(v.humans.size, 0);
+});
+test('players build and put torches beside the water, not in it', () => {
+  const w = worldOf('survival', 3), b = w.layout.terrain.basins[0], h = makeHuman(w, { x: b.x, z: b.z });
+  Object.assign(h, { controller: 'c1', y: (b.top - 2) * V, yaw: 0, pitch: 0, attackCd: 0, equipped: 0, inventory: { wood: 500, nails: 500, metal: 500, cloth: 500 } });
+  h.belt[0] = { id: 'torch', qty: 3 };
+  w.handlePlace(h, { recipeId: Object.keys(BUILD_RECIPES).find((id) => BUILD_RECIPES[id].structure === 'wall'), x: b.x, z: b.z });
+  w.handlePlaceTorch(h);
+  assert.equal(w.structures.size, new World(3, { layout: w.layout, ...quiet }).structures.size); assert.equal(h.belt[0].qty, 3);
+  assert.equal(w.events.filter((e) => e.kind === 'placeBlocked').length, 2);
+});
+
+test('no painted water', async () => {
+  for (const f of ['village', 'world']) assert.ok(!(await readFile(new URL(`../client/render/${f}.js`, import.meta.url), 'utf8')).includes('makeWater'), f);
 });

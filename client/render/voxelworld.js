@@ -10,7 +10,7 @@ import { BLOCK_MATERIALS, CRACK_STAGES, GROUND_TOPS, variantOf, crackStage } fro
 import { WATER } from '@shared/constants.js';
 import { getAtlas, getWaterNormal, GRASS_VARIANTS } from './textures.js';
 
-const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // water never rises above the table
+const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // the water table; ponds in basins stand higher
 
 // Chunked renderer for the global voxel world (ground + buildings in one grid).
 // Chunks stream in around the player and remesh when their voxels change.
@@ -116,6 +116,7 @@ export class ChunkedVoxelWorld {
     this.scene = scene;
     this.vctx = vctx;
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
+    this.waterTop = Math.max(WATER_TOP_VY, ...(vctx.terrain?.basins || []).map((b) => b.top)); // no water higher than this
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
     this.health = new Map(); // vkey -> hp fraction (for crack overlay)
     this.digFloor = new Map(); // 'cx,cz' -> lowest gy dug out in it (see _buildChunk)
@@ -328,9 +329,9 @@ export class ChunkedVoxelWorld {
         const startVy = Math.max(ci.botVy, Math.min(
           air[i], air[i - 1], air[i + 1], air[i - N], air[i + N], digFloor,
         ) - 1);
-        // water cells sit above the terrain, up to the water table
+        // water cells sit above the terrain, up to the water table or the brim of the highest pond
         if (this.water.size) {
-          for (let gy = startVy; gy <= Math.max(ci.topVy, WATER_TOP_VY); gy++) {
+          for (let gy = startVy; gy <= Math.max(ci.topVy, this.waterTop); gy++) {
             const wf = this.water.get(vkey(gx, gy, gz));
             if (wf) this._pushWaterCell(water, gx, gy, gz, wf, solid);
           }

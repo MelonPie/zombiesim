@@ -6,7 +6,7 @@ import { carLean } from '@shared/cars.js';
 import { Solids, containerBox, containerYaw, bedBox, meetsSquare } from '@shared/solids.js';
 import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
-import { makeWater, makeSteeple } from './village.js';
+import { makeSteeple } from './village.js';
 import { TreeView } from './trees.js';
 import {
   makeVoxContext,
@@ -166,10 +166,9 @@ export class WorldView {
     this.vctx = makeVoxContext({ buildings: this.buildingList, seed: this.seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
     this.voxelWorld = new ChunkedVoxelWorld(this.scene, this.vctx, this.water);
     this._points = this._spots = null; // the rankers look through this vctx
-    this.waters = layout.waters || []; this.areas = layout.areas || [];
+    this.areas = layout.areas || [];
     this._landmarks = []; // they end with the ground they stand on, or they hang in the sky (_cullStatics)
     const land = (mesh, x, z) => { this.scene.add(mesh); this._landmarks.push({ mesh, x, z }); };
-    for (const w of this.waters) land(makeWater(w, this.groundY(w.x, w.z)), w.x, w.z); // a pond, a lake
     for (const b of this.buildingList) if (b.kind === 'church') land(makeSteeple(b), b.pos.x, b.pos.z);
     // a car on a slope leans with it
     for (const cm of this._cars) {

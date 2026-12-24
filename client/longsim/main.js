@@ -356,7 +356,9 @@ net.on(S2C.WELCOME, (m) => {
   entityView.setCullDistance(140);
   scene.fog.near = 170; scene.fog.far = 420;
   worldView.applyWorld(m.world);
+  worldView.setWater(m.water);
 });
+net.on(S2C.WATER, (m) => worldView.applyWaterChanges(m.changes));
 net.on(S2C.STATE, (m) => {
   m.players = m.players.filter((p) => Math.abs(p.hp) < 1e8); // not the ones who only watch
   entityView.applyState(m);
