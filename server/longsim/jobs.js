@@ -748,11 +748,12 @@ export function runJob(sim, h, dt) {
     if (walk(p.x, p.z, 1.3)) next();
     return;
   }
-  if (s.talk) { // it holds both of them until it is over (Sim.work); if it cannot begin, on with the day
+  if (s.talk) { // it holds both of them until it is over (Sim.work); if it cannot begin within 10 s, on with the day
     const p = sim.world.humans.get(s.talk);
-    if (j.talked || !p) { next(); return; }
-    j.talked = true; stopWalking(h);
-    sim.talks.begin(h, p, sim.talks.reasonOf(s.kind, s.about), { sent: true });
+    if (j.talked || !p || p.asleep || p.job?.out || j.t > 10) { next(); return; }
+    if (dist(h.x, h.z, p.x, p.z) > 2.5) { walkTo(sim.world, h, p.x, p.z, 3, dt, 1.5); return; } // they went on with their work
+    stopWalking(h); h.yaw = Math.atan2(p.x - h.x, p.z - h.z);
+    if (!(j.ask > j.t)) { j.ask = j.t + 0.5; j.talked = sim.talks.begin(h, p, sim.talks.reasonOf(s.kind, s.about), { sent: true }); }
     return;
   }
   if (s.work) {

@@ -66,7 +66,8 @@ export class Talks {
     if (dist(a.x, a.z, b.x, b.z) > NEAR || floorsApart(w, a, b) || w.losBlocked(a.x, (a.y ?? 0) + 1.5, a.z, b.x, (b.y ?? 0) + 1.5, b.z)) return false;
     if (!sent && [a, b].some((h) => sim.t - (h.talkedAt ?? -Infinity) < REST)) return false;
     if (reason.w < HEAVY && !sent && sim.t - (this.pairs.get(key(a, b)) ?? -Infinity) < PAIR) return false;
-    if ([a, b].some((h) => (propose(sim, h)[0]?.score || 0) >= URGENT)) return false; // blood, hunger, holes
+    // blood, hunger, holes; what they carry is for their work, and equipment can wait ten seconds
+    if ([a, b].some((h) => propose(sim, h).some((p) => p.score >= URGENT && !['store', 'gear'].includes(p.spec.do)))) return false;
     const k = { a: a.id, b: b.id, reason, lines: [], said: {}, t0: sim.t, model: false, done: false, denies: [a, b].find((h) => this.denies(h, h === a ? b : a, reason))?.name || null };
     this.now.push(k); this.pairs.set(key(a, b), sim.t);
     for (const h of [a, b]) { stopWalking(h); h.talkedAt = sim.t; }

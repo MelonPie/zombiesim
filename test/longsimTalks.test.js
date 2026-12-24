@@ -206,3 +206,16 @@ test('of those who sit there, the one who was closest speaks', () => {
   sim.vigil = { names: [a.name], on: sim.t, spoken: false }; sim.talks._eulogy([b, c, d]); assert.equal(sim.rows.at(-1).who, c.name);
   sim.talks._eulogy([b, d]); assert.equal(sim.rows.at(-1).who, b.name);
 });
+
+test('material in their hands keeps nobody from a word', () => {
+  const { a, b, T } = pair(); a.cargo = { wood: 6 }; assert.equal(T.begin(a, b, T.reasonOf('ran', 'Klaus')), true);
+});
+
+test('whoever comes to talk waits a moment until the other is free, and not for ever', async () => {
+  const { makeJob } = await import('../server/longsim/jobs.js');
+  for (const free of [true, false]) {
+    const { sim, a, b, T } = pair(); const calm = () => { for (const h of sim.crew()) content(h); b.x = 1.5; b.z = 9; b.job && (b.job.urgent = busy); }; let busy = true;
+    const j = makeJob(sim, a, { do: 'chat', who: 'Klaus' }).job; sim.give(a, j); run(sim, 5 / 900, calm); assert.equal(a.job, j); assert.equal(T.now.length, 0);
+    if (free) { busy = false; run(sim, 2 / 900, calm); assert.equal(T.now.length, 1); } else { run(sim, 12 / 900, calm); assert.notEqual(a.job, j); }
+  }
+});
