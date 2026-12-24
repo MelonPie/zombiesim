@@ -161,6 +161,8 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
     mode: 'horde',
     terrain,
     trees: H.trees, lanes: H.lanes, paint: H.paint, props: H.props, fixtures: H.fixtures,
+    // in the sick room, heads to the walls of the halls: breaches and tunnels come out along the outer walls
+    beds: [{ x: 3.5, z: 8, rot: Math.PI / 2 }, { x: 8, z: 3.5, rot: 0 }],
     fortress: fortress.id, // the one it is all about (hordePlans.js)
     cities: [{ id: 'arena', name: 'Die Festung', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),

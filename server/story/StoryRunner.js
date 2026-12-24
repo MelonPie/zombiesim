@@ -27,7 +27,7 @@ import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
 import { Lift } from './lift.js';
-import { LAMPS, TORCHES, POWERED, FURNITURE, BARS, GATES, YARD, FENCE, fence, lampAt } from './dressing.js';
+import { LAMPS, TORCHES, POWERED, FURNITURE, BEDS, BARS, GATES, YARD, FENCE, fence, lampAt } from './dressing.js';
 import { ceilingY, groundSupportY } from '../../shared/voxel.js';
 import { STORY_SIZES, storyBox } from '../../shared/solids.js';
 import { goalCell } from '../solids.js';
@@ -117,6 +117,7 @@ export class StoryRunner {
       // the first cell carries the look of the whole thing, `at` is its middle
       put(`st-f${k}-${n}`, 'wall', x, z, { ...steel, high: t.high, rot: t.rot, ...(t.floor === 'surface' ? {} : { y: ys[t.floor] }), look: n ? 'none' : t.look, ...(n ? {} : { at: [t.x, t.z] }) });
     }
+    for (const [k, [x, z, turn]] of BEDS.entries()) put(`st-bed${k}`, 'bed', x, z, { y: ys[1], rot: (turn * Math.PI) / 2 });
     const row = { long: 1 }; // no slit to the next piece (#16)
     for (const [x, z, turn, moves] of BARS) put(`st-bars${x},${z}`, 'wall', x, z, { ...steel, ...row, y: ys[0], rot: (turn * Math.PI) / 2, look: 'bars', ...(moves ? { shutter: moves } : {}) });
     for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, ...row, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });

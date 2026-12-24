@@ -48,6 +48,10 @@ export const FURNITURE = [
   thing('wreck', -9, -14, 2, 6, 2.2, { floor: 'surface', turn: 1 }),
 ];
 
+// Beds, on the upper floor: bunk room and family room. [x, z, quarter turns; the head is at -z unturned]. Clear of
+// the places people walk to, and no steel: that counts as a wall in the plan.
+export const BEDS = [[19, -17.5, 1], [19, -15.5, 1], [19, -13, 1], [23, -17.5, 3], [27, -16, 1], [27, -13, 1]];
+
 // Steel nobody bites through: the cell in the laboratory, the cage beside the gates (its bars
 // open once, when everybody flees) and the two gates. [x, z, turned a quarter, which one moves]
 const span = (a, b, step = 1) => Array.from({ length: Math.round((b - a) / step) + 1 }, (_, i) => a + i * step);
