@@ -146,7 +146,7 @@ export class Pilot {
   // Who to see first is the player's business: everybody else may be talked to as well.
   talk(dt, g) {
     if (!this.plan) {
-      const r = this.runner, others = Object.values(r.people).filter((p) => p.cast !== g.who && !p.knocked && Math.abs(p.y - this.me.y) < 2 && !this.visited?.has(`${r.state.ch}${p.cast}`));
+      const r = this.runner, others = Object.values(r.people).filter((p) => p.cast !== g.who && p.cast !== g.shut?.in && !p.knocked && Math.abs(p.y - this.me.y) < 2 && !this.visited?.has(`${r.state.ch}${p.cast}`));
       const name = (id) => r.story.cast[id].name;
       if (!others.length) { this.plan = { who: g.who }; return; }
       this.ask('next', this.situation(), [{ text: `Go to ${name(g.who)}`, who: g.who }, ...others.map((p) => ({ text: `Have a word with ${name(p.cast)} first`, who: p.cast }))], (o) => {

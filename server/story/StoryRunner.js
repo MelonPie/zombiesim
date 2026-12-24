@@ -9,6 +9,8 @@
 // `if` leaves a goal out, `start` and `do` are effects at its beginning and end. Conditions are
 // flag names, `!flag` for not, `has_item` for the bag. `from` is where the player starts when
 // restored at that goal (otherwise the chapter's `start`), `sprint` tells the pilot to run.
+// `shut` on a goal: the shutter of the laboratory is down meanwhile, `by` stands guard in front of it
+// and does not stroll, `in` is behind it and stays there (_shutter).
 // An object stays when it is used up (`leaves`) or not needed (`off`, for the desk of the trials),
 // each with the look it has then.
 // Effects are at effects(); the two large ones: `flight: n` opens the caves and sends n of the dead
@@ -30,7 +32,7 @@ import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
 import { Lift } from './lift.js';
 import { Lead } from './lead.js';
-import { LAMPS, TORCHES, POWERED, FURNITURE, BEDS, BARS, GATES, YARD, FENCE, fence, lampAt } from './dressing.js';
+import { LAMPS, TORCHES, POWERED, FURNITURE, BEDS, BARS, GATES, SHUTTER, YARD, FENCE, fence, lampAt } from './dressing.js';
 import { ceilingY, groundSupportY } from '../../shared/voxel.js';
 import { STORY_SIZES, storyBox } from '../../shared/solids.js';
 import { goalCell } from '../solids.js';
@@ -127,9 +129,10 @@ export class StoryRunner {
     const row = { long: 1 }; // no slit to the next piece (#16)
     for (const [x, z, turn, moves] of BARS) put(`st-bars${x},${z}`, 'wall', x, z, { ...steel, ...row, y: ys[0], rot: (turn * Math.PI) / 2, look: 'bars', ...(moves ? { shutter: moves } : {}) });
     for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, ...row, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });
+    for (const x of SHUTTER.x) put(`st-lab${x}`, 'wall', x, SHUTTER.z, { ...steel, ...row, y: ys[0], look: 'shutter', shutter: 'lab' });
     if (!this.flight) this.fillCaves(CAVE.N);
     const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
-    this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, cell: this.at('cell'), gateIn: GATES.inner, gateOut: GATES.outer });
+    this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, cell: this.at('cell'), lab: { x: 31, y: ys[0], z: SHUTTER.z }, gateIn: GATES.inner, gateOut: GATES.outer });
     for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { ...row, rot: p.rot, look: p.gate ? 'chaingate' : 'chainlink' });
     put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
     for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
@@ -213,12 +216,25 @@ export class StoryRunner {
       p.waits = g.kind === 'lock' ? { type: 'post', ...this.at(place), calm: true, face: this.at('pen') } : null;
       if (p.waits) p.order = p.waits; else if (was) p.order = { type: 'post', ...p.home, calm: true };
     }
+    this._shutter(g.shut);
     this.trial = g.kind === 'trial' ? new Trial(g.trial, this.state.secret) : null;
     this.waves = g.kind === 'hold' ? { i: 0, left: g.waves[0].n, wait: 6, next: 0, since: 0 } : null;
     if (g.kind === 'trial' && !this.subject) this.dress();
     const f = this.state.flags;
     if (f.subject && !f.delivered && !f.stopped && !this.lead) this.bring();
   }
+
+  // Down or up, as the goal has it. When it comes down, the guard and whoever stays inside are put
+  // in their places, and everybody else who is in there or in the doorway goes home.
+  _shutter(shut) {
+    if (shut && this.lock.lab) for (const [id, p] of Object.entries(this.people)) {
+      if (id !== shut.by && id !== shut.in && !this._inLab(p)) continue;
+      stopWalking(p);
+      Object.assign(p, { x: p.home.x, y: p.home.y, z: p.home.z, climb: null, away: 0, order: { type: 'post', ...p.home } });
+    }
+    this.lock.shutter(!shut);
+  }
+  _inLab(p) { return Math.abs(p.y - this.lock.places.lab.y) < 2 && p.x > 17 && p.z < SHUTTER.z + 0.8; }
 
   complete() {
     const g = this.goal;
@@ -490,11 +506,12 @@ export class StoryRunner {
     }
     if (o.still) { p.order = { type: 'post', x: p.x, y: p.y, z: p.z, calm: true }; p.rest = 2; return; }
     if (p.waits) { p.order = p.waits; return; }
+    if (g.shut?.by === p.cast) { p.order = { type: 'post', ...p.home, calm: true }; return; }
     if (p.knocked || (g.kind === 'hold' && !(this.waves.wait > 0))) return; // at their posts
     if (dist2(p.x, p.z, o.x, o.z) > 1.2 ** 2 && !p.nav?.blocked && (p.away = (p.away || 0) + dt) < 60) return; // on the way
     if ((p.rest -= dt) > 0) return;
     p.rest = 5 + Math.random() * 11; p.away = 0;
-    const wanted = g.who === p.cast, haunts = this.story.haunts?.[p.cast] || [];
+    const wanted = g.who === p.cast, haunts = (this.story.haunts?.[p.cast] || []).filter((k) => g.shut?.in !== p.cast || this._inLab(this.at(k)));
     let mid = wanted || g.kind === 'hold' ? p.home : { x: p.x, y: p.y, z: p.z };
     if (!wanted && g.kind !== 'hold' && haunts.length && Math.random() < 0.45) mid = this.at(haunts[Math.floor(Math.random() * haunts.length)]);
     for (let t = 0; t < 8; t++) {

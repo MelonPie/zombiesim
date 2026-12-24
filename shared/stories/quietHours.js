@@ -36,7 +36,7 @@ export const quietHours = {
   places: {
     camp: p(-21.75, 20.25, 0), table: p(-19.75, -12.75, 0), kitchen: p(-33.75, -16.25, 0), corner: p(-26.25, -9.25, 0), medbay: p(36.25, -3.75, 0), store: p(-33.75, -6.25, 0),
     ringeast: p(6.75, -7.25, 0), hallwest: p(-7.25, -9.75, 0), hallbelow: p(0.25, -1.75, 0), halleast: p(20.25, -5.75, 0),
-    lab: p(27.75, -14.25, 0), desk: p(32.75, -14.75, 0), cell: p(37.25, -17.75, 0), labdoor: p(30.75, -7.75, 0),
+    lab: p(27.75, -14.25, 0), desk: p(32.75, -14.75, 0), cell: p(37.25, -17.75, 0), labdoor: p(30.75, -6.75, 0),
     engine: p(-21.25, -2.75, 0), engineside: p(-18.25, -1.75, 0), pumps: p(-20.75, 5.25, 0), tooldesk: p(-9.75, 4.25, 0), fans: p(-35.75, 13.25, 0), fanside: p(-34.25, 15.25, 0),
     levers: p(3.75, 10.25, 0), pen: p(9.25, 13.25, 0), ramp: p(20.75, 10.25, 0), fieldedge: p(24.25, 23.75, 0), caves1: p(30.25, 7.25, 0), caves2: p(24.25, 23.75, 0), caves3: p(32.25, 18.25, 0),
     cagefront: p(4.75, 12.75, 0), cageside: p(4.75, 14.25, 0), celldoor: p(34, -18, 0), cellside: p(33.25, -19.25, 0), cellback: p(33.25, -17, 0), // where the caught one is fetched and brought (server/story/lead.js)
@@ -131,8 +131,8 @@ export const quietHours = {
       goals: [
         { id: 'edda', kind: 'talk', who: 'edda', node: 'hear1', text: 'Hear what Edda needs', do: [{ set: 'clinicrun' }, { kit: { bullet: 40 } }] },
         { id: 'booth', kind: 'use', object: 'booth', text: 'Take the amplifier from the hearing clinic in the west', start: [{ zombies: 4, at: 'clinicroad' }, { zombies: 3, at: 'clinic' }] },
-        { id: 'back', kind: 'go', to: 'desk', r: 3, text: 'Bring it to the laboratory' },
-        { id: 'pavel', kind: 'talk', who: 'pavel', node: 'hear3', text: 'Pavel is blocking the laboratory door. Talk to him' },
+        { id: 'back', kind: 'go', to: 'labdoor', r: 3, shut: { by: 'pavel', in: 'edda' }, text: 'Bring it to the laboratory' },
+        { id: 'pavel', kind: 'talk', who: 'pavel', node: 'hear3', shut: { by: 'pavel', in: 'edda' }, text: 'Pavel has shut the laboratory and keeps the key. Talk to him' },
         { id: 'silence', kind: 'trial', trial: 'silence', if: '!stopped', text: 'Second trial: find out what is left when it cannot hear or see', do: [{ set: 'silence' }] },
         { id: 'counter', kind: 'trial', trial: 'counter', if: '!stopped', text: 'Third trial: find the pitch that drives it back', do: [{ tool: 'repeller', n: 1 }, { set: 'counter' }, { set: 'alltrials' }] },
         { id: 'close', kind: 'talk', who: 'edda', node: 'hear6', text: 'Talk to Edda', do: [{ give: 'recorder' }] },

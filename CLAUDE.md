@@ -393,6 +393,10 @@ listed in `vite.config.js` `rollupOptions.input`).
     Collar, poles and chain are `client/story/poles.js`, drawn after the bodies have moved or they trail behind the hands.
     The goal text is worked out from gates, horn and dead (`Lock.hint`) and must lead out of every mistake
     by itself; a test does nothing but obey it.
+  - *The shutter of the laboratory* (#40, `SHUTTER` in `dressing.js`) is down while a goal has `shut: { by, in }`, up at any
+    other time: from the goal, not from a flag, so it is right after a death. When it comes down `_shutter` puts the guard in
+    front of it, whoever is `in` behind it, and sends everybody else out of there; those two do not stroll past it (`_live`).
+    It is the only way into the laboratory: a goal, place or haunt in there must not be needed meanwhile.
   - *Bars, gates and fence are rows of `wall` pieces a metre apart, each 0.7 m wide.* `long: 1` on the record closes
     the slits for players (`fills` in `solidSpan`) and in the ways people plan (`rowAt` in `findHumanPath`; without it
     they walk at a slit forever, and without `yardWay.js`, which leads the search

@@ -10,7 +10,7 @@ import { makeHuman } from '../server/Survivor.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { walkTo } from '../server/humanNav.js';
 import { findHumanPath } from '../server/path.js';
-import { FENCE, GATES } from '../server/story/dressing.js';
+import { FENCE, GATES, SHUTTER } from '../server/story/dressing.js';
 import { WEAPONS } from '../shared/constants.js';
 
 const DT = 1 / 15, story = STORIES[0];
@@ -56,6 +56,13 @@ test('nobody gets through the bars of the cage', () => {
 
 test('nobody gets through a shut cave gate', () => {
   for (const gate of ['inner', 'outer']) for (const from of [-1, 1]) none(`${gate} from ${from}`, leaks('x', GATES[gate], from, 11.35, 14.65, deep));
+});
+
+test('nobody gets through or over the shut shutter of the laboratory, and through the open one', () => {
+  const y = () => r.at('labdoor').y, through = () => gets(31, SHUTTER.z + 0.9, y(), 0, -1, {}, (h) => h.z < SHUTTER.z - 0.5);
+  assert.ok(through()); lock({ lab: false });
+  for (const from of [-1, 1]) none(`from ${from}`, leaks('z', SHUTTER.z, from, 30.35, 31.65, y));
+  lock({ lab: true }); assert.ok(through());
 });
 
 test('nobody gets through the fence of the yard, on any side, or past its shut gate', () => {

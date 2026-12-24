@@ -61,6 +61,9 @@ export const BARS = [
 ];
 export const GATES = { inner: 11.5, outer: 16.5, z: span(11.5, 14.5) };
 
+// The shutter in the doorway of the laboratory, the only way in: two pieces side by side (#40).
+export const SHUTTER = { x: [30.5, 31.5], z: -8 };
+
 // The compound: chain-link all round, a gate to the south.
 export const FENCE = { x0: -15, x1: 19, z0: -20, z1: -4, gate: 0.25 };
 export function fence() {

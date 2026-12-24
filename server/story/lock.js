@@ -18,8 +18,8 @@ export const LOCK = { HORN: 32, CALLS: 4, GAP: 7, HORN_TIME: 40 };
 export const CAVE = { N: 5, MIN: 4, STROLL: 6, PACE: 0.8 };
 
 export class Lock {
-  // places: { ramp, wait, chamber, pen, cell } as { x, y, z }
-  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, cell: false, led: false, closing: new Set(), hornUntil: 0, nextAt: 0 }); this.apply(); }
+  // places: { ramp, wait, chamber, pen, cell, lab } as { x, y, z }
+  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, cell: false, lab: true, led: false, closing: new Set(), hornUntil: 0, nextAt: 0 }); this.apply(); }
 
   get horn() { return this.hornUntil > this.world.time; }
 
@@ -47,6 +47,9 @@ export class Lock {
     return null;
   }
 
+  // The shutter of the laboratory. Whoever shuts it has cleared the doorway (StoryRunner._shutter).
+  shutter(up) { this._slide('lab', up); }
+
   // The bars of the cage and the door of the cell in the laboratory: `open` at once, `close` as soon
   // as nobody is in there or under them. The caught one may be in the cell, that is what it is for.
   open(what) { this.closing.delete(what); this._slide(what, true); }
@@ -56,7 +59,7 @@ export class Lock {
     if (this[what] === up) return;
     this[what] = up;
     if (what === 'cage') this.led = up; // for the one on the poles, not for the flight: the shaft stays shut
-    const p = what === 'cell' ? this.places.cell : this.places.pen;
+    const p = this.places[{ cell: 'cell', lab: 'lab' }[what] || 'pen'];
     this.world.events.push({ kind: 'doorToggle', x: p.x, y: p.y, z: p.z, open: up });
     this.apply();
   }
