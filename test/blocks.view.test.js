@@ -90,7 +90,7 @@ function tops(vctx, dug = []) {
 }
 
 test('every corner of the ground carries the depth at its own place', () => {
-  const v = ground({ lanes: ROAD }), index = coverIndex(v.paintList, v.lanes);
+  const v = ground({ lanes: ROAD.map((l) => ({ ...l, walk: 0 })) }), index = coverIndex(v.paintList, v.lanes); // (pavements: slabs.view.test.js)
   let borders = 0, marks = 0;
   for (const q of tops(v).values()) {
     const x0 = Math.min(...q.map((c) => c[0])), z0 = Math.min(...q.map((c) => c[1])), cell = coverField(index, Math.round(x0 / V), Math.round(z0 / V), 1)(0, 0);
