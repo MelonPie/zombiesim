@@ -387,7 +387,7 @@ export class Plans {
   _behind(p, v) {
     const w = this.world, y = w.baseOf(p), out = { x: p.x + v.x * 3, y: y + 1.1, z: p.z + v.z * 3 };
     if (!w.isSolid(p.x, p.z)) return p;
-    if (this._posts?.v !== w.structures.version) this._posts = { v: w.structures.version, at: new Map() };
+    if (!this._posts || this._posts.v !== w.structures.version) this._posts = { v: w.structures.version, at: new Map() };
     const key = `${p.x},${p.z}`;
     if (!this._posts.at.has(key)) this._posts.at.set(key, this._aside(p, v, out, y));
     return this._posts.at.get(key);
