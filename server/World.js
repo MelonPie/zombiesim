@@ -72,6 +72,7 @@ import {
 import { laneGap } from '../shared/lanes.js';
 import { MAP_VERSION } from '../shared/survival.js';
 import { furnishTown } from './furnish.js';
+import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
@@ -378,6 +379,7 @@ export class World {
       blockDamage: weapon.blockDamage || 0,
       explosive: !!weapon.explosive,
       ownerId: owner.id,
+      from: { x: ox, y: oy, z: oz }, // whoever fired may have moved when it lands
       life: PROJECTILE.LIFETIME,
       grounded: false,
     };
@@ -388,7 +390,7 @@ export class World {
       p.life = GRENADE.FUSE + 1;
     }
     this.projectiles.set(id, p);
-    if (kind === 'bullet' || kind === 'rocket') noise(this, ox, oz); // a bolt and a thrown grenade are silent
+    if (kind === 'bullet' || kind === 'rocket') { noise(this, ox, oz); hear(this, ox, oz, oy); } // a bolt and a thrown grenade are silent
     return p;
   }
 
@@ -643,6 +645,7 @@ export class World {
             pushFrom(p.vx, p.vz, p.damage, impact.y - (v.y ?? 0)));
           if (v.kind === 'animal') v.by = p.ownerId;
           provoke(this, v, p.ownerId);
+          hitFrom(this, v, p.from);
           impact.victim.lastDamage = this.time;
         }
         this.events.push({
@@ -694,7 +697,8 @@ export class World {
           applyDamage(target, def.damage, pushFrom(target.x - s.x, target.z - s.z, def.damage));
           // a manned tower (garrisoned survivor) fires twice as fast
           s.cooldown = s.garrison ? def.cooldown * 0.5 : def.cooldown;
-          noise(this, s.x, s.z);
+          hitFrom(this, target, { x: s.x, z: s.z, y: this.baseOf(s) });
+          noise(this, s.x, s.z); // the dead do not come for it, or a base with a tower had no peace
           this.events.push({ kind: 'towerFire', from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } });
         }
       } else if (s.type === 'garden' && this.sim) {
@@ -1268,6 +1272,7 @@ export class World {
       if (d <= RADIUS) {
         hits++;
         if (applyDamage(z, DAMAGE * (1 - d / RADIUS), thrown(z, d))) kills++;
+        hitFrom(this, z, { x: ex, z: ez, y: ey });
       }
     }
     for (const a of this.animals.values()) {
@@ -1276,7 +1281,7 @@ export class World {
       hits++; a.by = by;
       if (applyDamage(a, DAMAGE * (1 - d / RADIUS), thrown(a, d))) kills++;
     }
-    noise(this, ex, ez);
+    noise(this, ex, ez); hear(this, ex, ez, ey);
     for (const h of this.humans.values()) {
       if (h.dead || h.spectator || (h.controller && h.id !== by)) continue;
       // a player can be a storey above their own rocket, so for them height counts
@@ -1545,6 +1550,7 @@ export class World {
         target.lastDamage = this.time;
         if (target.kind === 'animal') target.by = h.id;
         provoke(this, target, h.id);
+        hitFrom(this, target, h);
         this.events.push({ kind: 'meleeHit', x: target.x, z: target.z, by: h.id, ...(target.hp <= 0 ? { kill: 1 } : {}) });
         h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: `hit ${target.id}` };
       } else if (w.blockDamage > 0 && msg.origin && msg.dir) {

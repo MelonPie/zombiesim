@@ -44,6 +44,14 @@ export const ZOMBIE = {
   DROP_CHANCE: 0.35, // chance a dying zombie drops materials (ZOMBIE_DROPS table)
 };
 
+// Zombies that are hit, or hear a gun or an explosion, go to where it came from (server/alarm.js)
+export const ALARM = {
+  HEAR: 25, // m a shot or an explosion is heard
+  FOLLOW: 8, // m: those this close to one that rushes off walk after it
+  LOOK: 4, // s they look around when nobody is there
+  MAX: 45, // s until they give up wherever they are
+};
+
 export const SURVIVOR = {
   MAX_HEALTH: 80,
   MOVE_SPEED: 2.6, // walking: wandering/idling

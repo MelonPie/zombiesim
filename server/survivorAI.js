@@ -12,6 +12,7 @@
 // around is the expensive part (sight lines), so it happens four times a second per
 // survivor, staggered, and everything in between acts on what was last seen.
 
+import { hitFrom } from './alarm.js';
 import { tickClimb, floorsApart } from './floors.js';
 import { SURVIVOR, PLAYER, ZOMBIE, WEAPONS, ANIMAL } from '../shared/constants.js';
 import { dist, dist2, applyDamage, pushFrom, tryMove } from './combat.js';
@@ -349,6 +350,7 @@ function swing(world, h, z, w) {
   if (world.reachBlocked(h, z, z.crawl ? 0.4 : 1.2)) return;
   applyDamage(z, w.damage * (h.edge || 1), pushFrom(z.x - h.x, z.z - h.z, w.damage));
   z.lastDamage = world.time;
+  hitFrom(world, z, h);
   world.events.push({ kind: 'meleeHit', x: z.x, z: z.z });
 }
 
