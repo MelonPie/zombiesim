@@ -29,6 +29,7 @@ import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
 import { Lift } from './lift.js';
+import { Lead } from './lead.js';
 import { LAMPS, TORCHES, POWERED, FURNITURE, BEDS, BARS, GATES, YARD, FENCE, fence, lampAt } from './dressing.js';
 import { ceilingY, groundSupportY } from '../../shared/voxel.js';
 import { STORY_SIZES, storyBox } from '../../shared/solids.js';
@@ -85,8 +86,11 @@ export class StoryRunner {
     for (const l of this.ladders ||= [...w.layoutLadders()]) w.structures.set(l.id, { ...l });
     for (const d of w.doors.values()) Object.assign(d, { open: false, broken: false, hp: d.hp > 0 ? d.hp : 150 });
     this.tools = new Tools(w);
-    this.people = {}; this.talk = null; this.trial = null; this.using = null; this.waves = null; this.subject = null; this.loose = 0;
+    this.people = {}; this.talk = null; this.trial = null; this.using = null; this.waves = null; this.subject = null; this.lead = null; this.loose = 0;
     this.ending = this.state.ended ? this.story.endings.find((e) => e.id === this.state.ended) : null;
+    // saves from before the walk (#38): past the first trial it stands in the cell already
+    const ch = this.story.chapters.findIndex((c) => c.goals.some((g) => g.kind === 'trial')), first = this.story.chapters[ch]?.goals.findIndex((g) => g.kind === 'trial');
+    if (ch >= 0 && (this.state.ch > ch || (this.state.ch === ch && this.state.goal > first))) this.state.flags.delivered = true;
     w.globalInventory = { ...this.state.wood };
     this.dress();
     this.lift = new Lift(w, { power: () => !!this.state.flags.power });
@@ -130,7 +134,7 @@ export class StoryRunner {
     put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
     for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
     for (const [k, [x, z, rot]] of YARD.floods.entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });
-    if (f.subject && !f.stopped && !this.subject) this.cage();
+    if (f.subject && f.delivered && !f.stopped && !this.subject) this.cage();
     w.dirty = true;
   }
 
@@ -140,10 +144,22 @@ export class StoryRunner {
     for (; there < n; there++) for (const z of this.spawn(1, places[there % places.length])) Object.assign(z, { cave: true, home: this.at(places[there % places.length]) });
   }
 
-  // The subject of the trials, in the cell of the laboratory.
-  cage() {
-    const c = this.at('cell'), z = this.subject = spawnZombie(this.world, null, c.x, c.z);
+  // The subject of the trials, in the cell of the laboratory, or in the cage beside the gates.
+  cage(place = 'cell') {
+    const c = this.at(place), z = this.subject = spawnZombie(this.world, null, c.x, c.z);
     Object.assign(z, { y: c.y, held: true, subject: true });
+  }
+
+  // Emre and Henning fetch the subject out of the cage beside the gates and bring it (lead.js).
+  bring() {
+    if (!this.subject) this.cage('pen');
+    this.lead = new Lead(this, this.subject);
+  }
+
+  _delivered() {
+    this.lead = null;
+    this.state.flags.delivered = true;
+    this.checkpoint();
   }
 
   // ---- the player ----
@@ -190,9 +206,17 @@ export class StoryRunner {
     if (g.kind === 'hold') this.lift.jump('up'); // or they would have a second way down
     if (g.who) this.people[g.who].order = { type: 'post', ...this.people[g.who].home }; // whoever is wanted can be found
     if (g.kind === 'hold') for (const p of Object.values(this.people)) p.order = { type: 'post', ...p.home };
+    // those who will lead it wait beside the cage, out of the way of the levers
+    for (const [id, place] of [['emre', 'cagefront'], ['henning', 'cageside']]) {
+      const p = this.people[id], was = p.waits;
+      p.waits = g.kind === 'lock' ? { type: 'post', ...this.at(place), calm: true, face: this.at('pen') } : null;
+      if (p.waits) p.order = p.waits; else if (was) p.order = { type: 'post', ...p.home, calm: true };
+    }
     this.trial = g.kind === 'trial' ? new Trial(g.trial, this.state.secret) : null;
     this.waves = g.kind === 'hold' ? { i: 0, left: g.waves[0].n, wait: 6, next: 0, since: 0 } : null;
     if (g.kind === 'trial' && !this.subject) this.dress();
+    const f = this.state.flags;
+    if (f.subject && !f.delivered && !f.stopped && !this.lead) this.bring();
   }
 
   complete() {
@@ -205,7 +229,7 @@ export class StoryRunner {
 
   finish() {
     const e = this.story.endings.find((x) => this.cond(x.if));
-    this.ending = e;
+    this.ending = e; this.lead = null;
     this.state.ended = e.id;
     if (!this.state.endings.includes(e.id)) this.state.endings.push(e.id);
     for (const z of [...this.world.zombies.keys()]) this.world.zombies.delete(z);
@@ -218,6 +242,7 @@ export class StoryRunner {
       if (e.set) s.flags[e.set] = true;
       if (e.set === 'power' || e.set === 'subject') this.dress();
       if (e.set === 'stopped' && this.subject) {
+        this.lead?.end(); this.lead = null; this.lock.close('cell');
         this.world.zombies.delete(this.subject.id); this.subject = null;
       }
       if (e.note) this.note(e.note);
@@ -315,7 +340,7 @@ export class StoryRunner {
     else if (action === 'release') this.using = null;
     else if (action === 'lock' && this.atLevers) { const no = this.lock.pull(String(msg.what)); if (no) this.say(no); }
     else if (action === 'tool') { const no = this.tools.use(h, String(msg.tool), this.state); if (no) this.say(no); }
-    else if (action === 'play' && this.trial && !this.trial.solved && !this.trial.broke && this.near(h, this.at('desk'), STORY.REACH)) this.trial.play(msg);
+    else if (action === 'play' && this.trial && !this.lead && !this.trial.solved && !this.trial.broke && this.near(h, this.at('desk'), STORY.REACH)) this.trial.play(msg);
   }
 
   startTalk(id) {
@@ -353,7 +378,7 @@ export class StoryRunner {
       const wanted = g?.object === id;
       if (o.supply && g?.kind !== 'carry') continue;
       if (o.listen && g?.kind !== 'find') continue;
-      if (o.trial && g?.kind !== 'trial') { out.push({ id, name: o.name, look: o.off, hold: 0, ...this.at(o.at), on: false }); continue; }
+      if (o.trial && (g?.kind !== 'trial' || this.waiting)) { out.push({ id, name: o.name, look: o.off, hold: 0, ...this.at(o.at), on: false }); continue; }
       if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' }); continue; }
       if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'generator', 'panel', 'fan', 'pump'].includes(o.look)) continue;
       out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...(o.take ? { item: this.story.items[o.take].name } : {}) });
@@ -364,6 +389,8 @@ export class StoryRunner {
     out.push({ id: 'lift', name: 'Lift', look: 'button', hold: 0, on: true, ...posts.sort((a, b) => far(a) - far(b))[0] });
     return out;
   }
+  // The first one is still on its way: no trial yet. (Those after a breakout leave the desk lit.)
+  get waiting() { return !!this.lead && !this.trial?.broke; }
   // Called to where one stands, or sent off from there; from the platform always the other way.
   useLift({ end }) {
     const other = { up: 'down', down: 'up' }, no = this.lift.call(end && this.lift.to !== end ? end : other[this.lift.to]);
@@ -410,6 +437,7 @@ export class StoryRunner {
       if (p.outUntil && w.time > p.outUntil) { p.knocked = false; p.outUntil = 0; p.hp = p.maxHp * 0.6; }
       if (p.order?.type === 'post' && !p.convoy) this._live(p, dt);
     }
+    if (this.lead?.tick(dt)) this._delivered();
     if (!h || h.dead || !w.humans.has(h.id)) {
       if (this.connId === undefined) return;
       this.lost = (this.lost || 0) + dt;
@@ -445,7 +473,7 @@ export class StoryRunner {
       for (const z of inPen.slice(1)) Object.assign(z, { lane: false, cave: false, freed: true, relentless: true, path: null, x: this.at('pen').x - 4.5 });
       this.say('Too many! The bars bend, and one is through!');
     } else if (inPen.length === 1 && !l.inner && !this.brokenOut) {
-      w.zombies.delete(inPen[0].id);
+      this.subject = Object.assign(inPen[0], { held: true, subject: true, lane: false, path: null });
       this.complete();
       return;
     }
@@ -460,6 +488,7 @@ export class StoryRunner {
       return;
     }
     if (o.still) { p.order = { type: 'post', x: p.x, y: p.y, z: p.z, calm: true }; p.rest = 2; return; }
+    if (p.waits) { p.order = p.waits; return; }
     if (p.knocked || (g.kind === 'hold' && !(this.waves.wait > 0))) return; // at their posts
     if (dist2(p.x, p.z, o.x, o.z) > 1.2 ** 2 && !p.nav?.blocked && (p.away = (p.away || 0) + dt) < 60) return; // on the way
     if ((p.rest -= dt) > 0) return;
@@ -484,6 +513,7 @@ export class StoryRunner {
       if (this.wait > 8) { this.wait = 0; this.cage(); this.trial = new Trial(t.kind, t.secret); this.say('Edda has let another one out of the caves. Go easier on this one.'); }
       return;
     }
+    if (this.lead) return;
     t.tick(dt);
     if (z && t.look) {
       const [dx, dz] = t.look === 'away' ? [0.8, 0.8] : SPEAKERS[t.look];
@@ -519,6 +549,7 @@ export class StoryRunner {
   target() {
     const g = this.goal;
     if (!g) return null;
+    if (this.lead) return this.subject;
     if (g.kind === 'talk') { const p = this.people[g.who]; return { x: p.x, y: p.y, z: p.z }; }
     if (g.kind === 'use') return this.at(this.story.objects[g.object].at);
     if (g.kind === 'go') { // in the flight one stretch after the other: down the stairs, into the caves, up the shaft
@@ -532,25 +563,30 @@ export class StoryRunner {
     return null; // find: that is for the player to find out
   }
 
+  _text() {
+    if (this.lead) return this.trial?.broke && this.lead.phase === 'go' ? 'Emre and Henning are fetching another one from the cage' : 'Emre and Henning are bringing it to the laboratory';
+    return this.goal.kind === 'lock' ? this.lock.hint(this.brokenOut) : this.goal.text;
+  }
+
   view() {
     const s = this.state, t = this.talk, left = this.waves ? this.waves.left + [...this.world.zombies.values()].filter((z) => z.wave).length : 0;
     const round = (n) => (p) => p && { x: +p.x.toFixed(n), y: +p.y.toFixed(n), z: +p.z.toFixed(n) }, r1 = round(1), r2 = round(2);
     if (this.ending) return { story: s.story, ending: { id: this.ending.id, title: this.ending.title, text: this.ending.text, lines: this.ending.lines.filter((l) => this.cond(l.if)).map((l) => l.t) }, endings: s.endings };
     return {
       story: s.story, you: this.story.you, chapter: { n: s.ch + 1, of: this.story.chapters.length, title: this.chapter.title, intro: this.chapter.intro }, time: this.chapter.time,
-      goal: { id: this.goal.id, kind: this.goal.kind, text: this.goal.kind === 'lock' ? this.lock.hint(this.brokenOut) : this.goal.text, at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
+      goal: { id: this.goal.id, kind: this.goal.kind, text: this._text(), at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
       notes: s.notes, bag: Object.entries(s.bag).map(([id, n]) => ({ id, n, name: this.story.items[id].name, text: this.story.items[id].text })),
       tools: { ...(s.tools.lure ? { lure: s.tools.lure } : {}), ...(s.tools.repeller ? { repeller: 1 } : {}) },
       people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),
       // places are on quarters of a metre: rounded to 10 cm the generator jumped when it was mended
       objects: this.objects().map((o) => ({ ...o, ...r2(o) })),
       placed: this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })),
-      lift: this.lift.view(), ...(this.subject?.held ? { subject: this.subject.id } : {}),
+      lift: this.lift.view(), ...(this.lead ? { lead: this.lead.view() } : this.subject?.held ? { subject: this.subject.id } : {}),
       lock: this.atLevers ? this.lock.view() : null,
       horn: this.lock.horn ? r1(this.at('levers')) : null, // while it sounds, and wherever one stands: it is loud
       repel: this.tools.repel ? 1 : 0,
       talk: t ? { who: t.who, name: this.story.cast[t.who].name, female: /female/.test(this.story.cast[t.who].look), text: t.text || this.story.talks[t.node].text, answers: this.answers().map((a) => a.t) } : null,
-      trial: this.trial && this.near(this.player || {}, this.at('desk'), STORY.REACH) ? this.trial.view() : null,
+      trial: this.trial && !this.waiting && this.near(this.player || {}, this.at('desk'), STORY.REACH) ? this.trial.view() : null,
       using: this.using ? { id: this.using.id, of: this.using.of } : null, message: this.message || null,
     };
   }

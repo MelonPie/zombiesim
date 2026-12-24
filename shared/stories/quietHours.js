@@ -109,8 +109,8 @@ export const quietHours = {
       intro: 'Dr. Reimann has asked for you. She has oiled the levers of the old mine gates and will not say what for.',
       goals: [
         { id: 'edda', kind: 'talk', who: 'edda', node: 'bench1', text: 'See Edda in the laboratory' },
-        { id: 'catch', kind: 'lock', text: 'At the levers, let one of the dead out of the caves and into the cage', do: [{ note: 'Horn, outer gate up, wait, down again, inner gate up, down again. One at a time.' }, { say: 'Henning and Emre take it to the laboratory on a chain.' }] },
-        { id: 'threshold', kind: 'trial', trial: 'threshold', text: 'Run the first trial at the desk: find the pitch it turns to', start: [{ set: 'subject' }, { note: 'One of them stands in the laboratory now, behind the bars of the cell.' }], do: [{ tool: 'lure', n: 3 }, { set: 'lure' }] },
+        { id: 'catch', kind: 'lock', text: 'At the levers, let one of the dead out of the caves and into the cage', do: [{ note: 'Horn, outer gate up, wait, down again, inner gate up, down again. One at a time.' }, { say: 'Emre and Henning put the collar on it.' }] },
+        { id: 'threshold', kind: 'trial', trial: 'threshold', text: 'Run the first trial at the desk: find the pitch it turns to', start: [{ set: 'subject' }, { note: 'One of them is chained in the cell of the laboratory now.' }], do: [{ tool: 'lure', n: 3 }, { set: 'lure' }] },
         { id: 'talk', kind: 'talk', who: 'edda', node: 'bench4', text: 'Tell Edda what you saw' },
       ],
     },

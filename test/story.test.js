@@ -131,7 +131,7 @@ test('the trial desk always stands in the laboratory, and is on only while a tri
     assert.equal(w.solidAt(p.x, p.z, 0, p.y)?.id, 'story:trialdesk', `${name}: not solid`);
   };
   for (const [ch, goal, g] of goals) {
-    const { r, w, step } = start(at(ch, goal, { flags: { ...(ch > 0 && { power: true }), ...(ch === 5 && { off: true }), ...(/^\w+$/.test(g.if || '') && { [g.if]: true }) } })), name = `${story.chapters[ch].id}/${g.id}`;
+    const { r, w, step } = start(at(ch, goal, { flags: { ...(ch > 0 && { power: true }), ...(ch === 5 && { off: true }), ...(/^\w+$/.test(g.if || '') && { [g.if]: true }), delivered: true } })), name = `${story.chapters[ch].id}/${g.id}`;
     step(0.1);
     looksAt(name, r, w, r.goal.kind === 'trial');
   }
@@ -142,7 +142,7 @@ test('the trial desk always stands in the laboratory, and is on only while a tri
 });
 
 test('the trial desk goes dark when the trial is solved, stays lit when one breaks out, and does nothing when off (#37)', () => {
-  const { r, w, step, put, saves } = start(at(2, 2)), desk = (run = r) => run.view().objects.find((o) => o.id === 'trialdesk');
+  const { r, w, step, put, saves } = start(at(2, 2, { flags: { delivered: true } })), desk = (run = r) => run.view().objects.find((o) => o.id === 'trialdesk');
   put(r.at('desk')); step(0.1);
   assert.ok(desk().on);
   r.trial.broke = true; step(0.2);
@@ -241,7 +241,7 @@ test('the trials can be solved from their readings alone', () => {
 });
 
 test('pushed too hard it breaks out, and the trial can be run again', () => {
-  const { r, w, step, put } = start(at(2, 2, { flags: { subject: true } }));
+  const { r, w, step, put } = start(at(2, 2, { flags: { subject: true, delivered: true } }));
   put(r.at('desk'));
   for (let i = 0; i < 12 && !r.trial.broke; i++) r.handle(r.player, { action: 'play', pitch: r.state.secret.draw, loud: 5, speaker: 'left' });
   assert.ok(r.trial.broke); step(0.2);
@@ -351,7 +351,7 @@ test('the catch: whoever only follows the goal text catches one, and is told wha
   assert.equal(s.r.goal.id, 'threshold', seen.join(' | '));
   const steps = ['Sound the horn and raise the outer gate', 'One is in the chamber: outer gate down', 'Inner gate up', 'It is in the cage: inner gate down'];
   assert.deepEqual(seen.filter((t) => steps.includes(t)), steps, seen.join(' | '));
-  assert.equal(s.r.view().message.text, 'Henning and Emre take it to the laboratory on a chain.');
+  assert.equal(s.r.view().message.text, 'Emre and Henning put the collar on it.');
   assert.ok(![...s.w.zombies.values()].some((z) => z.freed));
 });
 
@@ -452,6 +452,7 @@ test('the caught one stands in the cell of the laboratory, and outside its bars 
   Object.assign(spawnZombie(w, null, pen.x, pen.z), { y: pen.y, lane: true });
   step(0.2);
   assert.equal(r.goal.id, 'threshold');
+  for (let t = 0; t < 100 && !r.state.flags.delivered; t++) step(1);
   assert.ok(Math.hypot(r.subject.x - cell.x, r.subject.z - cell.z) < 1 && Math.abs(r.subject.y - cell.y) < 0.1);
   put(r.at('desk'));
   for (let i = 0; i < 12 && !r.trial.broke; i++) r.handle(r.player, { action: 'play', pitch: r.state.secret.draw, loud: 5, speaker: 'left' });

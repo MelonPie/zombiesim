@@ -107,3 +107,77 @@ test('the bars of the cage do not come down on a player inside, and shut once th
   assert.ok(!s.r.lock.cage);
   assert.ok(!s.r.lift.shaft, 'the lid of the old shaft has nothing to do with it');
 });
+
+// ---- in the story ----
+const chained = (w) => [...w.zombies.values()].filter((z) => z.held);
+function caught(s) {
+  const p = s.r.at('pen'), z = Object.assign(spawnZombie(s.w, null, p.x, p.z), { y: p.y, lane: true });
+  s.step(0.2);
+  return z;
+}
+
+test('the one that was caught is the one in the cell', () => {
+  const s = start(at(2, 1)), { r, step, put, saves } = s, z = caught(s), desk = () => r.view().objects.find((o) => o.id === 'trialdesk');
+  assert.equal(r.goal.id, 'threshold');
+  assert.equal(r.subject.id, z.id); assert.ok(r.lead);
+  assert.equal(r.view().goal.text, 'Emre and Henning are bringing it to the laboratory');
+  assert.ok(Math.hypot(r.view().goal.at.x - z.x, r.view().goal.at.z - z.z) < 0.2, 'the marker is on it');
+  assert.equal(r.view().subject, undefined); assert.equal(r.view().lead.zombie, z.id);
+  put(r.at('desk')); step(0.1);
+  assert.ok(!desk().on && desk().look === 'deskoff');
+  r.handle(r.player, { action: 'play', pitch: 100, loud: 5, speaker: 'left' });
+  assert.equal(r.trial.log.length, 0, 'the desk waits'); assert.equal(r.view().trial, null);
+  step(100);
+  assert.equal(r.lead, null); assert.ok(r.state.flags.delivered && saves.at(-1).flags.delivered);
+  assert.equal(r.view().subject, z.id); assert.equal(r.view().lead, undefined);
+  assert.ok(r.view().trial && desk().on);
+  assert.equal(r.view().goal.text, story.chapters[2].goals[2].text);
+});
+
+test('they wait at the cage while one works the levers, also after a word with the player', () => {
+  const { r, step, put } = start(at(2, 1));
+  const there = () => { for (const id of ['emre', 'henning']) { const p = r.people[id]; assert.ok(p.x < 6 && Math.hypot(p.x - 4.75, p.z - 13.5) < 1.6, `${id} at ${p.x},${p.z}`); } };
+  step(60); there();
+  put(r.people.emre); r.handle(r.player, { action: 'talk', id: 'emre' }); step(1); r.handle(r.player, { action: 'leave' });
+  step(40); there();
+});
+
+test('a save from the middle of the walk begins it again, with one zombie', () => {
+  const a = start(at(2, 1)); caught(a); a.step(10);
+  assert.ok(a.r.lead);
+  const { r, w, step } = start(JSON.parse(JSON.stringify(a.saves.at(-1))));
+  assert.ok(r.lead); assert.equal(chained(w).length, 1);
+  step(100); assert.ok(r.state.flags.delivered); assert.equal(chained(w).length, 1);
+});
+
+test('dead during the walk: it begins again at the cage, with one zombie', () => {
+  const s = start(at(2, 1)), { r, w, step } = s; caught(s); step(15);
+  applyDamage(r.player, 1e6); step(6);
+  assert.ok(!r.player.dead && r.lead); assert.equal(chained(w).length, 1);
+  assert.ok(r.subject.x > 5 && r.subject.z > 10, 'back in the cage');
+  step(100); assert.ok(r.state.flags.delivered && r.subject.x > 35);
+});
+
+test('whoever is past the first trial has it in the cell at once', () => {
+  for (const [ch, goal] of [[2, 3], [3, 0], [4, 4]]) {
+    const { r } = start(at(ch, goal, { flags: { power: true, subject: true } }));
+    assert.equal(r.lead, null); assert.ok(r.subject.x > 35, `${ch}/${goal}`);
+  }
+});
+
+test('the door does not shut the player in', () => {
+  const s = start(at(2, 1)), { r, step, put } = s; caught(s); r.player.god = true;
+  for (let i = 0; i < 100 && r.lead.phase !== 'cell'; i++) step(1);
+  const y = r.at('cell').y;
+  step(20, () => Object.assign(r.player, { x: 38, y, z: -18.5 }));
+  assert.ok(r.lock.cell && r.lead); assert.match(r.message.text, /out of the cell/);
+  put(r.at('lab')); step(5); assert.ok(!r.lock.cell && !r.lead);
+});
+
+test('called off in the middle of it: the zombie is gone and both are free', () => {
+  const s = start(at(2, 1)), { r, w, step } = s, z = caught(s); step(20);
+  assert.ok(r.lead);
+  r.effects([{ set: 'stopped' }]);
+  assert.ok(!r.lead && !w.zombies.has(z.id) && !r.people.emre.convoy && !r.people.henning.convoy);
+  step(3); assert.ok(!r.lock.cage && !r.lock.cell);
+});

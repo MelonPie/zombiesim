@@ -226,7 +226,7 @@ export class Pilot {
   trial(dt) {
     const r = this.runner, t = r.trial;
     if (t.broke) { this.stop(); return; }
-    if (!this.walk(r.at('desk'), 1.2, dt) || t.solved) return;
+    if (!this.walk(r.at('desk'), 1.2, dt) || t.solved || r.lead) return; // they are still bringing it
     this.wait -= dt;
     if (this.wait > 0 || t.rage > 45) return; // let it settle
     const v = t.view(), log = v.log.length ? v.log.map((l) => `- ${l}`).join('\n') : '- nothing tried yet';
