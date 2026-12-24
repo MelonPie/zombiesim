@@ -531,6 +531,7 @@ export class StoryRunner {
       placed: this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })),
       lift: this.lift.view(), ...(this.subject?.held ? { subject: this.subject.id } : {}),
       lock: this.atLevers ? this.lock.view() : null,
+      horn: this.lock.horn ? r1(this.at('levers')) : null, // while it sounds, and wherever one stands: it is loud
       repel: this.tools.repel ? 1 : 0,
       talk: t ? { who: t.who, name: this.story.cast[t.who].name, female: /female/.test(this.story.cast[t.who].look), text: t.text || this.story.talks[t.node].text, answers: this.answers().map((a) => a.t) } : null,
       trial: this.trial && this.near(this.player || {}, this.at('desk'), STORY.REACH) ? this.trial.view() : null,

@@ -15,6 +15,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // How far the mended generator is heard, in metres: along the floor, and up or down (a storey is
 // 3.5 m), where it is whole up to NEAR and gone at FAR. UNDER: what is left while somebody speaks.
 const HUM = { REACH: 14, NEAR: 1, FAR: 2.5, UNDER: 0.4 };
+// The horn at the cave gates carries much further; a metre up or down counts as UP metres.
+const HORN = { REACH: 60, UP: 3, UNDER: 0.4 };
 const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 
 export class StoryUI {
@@ -303,10 +305,18 @@ export class StoryUI {
     sfx.hum(near ** 2 * floor * (this.voices.lines.now ? HUM.UNDER : 1));
   }
 
+  // ---- the horn at the cave gates ----  the server says where, for as long as it sounds
+  _horn() {
+    const h = this.view?.horn, me = this.hooks.me();
+    if (!h || !me || this.view.ending) { sfx.horn(0); return; }
+    const near = Math.max(0, 1 - Math.hypot(h.x - me.x, (h.y - me.y) * HORN.UP, h.z - me.z) / HORN.REACH);
+    sfx.horn(near ** 2 * (this.voices.lines.now ? HORN.UNDER : 1));
+  }
+
   // ---- every frame: the marker over the goal, turning fans ----
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
-    this._lift(dt); this._chain(); this._hum();
+    this._lift(dt); this._chain(); this._hum(); this._horn();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
     const g = this.view?.goal, me = this.hooks.me();
     if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }

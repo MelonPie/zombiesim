@@ -40,7 +40,7 @@ function noise(dur, gain = 0.25, filterFreq = 1000) {
   src.stop(a.currentTime + dur);
 }
 
-// The one sound that goes on: a machine running. Started the first time it can be heard, then
+// The one sound that never pauses: a machine running. Started the first time it can be heard, then
 // only its volume changes. Two of the tones are a little apart, so it throbs instead of beeping.
 const HUM = { TONES: [[52, 'sawtooth', 0.5], [52.7, 'sawtooth', 0.4], [104, 'triangle', 0.5], [208, 'sine', 0.12]], GAIN: 0.13 };
 let humGain = null;
@@ -61,7 +61,69 @@ function startHum(a) {
   filter.connect(humGain).connect(a.destination);
 }
 
+// The horn at the cave gates: one long hoarse blast after the other, thrown back by the caves. Two
+// reeds a little apart rasp against each other, a third lies below, breath goes over all of it.
+// The echo hangs behind the blast, so that it still rings out when the horn is cut off.
+const HORN = { LONG: 3.4, EVERY: 5, REEDS: [[146, 0.4], [155, 0.4], [73.5, 0.35]], BREATH: 0.5, GAIN: 0.16, ECHOES: [[0.31, 0.5], [0.53, 0.4]], AGAIN: 0.45 };
+let horn = null; // { out, mouth, breath, blast, next }
+function buildHorn(a) {
+  const out = a.createGain(), mouth = a.createBiquadFilter();
+  mouth.type = 'lowpass'; mouth.frequency.value = 1300;
+  mouth.connect(out).connect(a.destination);
+  for (const [secs, part] of HORN.ECHOES) {
+    const delay = a.createDelay(1), dull = a.createBiquadFilter(), again = a.createGain(), g = a.createGain();
+    delay.delayTime.value = secs; dull.type = 'lowpass'; dull.frequency.value = 650; again.gain.value = HORN.AGAIN; g.gain.value = part;
+    mouth.connect(delay).connect(dull).connect(g).connect(out);
+    dull.connect(again).connect(delay);
+  }
+  const breath = a.createBuffer(1, a.sampleRate, a.sampleRate), data = breath.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  return { out, mouth, breath, blast: null, next: 0 };
+}
+function blowHorn(a, t) {
+  const lips = a.createGain(), end = t + HORN.LONG, sources = [];
+  lips.gain.setValueAtTime(0, t);
+  lips.gain.linearRampToValueAtTime(1, t + 0.12);
+  lips.gain.setTargetAtTime(0, end - 0.35, 0.08);
+  for (const [freq, part] of HORN.REEDS) {
+    const osc = a.createOscillator(), g = a.createGain();
+    osc.type = 'sawtooth'; g.gain.value = part;
+    osc.frequency.setValueAtTime(freq * 0.86, t); // it has to get going, and sags when the air runs out
+    osc.frequency.setTargetAtTime(freq, t, 0.09);
+    osc.frequency.setTargetAtTime(freq * 0.8, end - 0.35, 0.2);
+    osc.connect(g).connect(lips); sources.push(osc);
+  }
+  const air = a.createBufferSource(), band = a.createBiquadFilter(), g = a.createGain();
+  air.buffer = horn.breath; air.loop = true;
+  band.type = 'bandpass'; band.frequency.value = 900; g.gain.value = HORN.BREATH;
+  air.connect(band).connect(g).connect(lips); sources.push(air);
+  for (const s of sources) { s.start(t); s.stop(end); }
+  sources[0].onended = () => lips.disconnect();
+  lips.connect(horn.mouth);
+  return { lips, sources, end };
+}
+
 export const sfx = {
+  // Called every frame with 0 to 1, 0 when it is silenced. Each blast ends by itself, so without
+  // frames (another tab) there is no next one.
+  horn(level) {
+    if (!(level > 0)) {
+      if (!horn?.blast) return;
+      const { lips, sources, end } = horn.blast, t = ac().currentTime;
+      if (t < end) {
+        lips.gain.cancelScheduledValues(t);
+        lips.gain.setTargetAtTime(0, t, 0.05);
+        for (const s of sources) s.stop(t + 0.3);
+      }
+      Object.assign(horn, { blast: null, next: 0 }); // the volume stays: the echo is still in the air
+      return;
+    }
+    const a = ac(), t = a.currentTime;
+    const fresh = !horn; horn ||= buildHorn(a);
+    horn.out.gain.cancelScheduledValues(t);
+    if (fresh) horn.out.gain.setValueAtTime(level * HORN.GAIN, t); else horn.out.gain.setTargetAtTime(level * HORN.GAIN, t, 0.12);
+    if (t >= horn.next) Object.assign(horn, { blast: blowHorn(a, t), next: t + HORN.EVERY });
+  },
   // Called every frame with 0 to 1. Left alone (another tab, no frames) it fades out by itself.
   hum(level) {
     if (!humGain && !(level > 0)) return;
