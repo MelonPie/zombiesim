@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER, WATER } from '@shared/constants.js';
+import { PLAYER } from '@shared/constants.js';
 
 const UNDER = 0.13; // m the camera keeps below a block: its near plane reaches that far up
 
