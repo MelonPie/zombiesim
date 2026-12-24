@@ -113,10 +113,10 @@ export class Solids {
     this.add(Object.assign(b, to));
   }
 
-  // The box (of that kind) covering (x, z), with `pad` (0.9 at most) around it, or null.
-  at(x, z, pad = 0, y = undefined, kind = null) {
+  // The box (of that kind) covering (x, z), with `pad` (0.9 at most) around it, or null. `skip`: the id of one that does not count.
+  at(x, z, pad = 0, y = undefined, kind = null, skip = null) {
     const near = this.buckets.get(key(x, z));
-    if (near !== undefined) for (let i = 0; i < near.length; i++) { const b = near[i]; if (close(b, x, z, pad) && (!kind || b.kind === kind) && level(b, y) && solidHit(b, x, z, pad)) return b; }
+    if (near !== undefined) for (let i = 0; i < near.length; i++) { const b = near[i]; if (close(b, x, z, pad) && (!kind || b.kind === kind) && level(b, y) && solidHit(b, x, z, pad) && b.id !== skip) return b; }
     return null;
   }
 

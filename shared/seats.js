@@ -1,4 +1,4 @@
-// What one can sit on: furniture (structures of the type `prop`), by its look. No code in here that needs
+// What one can sit or lie on: furniture (structures of the type `prop`), by its look, and beds. No code in here that needs
 // the server or three.js: both sides ask where the places are.
 
 // `places`: metres across from the middle, one entry for each who fits; `ahead`: along the way it faces;
@@ -9,7 +9,9 @@ export const SEATS = {
   pew: { places: [0], ahead: 0.02, high: 0.48 },
   busstop: { places: [0], ahead: -0.18, high: 0.51 },
 };
-export const seatOf = (s) => (s?.type === 'prop' && Object.hasOwn(SEATS, s.look || '') ? SEATS[s.look] : null);
+// A bed is a seat as well (#27), whoever built it: one lies on its middle, `yaw` from the headboard to the feet.
+export const BED = { places: [0], ahead: 0, high: 0.42, lie: true };
+export const seatOf = (s) => (s?.type === 'bed' ? BED : s?.type === 'prop' && Object.hasOwn(SEATS, s.look || '') ? SEATS[s.look] : null);
 
 // The places of a seat in the world: [{ x, z, yaw }].
 export function placesOf(s) {

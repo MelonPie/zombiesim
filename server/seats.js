@@ -1,10 +1,11 @@
 // Sitting down (#32): benches, sofas, pews, bus stops (shared/seats.js). Whoever sits holds a place in a
 // piece of furniture, `h.seat`, and is inside its square for that long: nothing moves or pushes them.
-// Taking a place and getting up know nothing of sitting, so that beds (#27) can use them: `take` wants the
+// Beds (#27) are seats with `lie`. Taking a place and getting up know nothing of sitting: `take` wants the
 // structure, the number of the place and where it is, `getUp` puts the body on free floor beside it.
 
 import { PLAYER, structHalf } from '../shared/constants.js';
 import { seatOf, placesOf } from '../shared/seats.js';
+import { BED_SIZE } from '../shared/solids.js';
 import { V, columnBlocked } from '../shared/voxel.js';
 import { dist2, bodyOpenAt } from './combat.js';
 
@@ -17,9 +18,11 @@ function* sitting(world) { for (const h of world.sitters || []) if (world.humans
 const holder = (world, id, n) => { for (const h of sitting(world)) if (h.seat.id === id && h.seat.n === n) return h; return null; };
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
-// Does something else stand where the body would be?
+export const inBed = (world, h) => !!h.seat && !!seatOf(h.seat.s)?.lie;
+// Does something else stand where the body would be? (The box of the bed itself does not count here, but
+// for whoever wants to stand it does.)
 function covered(world, s, p, y) {
-  if (columnBlocked(world.vctx, p.x, p.z, y + 0.6, y + 1.4) || world.solids.at(p.x, p.z, 0, y)) return true;
+  if (columnBlocked(world.vctx, p.x, p.z, y + 0.6, y + 1.4) || world.solids.at(p.x, p.z, 0, y, null, `bed:${s.id}`)) return true;
   return world.structures.near(p.x, p.z).some((o) => o !== s && Math.abs(o.x - p.x) <= structHalf(o.type) && Math.abs(o.z - p.z) <= structHalf(o.type) && world.sameFloor(o, y) && world.blocks(o));
 }
 
@@ -37,10 +40,12 @@ const fits = (world, c, y) => bodyOpenAt(world, c.x, c.z, false, y) && !world.so
 
 // Free floor to stand on beside the furniture, rather in front of it: { x, y, z } or null. Looked for all
 // round and not by the cells of the path search (as besideOf does): the way between two rows of pews is narrower.
-function floorBeside(world, s, p, y) {
+// Out of a bed over a long side, where that is free, and rather the one towards `from`.
+function floorBeside(world, s, p, y, from) {
   const fx = p.x + Math.sin(p.yaw) * FRONT, fz = p.z + Math.cos(p.yaw) * FRONT, list = [{ x: fx, z: fz }];
   for (const r of [0.85, 1, 1.2, 1.45]) for (let a = 0; a < 16; a++) list.push({ x: s.x + Math.sin(a * Math.PI / 8) * r, z: s.z + Math.cos(a * Math.PI / 8) * r });
-  const far = (c) => Math.hypot(c.x - fx, c.z - fz);
+  const lie = seatOf(s)?.lie, along = (c) => Math.abs((c.x - s.x) * Math.sin(p.yaw) + (c.z - s.z) * Math.cos(p.yaw));
+  const far = lie ? (c) => Math.hypot(c.x - from.x, c.z - from.z) + (along(c) < BED_SIZE[1] / 2 ? 0 : 10) : (c) => Math.hypot(c.x - fx, c.z - fz);
   for (const c of list.sort((a, b) => far(a) - far(b))) {
     const at = world.supportHeight(c.x, c.z, y + 1);
     if (y - at < 1.2 && fits(world, c, y) && !world.solidSpan(c.x, c.z, at + 0.05, at + PLAYER.HEIGHT) && !world.losBlocked(p.x, y + 0.6, p.z, c.x, y + 0.6, c.z) && leads(world, c, y)) return { ...c, y: at };
@@ -52,7 +57,7 @@ function floorBeside(world, s, p, y) {
 export function take(world, h, s, n, p) {
   const y = world.baseOf(s);
   if (holder(world, s.id, n) || covered(world, s, p, y)) return false;
-  const out = floorBeside(world, s, p, y);
+  const out = floorBeside(world, s, p, y, h);
   if (!out) return false;
   const back = { x: h.x, y: h.y, z: h.z };
   h.seat = { id: s.id, s, n, yaw: p.yaw, out, back, hurt: h.lastDamage, held: !!(h.input?.x || h.input?.z), since: world.time };
@@ -67,7 +72,7 @@ export function getUp(world, h) {
   h.seat = null;
   world.sitters.delete(h);
   // looked up again: something may have been built or broken since
-  const at = floorBeside(world, s, { x: h.x, z: h.z, yaw }, h.y) || [out, back].find(open) || back;
+  const at = floorBeside(world, s, { x: h.x, z: h.z, yaw }, h.y, back) || [out, back].find(open) || back;
   Object.assign(h, { x: at.x, y: at.y, z: at.z, vy: 0, jump: false });
 }
 
@@ -75,7 +80,7 @@ export function getUp(world, h) {
 export function handleSit(world, h, msg) {
   if (h.seat) { getUp(world, h); return; }
   const s = world.structures.get(msg.structureId);
-  if (!seatOf(s) || h.dead || h.hp <= 0 || h.spectator || h.climb) return;
+  if (!seatOf(s) || (seatOf(s).lie && world.sim) || h.dead || h.hp <= 0 || h.spectator || h.climb) return;
   const y = world.baseOf(s), far = (p) => dist2(h.x, h.z, p.x, p.z);
   const near = placesOf(s).map((p, n) => ({ p, n })).filter(({ p }) => far(p) <= REACH).sort((a, b) => far(a.p) - far(b.p));
   if (!near.length || !world.atHand(h, y) || world.losBlocked(h.x, (h.y ?? y) + 1.4, h.z, s.x, y + 1, s.z)) return;
