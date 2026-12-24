@@ -5,7 +5,7 @@
 
 import { fixture, furnishTown } from '../furnish.js';
 import {
-  SIM, FOOD, foodPoints, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, dayOf, phaseOf, clockOf, isNight,
+  SIM, FOOD, foodPoints, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, STRENGTHS, pastOf, dayOf, phaseOf, clockOf, isNight,
 } from '../../shared/longsimDefs.js';
 import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE, ANIMAL } from '../../shared/constants.js';
 import { clearGlass, saveGlass, loadGlass } from '../../shared/glass.js';
@@ -189,7 +189,8 @@ export class LongSim {
   // twice as long, and on half of it nobody heals and hands shake.
   halfRations(h) { const r = this.rules?.has('sharedRations'); return h.punished?.how === 'rations' || (!!r && foodDays(this) < r.n); }
   foodValue(id) { return (FOOD[id] ?? this.idea(id)?.num ?? 20) * (1 + this.best('cook') / 100); }
-  workTime(h, s, skill) { return +(s / ((h.skill === skill ? 1.3 : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1))).toFixed(2); }
+  // their trade, what they brought along (longsimDefs.js PASTS), a tool, how tired they are
+  workTime(h, s, skill) { const own = STRENGTHS[pastOf(h.name).strength]; return +(s / ((h.skill === skill ? 1.3 : 1) * (own.skill === skill ? own.x : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1))).toFixed(2); }
   craftTime(h, s) { return +(this.workTime(h, s, 'crafter') / (1 + this.best('workshop') / 100)).toFixed(2); }
 
   // ---- what they know about the enemy ----
@@ -332,12 +333,12 @@ export class LongSim {
   // Whether a can NOT see b, walls aside (those are the caller's line of sight). People see
   // what is in front of them, hear what is close, and at night only what is near or lit.
   tooDark(a, b) {
-    const d = dist(a.x, a.z, b.x, b.z);
+    const d = dist(a.x, a.z, b.x, b.z), sharp = a.cargo && pastOf(a.name).strength === 'eyes' ? 1.15 : 1;
     if (d < SIM.HEAR) return false;
     // (whoever flees looks over their shoulder, or they would turn back to work at HEAR metres)
     if (a.mind !== 'flee' && a.yaw !== undefined && ((b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw)) / d < SIM.VIEW) return true;
-    if (d > SIM.SIGHT) return true;
-    if (!isNight(this.t) || d < SIM.DARK_SIGHT + (a.worn ? this.worn(a, 'lamp') : 0)) return false;
+    if (d > SIM.SIGHT * sharp) return true;
+    if (!isNight(this.t) || d < SIM.DARK_SIGHT * sharp + (a.worn ? this.worn(a, 'lamp') : 0)) return false;
     return !this.lights().some((l) => dist(l.x, l.z, b.x, b.z) < l.r);
   }
   seen(a, x, z, up = 0.6) { const p = { x, z }; return !this.tooDark(a, p) && !this.world.losBlocked(a.x, (a.y ?? 0) + 1.5, a.z, x, (a.y ?? 0) + up, z); }
@@ -962,11 +963,11 @@ export class LongSim {
   _needs(dt) {
     const w = this.world, heal = this.best('heal'), soft = 1 + this.best('comfort') / 100;
     for (const h of this.crew()) {
-      const half = this.halfRations(h);
-      h.hunger = Math.max(0, h.hunger - SIM.HUNGER * dt * (h.asleep ? 0.6 : 1) * (half ? 0.5 : 1));
+      const half = this.halfRations(h), { strength, burden } = pastOf(h.name);
+      h.hunger = Math.max(0, h.hunger - SIM.HUNGER * dt * (h.asleep ? 0.6 : 1) * (half ? 0.5 : 1) * (strength === 'thrifty' ? 0.9 : 1));
       h.thirst = Math.max(0, h.thirst - SIM.THIRST * dt * (h.asleep ? 0.6 : 1));
       if (h.asleep) {
-        h.rest = Math.min(100, h.rest + (h.asleep === 'floor' ? SIM.SLEEP_FLOOR : SIM.SLEEP * soft) * dt);
+        h.rest = Math.min(100, h.rest + (h.asleep === 'floor' ? SIM.SLEEP_FLOOR : SIM.SLEEP * soft) * (strength === 'light' ? 1.15 : 1) * (burden === 'nightmares' && isNight(this.t) && this._foughtTonight() ? 0.5 : 1) * dt);
         if (h.rest >= 99 || (h.rest > 70 && (h.hunger < 25 || h.thirst < 25)) || h.thirst < 8 || h.bleeding || [...w.zombies.values()].some((z) => alive(z) && dist(z.x, z.z, h.x, h.z) < 7)) { this.wake(h); if (h.job) this.jobDone(h); }
       } else h.rest = Math.max(0, h.rest - SIM.TIRED * dt);
       // worn out or starving: less health, worse aim

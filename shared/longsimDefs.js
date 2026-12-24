@@ -55,7 +55,7 @@ export const FOOD = { food: 35, strawberry: 14, meat: 45 }; // hunger points; ra
 export const foodPoints = (stock) => Object.entries(FOOD).reduce((n, [id, p]) => n + (stock[id] || 0) * p, 0);
 
 // Units of room one of each takes up in a chest or on a back.
-export const SIZE = { bullet: 0.1, arrow: 0.1, nails: 0.15, cloth: 0.5, glass: 0.5, seed: 0.1, bandage: 0.3, strawberry: 0.3, wood: 0.7, rawmeat: 0.5, meat: 0.5, hide: 0.5 };
+export const SIZE = { bullet: 0.1, arrow: 0.1, nails: 0.15, cloth: 0.5, glass: 0.5, seed: 0.1, bandage: 0.3, strawberry: 0.3, wood: 0.7, rawmeat: 0.5, meat: 0.5, hide: 0.5, cigarettes: 0.1 };
 export const sizeOf = (id) => SIZE[id] ?? 1;
 export const CHEST_ROOM = 70;
 
@@ -64,7 +64,7 @@ export const GROUPS = {
   medicine: ['bandage', 'medkit'],
   arms: ['bullet', 'arrow', 'pistol', 'rifle', 'crossbow', 'bat', 'knife', 'knuckles'],
   building: ['wood', 'nails', 'metal', 'sapling'],
-  parts: ['cloth', 'plastic', 'glass', 'electronics', 'torch', 'hide', 'vest'],
+  parts: ['cloth', 'plastic', 'glass', 'electronics', 'torch', 'hide', 'vest', 'cigarettes'],
 };
 export const groupOf = (id) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(id)) || 'parts';
 
@@ -73,6 +73,7 @@ const NEW_ITEMS = {
   glass: { name: 'Glass', category: 'material', stack: 99, color: 0xbfe3ea },
   bandage: { name: 'Bandage', category: 'consumable', stack: 10, color: 0xf2ece0 },
   seed: { name: 'Strawberry seeds', category: 'material', stack: 20, color: 0x9ccc65 },
+  cigarettes: { name: 'Cigarettes', category: 'consumable', stack: 40, color: 0xe8e2d0 }, // one is one smoke
   sapling: { name: 'Sapling', category: 'material', stack: 10, color: 0x558b2f },
 };
 for (const [id, d] of Object.entries(NEW_ITEMS)) ITEMS[id] ||= { id, ...d };
@@ -108,15 +109,15 @@ export const BUILD = {
 export const LOOT = {
   cupboard: [['food', 2, 4, 4], ['cloth', 2, 4, 3], ['plastic', 1, 2, 1], ['glass', 1, 3, 1.6], ['seed', 1, 2, 1.4], ['bandage', 1, 2, 1.2], ['medkit', 1, 1, 0.5]],
   fridge: [['food', 3, 6, 6], ['seed', 1, 3, 1.8], ['glass', 1, 3, 1.4], ['plastic', 1, 1, 0.5]],
-  drawer: [['nails', 4, 9, 3], ['cloth', 2, 4, 3], ['electronics', 1, 2, 1], ['bullet', 6, 12, 1.4], ['seed', 1, 2, 1], ['bandage', 1, 2, 1], ['knife', 1, 1, 0.3]],
+  drawer: [['nails', 4, 9, 3], ['cloth', 2, 4, 3], ['electronics', 1, 2, 1], ['bullet', 6, 12, 1.4], ['seed', 1, 2, 1], ['bandage', 1, 2, 1], ['knife', 1, 1, 0.3], ['cigarettes', 3, 6, 0.25]],
   locker: [['metal', 2, 5, 3], ['bullet', 10, 22, 3], ['cloth', 1, 3, 1.5], ['nails', 3, 8, 1.5], ['medkit', 1, 1, 0.7], ['pistol', 1, 1, 0.6], ['rifle', 1, 1, 0.3], ['bandage', 1, 2, 0.8]],
   crate: [['wood', 5, 10, 4], ['metal', 2, 4, 3], ['nails', 5, 10, 3], ['sapling', 1, 2, 1]],
   toolbox: [['metal', 2, 6, 4], ['nails', 5, 12, 3], ['electronics', 1, 3, 2], ['bullet', 6, 14, 1.4]],
   // in the streets and the shops of the town (shared/town.js)
-  car: [['cloth', 1, 3, 3], ['metal', 2, 4, 3], ['plastic', 1, 2, 2], ['food', 1, 3, 2], ['electronics', 1, 2, 1.5], ['bandage', 1, 2, 1], ['bullet', 4, 10, 1], ['glass', 1, 2, 1]],
+  car: [['cloth', 1, 3, 3], ['metal', 2, 4, 3], ['plastic', 1, 2, 2], ['food', 1, 3, 2], ['electronics', 1, 2, 1.5], ['bandage', 1, 2, 1], ['bullet', 4, 10, 1], ['glass', 1, 2, 1], ['cigarettes', 3, 6, 0.25]],
   shelf: [['food', 3, 6, 6], ['plastic', 1, 2, 2], ['glass', 1, 3, 1.5], ['seed', 1, 3, 1.5], ['cloth', 1, 2, 1]],
   cooler: [['food', 4, 8, 6], ['glass', 1, 3, 2], ['plastic', 1, 2, 1]],
-  desk: [['cloth', 1, 3, 2], ['plastic', 1, 2, 2], ['electronics', 1, 2, 1.5], ['nails', 2, 5, 2], ['bandage', 1, 1, 0.8]],
+  desk: [['cloth', 1, 3, 2], ['plastic', 1, 2, 2], ['electronics', 1, 2, 1.5], ['nails', 2, 5, 2], ['bandage', 1, 1, 0.8], ['cigarettes', 3, 6, 0.25]],
   medcab: [['bandage', 2, 4, 5], ['medkit', 1, 2, 3], ['cloth', 1, 2, 1], ['glass', 1, 2, 1]],
   gunlocker: [['bullet', 14, 30, 5], ['pistol', 1, 1, 1.4], ['rifle', 1, 1, 0.8], ['metal', 1, 3, 1]],
   sack: [['seed', 2, 5, 4], ['food', 2, 4, 3], ['sapling', 1, 3, 2], ['cloth', 1, 2, 1]],
@@ -137,6 +138,55 @@ export const PEOPLE = [
   ['Hugo', 'builder', 'bricklayer, strong and slow'], ['Clara', 'scout', 'quick, trusts nobody at first'],
   ['Rolf', 'guard', 'hunter, patient shot'], ['Edda', 'crafter', 'clockmaker, precise'],
 ];
+// What somebody brings along: a line of history, one strength and one burden, each from a small
+// fixed set, so that nobody needs code of their own. `text` is what the models read. `skill` and `x`:
+// that much faster at the work it names, on top of their trade. The rest is read where it counts
+// (Sim.js, feelings.js, panic.js, politics.js).
+export const STRENGTHS = {
+  builder: { skill: 'builder', x: 1.15, text: 'you build faster than most' },
+  crafter: { skill: 'crafter', x: 1.15, text: 'your hands are quick at the workbench' },
+  medic: { skill: 'medic', x: 1.15, text: 'you dress a wound in half the time others need' },
+  farmer: { skill: 'farmer', x: 1.15, text: 'you are quick at everything that grows' },
+  steady: { text: 'you keep your nerve when others lose theirs' },
+  eyes: { text: 'you see things further off than the others' },
+  light: { text: 'you can sleep anywhere and wake up rested' },
+  thrifty: { text: 'you get by on little food' },
+};
+export const BURDENS = {
+  smoker: { text: 'without cigarettes you get low and short-tempered' },
+  mourner: { text: 'a death hits you harder than the others' },
+  nightmares: { text: 'you sleep badly after an attack' },
+  nervous: { text: 'when they come close, fear can get the better of you' },
+  lonely: { text: 'you cannot stand being alone for long' },
+  grudging: { text: 'you do not forget what somebody did to you' },
+};
+// Not part of `trait`: that one everybody knows, this the others only learn by talking or watching.
+export const PASTS = {
+  Greta: { past: 'You ran the kitchen of a big school and never once ran out of anything. A colleague took the credit for years, and you have not forgotten it.', strength: 'thrifty', burden: 'grudging' },
+  Otto: { past: 'You were a carpenter with a workshop of your own, and built half the roofs in your village. You smoked through every one of them.', strength: 'builder', burden: 'smoker' },
+  Ilse: { past: 'You were a nurse. In the first week a patient died under your hands because you had nothing left to help with, and you still see the face.', strength: 'medic', burden: 'mourner' },
+  Klaus: { past: 'You looked after the allotment gardens for most of your life. You were never one for shouting or fighting, and a sudden noise still makes your heart race.', strength: 'farmer', burden: 'nervous' },
+  Dieter: { past: 'You drove lorries across half the continent and slept in the cab, with a cigarette and the radio for company.', strength: 'light', burden: 'smoker' },
+  Anna: { past: 'You built up a garage with a friend, who emptied the till and left. You repaired cars alone after that and trusted nobody with the keys.', strength: 'crafter', burden: 'grudging' },
+  Emil: { past: 'You were an apprentice on a building site. When it began you ran, and your little brother was not behind you when you looked round.', strength: 'builder', burden: 'nightmares' },
+  Frieda: { past: 'You kept a small farm all your life. You buried your husband there, and then you had to leave the farm as well.', strength: 'farmer', burden: 'mourner' },
+  Jonas: { past: 'You were a soldier and came home from two wars. You do not talk about them, but they come back at night.', strength: 'steady', burden: 'nightmares' },
+  Marta: { past: 'You had a tailor shop with your flat above it, always full of children and customers. When you got home that day the street was burning and nobody was left.', strength: 'crafter', burden: 'lonely' },
+  Paul: { past: 'You carried the post for most of your life and knew every dog and every doorbell. You talked to people all day long, and the silence now is the worst of it.', strength: 'eyes', burden: 'lonely' },
+  Lena: { past: 'You were studying medicine and helped in an emergency ward in the first days, until there was no ward any more. You dream of the corridor.', strength: 'medic', burden: 'nightmares' },
+  Hugo: { past: 'You laid bricks with your three brothers, always the four of you on one wall. You do not know where they are.', strength: 'builder', burden: 'lonely' },
+  Clara: { past: 'You grew up in children\'s homes, a new one every year, and learned to watch people before you believe them.', strength: 'eyes', burden: 'grudging' },
+  Rolf: { past: 'You were a forester and hunted alone, whole nights in a high seat, waiting with a cigarette in the hollow of your hand.', strength: 'steady', burden: 'smoker' },
+  Edda: { past: 'You repaired clocks in a quiet room and liked it that way. Anything loud and sudden goes right through you.', strength: 'crafter', burden: 'nervous' },
+};
+const hashOf = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const pasts = new Map();
+// Follows from the name, so nothing of it is saved. Whoever is not in the table gets one by their name.
+export function pastOf(name) {
+  if (Object.hasOwn(PASTS, name)) return PASTS[name];
+  if (!pasts.has(name)) { const pick = (o, k) => Object.keys(o)[hashOf(`${name}:${k}`) % Object.keys(o).length]; pasts.set(name, { past: 'You came from far away and do not say much about it.', strength: pick(STRENGTHS, 's'), burden: pick(BURDENS, 'b') }); }
+  return pasts.get(name);
+}
 export const ROLES = ['guard', 'builder', 'medic', 'farmer', 'scout', 'crafter'];
 export const SIDES = ['north', 'east', 'south', 'west'];
 

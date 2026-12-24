@@ -10,7 +10,7 @@
 // what each remembers (`memory`) and what they think of each other (`bonds`). The models are
 // told all of it in words (minds.js); without a model these numbers decide by themselves.
 
-import { SIM, SIDES, dayOf, phaseOf, foodPoints } from '../../shared/longsimDefs.js';
+import { SIM, SIDES, dayOf, phaseOf, foodPoints, pastOf } from '../../shared/longsimDefs.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
 import { checkPlan, describePlan, footprintsOf, coreOf, MAX_WALL } from './defence.js';
 
@@ -65,7 +65,12 @@ export class Politics {
   // ---- what they are and what they remember ----
   join(h) { h.persona ||= personaOf(h.name); h.memory ||= []; h.bonds ||= {}; h.refused ||= 0; if (this.leader() && h !== this.leader() && h.trust == null) h.trust = 45 + h.persona.loyalty * 15; }
   remember(h, text) { if (!h?.memory) return; h.memory.push({ day: dayOf(this.sim.t), text }); if (h.memory.length > 8) h.memory.shift(); }
-  bond(h, name, d) { if (!h?.bonds || !name || name === h.name) return; h.bonds[name] = Math.max(-1, Math.min(1, (h.bonds[name] || 0) + d)); }
+  bond(h, name, d) {
+    if (!h?.bonds || !name || name === h.name) return;
+    // who holds a grudge loses more liking, and a shared evening does not make up for anything
+    if (pastOf(h.name).burden === 'grudging') { if (d < 0) d *= 1.3; else if ((h.bonds[name] || 0) < 0 && d < 0.1) return; }
+    h.bonds[name] = Math.max(-1, Math.min(1, (h.bonds[name] || 0) + d));
+  }
   relate(a, b, event) { const [d, both] = RELATE[event] || [0, false]; this.bond(a, b?.name, d); if (both) this.bond(b, a?.name, d); }
   likes(a, b) { return a?.bonds?.[b?.name] || 0; }
   // b was bandaged or treated by a
