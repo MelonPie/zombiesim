@@ -185,16 +185,22 @@ listed in `vite.config.js` `rollupOptions.input`).
   `shared/cars.js`. A car is a container (`type: 'car'`, loot `LOOT_TABLES.car`) of the
   building it stands nearest to, so searching, saving and every loot job work unchanged; the
   record carries its body (`car: { x, z, rot, y, look }`) and where its boot is opened
-  (`wx/wz/wy`, which `_containerWorld` and `containerY` prefer). The body is solid like a
-  tree (`World.carAt`, in `isSolid`, `solidPointAt` up to `CAR.H`, and `cellEval`), cover
-  but not a wall to see over. Players do not go by `isSolid`: `_carStops` keeps them out,
-  a jump lands on the skin of the car (`carTop`, the boxes of `client/render/car.js` in numbers,
-  leaning like the picture: `carLean`), and the dead beside it reach them up there. Nobody else
-  stands on one (`_offCar`). `test/cars.test.js` tries every car of four worlds. Placed with random numbers of their own (`seed ^ 0xca75`):
+  (`wx/wz/wy`, which `_containerWorld` and `containerY` prefer). The body is one of
+  the solid boxes (below), cover but not a wall to see over. A jump lands on the skin of the car
+  (`carTop`, the boxes of `client/render/car.js` in numbers, leaning like the picture: `carLean`). `test/cars.test.js` tries every car of four worlds. Placed with random numbers of their own (`seed ^ 0xca75`):
   the rest of a world must not change because cars came. `CONTAINER_TYPES` is a fixed list
   now: what is in `LOOT_TABLES` besides it (car, shelf, cooler, desk) only stands where it
   is put on purpose. Looks: `client/render/car.js`, the boot lid swings like any container
   door; on a slope it leans with the ground.
+
+- **Everything is solid** — containers, cars, the things of story mode and beds are boxes of any size, place
+  and angle (`shared/solids.js`: `SIZES`, `STORY_SIZES`, `World.solids` with `add`, `move`, `remove`). Something new
+  gets a size there or a reason in `NOT_SOLID`, or `test/solids.test.js` fails. Ask `World.solidAt(x, z, pad, y)`; paths
+  keep off with `tooNear`. Players go by `_solidStops`: only a jump gets onto one, the dead reach them there. Everybody
+  else is pushed off (`_offSolid`). Bullets stop, sight does not, no blow or bite goes through one higher than 1.2 m (`reachBlocked`).
+  Never send anybody to the place of a thing: `besideOf` is where one stands to use it, `goalCell` the nearest cell that takes
+  a body; a goal inside a box floods the search. `shared/settle.js` moves containers that shut something off, as the last step
+  of the generators. No random numbers and no new ids in there, saves depend on it.
 
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation

@@ -5,6 +5,9 @@ import { makeRng, generateVillageWorld } from '../shared/worldgen.js';
 import { villageProblems } from '../shared/town.js';
 import { insidePoly, clipToPlot, areaOf, segDist } from '../shared/poly.js';
 import { cellFor } from '../server/longsim/jobs.js';
+import { besideOf } from '../server/solids.js';
+// where one goes to search it (jobs.js, survivorAI.js): beside a container, behind a car
+const placeAt = (w, c, p, from) => { const at = !c.car && besideOf(w, w.solids.get(c.id), from); return c.car ? cellFor(w, p.x, p.z) : [at.x, at.z]; };
 import { Streets } from '../server/longsim/streets.js';
 import { streetNodes } from '../shared/town.js';
 import { findHumanPath } from '../server/path.js';
@@ -105,7 +108,7 @@ for (const part of [0, 1, 2, 3]) test(`village: every container and every place 
       const d = [...w.doors.values()].find((x) => x.buildingId === b.id), n = d.axis === 'z' ? { x: 0, z: d.side } : { x: d.side, z: 0 }, from = { x: d.x + n.x * 1.6, z: d.z + n.z * 1.6 };
       const s0 = streets.nodes[streets.nearest(from.x, from.z)];
       assert.ok(endsAt(w, s0, from.x, from.z) < 0.8, `${seed} ${b.name} door from the street`);
-      for (const c of b.containers) { const p = w._containerWorld(b, c), [x, z] = cellFor(w, p.x, p.z); assert.ok(Math.hypot(x - p.x, z - p.z) < 1.5 && endsAt(w, from, x, z) < 0.8, `${seed} ${b.name} ${c.id} ${c.type} at ${p.x},${p.z}`); } // where the jobs go (jobs.js)
+      for (const c of b.containers) { const p = w._containerWorld(b, c), [x, z] = placeAt(w, c, p, from); assert.ok(Math.hypot(x - p.x, z - p.z) < 1.8 && endsAt(w, from, x, z) < 0.8, `${seed} ${b.name} ${c.id} ${c.type} at ${p.x},${p.z}`); } // where the jobs go (jobs.js)
       for (const [x, z] of b.spots.filter((_, i) => i % 4 === 0)) assert.ok(endsAt(w, from, x, z) < 1.2, `${seed} ${b.name} spot ${x},${z}`);
     }
     streets.edges.forEach((l, a) => l.forEach(([k]) => { if (k > a) assert.ok(endsAt(w, streets.nodes[a], streets.nodes[k].x, streets.nodes[k].z) < 0.8, `${seed} street ${JSON.stringify(streets.nodes[a])} -> ${JSON.stringify(streets.nodes[k])}`); }));

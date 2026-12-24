@@ -8,12 +8,31 @@ const cell = (v) => (Math.floor(v / V) + 0.5) * V;
 // Looked at half a metre above the floor: below the windows, over a step.
 const walled = (world, ax, az, bx, bz, y) => { const up = (y ?? groundSupportY(world.vctx, ax, az)) + 0.5; return world.losBlocked(ax, up, az, bx, up, bz); };
 
+// A lane between two boxes as wide as a body may run between two rows of cells (two shelves facing each
+// other in a supermarket): the point in the cell of (x, z) where a body fits all the same, or null. Only
+// where the next cell is no better, or every way would lead right along the corners of things.
+const ASIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export function squeeze(world, x, z, y, body = world) {
+  const fits = (px, pz) => bodyOpenAt(body, px, pz, false, y);
+  for (const [i, k] of ASIDE) {
+    const px = x + i * 0.2, pz = z + k * 0.2;
+    if (fits(px, pz) && fits(px + k * V, pz + i * V) && fits(px - k * V, pz - i * V) && (world.solids.tooNear(x + i * V, z + k * V, y, 0.45) || !fits(x + i * V, z + k * V))) return { x: px, z: pz };
+  }
+  return null;
+}
+
 // The cells round (x, z), n in each direction, that take a body, and how many hang together with each: the
 // gap between a crate and the corner behind it is free as well, and nobody gets into it.
-function room(world, x, z, n, y) {
+function room(world, x, z, n, y, tight = false) {
   const cx = cell(x), cz = cell(z), W = 2 * n + 1, part = new Int16Array(W * W), size = [0];
   const at = (k) => [cx + (((k / W) | 0) - n) * V, cz + ((k % W) - n) * V];
-  for (let k = 0; k < W * W; k++) { const [px, pz] = at(k); if (world.solids.tooNear(px, pz, y, 0.45) || !bodyOpenAt(world, px, pz, false, y)) part[k] = -1; }
+  const lanes = new Map(); // cell -> where in it a body fits
+  for (let k = 0; k < W * W; k++) {
+    const [px, pz] = at(k), near = !tight && world.solids.tooNear(px, pz, y, 0.45);
+    if (!near && bodyOpenAt(world, px, pz, false, y)) continue;
+    const lane = near && !world.solids.at(px, pz, 0, y) && squeeze(world, px, pz, y);
+    if (lane) lanes.set(k, lane); else part[k] = -1;
+  }
   for (let k = 0; k < W * W; k++) {
     if (part[k]) continue;
     const id = size.length, q = [k]; let count = 0;
@@ -25,18 +44,25 @@ function room(world, x, z, n, y) {
     size.push(count);
   }
   const cells = [];
-  for (let k = 0; k < W * W; k++) if (part[k] > 0) { const [px, pz] = at(k); cells.push({ x: px, z: pz, size: size[part[k]] }); }
+  for (let k = 0; k < W * W; k++) if (part[k] > 0) { const [px, pz] = at(k); cells.push({ x: px, z: pz, ...lanes.get(k), size: size[part[k]] }); }
   return cells;
 }
 // Of some cells those that belong to the open floor, not to a pocket.
 const open = (cells) => { const most = Math.max(0, ...cells.map((c) => c.size)); return cells.filter((c) => c.size * 3 >= most); };
 
-// Where somebody stands to open, use or reach a box: the middle of the cell nearest to `from` that takes
-// a body, at most 0.9 m from its edge, with no wall in between. Null when there is none. A way that leads
+// The nearest of them to (x, z), a metre away at most in each direction, of those that `ok`.
+// `tight`: also right at a box, where no way leads.
+export function nearestOpen(world, x, z, ok = () => true, tight = false) {
+  const list = open(room(world, x, z, 4, undefined, tight).filter(ok)).filter((c) => Math.abs(c.x - cell(x)) < 1.25 && Math.abs(c.z - cell(z)) < 1.25), far = (c) => Math.hypot(c.x - x, c.z - z);
+  return list.reduce((m, c) => (!m || far(c) < far(m) ? c : m), null);
+}
+
+// Where somebody stands to open, use or reach a box: the middle of a cell that takes a body, close to
+// it and rather on the side of `from`, at most 0.9 m from its edge, with no wall in between. Null when there is none. A way that leads
 // to the thing itself ends nowhere, and the search looks at everything it may before it says so.
 export function besideOf(world, box, from, y = box.ground ? undefined : box.y) {
-  const n = Math.ceil((Math.hypot(box.hw, box.hd) + 1) / V) + 2, far = (c) => Math.hypot(c.x - from.x, c.z - from.z);
-  const list = open(room(world, box.x, box.z, n, y).filter((c) => solidHit(box, c.x, c.z, 0.9) && !walled(world, box.x, box.z, c.x, c.z, y)));
+  const n = Math.ceil((Math.hypot(box.hw, box.hd) + 1) / V) + 2, away = (c) => Math.hypot(c.x - box.x, c.z - box.z), far = (c) => Math.hypot(c.x - from.x, c.z - from.z) * 0.4 + away(c);
+  const list = open(room(world, box.x, box.z, n, y).filter((c) => solidHit(box, c.x, c.z, 0.9) && away(c) <= 1.75 && !walled(world, box.x, box.z, c.x, c.z, y)));
   const best = list.reduce((m, c) => (!m || far(c) < far(m) ? c : m), null);
   return best && { x: best.x, z: best.z };
 }

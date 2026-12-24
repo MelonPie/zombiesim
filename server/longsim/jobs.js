@@ -8,7 +8,7 @@ import { ITEMS } from '../../shared/items.js';
 import { STRUCTURES, WEAPONS, SEARCH, COOK } from '../../shared/constants.js';
 import { V, parseVkey, topMaterialAt } from '../../shared/voxel.js';
 import { dist, bodyOpenAt } from '../combat.js';
-import { besideOf } from '../solids.js';
+import { besideOf, nearestOpen } from '../solids.js';
 import { walkTo, stopWalking } from '../humanNav.js';
 import { startSearch } from '../search.js';
 import { ammoCount, consumeAmmo } from '../Survivor.js';
@@ -66,13 +66,9 @@ export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6]) {
 // hang. So every destination is moved to the nearest cell that takes a body.
 const cc = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5;
 export function cellFor(world, x, z) {
-  const c = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5, cx = c(x), cz = c(z), y = world.baseOf({ x, z }) + 0.5;
-  let best = null, bd = Infinity;
-  for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) {
-    const px = cx + i * 0.5, pz = cz + k * 0.5, d = Math.hypot(px - x, pz - z) + (world.losBlocked(x, y, z, px, y, pz) ? 50 : 0);
-    if (d < bd && bodyOpenAt(world, px, pz) && !world.solids.tooNear(px, pz, undefined, 0.45)) { bd = d; best = [px, pz]; }
-  }
-  return best || [x, z];
+  const y = world.baseOf({ x, z }) + 0.5;
+  const best = nearestOpen(world, x, z, (c) => !world.losBlocked(x, y, z, c.x, y, c.z)) || nearestOpen(world, x, z) || nearestOpen(world, x, z, undefined, true); // (behind a car close to a wall there is room for a body, but no way for the search)
+  return best ? [best.x, best.z] : [x, z];
 }
 // Beside a strawberry bed, where nothing else stands.
 const bedside = (sim, bed, h) => standBy(sim, bed, h, [2.1, 2.4, 2.8]) || [bed.x - Math.sign(bed.x) * 2.1, bed.z];

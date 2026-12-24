@@ -15,7 +15,7 @@ import { bodyOpenAt } from '../server/combat.js';
 import { walkTo } from '../server/humanNav.js';
 import { findPath, findHumanPath, pathStats } from '../server/path.js';
 import { shootAt } from '../server/survivorAI.js';
-import { getItem } from '../shared/items.js';
+import { getItem, LOOT_TABLES } from '../shared/items.js';
 import { loadAnimals } from '../server/animals.js';
 import { startSearch } from '../server/search.js';
 import { LongSim } from '../server/longsim/Sim.js';
@@ -23,7 +23,7 @@ import { makeJob } from '../server/longsim/jobs.js';
 import { HOME } from '../shared/homeplan.js';
 import { SIM } from '../shared/longsimDefs.js';
 import { bareSim, bareLayout, clearTown } from './longsimHelpers.js';
-import { WEAPONS, PLAYER, structHalf } from '../shared/constants.js';
+import { WEAPONS, PLAYER, STRUCTURES, structHalf } from '../shared/constants.js';
 import { settle } from '../shared/settle.js';
 import { generateWorld, generateVillageWorld, generateHordeWorld, generateSurvivorWorld, generateStoryWorld, pointInBuilding } from '../shared/worldgen.js';
 import { V, groundSupportY } from '../shared/voxel.js';
@@ -392,4 +392,43 @@ test('nothing is built into a container, a lamp over it is', () => {
   assert.equal(place('wall', 0.25, 1.25), 1);
   assert.equal(place('lamp', 0.25, 0.25), 1);
   assert.ok(w.solids.get(b.id));
+});
+
+// ---- the rule for later: something new is solid, or says why not ----
+test('whatever stands in a world has a size, blocks as a structure, or a reason not to', () => {
+  const blocksAsStructure = (type) => { const w = field(); w.structures.set('q', { id: 'q', type, x: 0.25, z: 0.25, rot: 0, hp: 100 }); return w.isSolid(0.25, 0.25); };
+  assert.deepEqual(Object.keys(NOT_SOLID).sort(), ['button', 'ladder', 'lamp', 'lure', 'mark', 'sapling', 'spikes', 'stakedtrench', 'tanglewire', 'torch'], 'a new exception is for Alex to decide');
+  for (const type of Object.keys(LOOT_TABLES)) if (type !== 'car') assert.ok(SIZES[type], `container "${type}" has no size in shared/solids.js`);
+  for (const type of Object.keys(STRUCTURES)) assert.equal(blocksAsStructure(type), !NOT_SOLID[type], `structure "${type}"`);
+  for (const look of LOOKS) assert.ok(!!STORY_SIZES[look] !== !!NOT_SOLID[look], `story look "${look}"`);
+  for (const [name, make] of [...Object.entries(GENERATORS), ['story', generateStoryWorld]]) for (const seed of name === 'story' ? [STORIES[0].seed] : [1, 2, 3]) {
+    const L = make(seed), w = new World(seed, { ...DRY, layout: L });
+    furnished(w, L);
+    for (const b of Object.values(L.buildings)) for (const c of b.containers) assert.ok(w.solids.get(c.id), `${name} ${seed}: ${c.type}`);
+    for (const p of L.props || []) assert.ok(w.isSolid(p.x, p.z), `${name} ${seed}: ${p.look}`);
+    for (const s of w.structures.values()) if (s.type === 'streetlamp') assert.ok(w.isSolid(s.x, s.z), `${name} ${seed}: a street lamp`);
+    for (const f of L.fixtures || []) assert.ok(!NOT_SOLID[f.type] && STRUCTURES[f.type], `${name} ${seed}: ${f.type}`);
+  }
+});
+
+// ---- between two shelves ----
+test('a lane as wide as a body is a way, also between the cells of the search', () => {
+  const w = house();
+  // two rows of shelves face each other, 1.02 m apart, their middle line on the border of two cells; walls of boxes at the ends of the house
+  for (let k = -2; k <= 2; k++) { put(w, 'shelf', k * 1.4 + 0.2, 0.75, Math.PI); put(w, 'shelf', k * 1.4 + 0.2, -0.75); }
+  const y = floorY(w);
+  for (const find of [findPath, (...a) => findHumanPath(...a).path]) {
+    const path = find(w, { x: -5, z: 0.1, y }, 5, 0.1, y);
+    assert.ok(path && Math.hypot(path.at(-1).x - 5, path.at(-1).z) < 0.7 && path.every((p) => Math.abs(p.z) < 1.2), 'through the middle');
+  }
+  for (const [x, z] of [[0.2, 0.2], [1.6, -0.2], [-1.2, 0]]) {
+    const h = person(w, x, z, { controller: 'c', y }), m = spawnZombie(w, null, -5, 3); w.groundEntity(m);
+    assert.ok(run(w, 15, () => h.hp < 100) !== null, `safe between the shelves at ${x},${z}`);
+    w.zombies.clear(); w.humans.clear();
+  }
+  const h = person(w, -5, 0); let there = false;
+  for (let t = 0; t < 12 && !there; t += DT) { w.time += DT; w.humanPathBudget = 4; there = walkTo(w, h, 5, 0, 2.5, DT); w.groundEntity(h); }
+  assert.ok(there, `${h.x},${h.z}`);
+  const at = besideOf(w, [...w.solids.boxes.values()][4], { x: 0.2, z: 0 });
+  assert.ok(Math.hypot(at.x - 0.2, at.z) < 0.6 && bodyOpenAt(w, at.x, at.z), JSON.stringify(at));
 });

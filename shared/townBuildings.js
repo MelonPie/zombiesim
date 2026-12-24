@@ -215,8 +215,9 @@ function floorOf(p, solid) {
 function furnish(rng, p, extra = []) {
   const used = new Set(), items = [], stand = [], solid = new Set();
   const take = (s) => { if (s.cells.some(([i, j]) => used.has(`${i},${j}`))) return false; for (const [i, j] of s.cells) used.add(`${i},${j}`); return true; };
-  // what one bumps into: furniture. A container is no obstacle to a body in this game, so the floor it
-  // stands on counts as well: that is where people end up to open it. Of a pew's cells only the middle
+  // what is counted as in the way here: furniture. Containers are solid too, but which house gets what was
+  // drawn without them and stays that way; shared/settle.js moves the few that shut something off. Of a pew's
+  // cells only the middle
   const bulk = (s) => (s.what === 'c' ? [] : s.cells.length > 4 && s.type === 'pew' ? s.cells.filter(([, j]) => Math.abs(j + 0.5 - s.v) < 1) : s.cells).map(([i, j]) => i * p.ND + j);
   for (const [i0, j0, i1, j1] of [...p.walls, ...p.low]) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { used.add(`${i},${j}`); solid.add(i * p.ND + j); }
   // the floor in front of a container stays free: somewhere to stand while searching it

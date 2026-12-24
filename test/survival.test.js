@@ -30,6 +30,9 @@ import { tickMigration } from '../server/safety.js';
 import { pointInBuilding } from '../shared/worldgen.js';
 import { findHumanPath } from '../server/path.js';
 import { cellFor } from '../server/longsim/jobs.js';
+import { besideOf } from '../server/solids.js';
+// where one goes to search it (jobs.js, survivorAI.js): beside a container, behind a car
+const placeAt = (w, c, p, from) => { const at = !c.car && besideOf(w, w.solids.get(c.id), from); return c.car ? cellFor(w, p.x, p.z) : [at.x, at.z]; };
 
 test('the main mode is called survival, and pages from before the deploy still get in', () => {
   assert.equal(generateWorld(7).mode, 'survival');
@@ -251,8 +254,8 @@ for (const seed of SEEDS) test(`world: every door, container and place of the de
     assert.ok(endsAt({ ...s, y: Y(s.x, s.z) }, x0, z0) < 0.9, `${b.name} at ${b.pos.x},${b.pos.z}: the door from the street`);
     for (const c of b.containers) {
       const p = w._containerWorld(b, c), at = c.car ? { ...stand.reduce((m, q) => (Math.hypot(q.x - p.x, q.z - p.z) < Math.hypot(m.x - p.x, m.z - p.z) ? q : m)) } : from; at.y = Y(at.x, at.z); if (!c.car) at.y = from.y;
-      const [x, z] = cellFor(w, p.x, p.z);
-      assert.ok(Math.hypot(x - p.x, z - p.z) < 1.5 && endsAt(at, x, z) < 0.9, `${b.name} ${c.id} ${c.type} at ${p.x},${p.z}`);
+      const [x, z] = placeAt(w, c, p, at);
+      assert.ok(Math.hypot(x - p.x, z - p.z) < 1.8 && endsAt(at, x, z) < 0.9, `${b.name} ${c.id} ${c.type} at ${p.x},${p.z}`);
     }
     for (const [x, z] of b.spots.filter((_, i) => i % 4 === 0)) assert.ok(endsAt(from, x, z) < 1.2, `${b.name}: spot ${x},${z}`);
   }

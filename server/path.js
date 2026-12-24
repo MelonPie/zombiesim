@@ -10,7 +10,7 @@
 // ladders (floors.js) and, for whoever dares, the edges.
 
 import { yardWay } from './yardWay.js';
-import { goalCell } from './solids.js';
+import { goalCell, squeeze } from './solids.js';
 import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR, SURVIVOR, LADDER } from '../shared/constants.js';
 import { styledAim } from './moveStyle.js';
 import {
@@ -151,7 +151,8 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
   // look free one by one, and zombies got stuck on them for whole nights.
   if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
-  if (world.solids?.tooNear(wx, wz, fromY, world.town ? 0.45 : 0.3)) return { cost: Infinity }; // nor cars and containers: round them (in a town with room for a body between a car and the corner of a house)
+  const near = world.solids?.tooNear(wx, wz, fromY, world.town ? 0.45 : 0.3);
+  if (near && (near.kind === 'car' || !squeeze(world, wx, wz, fromY))) return { cost: Infinity }; // nor cars and containers: round them (in a town with room for a body between a car and the corner of a house)
   if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
   // a street lamp is thinner than a cell: one stood pushed against it for a whole attack
   if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
@@ -395,7 +396,8 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
     if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
-    if (y === null || fromY - y > SURVIVOR.MAX_DROP || world.solids?.tooNear(wx, wz, y, 0.45)) return { cost: Infinity };
+    const near = y === null ? null : world.solids?.tooNear(wx, wz, y, 0.45);
+    if (y === null || fromY - y > SURVIVOR.MAX_DROP || (near && (near.kind === 'car' || !squeeze(world, wx, wz, y, doorless)))) return { cost: Infinity };
     if (world.rowAt?.(wx, wz, y)) return { cost: Infinity }; // a slit in the fence of story mode: no body gets through
     let cost = WALK;
     let d = lanes.get(`${gx},${gz}`);
@@ -410,7 +412,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     // round the end of a row of barricades it left them hanging on the corner. Nor does anybody in
     // Survival: the doorways between the rooms have edges as well.
     const lean = !world.town || !!inGate(world, wx, wz);
-    const fits = bodyOpenAt(doorless, wx, wz, false, y)
+    const fits = near || bodyOpenAt(doorless, wx, wz, false, y)
       || (lean && !d && !(b && perimeterColumn(b, gx, gz)) && !doorless.isSolid(wx, wz, false, true, y)
         && [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].some(([ox, oz]) => bodyOpenAt(doorless, wx + ox, wz + oz, false, y)));
     return fits ? { cost, chew: false, crawl: false, standY: y } : { cost: Infinity };
