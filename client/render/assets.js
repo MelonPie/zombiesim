@@ -266,7 +266,7 @@ export function makeHumanoid(kind, controlled = false) {
 // change the build (currently only the pathdebug course's `post` walls).
 export function makeStructure(type, s = null) {
   if (type === 'wall' && s?.post) return wallPost();
-  const mine = s?.look && (type === 'wall' || type === 'generator') && makeMine(s.look); // the bunker of story mode
+  const mine = s?.look && (type === 'wall' || type === 'generator' || type === 'gate') && makeMine(s.look); // the bunker of story mode
   if (mine) return mine;
   const own = makeSettlerStructure(type, s); // palisades, beds, what they invented (/longsim)
   if (own) return own;

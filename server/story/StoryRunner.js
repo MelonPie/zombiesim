@@ -112,7 +112,7 @@ export class StoryRunner {
     if (!this.flight) this.fillCaves(CAVE.N);
     const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
     this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, gateIn: GATES.inner, gateOut: GATES.outer });
-    for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { ...row, rot: p.rot, ...(p.gate ? {} : { look: 'chainlink' }) });
+    for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { ...row, rot: p.rot, look: p.gate ? 'chaingate' : 'chainlink' });
     put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
     for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
     for (const [k, [x, z, rot]] of YARD.floods.entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });

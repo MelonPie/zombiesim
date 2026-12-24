@@ -5,6 +5,7 @@
 // (render/world.js) and their number must not change.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { initContainer } from './container.js';
 
 const mats = {};
 const mat = (color, more = {}) => (mats[`${color}:${JSON.stringify(more)}`] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...more }));
@@ -110,25 +111,50 @@ const LOOKS = {
 
 // Chain-link: posts, a rail and the net in one mesh, whose texture holds both.
 let net = null;
-function chainlink() {
+function netMat() {
   if (!net) {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d'); x.clearRect(0, 0, 256, 256); x.strokeStyle = '#a4acae'; x.lineWidth = 2.6;
     for (let i = -256; i < 512; i += 21.33) { x.beginPath(); x.moveTo(i, 16); x.lineTo(i + 240, 256); x.stroke(); x.beginPath(); x.moveTo(i, 256); x.lineTo(i + 240, 16); x.stroke(); }
     x.fillStyle = '#7f898c'; x.fillRect(0, 0, 256, 14); // the steel of posts and rails
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
-    const uv = (g, v0, v1) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setY(i, v0 + u.getY(i) * (v1 - v0)); return g.toNonIndexed(); };
-    const plane = new THREE.PlaneGeometry(1.02, 2.1); plane.translate(0, 1.1, 0);
-    const solid = [T(0.035, 2.4, -0.5, 1.2, 0, 'y', 0.035, 6), T(0.022, 1.02, 0, 2.16, 0, 'x', 0.022, 5), B(1.02, 0.02, 0.02, 0, 0.06, 0), line(0.01, -0.5, 2.38, 0, 0.5, 2.38, 0), line(0.01, -0.5, 2.3, 0.05, 0.5, 2.3, 0.05)];
-    net = { geo: mergeGeometries([uv(plane, 0.01, 0.93), ...solid.map((g) => uv(g, 0.965, 0.985))]), mat: new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.6 }) };
+    net = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.6 });
   }
-  const m = new THREE.Mesh(net.geo, net.mat), g = new THREE.Group(); // no shadow: it would be a grey haze
-  g.add(m); return g;
+  return net;
+}
+const netUv = (g, v0, v1, wide = 1) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * wide, v0 + u.getY(i) * (v1 - v0)); return g.toNonIndexed(); };
+// A net of w x h around (x, y), its meshes as large as in the fence whatever its size, and the steel that holds it.
+const netGeo = (w, h, x, y, steel) => mergeGeometries([
+  ...(w ? [netUv(new THREE.PlaneGeometry(w, h).translate(x, y, 0), 0.01, 0.01 + (0.92 * h) / 2.1, w / 1.02)] : []), ...steel.map((g) => netUv(g, 0.965, 0.985)),
+]);
+const wires = () => [line(0.01, -0.5, 2.38, 0, 0.5, 2.38, 0), line(0.01, -0.5, 2.3, 0.05, 0.5, 2.3, 0.05)];
+const netGeos = {};
+const netMesh = (key, make) => new THREE.Mesh(netGeos[key] ||= make(), netMat()); // no shadow: it would be a grey haze
+const chainlink = () => new THREE.Group().add(netMesh('fence', () => netGeo(1.02, 2.1, 0, 1.1,
+  [T(0.035, 2.4, -0.5, 1.2, 0, 'y', 0.035, 6), T(0.022, 1.02, 0, 2.16, 0, 'x', 0.022, 5), B(1.02, 0.02, 0.02, 0, 0.06, 0), ...wires()])));
+
+// The gate in it, as wide as one piece of the fence: two stout posts, rail and wire running on above, and a
+// framed leaf on the left post that swings outwards (container.js moves it).
+function chaingate() {
+  const g = new THREE.Group(), W = 0.88;
+  g.add(netMesh('gateposts', () => netGeo(0, 0, 0, 0, [
+    ...[-0.5, 0.5].map((x) => T(0.05, 2.4, x, 1.2, 0, 'y', 0.05, 8)), T(0.022, 1, 0, 2.16, 0, 'x', 0.022, 5), ...wires(),
+  ])));
+  const leaf = netMesh('gateleaf', () => netGeo(W, 1.98, W / 2, 1.09, [
+    ...[0, W].map((x) => T(0.025, 2.03, x, 1.09, 0, 'y', 0.025, 6)), ...[0.09, 1.09, 2.09].map((y) => T(0.025, W, W / 2, y, 0, 'x', 0.025, 6)),
+    line(0.014, 0, 0.09, 0, W, 1.09, 0), // brace
+    ...[0.4, 1.8].map((y) => T(0.036, 0.12, 0, y, 0, 'y', 0.036, 6)), B(0.09, 0.16, 0.05, W - 0.05, 1.16, 0), B(0.12, 0.025, 0.1, W - 0.09, 1.2, 0), // hinges, lock and handle
+  ]));
+  leaf.position.x = -W / 2;
+  leaf.userData.open = { kind: 'rotate', axis: 'y', amount: -1.7 };
+  g.name = 'chaingate'; g.add(leaf);
+  return initContainer(g);
 }
 
 export function makeMine(look) {
   if (look === 'none') return new THREE.Group();
   if (look === 'chainlink') return chainlink();
+  if (look === 'chaingate') return chaingate();
   if (!Object.hasOwn(LOOKS, look)) return null;
   const g = build(look, LOOKS[look]);
   if (look === 'camper') { const s = sign(); s.position.set(-0.6, 2.62, 1.3); g.add(s); }

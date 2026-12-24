@@ -310,6 +310,7 @@ listed in `vite.config.js` `rollupOptions.input`).
     they walk at a slit forever, and without `yardWay.js`, which leads the search
     by way of the gate and round the corners, nobody finds home to the posts in the yard); the dead and shots go by the square as before. A new
     row needs it too. `test/story.solid.test.js` pushes at all of them every 5 cm.
+    The yard's gate has a look of its own (`chaingate` in `mine.js`), one metre wide like the gap; the stock gate is 2.2 m.
   - *The flight* (goal `flee`, for `off` and `loud`): gates, cage and shaft open, the caves hunt, eight
     more come down on the lift. It only counts after having been in the caves, or one walks round over
     the snow. `gather` brings everybody to the top and shuts the lid. New goals of a chapter go where a

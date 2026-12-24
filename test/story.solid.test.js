@@ -6,6 +6,9 @@ import { STORIES } from '../shared/stories/index.js';
 import { generateStoryWorld } from '../shared/worldgen.js';
 import { World } from '../server/World.js';
 import { StoryRunner } from '../server/story/StoryRunner.js';
+import { makeHuman } from '../server/Survivor.js';
+import { spawnZombie } from '../server/Zombie.js';
+import { walkTo } from '../server/humanNav.js';
 import { findHumanPath } from '../server/path.js';
 import { FENCE, GATES } from '../server/story/dressing.js';
 
@@ -75,6 +78,23 @@ test('an open gate lets the player through, and so does a hole in the fence', ()
   const piece = [...w.structures.values()].find((s) => s.look === 'chainlink' && s.z === z0 && s.x === 10.5);
   assert.ok(!out(10.5, z0, -1)); w.structures.delete(piece.id); assert.ok(out(10.5, z0, -1), 'one bitten piece is enough');
   w.structures.set(piece.id, piece);
+});
+
+test('the gate wears the look of the fence and tells the client so', () => {
+  const south = w.netWorld().structures.find((s) => s.id === 'st-gate');
+  assert.deepEqual([south.type, south.look], ['gate', 'chaingate']);
+});
+
+test('people of the story open the gate and walk out, the dead bite it down', () => {
+  const { gate, z1 } = FENCE, south = w.structures.get('st-gate'), at = (z) => ({ x: gate, z, y: ground(gate, z) });
+  const h = makeHuman(w, { ...at(z1 - 2), faction: true });
+  for (let t = 0; t < 10 && h.z < z1 + 1.5; t += DT) { w.time += DT; w.humanPathBudget = 1; walkTo(w, h, gate, z1 + 2, 2.6, DT); w.groundEntity(h); }
+  assert.ok(h.z >= z1 + 1.5, `stands at ${h.z}`);
+  w.humans.delete(h.id); south.open = false;
+  const z = Object.assign(spawnZombie(w, null, gate, z1 + 0.8), at(z1 + 0.8)); let bites = 0;
+  while (w.structures.has('st-gate') && bites < 200) { assert.ok(w.zombieChew(z, at(z1 - 2)), 'bites at it'); bites++; }
+  assert.ok(bites > 5 && bites < 200, `${bites} bites`);
+  w.zombies.delete(z.id); w.structures.set(south.id, Object.assign(south, { hp: 300 }));
 });
 
 test('the way people plan out of the yard leads through its gate, never through a slit', () => {
