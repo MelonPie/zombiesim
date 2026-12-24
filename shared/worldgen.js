@@ -5,6 +5,7 @@ import { WORLD, VOXEL, STRUCTURES, LADDER } from './constants.js';
 import { CONTAINER_TYPES } from './items.js';
 import { HOME } from './homeplan.js';
 import { computeBuildingVox, vkey, floorRows, surfaceVyTerrain } from './voxel.js';
+import { basinsOf } from './lakes.js';
 import { parkCars, carContainer, carFits, CAR } from './cars.js';
 import { generateTown } from './town.js';
 import { drawCountry } from './country.js';
@@ -573,7 +574,7 @@ export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
 // country out to 250 m (shared/country.js). Flat like the battle test, so that walls, sight lines
 // and orders behave the same everywhere.
 export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
-  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false, table: false };
   const home = {
     id: 'ls-home', cityId: 'ls', name: 'Home', kind: 'home', street: 'Dorfplatz', number: 0,
     pos: { x: 0, z: 0 }, size: { w: HOME.w, d: HOME.d }, floors: 1, height: snap(3.5), rot: 0,
@@ -586,9 +587,10 @@ export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   // well mixed: the first draws of close seeds are alike
   const vr = makeRng(Math.imul(seed ^ 0x5bd1e995, 2654435761) >>> 0); vr(); vr();
   const V = generateTown(vr, seed, terrain), C = drawCountry(vr, { ...V, lots: V.buildings.map((b) => ({ x: b.pos.x, z: b.pos.z, w: b.size.w, d: b.size.d })) }, seed, terrain);
-  const buildings = [home, ...V.buildings, ...C.buildings];
+  const buildings = [home, ...V.buildings, ...C.buildings], waters = [...V.waters, ...C.waters];
+  terrain.basins = basinsOf(waters, (w) => (C.waters.includes(w) ? 2.5 : 1.5), seed, terrain); // the lake, the pond; last: everything above asked for the ground as it was
   return settled({
-    seed, mode: 'longsim', terrain, trees: [...V.trees, ...C.trees].map((t, i) => ({ id: `t${i}`, ...t })), paint: [...V.paint, ...C.paint], lanes: [...C.lanes, ...V.lanes], waters: [...V.waters, ...C.waters],
+    seed, mode: 'longsim', terrain, trees: [...V.trees, ...C.trees].map((t, i) => ({ id: `t${i}`, ...t })), paint: [...V.paint, ...C.paint], lanes: [...C.lanes, ...V.lanes], waters,
     lamps: V.lamps, props: V.props, fixtures: V.fixtures, areas: C.areas, yard: V.yard, streets: [...V.streets, ...C.streets],
     cities: [{ id: 'ls', name: 'Dorf', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),

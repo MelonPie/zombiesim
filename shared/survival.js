@@ -12,6 +12,7 @@ import { stretches, lineDist, laneGap, gapToLanes, inWater, apart, around, kerbs
 import { planLand, mixSeed, EDGE } from './survivalLand.js';
 import { drawHamlet, drawVillage, drawTown } from './survivalPlaces.js';
 import { surfaceVyTerrain, V } from './voxel.js';
+import { basinsOf } from './lakes.js';
 
 // How many dead a house holds when the world is made, by the place it stands in; `big`: supermarket, school, police.
 export const DEAD = { hamlet: [0, 1], village: [0, 3], town: [1, 3], big: [3, 5], country: [0, 2] };
@@ -160,6 +161,7 @@ function settle(rng, seed, P, places) {
   const sum = P.woods.reduce((n, a) => n + a.rx * a.rz, 0), left = total - trees.length;
   for (const a of P.woods) plant(Math.round((left * a.rx * a.rz) / sum), woodShape(rng, a), 2.7, { wood: 1 }, 5000);
 
+  terrain.basins = basinsOf(ponds, () => 1.5, seed, terrain); // last: everything above asked for the ground as it was
   return {
     seed, mode: 'survival', bounds: P.bounds, terrain, cities, buildings: Object.fromEntries(buildings.map((b) => [b.id, b])), trees: trees.map((t, i) => ({ id: `t${i}`, ...t })),
     paint, lanes: [...lanes, ...middleLines(lanes)], streets, lamps, props, waters: ponds, areas, ends, sleepers: true,

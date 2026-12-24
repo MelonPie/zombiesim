@@ -1,4 +1,5 @@
-// Where water stands when a world is made: in every basin of the ground below the water table. The same on
+// Where water stands when a world is made: in every hollow of the ground below the water table, and in
+// the basins of the ponds (terrain.basins), each with a level of its own. The same on
 // the server (which then lets it flow, server/water.js) and in the browser, so that only what has
 // changed since has to be sent and saved: a map with lakes holds a hundred thousand cells of it.
 
@@ -7,6 +8,10 @@ import { terrainHeight } from './terrain.js';
 import { V, vkey, surfaceVyTerrain, buildingAtCell } from './voxel.js';
 
 export const LEVEL_VY = Math.floor(WATER.LEVEL / V); // highest water cell gy
+
+// The basins for a layout's `waters`, `depthOf(w)` metres deep. The ground there has to be level, and
+// `terrain` must not have its basins yet.
+export const basinsOf = (waters, depthOf, seed, terrain) => waters.map((w) => ({ x: w.x, z: w.z, rx: w.rx, rz: w.rz, top: surfaceVyTerrain(Math.floor(w.x / V), Math.floor(w.z / V), seed, terrain), depth: depthOf(w) }));
 
 const AREA = { x0: -250, x1: 470, z0: -250, z1: 536 };
 
@@ -17,7 +22,25 @@ const AREA = { x0: -250, x1: 470, z0: -250, z1: 536 };
 // 8-cell block can only contain water if its center is within ~1 m of the table.
 // `bounds`: the part of the world to fill (layout.bounds), without it that of the old towns.
 export function initWater(vctx, seed, bounds = AREA) {
-  const water = new Map(), { terrain } = vctx;
+  const water = new Map();
+  if (vctx.terrain?.table !== false) fillTable(water, vctx, seed, bounds);
+  for (const b of vctx.terrain?.basins || []) fillBasin(water, vctx, seed, b);
+  return water;
+}
+
+// Full up to the row of the ground around, and that one to 12 cm below the grass: at rest from the start.
+function fillBasin(water, vctx, seed, b) {
+  for (let gx = Math.floor((b.x - b.rx) / V); gx * V < b.x + b.rx; gx++) {
+    for (let gz = Math.floor((b.z - b.rz) / V); gz * V < b.z + b.rz; gz++) {
+      const u = ((gx + 0.5) * V - b.x) / b.rx, v = ((gz + 0.5) * V - b.z) / b.rz;
+      if (u * u + v * v >= 1 || buildingAtCell(vctx, gx, gz)) continue;
+      for (let gy = surfaceVyTerrain(gx, gz, seed, vctx.terrain) + 1; gy <= b.top; gy++) water.set(vkey(gx, gy, gz), gy === b.top ? WATER.MAX - 2 : WATER.MAX);
+    }
+  }
+}
+
+function fillTable(water, vctx, seed, bounds) {
+  const { terrain } = vctx;
   const { x0, x1, z0, z1 } = bounds;
   const BLOCK = 8; // cells per coarse block (4 m)
   const margin = terrain?.land ? 3 : 1; // max height change across half a block + safety (m): the shore of a drawn lake is steep
@@ -39,6 +62,5 @@ export function initWater(vctx, seed, bounds = AREA) {
       }
     }
   }
-  return water;
 }
 

@@ -357,6 +357,7 @@ for (const [seed, over] of [[1, false], [1, true], [2, false], [2, true]]) test(
 });
 test('water: a lake that is dug into runs out, and only what has changed is sent', () => {
   const w = new World(2, { layout: structuredClone(layoutOf(2)), wanderers: false, migration: false, populate: false }), full = w.water.size, l = w.layout.areas.find((a) => a.kind === 'lake');
+  const sum = (m) => { let n = 0; for (const f of m.values()) n += f; return n; }, before = sum(w.water);
   for (let i = 0; i < 30; i++) w.tick(1 / 15);
   assert.equal(w.water.size, full); assert.deepEqual(w.netWater(), { changed: [] }); assert.equal(w.waterActive.size, 0);
   // a shaft in the bed of the lake
@@ -367,8 +368,7 @@ test('water: a lake that is dug into runs out, and only what has changed is sent
   assert.ok(changed.length > 50 && changed.length < full);
   for (const [k, f] of changed) if (f > 0) seen.set(k, f); else seen.delete(k);
   assert.equal(seen.size, w.water.size); for (const [k, f] of w.water) assert.equal(seen.get(k), f);
-  const sum = (m) => { let n = 0; for (const f of m.values()) n += f; return n; };
-  assert.equal(sum(w.water), full * WATER.MAX, 'none is lost');
+  assert.equal(sum(w.water), before, 'none is lost');
 });
 
 // ---- the old world put away, the new one kept (server/reset.js) ----
@@ -421,8 +421,8 @@ test('what players did is still there after a restart', () => {
   assert.ok(v.destroyedTrees.has('t5')); assert.ok(v.buildings[b.id].containers[0].searched);
   assert.equal(v.water.size, w.water.size); for (const [k, f] of w.water) assert.equal(v.water.get(k), f);
   for (let i = 0; i < 400; i++) v.tick(1 / 15);
-  let sum = 0; for (const f of v.water.values()) sum += f;
-  assert.equal(sum, new World(3, opts).water.size * WATER.MAX, 'and it ran on without losing any');
+  const sum = (m) => { let n = 0; for (const f of m.values()) n += f; return n; };
+  assert.equal(sum(v.water), sum(new World(3, opts).water), 'and it ran on without losing any');
 });
 test('whoever was in the old world wakes up in a safe house with their belt; who is new, in the hamlet', () => {
   const w = new World(4, { wanderers: false, migration: false, hunger: true }), belt = new Array(10).fill(null); belt[2] = { id: 'pistol', qty: 1 };

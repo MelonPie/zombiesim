@@ -45,7 +45,28 @@ const SEA = { x: -75, z: -39, r: 16, floor: -4.5, rim: 7.5 };
 //     footprint on the summit sits level with the ground at its walls,
 //   { sea: false }      removes the sea basin. Omitted mod = base terrain.
 //   { land }            a described landscape instead of all that (landHeight below).
+//   { basins }          a hollow under every pond (below), on top of any of these.
+//   { table: false }    no water table: only the basins hold water (shared/lakes.js).
 export function terrainHeight(x, z, seed = 1337, mod) {
+  const h = groundHeight(x, z, seed, mod);
+  return mod?.basins ? basinHeight(x, z, h, mod.basins) : h;
+}
+
+// basins = [{ x, z, rx, rz, top, depth }]: `top` the voxel row of the level ground around, `depth` metres
+// in the middle. One voxel lower at the shore, so that a body steps out again, and nothing changes
+// outside the ellipse. Counted from the middle of row `top`, not from the ground itself: that may lie
+// right on the edge between two rows, and the shore would be two voxels high. Exact per column, and like
+// landHeight only + - * / (server and browser). ROW is V of voxel.js, which imports this file.
+const ROW = 0.5;
+function basinHeight(x, z, h, basins) {
+  for (const b of basins) {
+    const u = (x - b.x) / b.rx, v = (z - b.z) / b.rz, q = u * u + v * v;
+    if (q < 1) return (b.top + 0.5) * ROW - ROW - (b.depth - ROW) * (1 - q);
+  }
+  return h;
+}
+
+function groundHeight(x, z, seed, mod) {
   if (mod?.land) return gridHeight(x, z, seed, mod.land);
   const s = TERRAIN.SCALE;
   const n =
