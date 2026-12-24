@@ -381,7 +381,18 @@ export class Character {
     }).catch(() => {});
   }
 
-  // Raise the gun arm and point it straight ahead, over whatever clip is playing: no
+  // Where the bone whose name ends in `name` is in the world, or null.
+  bone(name) {
+    const known = (this._bones ||= new Map());
+    if (!this.model) return null;
+    if (!known.has(name)) { let b = null; this.model.traverse((o) => { if (!b && o.isBone && o.name.endsWith(name)) b = o; }); known.set(name, b); }
+    return known.get(name)?.getWorldPosition(new THREE.Vector3()) || null;
+  }
+
+  // The right arm points at a place in the world (a pole, client/story/poles.js) until told null.
+  reach(to) { this._reaching = !!to; if (to) (this._reachTo ||= new THREE.Vector3()).copy(to); }
+
+  // Raise the gun arm and point it straight ahead (or where reach() says), over whatever clip is playing: no
   // rig ships an aiming clip. `on` eases in and out. Call after the mixer ran.
   _aim(on, dt) {
     this._aimK = Math.max(0, Math.min(1, (this._aimK || 0) + (on ? dt * 6 : -dt * 4)));
@@ -396,6 +407,7 @@ export class Character {
     this.group.updateWorldMatrix(true, true);
     this.group.getWorldQuaternion(_q);
     _fwd.set(0, 0, 1).applyQuaternion(_q);
+    if (this._reaching) _fwd.copy(this._reachTo).sub(upper.getWorldPosition(_a)).normalize();
     for (const [bone, child] of [[upper, fore], [fore, hand]]) {
       // turn the bone, in world space, until it points ahead
       bone.getWorldPosition(_a); child.getWorldPosition(_b);
@@ -443,7 +455,7 @@ export class Character {
     this._play(want);
     this._syncStride(this.state, speed, dt, back);
     this.mixer.update(dt);
-    this._aim(aiming, dt);
+    this._aim(aiming || this._reaching, dt);
     this._applyFlinch(dt);
     for (const [pose, on] of [[this._sit, seat && !seat.lie], [this._lie, seat?.lie]]) if (on || pose?.active) pose?.apply(dt, on ? seat : null);
   }

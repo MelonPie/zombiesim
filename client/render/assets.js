@@ -304,9 +304,10 @@ function buildStructure(type, s = null) {
         return g;
       }
       if (s?.look === 'bars') { // the pen of story mode: one looks through it
-        const g = new THREE.Group(), steel = mat(0x59636a);
-        for (let x = -0.4; x <= 0.41; x += 0.2) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.4, 0.045), steel); b.position.set(x, 1.2, 0); b.castShadow = true; g.add(b); }
-        for (const y of [0.25, 2.2]) { const r = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.07, 0.07), steel); r.position.y = y; g.add(r); }
+        const g = new THREE.Group(), leaf = new THREE.Group(), steel = mat(0x59636a); // `leaf` slides up like the shutter
+        for (let x = -0.4; x <= 0.41; x += 0.2) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.4, 0.045), steel); b.position.set(x, 1.2, 0); b.castShadow = true; leaf.add(b); }
+        for (const y of [0.25, 2.2]) { const r = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.07, 0.07), steel); r.position.y = y; leaf.add(r); }
+        g.add(leaf); g.userData.lift = leaf;
         return g;
       }
       const m = new THREE.Mesh(plankWallGeo(), plankMat());

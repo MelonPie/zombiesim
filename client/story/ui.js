@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { C2S } from '@shared/protocol.js';
 import { makeProp } from './props.js';
+import { Poles } from './poles.js';
 import { makeLift } from '../render/mine.js';
 import { SILO } from '@shared/worldgen.js';
 import { STORY_SIZES, storyBox } from '@shared/solids.js';
@@ -22,7 +23,7 @@ const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 
 export class StoryUI {
   // hooks: grab() frees the mouse for a panel, release() gives it back, setDay(phase),
-  // me() and person(id) are positions, engine() that of the generator once it runs
+  // me() and person(id) are positions, engine() that of the generator once it runs; more in poles.js
   constructor(net, scene, camera, hooks) {
     Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, levers: false, pitch: 100, loud: 2, speaker: 'left' });
     const root = document.getElementById('uiroot');
@@ -39,6 +40,7 @@ export class StoryUI {
     this.lock = root.appendChild(el('div', 'story-panel story-lock hidden'));
     this.end = root.appendChild(el('div', 'story-panel story-end hidden'));
     this._buildDesk();
+    this.poles = new Poles(scene, hooks);
     this.voices = new Voices();
     this._voiceSettings();
     const loop = (t) => { requestAnimationFrame(loop); this._frame(t); };
@@ -121,15 +123,6 @@ export class StoryUI {
     // the leaves slide away under the ground on both sides
     const slide = (key, to, leaves, r) => { l[key] += Math.max(-dt * 1.6, Math.min(dt * 1.6, to - l[key])); const w = (r.x1 - r.x0) / 4, [x] = mid(r); leaves.forEach((m, i) => { m.position.x = x + (i ? 1 : -1) * (w + (1 - l[key]) * w * 2.02); m.position.y = v.up + 0.01 - (l[key] < 0.999 ? 0.12 : 0); m.visible = l[key] > 0.01; }); };
     slide('lid', +v.lid, l.lids, LIFT); slide('shut', +v.shaft, l.hatch, SHAFT);
-  }
-
-  // The chain of the one in the cell, from the wall behind it to its waist.
-  _chain() {
-    const p = this.view?.subject && this.hooks.zombie(this.view.subject), m = (this.chain ||= this.scene.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), new THREE.MeshStandardMaterial({ color: 0x5c6468, metalness: 0.7, roughness: 0.5 }))) && this.scene.children.at(-1));
-    m.visible = !!p;
-    if (!p) return;
-    const a = (this._a ||= new THREE.Vector3()).set(38.98, p.y + 1.5, p.z), b = (this._b ||= new THREE.Vector3()).set(p.x + 0.15, p.y + 1.02, p.z), d = (this._d ||= new THREE.Vector3()).subVectors(b, a), len = d.length();
-    m.position.addVectors(a, b).multiplyScalar(0.5); m.scale.y = len; m.quaternion.setFromUnitVectors((this._up ||= new THREE.Vector3(0, 1, 0)), d.divideScalar(len || 1));
   }
 
   // ---- keys ---- true when the key was meant for the story
@@ -317,7 +310,7 @@ export class StoryUI {
   // ---- every frame: the marker over the goal, turning fans ----
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
-    this._lift(dt); this._chain(); this._hum(); this._horn();
+    this._lift(dt); this.poles.frame(this.view); this._hum(); this._horn();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
     const g = this.view?.goal, me = this.hooks.me();
     if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }
