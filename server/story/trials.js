@@ -9,6 +9,9 @@ const near = (a, b, w) => Math.exp(-(((a - b) / w) ** 2));
 
 // Where the subject looks for a speaker, as [dx, dz] from the middle of the pen.
 export const SPEAKERS = { left: [0, -1], right: [0, 1], back: [1, 0] };
+// How many metres from the middle of the pen they are heard. They hang closer, but from the desk
+// left and right would then sound the same.
+export const HEARD = 4;
 
 export function newSecret(rng = Math.random) {
   const draw = 120 + Math.floor(rng() * 12) * 10, off = 70 + Math.floor(rng() * 5) * 10;
@@ -80,5 +83,7 @@ export class Trial {
     return `${at}it stands still.`;
   }
 
-  view() { return { kind: this.kind, rage: Math.round(this.rage), log: this.log.slice(-5), solved: this.solved }; }
+  // The second trial has no slider for the pitch: it plays the one found in the first. In the
+  // others the pitch is the answer and must not be in here.
+  view() { return { kind: this.kind, rage: Math.round(this.rage), log: this.log.slice(-5), solved: this.solved, broke: this.broke, ...(this.kind === 'silence' ? { pitch: this.secret.draw } : {}) }; }
 }

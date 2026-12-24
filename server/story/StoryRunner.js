@@ -25,7 +25,7 @@ import { placeXYZ, SILO } from '../../shared/worldgen.js';
 import { makeHuman, addToBelt, newBelt } from '../Survivor.js';
 import { spawnZombie } from '../Zombie.js';
 import { dist2 } from '../combat.js';
-import { Trial, SPEAKERS, newSecret } from './trials.js';
+import { Trial, SPEAKERS, HEARD, newSecret } from './trials.js';
 import { Lock, CAVE } from './lock.js';
 import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
@@ -589,6 +589,12 @@ export class StoryRunner {
     return this.goal.kind === 'lock' ? this.lock.hint(this.brokenOut) : this.goal.text;
   }
 
+  // Where the desk's speakers are heard, for the ears of the player.
+  _speakers(round) {
+    const c = this.at('cell');
+    return Object.fromEntries(Object.entries(SPEAKERS).map(([id, [dx, dz]]) => [id, round({ x: c.x + dx * HEARD, y: c.y, z: c.z + dz * HEARD })]));
+  }
+
   view() {
     const s = this.state, t = this.talk, left = this.waves ? this.waves.left + [...this.world.zombies.values()].filter((z) => z.wave).length : 0;
     const round = (n) => (p) => p && { x: +p.x.toFixed(n), y: +p.y.toFixed(n), z: +p.z.toFixed(n) }, r1 = round(1), r2 = round(2);
@@ -607,7 +613,7 @@ export class StoryRunner {
       horn: this.lock.horn ? r1(this.at('levers')) : null, // while it sounds, and wherever one stands: it is loud
       repel: this.tools.repel ? 1 : 0,
       talk: t ? { who: t.who, name: this.story.cast[t.who].name, female: /female/.test(this.story.cast[t.who].look), text: t.text || this.story.talks[t.node].text, answers: this.answers().map((a) => a.t) } : null,
-      trial: this.trial && !this.waiting && this.near(this.player || {}, this.at('desk'), STORY.REACH) ? this.trial.view() : null,
+      trial: this.trial && !this.waiting && this.near(this.player || {}, this.at('desk'), STORY.REACH) ? { ...this.trial.view(), speakers: this._speakers(r1) } : null,
       using: this.using ? { id: this.using.id, of: this.using.of } : null, message: this.message || null,
     };
   }

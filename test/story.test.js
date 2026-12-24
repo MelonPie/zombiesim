@@ -161,6 +161,18 @@ test('the trial desk goes dark when the trial is solved, stays lit when one brea
   assert.ok(!r.using && !r.view().trial);
 });
 
+test('the trial tells the desk where its speakers are, and only the second one its pitch (#41)', () => {
+  const { r } = start(at(2, 2, { flags: { subject: true, delivered: true } }));
+  Object.assign(r.player, r.at('desk'));
+  const t = r.view().trial, c = r.at('cell'), by = (a, b) => assert.ok(Math.abs(a - b) < 0.1, `${a} is not ${b}`);
+  by(t.speakers.left.z, c.z - 4); by(t.speakers.right.z, c.z + 4); by(t.speakers.back.x, c.x + 4);
+  assert.equal(t.speakers.left.y, t.speakers.back.y);
+  assert.equal(t.pitch, undefined, 'that would be the answer'); assert.equal(t.broke, false);
+  r.trial = new Trial('counter', r.state.secret); assert.equal(r.view().trial.pitch, undefined);
+  r.trial = new Trial('silence', r.state.secret); assert.equal(r.view().trial.pitch, r.state.secret.draw);
+  r.trial.broke = true; assert.equal(r.view().trial.broke, true);
+});
+
 test('Edda stands beside the trial desk, not in it, and can be walked up to (#37)', () => {
   for (const [ch, goal] of [[2, 0], [2, 3], [4, 0], [4, 6]]) {
     const { r, w } = start(at(ch, goal, { flags: { power: true, subject: true } })), e = r.people.edda, lab = r.at('labdoor');
