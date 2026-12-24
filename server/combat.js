@@ -1,6 +1,7 @@
 // Damage resolution shared by players, survivors and zombies.
 
 import { WEAPONS, LADDER } from '../shared/constants.js';
+import { wade } from './swim.js';
 
 export function dist2(ax, az, bx, bz) {
   const dx = ax - bx;
@@ -44,14 +45,14 @@ export function tryMove(world, ent, nx, nz) {
   // fully blocked: stay put
 }
 
-// Step an entity toward a target with collision + facing. Returns true on arrival.
+// Step an entity toward a target with collision + facing, slower in water. Returns true on arrival.
 export function moveToward(world, ent, tx, tz, speed, dt) {
   const dx = tx - ent.x;
   const dz = tz - ent.z;
   const d = Math.hypot(dx, dz);
   if (d < 0.05) return true;
   ent.yaw = Math.atan2(dx, dz); // face travel direction
-  const step = Math.min(speed * dt, d);
+  const step = Math.min(speed * wade(world, ent) * dt, d);
   tryMove(world, ent, ent.x + (dx / d) * step, ent.z + (dz / d) * step);
   return false;
 }

@@ -364,6 +364,11 @@ export const WATER = {
   TICK_EVERY: 2, // run the water sim every Nth world tick (~7.5 Hz)
   BUDGET: 500, // max active cells processed per water tick
   MIN_SPREAD: 2, // cells below this fill stop spreading sideways (thin puddle)
+  // bodies in it (server/swim.js): the depth from which on everybody has only so much of their speed
+  KNEES: 0.15, SHALLOW: 0.75,
+  HIPS: 0.6, DEEP: 0.5,
+  FLOAT: 1.6, // m of a swimming player under the surface: the eyes (EYE_HEIGHT) are just above it
+  SWIM: 1.25, // m/s up and down
 };
 
 // Materials usable as resources.

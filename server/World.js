@@ -52,6 +52,7 @@ import { Solids, shotStopped, goalCell } from './solids.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
+import { depthAt, slowed, tickSwim, bankStops } from './swim.js';
 import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
@@ -1336,12 +1337,14 @@ export class World {
     // back UP is refused while something is overhead — the same gate setCrawl
     // applies to zombies, or the player pops up inside a lintel.
     const wantCrouch = !!msg.crouch;
-    if (!wantCrouch && h.crouch && this.solidSpan(h.x, h.z, h.y + PLAYER.CROUCH_HEIGHT, h.y + PLAYER.HEIGHT)) {
+    h.down = wantCrouch; h.up = !!msg.up; // both held, for swimming
+    if (h.swim) { /* there it is a way to go and no stance: tickSwim */ }
+    else if (!wantCrouch && h.crouch && this.solidSpan(h.x, h.z, h.y + PLAYER.CROUCH_HEIGHT, h.y + PLAYER.HEIGHT)) {
       h.crouch = true; // stuck low until it clears
     } else {
       h.crouch = wantCrouch;
     }
-    h.sprint = !!msg.sprint && !h.crouch;
+    h.sprint = !!msg.sprint && (!h.crouch || !!h.swim);
     if (msg.jump) h.jump = true; // consumed next tick
     if (typeof msg.yaw === 'number') h.yaw = msg.yaw;
     if (typeof msg.pitch === 'number') h.pitch = msg.pitch;
@@ -1356,8 +1359,10 @@ export class World {
     const mlen = Math.hypot(mv.x, mv.z);
     if (mlen >= 0.01) {
       // normal movement is a WALK; sprinting (Shift) is what outruns zombies
-      const speed = (h.crouch ? PLAYER.CROUCH_SPEED
-        : h.sprint && maySprint(this, h, dt) ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * (1 + yard.owns(h, 'boots') / 100) * dt;
+      // and water slows it down, but not a second time who is crouching
+      const depth = depthAt(this, h.x, h.y, h.z), low = h.crouch && !h.swim && depth <= WATER.HIPS;
+      const speed = (low ? PLAYER.CROUCH_SPEED
+        : (h.sprint && maySprint(this, h, dt) ? PLAYER.MOVE_SPEED : PLAYER.WALK_SPEED) * slowed(depth)) * (1 + yard.owns(h, 'boots') / 100) * dt;
       const tx = h.x + (mv.x / mlen) * speed;
       const tz = h.z + (mv.z / mlen) * speed;
       this._moveHoriz(h, tx, h.z); // per-axis -> slide along walls
@@ -1367,8 +1372,9 @@ export class World {
     const lad = h.jump ? null : this.ladderAt(h.x, h.z, h.y);
     if (lad) { this._climbLadder(h, lad, dt); return; }
     h.ladderIdle = 0; // off the rungs: the next grab starts with a fresh grip
+    if (tickSwim(this, h, dt)) return;
     // jump
-    if (h.jump && h.grounded) { h.vy = PLAYER.JUMP_SPEED; h.grounded = false; h.leapt = true; }
+    if (h.jump && h.grounded) { h.vy = PLAYER.JUMP_SPEED; h.grounded = false; h.leapt = true; h.outOfWater = depthAt(this, h.x, h.y, h.z) > WATER.HIPS; }
     h.jump = false;
     // gravity + vertical resolve
     h.vy = (h.vy || 0) - PROJECTILE.GRAVITY * dt;
@@ -1475,12 +1481,13 @@ export class World {
     // and the feet because a crouched body gets no auto step-up. Leaving feet
     // at STEP would start the span above a 2-row hole and the player would
     // still be blocked by the very gap they are trying to use.
-    const feet = h.y + (h.crouch ? 0.05 : PLAYER.STEP);
+    const feet = h.y + (h.crouch && !h.swim ? 0.05 : PLAYER.STEP);
     const head = h.y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
     const R = 0.3; // body radius kept clear of walls (> camera near-plane reach)
     const lx = tx + Math.sign(tx - h.x) * R;
     const lz = tz + Math.sign(tz - h.z) * R;
     if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
+    if (this.water.size && bankStops(this, h, lx, lz, feet, head)) return;
     // glass from the feet up, a low pane is no step; whoever has jumped into its cell walks out
     if (glassSolid(this.vctx, lx, lz, h.y + 0.05, head) && !glassSolid(this.vctx, h.x, h.z, h.y + 0.05, head)) return;
     const bed = this.bedAt(lx, lz);
@@ -2258,6 +2265,7 @@ export class World {
         weapon: h.seat ? 'fists' : WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
+        ...(h.swim ? { swim: 1 } : {}),
         ...(h.crouch && !h.seat ? { crouch: 1 } : {}), // drives the client's crawl pose
         ...(h.belt[h.equipped]?.id === 'torch' && !h.seat ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it
         // AI humans: what they are doing (wheel), calling for help, mid-swing

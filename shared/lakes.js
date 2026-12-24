@@ -13,6 +13,18 @@ export const LEVEL_VY = Math.floor(WATER.LEVEL / V); // highest water cell gy
 // `terrain` must not have its basins yet.
 export const basinsOf = (waters, depthOf, seed, terrain) => waters.map((w) => ({ x: w.x, z: w.z, rx: w.rx, rz: w.rz, top: surfaceVyTerrain(Math.floor(w.x / V), Math.floor(w.z / V), seed, terrain), depth: depthOf(w) }));
 
+// Height of the surface over (x, y, z), or null where that is not in water. Asks the cells themselves, so
+// it is right for a pit that filled up and a lake that ran out. `water` as in World and WorldView.
+export function waterTop(water, x, y, z) {
+  if (!water.size) return null;
+  const gx = Math.floor(x / V), gz = Math.floor(z / V);
+  let gy = Math.floor(y / V), fill = water.get(vkey(gx, gy, gz));
+  if (!fill) return null;
+  for (let up; (up = water.get(vkey(gx, gy + 1, gz))); gy++) fill = up;
+  const top = (gy + fill / WATER.MAX) * V;
+  return top > y ? top : null;
+}
+
 const AREA = { x0: -250, x1: 470, z0: -250, z1: 536 };
 
 // Deterministically fill every terrain basin below the water table within the

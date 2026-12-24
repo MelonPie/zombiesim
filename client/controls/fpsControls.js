@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER } from '@shared/constants.js';
+import { PLAYER, WATER } from '@shared/constants.js';
 
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
@@ -60,8 +60,19 @@ export class FpsControls {
   // Crouch is a TOGGLE, not a held key: you crawl through a tunnel for many
   // seconds, and the server may refuse to let you stand again while something
   // is overhead, so a held key would fight the simulation.
+  // Not in water to the hips: there C is down and Space up, for as long as they are held.
   toggleCrouch() {
-    this.crouch = !this.crouch;
+    if (!this.wet) this.crouch = !this.crouch;
+  }
+  get low() { return this.wet ? !!this.keys['KeyC'] : !!this.crouch; }
+  get up() { return !!this.keys['Space']; }
+
+  // Every frame: how deep the player stands in water, and what the server says of them. Whoever swims
+  // has the eyes where the server has them; going down moves the body, not the eyes in it.
+  inWater(depth, { swim, crouch } = {}) {
+    this.wet = depth > WATER.HIPS || !!swim;
+    if (this.wet) this.crouch = false;
+    this.lowEyes = swim ? !!crouch : null;
   }
 
   // On a seat ({ eye: height of the eyes, yaw: the way it faces, back: m the eyes are behind its middle, at the
@@ -81,20 +92,20 @@ export class FpsControls {
     if (this.keys['KeyS']) fz -= 1;
     if (this.keys['KeyA']) fx -= 1;
     if (this.keys['KeyD']) fx += 1;
-    if (fx === 0 && fz === 0) return { x: 0, z: 0, sprint: false, crouch: !!this.crouch };
+    if (fx === 0 && fz === 0) return { x: 0, z: 0, sprint: false, crouch: this.low };
     // forward vector from yaw (z forward when yaw 0)
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     // forward = (sin, cos); screen-right = (-cos, sin). D (fx>0) strafes right.
     const wx = fz * sin - fx * cos;
     const wz = fz * cos + fx * sin;
-    return { x: wx, z: wz, sprint: !!this.keys['ShiftLeft'], crouch: !!this.crouch };
+    return { x: wx, z: wz, sprint: !!this.keys['ShiftLeft'], crouch: this.low };
   }
 
   // Position the camera from the local player's interpolated world position.
   updateCamera(playerPos) {
     // ease between stances so ducking into a hole is a movement, not a cut
-    const want = this.seat ? this.seat.eye : this.crouch ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT;
+    const want = this.seat ? this.seat.eye : this.lowEyes ?? this.low ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT;
     if (this._eye === undefined) this._eye = want;
     this._eye += (want - this._eye) * 0.25;
     const eye = this._eye;

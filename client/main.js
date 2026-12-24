@@ -41,7 +41,7 @@ import { sleepDark } from './ui/sleep.js';
 
 installErrorCapture();
 import { pointInBuilding } from '@shared/worldgen.js';
-import { vkey, cellOf } from '@shared/voxel.js';
+import { waterTop } from '@shared/lakes.js';
 
 // ---- bootstrap ----
 const canvas = document.getElementById('game');
@@ -1192,7 +1192,9 @@ function frame(now) {
     placer.update();
   } else if (me) {
     fps.sit(sits && { eye: sits.high + (sits.lie ? PLAYER.LIE_EYE : PLAYER.SIT_EYE), yaw: me.data.yaw, back: sits.lie ? PLAYER.LIE_BACK : 0 });
-    fps.updateCamera(me.group.position);
+    const body = me.group.position, surface = waterTop(worldView.water, body.x, body.y + 0.05, body.z);
+    fps.inWater(surface === null ? 0 : surface - body.y, me.data);
+    fps.updateCamera(body);
     entityView.setHideLocal(!fps.thirdPerson);
 
     // send input at ~20 Hz
@@ -1200,14 +1202,13 @@ function frame(now) {
     if (inputAccum >= 0.05) {
       inputAccum = 0;
       const mv = fps.getMoveIntent();
-      net.input({ move: { x: mv.x, z: mv.z }, sprint: mv.sprint, crouch: fps.crouch ? 1 : 0, yaw: fps.yaw, pitch: fps.pitch, jump: game.pendingJump });
+      net.input({ move: { x: mv.x, z: mv.z }, sprint: mv.sprint, crouch: fps.low ? 1 : 0, up: fps.up ? 1 : 0, yaw: fps.yaw, pitch: fps.pitch, jump: game.pendingJump });
       game.pendingJump = false;
     }
   }
 
-  // blue tint while the camera is inside a (mostly full) water cell
-  const camCell = cellOf(camera.position.x, camera.position.y, camera.position.z);
-  const submerged = (worldView.water.get(vkey(camCell.gx, camCell.gy, camCell.gz)) || 0) >= 6;
+  // blue tint while the eyes are under water
+  const submerged = waterTop(worldView.water, camera.position.x, camera.position.y, camera.position.z) !== null;
   waterTintEl.classList.toggle('hidden', !submerged);
 
   // keep the sky dome centered on the camera (it's an infinite backdrop)

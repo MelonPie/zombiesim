@@ -29,7 +29,7 @@ import {
   floorRows,
 } from '../shared/voxel.js';
 import { durabilityOf } from '../shared/blocks.js';
-import { dist2, moveToward, bodyOpenAt } from './combat.js';
+import { dist2, moveToward, tryMove, bodyOpenAt } from './combat.js';
 import { planGuess } from './planField.js';
 import { STOREY, ladderLinks, stairways, manyFloors, queues, floorsApart, mount, standAt, supportOf } from './floors.js';
 
@@ -638,9 +638,9 @@ export function inGate(world, x, z, deep = 1.2, wide = 0.6) {
 function slidesTo(world, ent, x, z) {
   const e = { x: ent.x, y: ent.y, z: ent.z, crawl: ent.crawl };
   for (let i = Math.ceil(Math.hypot(x - e.x, z - e.z) / 0.1) + 6; i > 0; i--) {
-    const px = e.x, pz = e.z;
-    if (dist2(px, pz, x, z) < 0.1 * 0.1) return true;
-    moveToward(world, e, x, z, 0.1, 1);
+    const px = e.x, pz = e.z, k = 0.1 / Math.hypot(x - px, z - pz); // 10 cm at a time, in water too
+    if (k > 1) return true;
+    tryMove(world, e, px + (x - px) * k, pz + (z - pz) * k);
     if (e.x === px && e.z === pz) return false;
   }
   return dist2(e.x, e.z, x, z) < 0.1 * 0.1;
