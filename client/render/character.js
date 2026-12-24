@@ -5,6 +5,7 @@ import { makeHumanoid } from './assets.js';
 import { Ragdoll } from './ragdoll.js';
 import { makeFlame } from './flame.js';
 import { SitPose } from './sit.js';
+import { LiePose } from './lie.js';
 import { animOverride, animSpeed, moveSpeed, modelFor } from './assetConfig.js';
 import { PLAYER, ZOMBIE, SURVIVOR } from '@shared/constants.js';
 
@@ -159,7 +160,7 @@ export class Character {
     this.fallback = null;
     this.group.add(model);
     this.model = model;
-    if (this.kind !== 'zombie') this._sit = SitPose.create(model, this.group); // now, while it stands on its feet
+    if (this.kind !== 'zombie') { this._sit = SitPose.create(model, this.group); this._lie = LiePose.create(model, this.group); } // now, while it stands on its feet
   }
 
   _play(state, fade = 0.25) {
@@ -426,14 +427,14 @@ export class Character {
   // Drive the animation from server-derived movement (speed in m/s) + attack
   // and crawl flags. Crawl wins over the speed-based clips (a crawler is slow
   // by definition); missing crawl clip falls through to the walk branch. `back`: the
-  // body moves against its facing, so the legs run in reverse. `seat`: they sit (sit.js).
+  // body moves against its facing, so the legs run in reverse. `seat`: they sit (sit.js) or lie (lie.js).
   update(dt, speed, attacking, crawling = false, aiming = false, down = false, back = false, seat = null) {
     if (!this.mixer) return;
     if (this._ragdoll) { this._ragdoll.update(dt); return; }
     if (this.dead) { this.mixer.update(dt); return; } // corpse: only run the death clip out
-    if (this._tumble(down)) { if (this._from) this._riseStep(dt); else this.mixer.update(dt); return; }
+    if (this._tumble(down || (!!seat?.lie && !this._lie))) { if (this._from) this._riseStep(dt); else this.mixer.update(dt); return; }
     this._from = null;
-    this._sit?.restore();
+    this._lie?.restore(); this._sit?.restore(); // the other way round than they were put on
     let want = 'idle';
     if (attacking && this.actions.attack) want = 'attack';
     else if (crawling && this.actions.crawl) want = 'crawl';
@@ -444,7 +445,7 @@ export class Character {
     this.mixer.update(dt);
     this._aim(aiming, dt);
     this._applyFlinch(dt);
-    if (seat || this._sit?.active) this._sit?.apply(dt, seat);
+    for (const [pose, on] of [[this._sit, seat && !seat.lie], [this._lie, seat?.lie]]) if (on || pose?.active) pose?.apply(dt, on ? seat : null);
   }
 
   // Foot-speed sync: play a locomotion clip faster/slower in proportion to how
@@ -465,6 +466,9 @@ export class Character {
     this._strideState = state;
     action.setEffectiveTimeScale(animSpeed(this.elementId, state) * this._stride * (back && ref > 0 ? -1 : 1));
   }
+
+  // Has it got the bones to lie in bed (lie.js)?
+  get lies() { return !!this._lie; }
 
   get yawOffset() { return this._yawOffset; }
 }

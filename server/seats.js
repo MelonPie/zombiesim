@@ -84,7 +84,7 @@ export function handleSit(world, h, msg) {
   const y = world.baseOf(s), far = (p) => dist2(h.x, h.z, p.x, p.z);
   const near = placesOf(s).map((p, n) => ({ p, n })).filter(({ p }) => far(p) <= REACH).sort((a, b) => far(a.p) - far(b.p));
   if (!near.length || !world.atHand(h, y) || world.losBlocked(h.x, (h.y ?? y) + 1.4, h.z, s.x, y + 1, s.z)) return;
-  if (!near.some(({ p, n }) => take(world, h, s, n, p))) world.events.push({ kind: 'noSeat', target: h.id });
+  if (!near.some(({ p, n }) => take(world, h, s, n, p))) world.events.push({ kind: 'noSeat', target: h.id, ...(seatOf(s).lie ? { lie: true } : {}) });
 }
 
 // Once a tick for everybody who sits: is it time to get up? True while they stay.

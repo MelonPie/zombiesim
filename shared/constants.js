@@ -19,6 +19,7 @@ export const PLAYER = {
   CROUCH_EYE_HEIGHT: 0.9,
   CROUCH_SPEED: 1.3,
   SIT_EYE: 0.68, // m the eyes are above what one sits on
+  LIE_EYE: 0.22, LIE_BACK: 0.7, // the eyes of whoever lies: m above the mattress, and from the middle of the bed to the pillow
   JUMP_SPEED: 5.2, // initial jump velocity (clears ~1.4 m)
   RADIUS: 0.4,
   INTERACT_RANGE: 2.5,

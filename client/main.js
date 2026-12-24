@@ -384,7 +384,7 @@ function handleEvents(events) {
       case 'noMeat': if (e.target === game.localId) { stopSearch(); hud.toast('You have no raw meat with you', '#999'); sfx.error(); } break;
       case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
       case 'weak': if (e.target === game.localId) { hud.toast('You are getting weak. Eat something.', '#e74c3c'); sfx.error(); } break;
-      case 'noSeat': if (e.target === game.localId) { hud.toast('No room to sit there', '#999'); sfx.error(); } break;
+      case 'noSeat': if (e.target === game.localId) { hud.toast(e.lie ? 'There is no room to lie down' : 'No room to sit there', '#999'); sfx.error(); } break;
       case 'needFood': if (e.target === game.localId) { hud.toast('You need food first.', '#e74c3c'); sfx.error(); } break;
       case 'full': if (e.target === game.localId) { hud.toast('You are full.', '#999'); sfx.error(); } break;
       case 'mustCook': if (e.target === game.localId) { hud.toast('It has to be cooked first.', '#e74c3c'); sfx.error(); } break;
@@ -885,11 +885,12 @@ function bestInteraction() {
     } else if (seatOf(worldView.structureData[mesh.userData.id])) {
       const id = mesh.userData.id;
       // only one that is looked at, and behind doors and cupboards: a sofa stands beside most of them
+      const lie = seatOf(worldView.structureData[id]).lie;
       for (const [n, p] of placesOf(worldView.structureData[id]).entries()) {
         const dx = p.x - pos.x, dz = p.z - pos.z;
         if ((dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / (Math.hypot(dx, dz) || 1) < 0.7 || !entityView.placeFree(id, n)) continue;
         const had = out.length;
-        consider(p.x, mesh.position.y + 0.6, p.z, '<b>E</b> Sit down', () => net.sit(id));
+        consider(p.x, mesh.position.y + 0.6, p.z, lie ? '<b>E</b> Lie down' : '<b>E</b> Sit down', () => net.sit(id));
         if (out.length > had) out[had].d += 0.7;
       }
     } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
@@ -1184,7 +1185,7 @@ function frame(now) {
     buildCam.update(dt);
     placer.update();
   } else if (me) {
-    fps.sit(sits && { eye: sits.high + PLAYER.SIT_EYE, yaw: me.data.yaw });
+    fps.sit(sits && { eye: sits.high + (sits.lie ? PLAYER.LIE_EYE : PLAYER.SIT_EYE), yaw: me.data.yaw, back: sits.lie ? PLAYER.LIE_BACK : 0 });
     fps.updateCamera(me.group.position);
     entityView.setHideLocal(!fps.thirdPerson);
 

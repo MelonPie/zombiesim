@@ -44,7 +44,7 @@ test('a second one does not fit', () => {
   w.handleSit(a, { structureId: s.id });
   w.handleSit(b, { structureId: s.id });
   assert.ok(a.seat && !b.seat);
-  assert.ok(w.events.some((e) => e.kind === 'noSeat' && e.target === b.id));
+  assert.ok(w.events.some((e) => e.kind === 'noSeat' && e.target === b.id && e.lie));
 });
 test('whoever sits on a sofa is not in bed', () => {
   const w = house(); fixture(w, 'prop', 0, 0, { id: 'sofa', look: 'sofa' });

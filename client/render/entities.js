@@ -410,11 +410,11 @@ export class EntityView {
     }
   }
 
-  // What somebody sits on, for their pose: { high, look } or null.
+  // What somebody sits or lies on, for their pose: { high, look, lie } or null.
   seatUnder(entry) {
     const [id, , ...look] = entry.data.sit || [];
     const def = id && seatOf(this.world?.structureData[id]);
-    return def ? { high: def.high, look } : null;
+    return def ? { high: def.high, look, lie: !!def.lie } : null;
   }
   // Is that place on a bench free, as far as we have heard?
   placeFree(id, n) {
@@ -466,7 +466,9 @@ export class EntityView {
         const k = entry.character?.rising ? Math.min(1, dt * 1.6) : kAll;
         group.position.x += (target.x - px) * k;
         group.position.z += (target.z - pz) * k;
-        group.position.y += (target.y - group.position.y) * k; // server-authoritative height
+        // server-authoritative height; a rig that cannot lie in bed falls over instead, onto the mattress
+        const on = entry.data.sit && this.seatUnder(entry), up = on?.lie && entry.character && !entry.character.lies ? on.high : 0;
+        group.position.y += (target.y + up - group.position.y) * k;
         // shortest-arc yaw lerp
         let dy = target.yaw - group.rotation.y;
         while (dy > Math.PI) dy -= Math.PI * 2;
@@ -477,16 +479,16 @@ export class EntityView {
         const cdx = group.position.x - (camPos?.x ?? 0);
         const cdz = group.position.z - (camPos?.z ?? 0);
         const d2 = camPos ? cdx * cdx + cdz * cdz : 0;
-        const isLocal = entry.data.id === this.localId;
+        const isLocal = entry.data.id === this.localId, seat = this.seatUnder(entry);
         group.visible = d2 < cull2 && !(isLocal && this._hideLocal);
         entry.bar.visible = !isLocal && d2 < BAR_DISTANCE * BAR_DISTANCE;
-        entry.bar.position.y = entry.data.sit ? 1.8 : 2.3;
+        entry.bar.position.y = seat ? (seat.lie ? 1.1 : 1.8) : 2.3;
         // animation: snapshot-derived speed (see _sync) → walk/run/idle; zombies bite in range
         if (entry.character) {
           entry.character.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
           if (group.visible && d2 < ANIM_DISTANCE * ANIM_DISTANCE) {
             const attacking = (entry.data.state === 'chase' && entry.speed < 0.4) || !!entry.data.hit;
-            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back, this.seatUnder(entry));
+            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back, seat);
           } else entry.character.stand(); // animations rest out here, positions do not
         }
       }

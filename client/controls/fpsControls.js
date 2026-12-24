@@ -64,12 +64,14 @@ export class FpsControls {
     this.crouch = !this.crouch;
   }
 
-  // On a seat ({ eye: height of the eyes, yaw: the way it faces }) or off it (null). Whoever sits down is
+  // On a seat ({ eye: height of the eyes, yaw: the way it faces, back: m the eyes are behind its middle, at the
+  // pillow of a bed }) or off it (null). Whoever sits down is
   // turned round to look the way the seat does, and from then on looks where they like.
   sit(seat) {
     if (seat && !this.seat) this._toTurn = wrap(seat.yaw - this.yaw);
     if (!seat) this._toTurn = 0;
     this.seat = seat;
+    if (seat) this._seatYaw = seat.yaw;
   }
 
   // World-space movement intent from WASD relative to current yaw.
@@ -96,6 +98,8 @@ export class FpsControls {
     if (this._eye === undefined) this._eye = want;
     this._eye += (want - this._eye) * 0.25;
     const eye = this._eye;
+    this._back = (this._back || 0) + ((this.seat?.back || 0) - (this._back || 0)) * 0.25;
+    const bx = -Math.sin(this._seatYaw || 0) * this._back, bz = -Math.cos(this._seatYaw || 0) * this._back;
     if (this._toTurn) {
       const step = Math.abs(this._toTurn) < 0.01 ? this._toTurn : this._toTurn * 0.15;
       this.yaw += step; this._toTurn -= step;
@@ -107,7 +111,7 @@ export class FpsControls {
       this.camera.position.set(cx, playerPos.y + eye + 1.6 + this.pitch * -2, cz);
       this.camera.lookAt(playerPos.x, playerPos.y + eye, playerPos.z);
     } else {
-      this.camera.position.set(playerPos.x, playerPos.y + eye, playerPos.z);
+      this.camera.position.set(playerPos.x + bx, playerPos.y + eye, playerPos.z + bz);
       const dir = new THREE.Vector3(
         Math.sin(this.yaw) * Math.cos(this.pitch),
         Math.sin(this.pitch),
