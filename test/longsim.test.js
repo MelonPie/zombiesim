@@ -304,7 +304,7 @@ test('a settlement from before gets the new zombies bit by bit', () => {
   delete snap.grim; delete snap.grimFrom;
   const sim = new LongSim({ saved: snap }), brutes = (w) => Array.from({ length: 600 }, () => sim._kind(w)).filter((k) => k.type === 'brute').length;
   assert.equal(brutes(36), 0);
-  assert.ok(brutes(60) > 60);
+  assert.ok(brutes(60) > 40); // 78 on average, 60 or fewer once in 65 times
   assert.equal(new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())) }).grimFrom, 35, 'and a restart does not begin that again');
 });
 

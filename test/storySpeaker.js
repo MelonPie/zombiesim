@@ -35,6 +35,17 @@ export const speaker = {
     const out = (n, seen) => (n.end ? 1 : seen.includes(n) ? 0 : (n.gain ? n.gain.at(t) : 1) * n.to_.reduce((sum, m) => sum + out(m, [...seen, n]), 0));
     return speaker.playing(t).reduce((sum, s) => sum + out(s, []), 0);
   },
+  // the same for each ear, [left, right], with the panners on the way as the browser does them for mono
+  ears(after = 0) {
+    const t = speaker.now + after, both = [0, 0];
+    const walk = (n, l, r) => {
+      if (n.end) { both[0] += l; both[1] += r; return; }
+      const g = n.gain ? n.gain.at(t) : 1, x = n.pan ? (n.pan.at(t) + 1) * Math.PI / 4 : null;
+      for (const m of n.to_) walk(m, l * g * (x === null ? 1 : Math.cos(x)), r * g * (x === null ? 1 : Math.sin(x)));
+    };
+    for (const s of speaker.playing(t)) walk(s, 1, 1);
+    return both;
+  },
 };
 const part = (more = {}) => { const n = { to_: [], connect(x) { if (!(x instanceof Param)) n.to_.push(x); return x; }, disconnect() { n.to_ = []; }, ...more }; return n; };
 const source = (more) => {
@@ -50,6 +61,8 @@ globalThis.window = { AudioContext: class {
   createBiquadFilter() { return part({ frequency: new Param(350), Q: new Param(1) }); }
   createDelay() { return part({ delayTime: new Param() }); }
   createGain() { return part({ gain: new Param(1) }); }
+  createStereoPanner() { return part({ pan: new Param(0) }); }
+  createMediaElementSource(el) { return source({ el, from: speaker.now }); }
 } };
 
 const { StoryUI } = await import('../client/story/ui.js');

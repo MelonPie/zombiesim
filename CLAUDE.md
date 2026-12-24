@@ -355,6 +355,13 @@ listed in `vite.config.js` `rollupOptions.input`).
   answer is only cut off by her next one, or by walking away: whoever speaks next waits for it, and
   cuts off everybody else (`cut: 'others'`). `test/storyVoices.test.js` runs the real `StoryUI`.
 
+- **Sounds of the world** — `client/audio/hearing.js`: `WORLD_SOUNDS` names for each event with a place its sound
+  and its reach in metres, `worldSound` works out volume and left/right from the player's body (never the camera),
+  `sfx.at` plays it. A new event with an `x` needs an entry there or a place in `SILENT` of `test/hearing.test.js`;
+  no `sfx` call for it in `handleEvents`, or it is heard across the map. What is meant for the player alone
+  (`target`, own weapon, own hits, waves) stays full and in the middle. New sounds go into `sounds` in `sfx.js`
+  and only use the `tone` and `noise` handed to them, or their later notes lose the direction.
+
 - **Organized horde** (`/llmzombie`) — each wave, three LLM-backed zombie leaders get a
   *limited* recon brief on the fortress (per-side door state, how many barricades the
   players put on each side, a defender headcount — no positions, no health) and

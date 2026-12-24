@@ -29,6 +29,7 @@ import { BuildPlacer } from './game/building.js';
 import { nearestStationable, nearestHealable } from './game/survivors.js';
 import { attack, AttackGate } from './game/combat.js';
 import { sfx } from './audio/sfx.js';
+import { hear, worldSound } from './audio/hearing.js';
 import { logClient, installErrorCapture } from './clientLog.js';
 import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
@@ -336,12 +337,20 @@ function updateLocalHud(players) {
   viewModel.setWeapon(HELD_ITEMS.has(held) ? held : weapon);
 }
 
-// 1 right here .. 0 out of earshot
-function nearness(e) { return Math.max(0, 1 - Math.hypot(e.x - camera.position.x, e.z - camera.position.z) / 60); }
+// Where we listen from: our body, also while the build camera is elsewhere; the last one while dead.
+const ear = { x: 0, y: 0, z: 0, yaw: 0 };
+function listen() {
+  const p = entityView.getLocal()?.group.position;
+  if (p) { ear.x = p.x; ear.y = p.y; ear.z = p.z; }
+  ear.yaw = fps.yaw;
+}
 
 let lastHp = PLAYER.MAX_HEALTH;
 function handleEvents(events) {
+  listen();
   for (const e of events) {
+    const heard = worldSound(e, ear, game.localId);
+    if (heard) sfx.at(heard.sound, heard);
     switch (e.kind) {
       case 'scavenge':
         if (e.by === game.localId) {
@@ -352,26 +361,20 @@ function handleEvents(events) {
         }
         break;
       case 'craft': if (e.target === game.localId) { hud.toast(`Crafted ${e.item}`, '#2ecc71'); sfx.craft(); } break;
-      case 'place': sfx.place(); break;
       case 'recruit': if (e.by === game.localId) hud.toast('Survivor recruited!', '#2ecc71'); break;
       case 'station': hud.toast('Survivor stationed.', '#3498db'); break;
       case 'garrison': if (e.by === game.localId) hud.toast('Survivor manning the tower.', '#3498db'); break;
       case 'ungarrison': hud.toast('Tower vacated.', '#999'); break;
       case 'humanDie':
         entityView.spawnCorpse(e.x, e.z, e.y, 'human', e.id, e.push);
-        sfx.humanDie();
         if (e.faction && !e.controlled) hud.toast('A survivor died!', '#e74c3c');
         break;
       case 'explosion':
         if (e.hit && e.by === game.localId) hud.hitMarker(e.kill);
-        entityView.spawnExplosion(e.x, e.y, e.z, e.radius); sfx.explosion(); break;
-      case 'dig': sfx.dig(); break;
+        entityView.spawnExplosion(e.x, e.y, e.z, e.radius); break;
       case 'dayPhase': setDayPhase(e.phase); break; // someone turned the clock
-      case 'doorToggle': sfx.place(); break;
-      case 'doorBreak': sfx.dig(); break;
       case 'doorBlockedBy': if (e.target === game.localId) { hud.toast('Something is in the way', '#e74c3c'); sfx.error(); } break;
-      case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push); sfx.zombieDie(); break;
-      case 'animalDie': sfx.meleeHit(); break; // its body stays: EntityView hears of it in the state
+      case 'zombieDie': entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push); break;
       case 'cutUp': if (e.target === game.localId) { stopSearch(); hud.toast(`Got ${e.got.map(([id, n]) => `${n} ${getItem(id).name.toLowerCase()}`).join(', ')}`, '#2ecc71'); sfx.scavenge(); } break;
       case 'cooked': if (e.target === game.localId) { stopSearch(); hud.toast(`Cooked ${e.n} ${e.n > 1 ? 'pieces' : 'piece'} of meat`, '#2ecc71'); sfx.craft(); } break;
       case 'holdEnd': if (e.target === game.localId) stopSearch(); break;
@@ -382,17 +385,14 @@ function handleEvents(events) {
       case 'full': if (e.target === game.localId) { hud.toast('You are full.', '#999'); sfx.error(); } break;
       case 'mustCook': if (e.target === game.localId) { hud.toast('It has to be cooked first.', '#e74c3c'); sfx.error(); } break;
       case 'arrowHit':
-        if (e.head && e.by === game.localId) { sfx.headshot(); hud.headshotMarker(); }
-        else sfx.arrowHit();
+        if (e.head && e.by === game.localId) hud.headshotMarker();
         if (e.hit && e.by === game.localId) hud.hitMarker(e.kill);
         break;
       case 'meleeHit':
-        sfx.meleeHit();
         if (e.by === game.localId) hud.hitMarker(e.kill);
         break;
       case 'say': entityView.say(e.id, e.text); callOut(e); break;
-      case 'npcShot': sfx.npcShot(nearness(e)); break;
-      case 'towerFire': worldView.aimTower(e.from, e.to); sfx.tower(); break;
+      case 'towerFire': worldView.aimTower(e.from, e.to); break;
       case 'pickup': if (e.target === game.localId) { hud.toast('Picked up arrow', '#3498db'); sfx.pickup(); } break;
       case 'dryFire': if (e.target === game.localId) { hud.toast('Out of ammo!', '#e74c3c'); sfx.error(); } break;
       case 'reload':
@@ -427,7 +427,7 @@ function handleEvents(events) {
         break;
       case 'alarm': {
         const p = entityView.getLocal()?.group.position;
-        if (p && Math.hypot(p.x - e.x, p.z - e.z) < 70) { hud.toast(`The bell rings: ${e.n > 1 ? `${e.n} zombies` : 'a zombie'} from the ${e.from}!`, '#f39c12'); sfx.bell(); }
+        if (p && Math.hypot(p.x - e.x, p.z - e.z) < 70) { hud.toast(`The bell rings: ${e.n > 1 ? `${e.n} zombies` : 'a zombie'} from the ${e.from}!`, '#f39c12'); }
         break;
       }
       case 'eatFull': if (e.target === game.localId) { hud.toast('Already at full health', '#999'); sfx.error(); } break;
@@ -464,7 +464,7 @@ function callOut(e) {
   if (!who || !me || typeof e.text !== 'string') return;
   const p = who.group.position, d = Math.hypot(p.x - me.group.position.x, p.y - me.group.position.y, p.z - me.group.position.z);
   const female = /female/.test(who.data.look || modelFor('survivor', e.id) || '');
-  sayAt(BARK_VOICES[female ? 'female' : 'male'], e.text, d, story?.voices.on === false ? 0 : 0.8);
+  sayAt(BARK_VOICES[female ? 'female' : 'male'], e.text, d, story?.voices.on === false ? 0 : 0.8, hear(p, ear, Infinity).pan);
 }
 
 // ---- input / mode toggles ----

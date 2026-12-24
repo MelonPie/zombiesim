@@ -3,6 +3,7 @@
 // with distance. `has()` tells whether a line was recorded, so the caller can fall back.
 import { lineId } from '@shared/voicelines.js';
 import { publicUrl } from '../publicUrl.js';
+import { ac, placeAt } from './sfx.js';
 
 let manifest = null;
 const loading = fetch(publicUrl('voice/manifest.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((m) => { manifest = m; return m; });
@@ -41,11 +42,12 @@ function playFile(src, volume, done) {
   return () => { a.onended = a.onerror = null; a.pause(); };
 }
 
-// A call out in the world: on its own, at a volume that falls with distance.
-export function sayAt(voice, text, distance, volume = 1, reach = 28) {
+// A call out in the world: on its own, at a volume that falls with distance, from the side `pan`.
+export function sayAt(voice, text, distance, volume = 1, pan = 0, reach = 28) {
   if (!hasLine(voice, text) || distance > reach) return false;
   const a = new Audio(url(voice, text));
   a.volume = Math.max(0, Math.min(1, volume * (1 - distance / reach) ** 1.5));
+  ac().createMediaElementSource(a).connect(placeAt({ pan }));
   a.play().catch(() => {});
   return true;
 }
