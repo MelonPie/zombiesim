@@ -31,7 +31,7 @@ asking, as soon as it is clear, and say so in a word:
 | `Survival` | the main game, `index.html` |
 
 More than one is fine; a change to the game as a whole gets all four. What touches no mode (tools, the
-board) gets none. Labels that are there already are Alex's: if they do not fit, ask.
+board) gets none. What needs Meshy credits also gets `meshy`: `gh issue edit <n> --add-label meshy`. Labels that are there already are Alex's: if they do not fit, ask.
 
 ## In Todo: until nothing is open
 
@@ -53,8 +53,8 @@ board) gets none. Labels that are there already are Alex's: if they do not fit, 
    **Spec / Plan:** paths, or "none, small"
    END
    ```
-6. Does it need another issue to be Done first? Then it does not go to "Reviewed with meat" but on hold,
-   see "Issues that depend on others".
+6. Does it need another issue to be Done first, or a certain day? Then it does not go to "Reviewed with meat" but on hold,
+   see "Issues that depend on others" and "Waiting for a day".
 7. Otherwise ask Alex whether it is ready. On a yes: `node scripts/board.mjs move <n> "Reviewed with meat"`.
    From then on it can be built and deployed at any time.
 
@@ -72,7 +72,7 @@ Do not build it here, unless Alex asks for that.
 
 ## In another column
 
-on-hold: it waits for the issues its progress bar counts, see below.
+on-hold: it waits for the issues its progress bar counts, for the day `show` prints, or both, see below.
 
 Reviewed with meat: it may be picked up any moment; move it to Todo before changing the agreement.
 WIP: an agent is on it. A comment reaches only the next run, so say that to Alex.
@@ -91,3 +91,15 @@ An issue that needs others first:
    them its sub-issues, which gives the card its progress bar. Name only what it waits for directly.
 3. `board.mjs` moves it back to Todo once all of them are Done. Then check the spec against the code as it
    is now, write the plan if it is missing, and go on with step 3 of "In Todo".
+
+## Waiting for a day
+
+`node scripts/board.mjs hold <n> --until 2027-01-16`, with blockers in front of `--until` if it waits for
+those as well. The day must be ahead. Write on the issue why that day, and what is still open.
+
+`list`, the agent's `next` and every move to Done move it back to Todo from that day on; nothing runs by
+itself at midnight. Moving it off hold earlier takes the day off the card.
+
+**Meshy credits:** a card that needs more than the account has waits for the day the monthly ones renew
+(`monthly_resets_at` of the balance, which is free to look up). When it is back in Todo, look up the
+balance again. Nothing is spent before Alex said yes to a number of credits.

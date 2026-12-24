@@ -901,7 +901,7 @@ https://github.com/users/MelonPie/projects/6. The repo and its issues are public
 
 | Column | Whose turn |
 |---|---|
-| on-hold | waits for other issues (`board.mjs hold <n> <blocker>...`: "blocked by", and sub-issues for the progress bar); `board.mjs` moves it back to Todo once they are all Done |
+| on-hold | waits for other issues (`board.mjs hold <n> <blocker>...`: "blocked by", and sub-issues for the progress bar), for a day (`--until 2027-01-16`, the field "Waits until") or both; `board.mjs` moves it back to Todo once they are all Done and the day has come |
 | Todo | an idea; `/discuss-issue <n>` settles it with Alex, up to spec and plan |
 | Reviewed with meat | ready, top first; `/implement-next-issue` takes one |
 | WIP | being built, findings go on the issue |
@@ -914,6 +914,7 @@ https://github.com/users/MelonPie/projects/6. The repo and its issues are public
   a public issue, so read issues with it and not with `gh`.
 - Labels say which game mode a card is about: `LTS` (/longsim), `story` (/story), `horde` (/llmzombie),
   `Survival` (the main game). `board.mjs show` prints them, `board.mjs label <n> <mode>...` sets them.
+  `meshy` marks what needs Meshy credits (`gh issue edit <n> --add-label meshy`).
 - Commits for an issue carry `(#n)`. Never "fixes #n" or "closes #n": that skips Alex's review.
 
 ## Bug reports — MANDATORY workflow when fixing a reported bug

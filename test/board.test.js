@@ -77,7 +77,7 @@ function repo({ dirty, ahead, agent = true }) {
 
 // `items`: [{ number | draft, column, title, body, author, comments: [{ author, body }] }]
 function world({ ready = [], wip = [], items = [], claim = null, alive = false, ...git }) {
-  const log = [];
+  const log = [], clock = { today: '2026-12-24' };
   const all = [
     ...wip.map(([number, starts]) => ({ number, column: COLUMNS.wip,
       comments: Array.from({ length: starts }, () => c(mark('start', 'go'))) })),
@@ -92,9 +92,9 @@ function world({ ready = [], wip = [], items = [], claim = null, alive = false, 
   const answers = {
     Board: ({ after }) => ({
       repository: { id: 'repo' },
-      viewer: { projectV2: { id: 'project', field: { id: 'field', options },
+      viewer: { projectV2: { id: 'project', field: { id: 'field', options }, until: { id: 'until' },
         items: page(all.map((i) => ({
-          id: i.id, fieldValueByName: { name: i.column },
+          id: i.id, fieldValueByName: { name: i.column }, until: i.until ? { date: i.until } : null,
           content: i.draft ? { __typename: 'DraftIssue', title: i.title }
             : { __typename: i.pr ? 'PullRequest' : 'Issue', number: i.number, title: i.title, state: i.state,
               repository: { nameWithOwner: 'MelonPie/zombiesim' } },
@@ -124,6 +124,8 @@ function world({ ready = [], wip = [], items = [], claim = null, alive = false, 
       log.push(`move ${i.number} ${i.column}`);
       return {};
     },
+    Wait: ({ item, field, date }) => { assert.equal(field, 'until'); all.find((x) => x.id === item).until = date; return {}; },
+    Unwait: ({ item, field }) => { assert.equal(field, 'until'); all.find((x) => x.id === item).until = null; return {}; },
     Convert: ({ item }) => {
       const i = all.find((x) => x.id === item);
       Object.assign(i, { draft: false, number: 99 });
@@ -155,12 +157,12 @@ function world({ ready = [], wip = [], items = [], claim = null, alive = false, 
     return JSON.stringify({ data: answers[/(?:query|mutation) (\w+)/.exec(query)[1]](variables) });
   };
   const g = repo(git);
-  const board = createBoard({ gh, git: g, claim: {
+  const board = createBoard({ gh, git: g, today: () => clock.today, claim: {
     read: () => claim, alive: () => alive,
     write: (number) => { claim = { pid: 1, number }; log.push(`claim ${number}`); },
     clear: () => { claim = null; },
   } });
-  return { board, log, git: g, all, claim: () => claim, column: (n) => all.find((i) => i.number === n).column };
+  return { board, clock, log, git: g, all, claim: () => claim, column: (n) => all.find((i) => i.number === n).column };
 }
 
 test('next claims, comments, then moves', async () => {
@@ -272,6 +274,47 @@ test('on hold without anything to wait for stays there, and nothing waits for it
   await assert.rejects(w.board.hold(4, [4]), /itself/);
   await assert.rejects(w.board.hold(4, [77]), /not on the board/);
   assert.equal(w.column(4), COLUMNS.todo);
+});
+test('hold until a day: it comes back on that day, and the day is off the card', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.todo }] });
+  assert.match(await main(['hold', '2', '--until', '2027-01-16'], w.board), /#2 is in on-hold, waits for the day 2027-01-16/);
+  w.clock.today = '2027-01-15';
+  assert.match(await w.board.list(), /on-hold\n {2}#2 .*until 2027-01-16/);
+  assert.match(await w.board.show(2), /^waits until: 2027-01-16$/m);
+  w.clock.today = '2027-01-16';
+  assert.match(await w.board.list(), /Todo\n {2}#2/);
+  assert.equal(w.all[0].until, null);
+  await w.board.move(2, COLUMNS.hold); // by hand, waiting for nothing: stays
+  await w.board.list();
+  assert.equal(w.column(2), COLUMNS.hold);
+});
+test('a day and an issue are both waited for, whichever is later', async () => {
+  const w = world({ agent: false, items: [2, 3, 4].map((number) => ({ number, column: COLUMNS.todo })) });
+  await main(['hold', '2', '4', '--until', '2027-01-16'], w.board);
+  await w.board.move(4, COLUMNS.done);
+  assert.equal(w.column(2), COLUMNS.hold);
+  await w.board.move(4, COLUMNS.todo);
+  w.clock.today = '2027-02-01';
+  await w.board.list();
+  assert.equal(w.column(2), COLUMNS.hold);
+  assert.match(await w.board.move(4, COLUMNS.done), /#2 no longer waits/);
+});
+test('the agent looks at the days as well, but starts nothing that only came back to Todo', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.hold, until: '2026-12-24' }] });
+  assert.equal(await w.board.next(), 'NOTHING TO DO');
+  assert.equal(w.column(2), COLUMNS.todo);
+});
+test('taken off hold early, the day goes too', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.hold, until: '2027-01-16' }] });
+  await w.board.move(2, COLUMNS.todo);
+  assert.equal(w.all[0].until, null);
+});
+test('only a real day that is ahead', async () => {
+  const w = world({ items: [{ number: 2, column: COLUMNS.todo }] });
+  for (const day of ['16.1.2027', '2027-02-30', '2027-13-01', '2026-12-24']) await assert.rejects(w.board.hold(2, [], day), /no day|not ahead/, day);
+  await assert.rejects(w.board.hold(2, []), /wait for/);
+  await assert.rejects(main(['hold', '2', '--until'], w.board), /value/);
+  assert.equal(w.column(2), COLUMNS.todo);
 });
 test('a process id that belongs to something else now is not a live run', () => {
   const claim = fileClaim('/nonexistent/claim.json');

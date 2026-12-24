@@ -6,6 +6,16 @@ export const COLUMNS = {
 };
 export const KINDS = ['agreement', 'start', 'finding', 'question', 'report'];
 export const MAX_TRIES = 3;
+export const UNTIL = 'Waits until';       // the date field of the board
+
+// A day as the board keeps it, by the clock of this computer.
+export const dayOf = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+export function dayAhead(text, today) {
+  const at = /^\d{4}-\d\d-\d\d$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
+  if (!at || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== text) throw new Error(`"${text}" is no day, write it like 2027-01-16`);
+  if (text <= today) throw new Error(`${text} is not ahead, today is ${today}`);
+  return text;
+}
 
 // The labels that say which game mode an issue is about, spelled as on GitHub.
 export const MODES = {
