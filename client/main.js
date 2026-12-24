@@ -29,6 +29,7 @@ import { BuildPlacer } from './game/building.js';
 import { nearestStationable, nearestHealable } from './game/survivors.js';
 import { attack, AttackGate } from './game/combat.js';
 import { sfx } from './audio/sfx.js';
+import { splinters } from './render/glass.js';
 import { hear, worldSound } from './audio/hearing.js';
 import { logClient, installErrorCapture } from './clientLog.js';
 import { mountBugReport, captureCanvas } from './ui/bugreport.js';
@@ -69,6 +70,7 @@ const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, c
 }) : null;
 const buildMenu = new BuildMenu(net, inventory);
 buildMenu.saving = () => { const p = entityView.getLocal()?.group.position; return p ? help(Object.values(worldView.structureData), p.x, p.z, 'cheaper') : 0; };
+const shards = splinters(scene);
 const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
 placer.body = () => entityView.getLocal()?.group.position;
 const gate = new AttackGate();
@@ -395,6 +397,7 @@ function handleEvents(events) {
         break;
       case 'say': entityView.say(e.id, e.text); callOut(e); break;
       case 'towerFire': worldView.aimTower(e.from, e.to); break;
+      case 'glassBreak': shards.burst(e.at); break;
       case 'pickup': if (e.target === game.localId) { hud.toast('Picked up arrow', '#3498db'); sfx.pickup(); } break;
       case 'dryFire': if (e.target === game.localId) { hud.toast('Out of ammo!', '#e74c3c'); sfx.error(); } break;
       case 'reload':
@@ -1170,6 +1173,7 @@ function frame(now) {
 
   // stream/remesh voxel chunks around the viewpoint + tree-fall animations
   t = performance.now();
+  shards.update(dt);
   worldView.update(game.buildMode || !me ? camera.position : me.group.position, dt, me && fps.thirdPerson ? undefined : camera.position);
   perfNow.world = performance.now() - t;
 

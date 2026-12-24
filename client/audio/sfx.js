@@ -129,6 +129,12 @@ const sounds = (tone, noise) => ({
     setTimeout(() => noise(0.05, 0.16, 1400), 220);
     setTimeout(() => tone(240, 0.05, 'square', 0.16), 420);
   },
+  // a crack, then pieces ringing on the floor: the more panes, the longer
+  glass(n = 1) {
+    noise(0.12 + Math.min(n, 12) * 0.02, 0.25, 7000);
+    const bits = 2 + Math.min(4, Math.floor(n / 2));
+    for (let i = 0; i < bits; i++) setTimeout(() => tone(2300 + ((i * 7) % 5) * 420, 0.09, 'triangle', 0.1), i * 55);
+  },
   arrowHit() { tone(200, 0.08, 'square', 0.2); },
   // headshot: bright two-note ping over the normal impact thud
   headshot() {
@@ -166,7 +172,7 @@ export const sfx = {
   // One of the sounds above at a place in the world, see hearing.js.
   at(name, where) {
     const out = placeAt(where);
-    sounds((...n) => toneTo(out, ...n), (...n) => noiseTo(out, ...n))[name]();
+    sounds((...n) => toneTo(out, ...n), (...n) => noiseTo(out, ...n))[name](where.n);
   },
   // Called every frame with 0 to 1, 0 when it is silenced. Each blast ends by itself, so without
   // frames (another tab) there is no next one.

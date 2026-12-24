@@ -4,6 +4,7 @@ import { BUILD_RECIPES } from '@shared/recipes.js';
 import { VOXEL, structHalf } from '@shared/constants.js';
 import { NOT_SOLID } from '@shared/solids.js';
 import { floorFor } from '@shared/voxel.js';
+import { axisOf } from '@shared/glass.js';
 import { gameFx } from '@shared/inventions.js';
 
 // Build-mode placement: shows a ghost of the selected structure under the cursor,
@@ -24,7 +25,9 @@ export class BuildPlacer {
 
     window.addEventListener('keydown', (e) => {
       if (!this.menu.open || !this.menu.selected) return;
-      if (e.code === 'KeyR') this.rot += Math.PI / 4;
+      if (e.code !== 'KeyR') return;
+      const step = BUILD_RECIPES[this.menu.selected]?.structure === 'glass' ? Math.PI / 2 : Math.PI / 4; // panes run along the grid
+      this.rot = (Math.round(this.rot / step) + 1) * step;
     });
   }
 
@@ -65,6 +68,7 @@ export class BuildPlacer {
     // snap to the CENTER of a voxel cell (Minecraft-wall style), sit on the ground
     const gx = (Math.floor(pt.x / VOXEL) + 0.5) * VOXEL;
     const gz = (Math.floor(pt.z / VOXEL) + 0.5) * VOXEL;
+    if (recipe.structure === 'glass') { this._glass(gx, gz); this._drag(gx, gz); return; }
     // a ceiling fixture hangs from the roof over the cell, not on its floor —
     // and cannot be placed at all where the sky is (mirrors World.handlePlace)
     const body = this.body(), floor = body && this.world.vctx ? floorFor(this.world.vctx, body, gx, gz) : undefined;
@@ -79,7 +83,20 @@ export class BuildPlacer {
     this.valid = !this.world.cellSolid(gx, gz, floor, half, !!recipe.ceiling) && !(recipe.ceiling && ceil === null);
     this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
 
-    // drag-to-place: lay a line of the selected structure as the cursor moves
+    this._drag(gx, gz);
+  }
+
+  // A pane goes into the lowest free place of the cell and turns itself along the wall of a house.
+  _glass(x, z) {
+    const s = this.world.paneSpot(x, z, this.rot, this.body());
+    this.ghost.position.set(x, s ? s.gy * VOXEL : this.world.groundY(x, z), z);
+    this.ghost.rotation.y = (s ? s.axis : axisOf(this.rot)) === 'x' ? 0 : Math.PI / 2;
+    this.valid = !!s;
+    this._tint(s ? 0x2ecc71 : 0xe74c3c);
+  }
+
+  // drag-to-place: lay a line of the selected structure as the cursor moves
+  _drag(gx, gz) {
     if (this.dragging && this.valid) {
       const k = `${Math.round(gx / VOXEL)},${Math.round(gz / VOXEL)}`;
       if (k !== this.lastKey) this.tryPlace();

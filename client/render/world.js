@@ -27,6 +27,7 @@ import { structHalf, STRUCTURES, POWER } from '@shared/constants.js';
 import { isPowered } from '@shared/power.js';
 import { initWater } from '@shared/lakes.js';
 import { LightRanker, LightSlots } from './lightpick.js';
+import { loadGlass, intactOn, glassBlocks, glassFloor, placeSpot, axisOf } from '@shared/glass.js';
 import { TORCH_LIGHT } from './carried.js';
 
 const DRAW_DIST_DEFAULT = 80; // metres of ground streaming radius (≈ old RENDER_RADIUS 10)
@@ -637,6 +638,8 @@ export class WorldView {
       for (const k of next) if (!this.destroyed.has(k)) { this.destroyed.add(k); changed.push(k); }
       for (const k of this.destroyed) if (!next.has(k)) { this.destroyed.delete(k); changed.push(k); }
       if (changed.length) { this.voxelWorld.markDirtyByKeys(changed); this._lightsNear(changed); }
+      const panes = loadGlass(this.vctx, world.vox.glass);
+      if (panes.length) this.voxelWorld.markDirtyByKeys(panes);
       // damaged-voxel cracks (signature-gated: entries are [vkey, frac])
       const health = world.vox.health || [];
       const sig = health.map((e) => `${e[0]}:${e[1]}`).join('|');
@@ -658,7 +661,7 @@ export class WorldView {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     const dist = Math.hypot(dx, dy, dz);
     if (dist < 0.001) return false;
-    return !!raycastVoxel(this.vctx, ax, ay, az, dx, dy, dz, dist - 0.3);
+    return !!raycastVoxel(this.vctx, ax, ay, az, dx, dy, dz, dist - 0.3) || intactOn(this.vctx, ax, ay, az, bx, by, bz).length > 0; // no hand goes through glass
   }
 
   // Client mirror of World.isSolid: is this cell occupied by a wall voxel or a
@@ -666,7 +669,7 @@ export class WorldView {
   // `y`: the upper floor one builds on, if it is not the ground. `half`: half of what is to be built, which
   // may not reach into a container, a car, a bed or a thing of the story either. `over`: it hangs above them.
   cellSolid(x, z, y = undefined, half = 0, over = false) {
-    if (this.vctx && buildingBlockedAt(this.vctx, x, z, undefined, y)) return true;
+    if (this.vctx && (buildingBlockedAt(this.vctx, x, z, undefined, y) || glassBlocks(this.vctx, x, z, false, y))) return true;
     for (const mesh of Object.values(this.structures)) {
       const t = mesh.userData.type;
       if (t === 'bed' && !over && meetsSquare(this._bed(mesh), x, z, half + 0.01)) return true;
@@ -676,6 +679,14 @@ export class WorldView {
       if (Math.abs(x - mesh.position.x) <= wide && Math.abs(z - mesh.position.z) <= wide) return true;
     }
     return !over && !!this.solids.meeting(x, z, half + 0.01, half + 0.01, y);
+  }
+  // Build mode: where the next pane would go in this cell, or null (World.handlePlace asks the same).
+  paneSpot(x, z, rot, body) {
+    if (!this.vctx) return null;
+    const s = placeSpot(this.vctx, Math.floor(x / V), Math.floor(z / V), glassFloor(this.vctx, body || {}, x, z), axisOf(rot));
+    if (!s) return null;
+    const y = s.gy * V, there = (m) => Math.abs(m.position.y - y) < 1.5 && Math.abs(x - m.position.x) < Math.max(V / 2, STRUCTURES[m.userData.type]?.walk ? 0 : structHalf(m.userData.type)) && Math.abs(z - m.position.z) < Math.max(V / 2, STRUCTURES[m.userData.type]?.walk ? 0 : structHalf(m.userData.type));
+    return Object.values(this.structures).some(there) || this.solids.within(x, z, y, y + V) ? null : s;
   }
   _bed(mesh) { const s = this.structureData[mesh.userData.id]; return bedBox({ id: mesh.userData.id, x: mesh.position.x, z: mesh.position.z, rot: s?.rot }, mesh.position.y); }
 

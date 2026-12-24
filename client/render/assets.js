@@ -6,6 +6,7 @@ import { initContainer } from './container.js';
 import { makeFlame } from './flame.js';
 import { makeSettlerStructure } from './settlement.js';
 import { makeMine } from './mine.js';
+import { paneModel } from './glass.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
 import { POWER, WALL_TORCH } from '@shared/constants.js';
 
@@ -280,6 +281,7 @@ export function makeStructure(type, s = null) {
 
 function buildStructure(type, s = null) {
   switch (type) {
+    case 'glass': return paneModel(); // only as the ghost of build mode
     case 'bench': {
       const g = new THREE.Group();
       const top = new THREE.Mesh(new THREE.BoxGeometry(2, 0.2, 1), mat(0x8b5a2b));

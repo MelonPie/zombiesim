@@ -8,6 +8,7 @@ import {
 } from '@shared/voxel.js';
 import { BLOCK_MATERIALS, CRACK_STAGES, GROUND_TOPS, variantOf, crackStage } from '@shared/blocks.js';
 import { WATER } from '@shared/constants.js';
+import { buildGlass, geometryOf, glassMaterials } from './glass.js';
 import { getAtlas, getWaterNormal, GRASS_VARIANTS } from './textures.js';
 
 const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // the water table; ponds in basins stand higher
@@ -270,12 +271,12 @@ export class ChunkedVoxelWorld {
   }
 
   _disposeChunk(ch) {
-    for (const m of [ch.earth, ch.wood, ch.crack, ch.water]) {
+    for (const m of [ch.earth, ch.wood, ch.crack, ch.water, ch.panes, ch.frames]) {
       if (!m) continue;
       this.scene.remove(m);
       m.geometry.dispose();
     }
-    ch.earth = ch.wood = ch.crack = ch.water = null;
+    ch.earth = ch.wood = ch.crack = ch.water = ch.panes = ch.frames = null;
   }
 
   _buildChunk(ch, cx, cz) {
@@ -387,6 +388,22 @@ export class ChunkedVoxelWorld {
       ch.water = new THREE.Mesh(waterGeo, materials().waterMat);
       ch.water.renderOrder = 2; // draw after opaque + cracks (translucent)
       this.scene.add(ch.water);
+    }
+    this._buildPanes(ch, gx0, gz0, this._cut !== null || this._roofless ? (gx, gy, gz) => cutaway(cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gy) : null);
+  }
+
+  // Panes and frames (render/glass.js), as far as the cutaway leaves the walls round them.
+  _buildPanes(ch, gx0, gz0, cutaway) {
+    const { panes, frames } = buildGlass(this.vctx, gx0, gz0, CHUNK, cutaway), mats = glassMaterials();
+    if (panes) {
+      ch.panes = new THREE.Mesh(geometryOf(panes), mats.pane);
+      ch.panes.renderOrder = 1; // before the water, which has 2
+      this.scene.add(ch.panes);
+    }
+    if (frames) {
+      ch.frames = new THREE.Mesh(geometryOf(frames), mats.frame);
+      ch.frames.receiveShadow = true;
+      this.scene.add(ch.frames);
     }
   }
 

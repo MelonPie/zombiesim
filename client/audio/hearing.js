@@ -10,6 +10,7 @@ export const WORLD_SOUNDS = { // event: the sound in sfx.js, and how many metres
   animalDie: { sound: 'meleeHit', reach: 40 },
   doorBreak: { sound: 'dig', reach: 35 },
   dig: { sound: 'dig', reach: 35 },
+  glassBreak: { sound: 'glass', reach: 40 },
   meleeHit: { sound: 'meleeHit', reach: 30 },
   arrowHit: { sound: 'arrowHit', reach: 30 },
   doorToggle: { sound: 'place', reach: 20 },
@@ -35,5 +36,5 @@ export function worldSound(e, ear, localId) {
   // one's own hits are the answer to a shot, not something happening over there
   if ((e.kind === 'arrowHit' || e.kind === 'meleeHit') && e.by != null && e.by === localId) return { sound: e.head ? 'headshot' : kind.sound, volume: 1, pan: 0 };
   const heard = hear(e.from || e, ear, kind.reach);
-  return heard && { sound: kind.sound, ...heard };
+  return heard && { sound: kind.sound, ...heard, ...(e.n ? { n: e.n } : {}) }; // n: how much of it broke
 }
