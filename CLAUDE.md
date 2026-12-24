@@ -706,10 +706,33 @@ listed in `vite.config.js` `rollupOptions.input`).
   `test/town.test.js`, `test/longsimTrips.test.js` and `test/longsimGarden.test.js` hold twelve seeds to
   all of this. Tests of walls and gates use `bareSim` (`test/longsimHelpers.js`): the home on open ground.
 
+  *They are people* (#2). The code keeps the feelings and settles what comes of them, the models are told them in
+  words (never a number), choose and talk; everything has a way without a model. One file each:
+  - *What a mind is told about itself goes through `Minds.person`* (past, state, mood, convictions, memories picked
+    for whoever this is about), in every prompt. A new prompt uses it too; `test/longsimPeople.test.js` asks all of them.
+  - Pasts, strengths and burdens are data in `shared/longsimDefs.js` (`pastOf(name)`, not saved, it follows from the name).
+    `trait` is what everybody knows; what weighs on somebody the others learn by talking.
+  - A new event with feelings goes into `MOOD` (`feelings.js`) and `KIND_WEIGHT` (`memories.js`). Low mood slows work by a
+    fifth at most, never what is urgent (`h.rush`, set by `makeJob`) nor a bandage.
+  - *Panic has a `mind` of its own* (`panic.js`, hook in `tickHuman` behind `world.sim`): `flee` is a decision and counts as
+    `harmed` in `Sim.bite`, panic is judged by whoever saw it. Nobody is saved from what comes of it.
+  - *Talks* (`talks.js`): each stance counts only for whoever took it. Whether somebody lies the code decides (`denies`)
+    before the model is asked; what a model makes up by itself changes nothing. `Sim.work` holds both still, the job waits.
+    `h.unsaid` is what somebody still has to say, `h.owes` promises the code can check, `sim.vigil` the evening after a
+    death: it begins from phase 0.66 on, because at dusk itself the attack is already expected.
+  - *Personal things are drawn by chance, not by score* (`wishes` in `personal.js`, `WISH` in `Sim.js`): everyday work runs
+    at 70 to 77 all day and would always win. No leader can order them. A strong feeling goes before an order once a day
+    and is no refusal. `personal.js` and `jobs.js` import each other: read `PERSONAL` and `PERSONAL_DO` inside functions only.
+  - *The leader only knows what they saw or what was reported* (`offences.js`); hearsay proves nothing. Theft is punished step
+    by step, running away only by a rule all agreed on. They never attack each other, and never steal medicine,
+    ammunition or the last food.
+  - Talks take 40 calls an hour at most, convictions 20, half of that with nobody watching (`MIND.TALK`, `MIND.THINK`).
+  - The Relations tab is `client/longsim/relations.js`, fed by `relationsOf` in `manager.js`.
+
   *Who leads is theirs to decide* (`server/longsim/politics.js`). Nobody leads at first; at
   dusk of day `ELECT_DAY` they elect (a model per voter, or `instinctVote`: deeds, liking,
   likeness, ambition). Everybody has a character (`persona`: loyalty, boldness, strictness,
-  ambition), a short `memory` and `bonds` to the others (`RELATE`: helped, worked beside, voted
+  ambition), a `memory` of 24 weighted things and `bonds` to the others (`RELATE`: helped, worked beside, voted
   alike, harmed, punished...), and trust in the leader. With little trust an order is refused
   (`obeys`, rolled at most every `ROLL`) and the one who refused sulks for an hour, doing only
   what keeps them alive. The leader may punish (`PUNISH`, warning to banishment) within brakes:
