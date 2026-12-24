@@ -58,7 +58,7 @@ function drawing(people, picked, onPick) {
 
 export function relationsView(data, { picked = null, onPick = () => {} } = {}) {
   const people = data?.people || [];
-  if (!people.length) return [node('p', 'dim', 'No run yet.')];
+  if (!people.length) return [node('p', 'dim', data ? 'Nobody is left.' : 'No run yet.')];
   const p = people.find((x) => x.name === picked) || null, list = (t, l) => (l.length ? [node('h3', '', t), ...l.map((x) => node('div', '', x))] : []);
   const key = node('div', 'relkey dim', null, ...Object.values(KINDS).map((k) => { const line = svg('svg', { width: 24, height: 8 }, svg('line', { x1: 1, y1: 4, x2: 23, y2: 4, stroke: k.color, 'stroke-width': 2.4, ...(k.dash ? { 'stroke-dasharray': k.dash } : {}) })); return node('span', '', null, line, k.name); }));
   const out = [node('h2', '', 'Who they are to each other', node('small', '', `${people.filter((x) => !x.dead).length} people`)), drawing(people, p?.name || null, onPick), key];
