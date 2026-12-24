@@ -1163,6 +1163,7 @@ export class World {
         if ((high.y ?? 0) - (low.y ?? 0) >= (low.crawl ? ZOMBIE.CRAWL_HEIGHT : PLAYER.HEIGHT)) continue;
         let d = Math.sqrt(d2) || 0.0001;
         if (d2 === 0) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; d = Math.hypot(dx, dz) || 1; }
+        if (a.kind === 'human' && b.kind === 'human' && (a.squeeze > this.time || b.squeeze > this.time)) continue; // held up too long (humanNav.js)
         const push = (minDist - d) / 2;
         const nx = dx / d, nz = dz / d;
         // don't shove anyone into a wall: the whole body must fit at the pushed

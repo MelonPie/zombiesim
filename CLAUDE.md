@@ -372,6 +372,9 @@ listed in `vite.config.js` `rollupOptions.input`).
     floors. Print the plan before moving a place (`node -e "import('./shared/worldgen.js').then((w) =>
     w.siloPlan().forEach((m) => console.log(m.join('\n') + '\n')))"`); the tests walk to all of them.
     People have `haunts` and wander (`_live`), whoever the goal needs stays near home.
+  - *At most `STORY.TRIPS` walk to a haunt at once* (#43, `order.trip`), and whoever makes no headway passes through other
+    people, the player too, for a moment (`h.squeeze` in `humanNav.js`, only set on somebody with `cast`). The openings of the
+    bunker have no door, so `_doorwayAt` does not know them. `keepRight` of /longsim made the jams worse here.
   - *What stands in it* is lists in `server/story/dressing.js` (lamps, torches, switch boxes, furniture,
     bars, fence), its looks are `client/render/mine.js`. Furniture is made of `wall` squares: the first
     carries the look, `at` its middle, the rest `none`. Lamps in the high halls hang on a cord at 4.5 m:

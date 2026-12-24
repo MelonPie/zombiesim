@@ -37,7 +37,7 @@ import { ceilingY, groundSupportY } from '../../shared/voxel.js';
 import { STORY_SIZES, storyBox } from '../../shared/solids.js';
 import { goalCell } from '../solids.js';
 
-export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35 };
+export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35, TRIPS: 2 };
 
 export const freshState = (story) => ({
   v: 1, story: story.id, ch: 0, goal: 0, flags: {}, trust: {}, bag: {}, got: {}, notes: [], tools: {}, worn: 0,
@@ -511,6 +511,10 @@ export class StoryRunner {
     this.fillCaves(CAVE.MIN, ['fieldedge']); // there is always another one, from the far end
   }
 
+  // On the way to one of their places elsewhere. Only so many at once, or they all meet in the doorways (#43).
+  // The mark is on the order: whatever the story orders instead is no trip.
+  onTrip(p) { const o = p.order; return !!o?.trip && !p.convoy && !p.nav?.blocked && (p.away || 0) < 60 && dist2(p.x, p.z, o.x, o.z) > 1.2 ** 2; }
+
   // What people do all day: a few steps here, a walk over there, and they stop for a talk.
   _live(p, dt) {
     const o = p.order, g = this.goal, w = this.world;
@@ -524,15 +528,17 @@ export class StoryRunner {
     if (p.knocked || (g.kind === 'hold' && !(this.waves.wait > 0))) return; // at their posts
     if (dist2(p.x, p.z, o.x, o.z) > 1.2 ** 2 && !p.nav?.blocked && (p.away = (p.away || 0) + dt) < 60) return; // on the way
     if ((p.rest -= dt) > 0) return;
-    p.rest = 5 + Math.random() * 11; p.away = 0;
+    p.rest = 5 + Math.random() * 11; p.away = 0; o.trip = false;
     const wanted = g.who === p.cast, haunts = (this.story.haunts?.[p.cast] || []).filter((k) => g.shut?.in !== p.cast || this._inLab(this.at(k)));
-    let mid = wanted || g.kind === 'hold' ? p.home : { x: p.x, y: p.y, z: p.z };
-    if (!wanted && g.kind !== 'hold' && haunts.length && Math.random() < 0.45) mid = this.at(haunts[Math.floor(Math.random() * haunts.length)]);
+    let trip = false, mid = wanted || g.kind === 'hold' ? p.home : { x: p.x, y: p.y, z: p.z };
+    if (!wanted && g.kind !== 'hold' && haunts.length && Math.random() < 0.45 && Object.values(this.people).filter((q) => this.onTrip(q)).length < STORY.TRIPS) {
+      mid = this.at(haunts[Math.floor(Math.random() * haunts.length)]); trip = true;
+    }
     for (let t = 0; t < 8; t++) {
       const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 2.2, x = mid.x + Math.sin(a) * r, z = mid.z + Math.cos(a) * r;
       if (this.lift.over(x, z) || !bodyOpenAt(w, x, z, false, mid.y) || !laneClear(w, { ...mid }, x, z, mid.y)) continue;
       stopWalking(p);
-      p.order = { type: 'post', x, y: mid.y, z, calm: true };
+      p.order = { type: 'post', x, y: mid.y, z, calm: true, trip };
       return;
     }
   }

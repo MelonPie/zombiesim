@@ -7,6 +7,7 @@ import { goalCell } from './solids.js';
 import { STOREY, manyFloors, floorsApart, standAt } from './floors.js';
 
 const CHECK_EVERY = 0.5; // s between looks at whether the straight way is clear
+const SQUEEZE = 1.5; // s without headway, and s of passing through people after that
 const LANE_MAX = 40; // m; further than this a path is planned regardless
 const DOOR_REACH = 1.3; // m at which a door in the way gets opened
 
@@ -87,6 +88,7 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   openDoor(world, h, nav, aim);
   if (world.sim) keepRight(world, h, aim);
 
+  if (h.cast) squeeze(world, h, nav);
   const px = h.x, pz = h.z;
   moveToward(world, h, aim.x, aim.z, speed, dt);
   nav.stuck = Math.hypot(h.x - px, h.z - pz) < speed * dt * 0.25 ? nav.stuck + dt : 0;
@@ -110,6 +112,14 @@ function keepRight(world, h, aim) {
     if (d > 1.1 || d < 0.01 || (ox * dx + oz * dz) / d < 0.6) continue; // not right ahead
     for (const s of [1, -1]) { const x = h.x - dz * 0.55 * s, z = h.z + dx * 0.55 * s; if (!bodyOpenAt(world, x, z)) continue; aim.x = x + dx * 0.4; aim.z = z + dz * 0.4; return; }
   }
+}
+
+// The people of the story: held up in an opening, they pass through each other for a moment (World.separateEntities).
+function squeeze(world, h, nav) {
+  const m = nav.mark, now = world.time;
+  if (!m || now - m.seen > 0.5 || Math.hypot(h.x - m.x, h.z - m.z) > 0.6) { nav.mark = { x: h.x, z: h.z, since: now, seen: now }; return; }
+  m.seen = now;
+  if (now - m.since > SQUEEZE) { h.squeeze = now + SQUEEZE; nav.mark = null; }
 }
 
 export function stopWalking(h) { h.waitsFor = null; if (h.nav) { h.nav.path = null; h.nav.goal = null; } }
