@@ -125,7 +125,7 @@ export class StoryRunner {
     for (const side of ['inner', 'outer']) for (const z of GATES.z) put(`st-${side}${z}`, 'wall', GATES[side], z, { ...steel, ...row, y: ys[0], rot: Math.PI / 2, look: 'shutter', shutter: side });
     if (!this.flight) this.fillCaves(CAVE.N);
     const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
-    this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, gateIn: GATES.inner, gateOut: GATES.outer });
+    this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, cell: this.at('cell'), gateIn: GATES.inner, gateOut: GATES.outer });
     for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { ...row, rot: p.rot, look: p.gate ? 'chaingate' : 'chainlink' });
     put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
     for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
@@ -252,7 +252,7 @@ export class StoryRunner {
   flee(n) {
     const w = this.world, { x0, x1, z0, z1 } = SILO.LIFT;
     for (const s of [...w.structures.values()]) if (s.look === 'chainlink' && s.z === FENCE.z0 && Math.abs(s.x) < 4) w.structures.delete(s.id);
-    Object.assign(this.lock, { outer: true, inner: true, cage: true, hornUntil: 0 }); this.lock.apply();
+    Object.assign(this.lock, { outer: true, inner: true, cage: true, hornUntil: 0 }); this.lock.closing.clear(); this.lock.led = false; this.lock.apply();
     this.lift.shaft = true; this.lift.jump('up'); this.lift.locked = true;
     for (const z of w.zombies.values()) if (z.cave) Object.assign(z, { cave: false, lane: false, path: null, relentless: true });
     const riders = Array.from({ length: n }, (_, i) => {
@@ -401,13 +401,14 @@ export class StoryRunner {
   tick(dt) {
     const w = this.world, h = this.player;
     this.tools.tick();
-    this.lift.shaft = this.lock.cage; this.lift.tick(dt);
+    this.lock.tick();
+    this.lift.shaft = this.lock.cage && !this.lock.led; this.lift.tick(dt);
     this._solid();
     if (this.ending) return;
     for (const p of Object.values(this.people)) {
       if (p.knocked && !p.outUntil) p.outUntil = p.downUntil = w.time + STORY.GET_UP;
       if (p.outUntil && w.time > p.outUntil) { p.knocked = false; p.outUntil = 0; p.hp = p.maxHp * 0.6; }
-      if (p.order?.type === 'post') this._live(p, dt);
+      if (p.order?.type === 'post' && !p.convoy) this._live(p, dt);
     }
     if (!h || h.dead || !w.humans.has(h.id)) {
       if (this.connId === undefined) return;

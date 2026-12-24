@@ -39,6 +39,7 @@ export const quietHours = {
     lab: p(27.75, -14.25, 0), desk: p(32.75, -14.75, 0), cell: p(37.25, -17.75, 0), labdoor: p(30.75, -7.75, 0),
     engine: p(-21.25, -2.75, 0), engineside: p(-18.25, -1.75, 0), pumps: p(-20.75, 5.25, 0), tooldesk: p(-9.75, 4.25, 0), fans: p(-35.75, 13.25, 0), fanside: p(-34.25, 15.25, 0),
     levers: p(3.75, 10.25, 0), pen: p(9.25, 13.25, 0), ramp: p(20.75, 10.25, 0), fieldedge: p(24.25, 23.75, 0), caves1: p(30.25, 7.25, 0), caves2: p(24.25, 23.75, 0), caves3: p(32.25, 18.25, 0),
+    cagefront: p(4.75, 12.75, 0), cageside: p(4.75, 14.25, 0), celldoor: p(34, -18, 0), cellside: p(33.25, -19.25, 0), cellback: p(33.25, -17, 0), // where the caught one is fetched and brought (server/story/lead.js)
     bunk: p(20.25, -14.25, 1), museum: p(36.25, -14.25, 1), families: p(28.75, -14.25, 1), ringnorth: p(24.25, -21.75, 1), control: p(-1.25, -25.25, 1), hatch: p(12.75, -20.25, 1),
     yard: p(5, -7), yardnorth: p(0.25, -18.5), yardeast: p(17.25, -12), yardwest: p(-13, -8), yardsouth: p(1, -5.5), gate: p(0.25, -3.5), shafttop: p(35.25, 17.75),
     road: p(28, -8), village: p(46, -6), garage: p(54, -15), bakery: p(54, 5), farmyard: p(42, 22), pharmacy: p(64, -5), clinicroad: p(-30, 2), clinic: p(-41, 12), clinicroom: p(-50, 10),

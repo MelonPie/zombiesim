@@ -53,10 +53,10 @@ export const FURNITURE = [
 export const BEDS = [[19, -17.5, 1], [19, -15.5, 1], [19, -13, 1], [23, -17.5, 3], [27, -16, 1], [27, -13, 1]];
 
 // Steel nobody bites through: the cell in the laboratory, the cage beside the gates (its bars
-// open once, when everybody flees) and the two gates. [x, z, turned a quarter, which one moves]
+// open for whoever is led out, lead.js, and when everybody flees) and the two gates. [x, z, turned a quarter, which one moves]
 const span = (a, b, step = 1) => Array.from({ length: Math.round((b - a) / step) + 1 }, (_, i) => a + i * step);
 export const BARS = [
-  ...span(-19.5, -16.5).map((z) => [35, z, 1]), ...span(35.5, 38.5).map((x) => [x, -16, 0]),
+  ...span(-19.5, -16.5).map((z) => [35, z, 1, ...(z === -18.5 || z === -17.5 ? ['cell'] : [])]), ...span(35.5, 38.5).map((x) => [x, -16, 0]),
   ...span(10.5, 14.5).map((z) => [6.5, z, 1, 'cage']),
 ];
 export const GATES = { inner: 11.5, outer: 16.5, z: span(11.5, 14.5) };

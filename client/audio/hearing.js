@@ -11,6 +11,7 @@ export const WORLD_SOUNDS = { // event: the sound in sfx.js, and how many metres
   doorBreak: { sound: 'dig', reach: 35 },
   dig: { sound: 'dig', reach: 35 },
   glassBreak: { sound: 'glass', reach: 40 },
+  snarl: { sound: 'snarl', reach: 25 },
   meleeHit: { sound: 'meleeHit', reach: 30 },
   arrowHit: { sound: 'arrowHit', reach: 30 },
   doorToggle: { sound: 'place', reach: 20 },

@@ -145,6 +145,7 @@ const sounds = (tone, noise) => ({
   zombieDie() { tone(300, 0.4, 'sawtooth', 0.2, 60); },
   humanDie() { tone(440, 0.5, 'triangle', 0.22, 110); noise(0.2, 0.12, 400); },
   zombieGroan() { tone(90, 0.5, 'sawtooth', 0.12, 70); },
+  snarl() { noise(0.35, 0.1, 500); tone(110, 0.45, 'sawtooth', 0.16, 65); tone(150, 0.25, 'square', 0.05, 90); }, // the one on the poles, story mode
   pickup() { tone(660, 0.08, 'sine', 0.2); tone(880, 0.08, 'sine', 0.15); },
   scavenge() { tone(440, 0.1, 'sine', 0.18); tone(550, 0.1, 'sine', 0.15); },
   craft() { tone(330, 0.1, 'square', 0.18); tone(440, 0.12, 'square', 0.15); },

@@ -18,8 +18,8 @@ export const LOCK = { HORN: 32, CALLS: 4, GAP: 7, HORN_TIME: 40 };
 export const CAVE = { N: 5, MIN: 4, STROLL: 6, PACE: 0.8 };
 
 export class Lock {
-  // places: { ramp, wait, chamber, pen } as { x, y, z }
-  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, hornUntil: 0, nextAt: 0 }); this.apply(); }
+  // places: { ramp, wait, chamber, pen, cell } as { x, y, z }
+  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, cell: false, led: false, closing: new Set(), hornUntil: 0, nextAt: 0 }); this.apply(); }
 
   get horn() { return this.hornUntil > this.world.time; }
 
@@ -45,6 +45,25 @@ export class Lock {
     this.world.events.push({ kind: 'doorToggle', x: this.places.chamber.x, z: this.places.chamber.z, open: this[what] });
     this.apply();
     return null;
+  }
+
+  // The bars of the cage and the door of the cell in the laboratory: `open` at once, `close` as soon
+  // as nobody is in there or under them. The caught one may be in the cell, that is what it is for.
+  open(what) { this.closing.delete(what); this._slide(what, true); }
+  close(what) { if (this[what]) this.closing.add(what); }
+  tick() { for (const what of this.closing) if (!this.inside(what)) { this.closing.delete(what); this._slide(what, false); } }
+  _slide(what, up) {
+    if (this[what] === up) return;
+    this[what] = up;
+    if (what === 'cage') this.led = up; // for the one on the poles, not for the flight: the shaft stays shut
+    const p = what === 'cell' ? this.places.cell : this.places.pen;
+    this.world.events.push({ kind: 'doorToggle', x: p.x, y: p.y, z: p.z, open: up });
+    this.apply();
+  }
+  inside(what) {
+    const w = this.world, p = this.places, humans = [...w.humans.values()].filter((h) => !h.dead && !h.spectator);
+    if (what === 'cell') return humans.some((h) => Math.abs(h.y - p.cell.y) < 2 && h.x > 34.3 && h.z < -15.5);
+    return [...humans, ...w.zombies.values()].some((e) => Math.abs(e.y - p.pen.y) < 2 && e.x > 5.7 && e.x < p.gateIn && Math.abs(e.z - p.pen.z) < 2.4);
   }
 
   where(z) {

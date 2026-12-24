@@ -266,6 +266,7 @@ export function tickHuman(world, h, dt) {
     getUp(world, h); h.pitch = 0;
   }
   if (h.downUntil > world.time) { h.climb = null; lieDown(world, h, dt); return; }
+  if (h.convoy) return; // leading one of the dead: story/lead.js moves them
   if (h.climb) { tickClimb(world, h, dt); return; } // both hands busy
   if (h.asleep) { h.mind = 'sleep'; return; }
   h.lookIn = (h.lookIn ?? Math.random() * LOOK_EVERY) - dt;

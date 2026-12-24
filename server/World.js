@@ -1149,6 +1149,8 @@ export class World {
       for (let j = i + 1; j < ents.length; j++) {
         const a = ents[i], b = ents[j];
         if (b.x - a.x >= minDist) break;
+        // two people lead one of the dead on poles (story/lead.js): never pushed, others make way for them
+        if ((a.convoy && b.convoy) || a.ghost || b.ghost) continue;
         let dx = b.x - a.x, dz = b.z - a.z;
         let d2 = dx * dx + dz * dz;
         if (d2 >= min2) continue;
@@ -1169,6 +1171,7 @@ export class World {
         // instead, each to their own side, and squeeze past each other.
         const people = a.kind === 'human' && b.kind === 'human';
         const applyPush = (e, sx, sz, side) => {
+          if (e.convoy) return;
           const dw = this._doorwayAt(e.x, e.z);
           let mag = push;
           if (dw && people) {
