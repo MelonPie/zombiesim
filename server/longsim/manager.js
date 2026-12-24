@@ -210,16 +210,17 @@ export class SimManager {
   }
   rows(after = 0) { return this.sim ? this.sim.rows.filter((r) => r.i > after) : []; }
 }
+const GOOD = ['saved', 'helped', 'promiseKept', 'forgiven'], BAD = ['ran', 'leftAlone', 'stolen', 'promiseBroken', 'punished', 'reported', 'denied', 'refused'];
 // Who they are to each other, for the Relations tab: the living, and the dead of the last three days.
 function relationsOf(s) {
   const day = dayOf(s.t), round = (b) => Object.fromEntries(Object.entries(b || {}).map(([n, v]) => [n, +v.toFixed(2)]).filter(([, v]) => v));
   const who = (name) => { const p = pastOf(name); return { past: p.past, strength: STRENGTHS[p.strength].text, burden: BURDENS[p.burden].text }; };
-  // the heaviest thing they remember about somebody
-  const why = (h, n) => (h.memory || []).filter((m) => m.about.includes(n)).sort((a, b) => b.w - a.w)[0]?.text || '';
+  // the heaviest thing they remember about somebody that goes with what they feel
+  const why = (h, n, like) => (h.memory || []).filter((m) => m.about.includes(n) && (like ? !BAD.includes(m.kind) : !GOOD.includes(m.kind))).sort((a, b) => b.w - a.w)[0]?.text || '';
   return { people: [
     ...s.crew().map((h) => ({ name: h.name, dead: null, boss: !!h.boss, ...who(h.name), mood: Math.round((h.mood ?? 50) / 5) * 5, feels: s.feelings.words(h), weighs: s.feelings.weighs(h), convictions: (h.convictions || []).map((c) => c.text), memories: pickMemories(h, { day, n: 8 }).map(tell),
       bonds: round(h.bonds), trust: h.trust == null ? null : Math.round(h.trust / 5) * 5, owes: (h.owes || []).map((p) => ({ to: p.to, kind: p.kind })),
-      close: Object.entries(h.bonds || {}).filter(([, v]) => Math.abs(v) >= 0.15).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 5).map(([name, v]) => ({ name, like: v > 0, why: why(h, name) })) })),
+      close: Object.entries(h.bonds || {}).filter(([, v]) => Math.abs(v) >= 0.15).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 5).map(([name, v]) => ({ name, like: v > 0, why: why(h, name, v > 0) })) })),
     ...(s.dead || []).filter((d) => d.bonds && s.t - d.t <= SIM.DAY * 3).map((d) => ({ name: d.name, dead: d.day, how: d.how, boss: false, ...who(d.name), mood: null, feels: '', weighs: '', convictions: [], memories: [], bonds: round(d.bonds), trust: null, owes: [], close: [] })),
   ] };
 }

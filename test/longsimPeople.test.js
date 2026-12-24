@@ -393,6 +393,7 @@ test('the page gets everybody and what is between them, and the dead for three d
   const { pageManager } = await import('./longsimHelpers.js');
   const m = await pageManager(), sim = m.sim; clearTown(sim); const [a, b, c] = sim.crew();
   sim.politics.conclude(a, { about: 'place', text: 'nobody is safe here', sign: -1, day: 1 }); a.bonds[b.name] = 0.6; sim.politics.remember(a, `${b.name} saved your life`, { kind: 'saved' });
+  sim.politics.remember(a, `${b.name} ran and left you alone with them`, { kind: 'leftAlone' }); // heavier, but no reason to like somebody
   c.bonds[a.name] = -0.5; c.hp = 0; run(sim, 0.002);
   const R = JSON.parse(JSON.stringify(m.slow().relations)), p = R.people.find((x) => x.name === a.name), d = R.people.find((x) => x.name === c.name);
   assert.ok(p.convictions.includes('nobody is safe here') && p.bonds[b.name] === 0.6 && p.past.length > 20 && p.strength && p.burden && p.memories.length && p.dead === null);
