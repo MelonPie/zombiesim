@@ -35,6 +35,7 @@ import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
 import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
+import { seatOf, placesOf } from '@shared/seats.js';
 
 installErrorCapture();
 import { pointInBuilding } from '@shared/worldgen.js';
@@ -381,6 +382,7 @@ function handleEvents(events) {
       case 'noMeat': if (e.target === game.localId) { stopSearch(); hud.toast('You have no raw meat with you', '#999'); sfx.error(); } break;
       case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
       case 'weak': if (e.target === game.localId) { hud.toast('You are getting weak. Eat something.', '#e74c3c'); sfx.error(); } break;
+      case 'noSeat': if (e.target === game.localId) { hud.toast('No room to sit there', '#999'); sfx.error(); } break;
       case 'needFood': if (e.target === game.localId) { hud.toast('You need food first.', '#e74c3c'); sfx.error(); } break;
       case 'full': if (e.target === game.localId) { hud.toast('You are full.', '#999'); sfx.error(); } break;
       case 'mustCook': if (e.target === game.localId) { hud.toast('It has to be cooked first.', '#e74c3c'); sfx.error(); } break;
@@ -520,6 +522,9 @@ window.addEventListener('mousedown', (e) => {
   }
   if (!fps.locked) return; // first click only locks pointer
   if (map.open) { map.close(); return; } // hands full: the first click puts it away
+  // sitting, with the weapon put away: up first. Eating goes on below
+  const seated = entityView.getLocal()?.data.sit, inHand = getItem(inventory.equippedItemId());
+  if (seated && inHand?.category !== 'consumable' && !inHand?.feeds) { net.sit(); return; }
   // equipped torch: left-click plants one in front of you (not an attack)
   if (inventory.equippedItemId() === 'torch') {
     if (gate.ready()) {
@@ -824,6 +829,7 @@ const USABLE = {
 function bestInteraction() {
   const me = entityView.getLocal();
   if (!me) return null;
+  if (me.data.sit) return { label: '<b>E</b> Get up', run: () => net.sit() };
   const pos = me.group.position;
   const eye = camera.position;
   const R = PLAYER.INTERACT_RANGE;
@@ -873,6 +879,16 @@ function bestInteraction() {
     } else if (USABLE[mesh.userData.type] || worldView.structureData[mesh.userData.id]?.fx?.refill) {
       const id = mesh.userData.id, kind = USABLE[mesh.userData.type] ? mesh.userData.type : 'ammocrate', fill = worldView.structureData[id]?.fill || 0;
       consider(mesh.position.x, mesh.position.y + 0.8, mesh.position.z, USABLE[kind](fill), () => net.use(id));
+    } else if (seatOf(worldView.structureData[mesh.userData.id])) {
+      const id = mesh.userData.id;
+      // only one that is looked at, and behind doors and cupboards: a sofa stands beside most of them
+      for (const [n, p] of placesOf(worldView.structureData[id]).entries()) {
+        const dx = p.x - pos.x, dz = p.z - pos.z;
+        if ((dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / (Math.hypot(dx, dz) || 1) < 0.7 || !entityView.placeFree(id, n)) continue;
+        const had = out.length;
+        consider(p.x, mesh.position.y + 0.6, p.z, '<b>E</b> Sit down', () => net.sit(id));
+        if (out.length > had) out[had].d += 0.7;
+      }
     } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
       const id = mesh.userData.id;
       consider(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, '<b>E</b> Harvest strawberries', () => net.harvest(id), CROP.HARVEST_RANGE);
@@ -1148,7 +1164,8 @@ function frame(now) {
   perfNow.anim = performance.now() - t;
 
   const me = entityView.getLocal();
-  worldView.setCarried(entityView.carriedLights(!game.dead && inventory.equippedItemId() === 'torch'));
+  const sits = !game.dead && me ? entityView.seatUnder(me) : null;
+  worldView.setCarried(entityView.carriedLights(!game.dead && !sits && inventory.equippedItemId() === 'torch'));
   if (inventory.belt.some((s) => s?.id === 'torch')) worldView.preparePointLights(); // before it is drawn
 
   // stream/remesh voxel chunks around the viewpoint + tree-fall animations
@@ -1157,12 +1174,13 @@ function frame(now) {
   perfNow.world = performance.now() - t;
 
   viewModel.update(dt);
-  viewModel.setVisible(!game.buildMode && !fps.thirdPerson && !game.dead);
+  viewModel.setVisible(!game.buildMode && !fps.thirdPerson && !game.dead && !sits);
 
   if (game.buildMode) {
     buildCam.update(dt);
     placer.update();
   } else if (me) {
+    fps.sit(sits && { eye: sits.high + PLAYER.SIT_EYE, yaw: me.data.yaw });
     fps.updateCamera(me.group.position);
     entityView.setHideLocal(!fps.thirdPerson);
 

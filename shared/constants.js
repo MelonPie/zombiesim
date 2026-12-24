@@ -18,6 +18,7 @@ export const PLAYER = {
   CROUCH_HEIGHT: 1.0,
   CROUCH_EYE_HEIGHT: 0.9,
   CROUCH_SPEED: 1.3,
+  SIT_EYE: 0.68, // m the eyes are above what one sits on
   JUMP_SPEED: 5.2, // initial jump velocity (clears ~1.4 m)
   RADIUS: 0.4,
   INTERACT_RANGE: 2.5,

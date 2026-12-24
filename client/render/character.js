@@ -4,6 +4,7 @@ import { loadGLTF } from './models.js';
 import { makeHumanoid } from './assets.js';
 import { Ragdoll } from './ragdoll.js';
 import { makeFlame } from './flame.js';
+import { SitPose } from './sit.js';
 import { animOverride, animSpeed, moveSpeed, modelFor } from './assetConfig.js';
 import { PLAYER, ZOMBIE, SURVIVOR } from '@shared/constants.js';
 
@@ -158,6 +159,7 @@ export class Character {
     this.fallback = null;
     this.group.add(model);
     this.model = model;
+    if (this.kind !== 'zombie') this._sit = SitPose.create(model, this.group); // now, while it stands on its feet
   }
 
   _play(state, fade = 0.25) {
@@ -424,13 +426,14 @@ export class Character {
   // Drive the animation from server-derived movement (speed in m/s) + attack
   // and crawl flags. Crawl wins over the speed-based clips (a crawler is slow
   // by definition); missing crawl clip falls through to the walk branch. `back`: the
-  // body moves against its facing, so the legs run in reverse.
-  update(dt, speed, attacking, crawling = false, aiming = false, down = false, back = false) {
+  // body moves against its facing, so the legs run in reverse. `seat`: they sit (sit.js).
+  update(dt, speed, attacking, crawling = false, aiming = false, down = false, back = false, seat = null) {
     if (!this.mixer) return;
     if (this._ragdoll) { this._ragdoll.update(dt); return; }
     if (this.dead) { this.mixer.update(dt); return; } // corpse: only run the death clip out
     if (this._tumble(down)) { if (this._from) this._riseStep(dt); else this.mixer.update(dt); return; }
     this._from = null;
+    this._sit?.restore();
     let want = 'idle';
     if (attacking && this.actions.attack) want = 'attack';
     else if (crawling && this.actions.crawl) want = 'crawl';
@@ -441,6 +444,7 @@ export class Character {
     this.mixer.update(dt);
     this._aim(aiming, dt);
     this._applyFlinch(dt);
+    if (seat || this._sit?.active) this._sit?.apply(dt, seat);
   }
 
   // Foot-speed sync: play a locomotion clip faster/slower in proportion to how

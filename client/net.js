@@ -84,6 +84,7 @@ export class Net {
   harvest(structureId) { this.send(C2S.HARVEST, { structureId }); }
   hold(what, id) { this.send(C2S.HOLD, { what, id }); }
   holdStop() { this.send(C2S.HOLD_STOP, {}); }
+  sit(structureId) { this.send(C2S.SIT, { structureId }); } // without one: get up
   use(structureId) { this.send(C2S.USE, { structureId }); }
   eat(id) { this.send(C2S.EAT, { id }); }
   consume() { this.send(C2S.CONSUME, {}); }

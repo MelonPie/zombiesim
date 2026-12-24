@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { PLAYER } from '@shared/constants.js';
 
+const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
+
 // First/third-person controller: pointer-lock mouse look + WASD. Produces a
 // world-space movement intent for the server and positions the camera each frame.
 export class FpsControls {
@@ -62,6 +64,14 @@ export class FpsControls {
     this.crouch = !this.crouch;
   }
 
+  // On a seat ({ eye: height of the eyes, yaw: the way it faces }) or off it (null). Whoever sits down is
+  // turned round to look the way the seat does, and from then on looks where they like.
+  sit(seat) {
+    if (seat && !this.seat) this._toTurn = wrap(seat.yaw - this.yaw);
+    if (!seat) this._toTurn = 0;
+    this.seat = seat;
+  }
+
   // World-space movement intent from WASD relative to current yaw.
   getMoveIntent() {
     let fz = 0, fx = 0;
@@ -82,10 +92,14 @@ export class FpsControls {
   // Position the camera from the local player's interpolated world position.
   updateCamera(playerPos) {
     // ease between stances so ducking into a hole is a movement, not a cut
-    const want = this.crouch ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT;
+    const want = this.seat ? this.seat.eye : this.crouch ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT;
     if (this._eye === undefined) this._eye = want;
     this._eye += (want - this._eye) * 0.25;
     const eye = this._eye;
+    if (this._toTurn) {
+      const step = Math.abs(this._toTurn) < 0.01 ? this._toTurn : this._toTurn * 0.15;
+      this.yaw += step; this._toTurn -= step;
+    }
     if (this.thirdPerson) {
       const dist = 5;
       const cx = playerPos.x - Math.sin(this.yaw) * dist;

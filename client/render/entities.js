@@ -9,6 +9,7 @@ import { TORCH_LIGHT, carriedLight } from './carried.js';
 import { V, surfaceVyTerrain, supportY } from '@shared/voxel.js';
 import { getItem } from '@shared/items.js';
 import { ZOMBIE, NET } from '@shared/constants.js';
+import { seatOf } from '@shared/seats.js';
 
 const ANIM_DISTANCE = 46; // only step mixers within this range of the camera (perf)
 const SHADOW_DISTANCE = 30; // only nearby characters cast shadows (perf)
@@ -409,6 +410,18 @@ export class EntityView {
     }
   }
 
+  // What somebody sits on, for their pose: { high, look } or null.
+  seatUnder(entry) {
+    const [id, , ...look] = entry.data.sit || [];
+    const def = id && seatOf(this.world?.structureData[id]);
+    return def ? { high: def.high, look } : null;
+  }
+  // Is that place on a bench free, as far as we have heard?
+  placeFree(id, n) {
+    for (const e of this.humans.values()) if (e.data.sit?.[0] === id && e.data.sit[1] === n) return false;
+    return true;
+  }
+
   setHideLocal(v) {
     this._hideLocal = v;
   }
@@ -467,12 +480,13 @@ export class EntityView {
         const isLocal = entry.data.id === this.localId;
         group.visible = d2 < cull2 && !(isLocal && this._hideLocal);
         entry.bar.visible = !isLocal && d2 < BAR_DISTANCE * BAR_DISTANCE;
+        entry.bar.position.y = entry.data.sit ? 1.8 : 2.3;
         // animation: snapshot-derived speed (see _sync) → walk/run/idle; zombies bite in range
         if (entry.character) {
           entry.character.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
           if (group.visible && d2 < ANIM_DISTANCE * ANIM_DISTANCE) {
             const attacking = (entry.data.state === 'chase' && entry.speed < 0.4) || !!entry.data.hit;
-            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back);
+            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back, this.seatUnder(entry));
           } else entry.character.stand(); // animations rest out here, positions do not
         }
       }

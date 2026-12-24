@@ -218,6 +218,18 @@ listed in `vite.config.js` `rollupOptions.input`).
   a body; a goal inside a box floods the search. `shared/settle.js` moves containers that shut something off, as the last step
   of the generators. No random numbers and no new ids in there, saves depend on it.
 
+- **Sitting down** (#32) — `E` on a park bench (two), sofa, pew or bus stop: `shared/seats.js` says which looks are
+  seats and where their places are, `server/seats.js` hands them out (`h.seat`, `World.sitters`, `sit` in the
+  state). Only for the looks, players only.
+  - *Whoever sits is inside the square of the furniture*: no movement, no pushing apart. `getUp` puts them on free
+    floor beside it, and every end of sitting has to go through it, death and leaving too. A way that leads
+    to them ends there as well (`goalCell`), or the dead search for a goal nobody can reach.
+  - `take` and `getUp` know nothing of sitting, so beds (#27) can use them.
+  - *The pose is code* (`client/render/sit.js`), over the idle clip; a clip (#35) replaces `_pose`. It is made while the
+    rig stands, and gives the mixer its own values back before each step.
+  - `wood()` in `settlement.js` is nearly black in daylight (the photo is dark and tinted darker), `bleached()` is
+    for what stands outside.
+
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
   clips, shrinks textures, bakes a scale + axis rotation so each is a dimensional drop-in

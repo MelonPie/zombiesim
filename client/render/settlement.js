@@ -22,6 +22,14 @@ function wood() {
   return _wood;
 }
 
+// The same boards bleached by sun and rain. The photo reflects 6% of the light as it is, and `wood()`
+// darkens it further: out on the grass, which reflects three times as much, a bench looked black (#32).
+let _bleached = null;
+function bleached() {
+  if (!_bleached) { _bleached = wood().clone(); _bleached.color.setRGB(2.5, 2.5, 2.5); }
+  return _bleached;
+}
+
 // Boards merged into one geometry: [w, h, d, x, y, z, rotation about z?, about x?]
 function boards(list) {
   return mergeGeometries(list.map(([w, h, d, x, y, z, rz = 0, rx = 0], n) => {
@@ -121,10 +129,10 @@ const PROPS = {
   wardrobe: () => frame('pward', [[1, 1.95, 0.55, 0, 0.98, 0], [0.02, 1.8, 0.02, 0, 1, 0.28]]),
   workbench: () => frame('pwork', [[1, 0.1, 0.62, 0, 0.82, 0], ...[-0.42, 0.42].flatMap((x) => [[0.1, 0.8, 0.1, x, 0.4, -0.24], [0.1, 0.8, 0.1, x, 0.4, 0.24]]), [0.9, 0.06, 0.5, 0, 0.25, 0], [0.34, 0.07, 0.09, 0.2, 0.92, 0.05, 0.2]]),
   // the church
-  pew: () => frame('ppew', [[1, 0.06, 0.42, 0, 0.45, 0.02], [1, 0.5, 0.05, 0, 0.72, -0.2, 0, -0.1], [0.06, 0.46, 0.42, -0.44, 0.22, 0], [0.06, 0.46, 0.42, 0.44, 0.22, 0]]),
+  pew: () => frame('ppew', [[1, 0.06, 0.42, 0, 0.45, 0.02], [1, 0.5, 0.05, 0, 0.72, -0.2, 0, -0.1], [0.06, 0.46, 0.42, -0.44, 0.22, 0], [0.06, 0.46, 0.42, 0.44, 0.22, 0]], bleached()),
   altar: () => group(box(1.7, 0.95, 0.8, 0, 0.48, 0, 0xb5ab9a), box(1.9, 0.08, 0.95, 0, 0.98, 0, 0xe4ddcf), box(0.07, 0.8, 0.07, 0, 1.4, 0, 0x5b4636), box(0.42, 0.07, 0.07, 0, 1.55, 0, 0x5b4636)),
   // the town outside: park benches, the fountain, bins, bus stops, hydrants
-  parkbench: () => group(frame('pbench', [[1.6, 0.05, 0.42, 0, 0.45, 0], [1.6, 0.36, 0.05, 0, 0.72, -0.2, 0, -0.15]]), ...[-0.68, 0.68].map((x) => box(0.06, 0.45, 0.42, x, 0.22, 0, 0x3b3f42, metal))),
+  parkbench: () => group(frame('pbench', [[1.6, 0.05, 0.42, 0, 0.45, 0], [1.6, 0.36, 0.05, 0, 0.72, -0.2, 0, -0.15]], bleached()), ...[-0.68, 0.68].map((x) => box(0.06, 0.45, 0.42, x, 0.22, 0, 0x767d80))),
   fountain: () => group(cyl(0.95, 0.45, 0.22, 0x8d8a83, 1.0), cyl(0.85, 0.05, 0.42, 0x4a6f82), cyl(0.16, 0.9, 0.85, 0x8d8a83), cyl(0.38, 0.12, 1.28, 0x8d8a83, 0.32)),
   bin: () => group(cyl(0.22, 0.85, 0.43, 0x2f5d3a, 0.25), cyl(0.27, 0.04, 0.87, 0x2a2d2f)),
   busstop: () => group(box(0.08, 2.3, 0.08, -0.85, 1.15, -0.4, 0x5a6066, metal), box(0.08, 2.3, 0.08, 0.85, 1.15, -0.4, 0x5a6066, metal), box(1.9, 0.06, 1.0, 0, 2.3, -0.05, 0x5a6066, metal),
@@ -134,7 +142,7 @@ const PROPS = {
 
 function withPlates(m, s) { return s?.tier ? group(m, mesh(geo('plates', plates), flat(0x6f777c, { metalness: 0.45, roughness: 0.55 }))) : group(m); }
 const cyl = (r, h, y, color, r2 = r) => mesh(new THREE.CylinderGeometry(r2, r, h, 12).translate(0, y, 0), flat(color));
-const frame = (key, list) => mesh(geo(key, () => boards(list)), wood());
+const frame = (key, list, m = wood()) => mesh(geo(key, () => boards(list)), m);
 const fire = (y, size = 0.6) => { const f = makeFlame(size); f.position.y = y; return f; };
 const stones = () => group(...Array.from({ length: 7 }, (_, i) => { const a = (i / 7) * Math.PI * 2, o = mesh(geo('stone', () => new THREE.DodecahedronGeometry(0.14)), flat(0x77736c)); o.position.set(Math.sin(a) * 0.38, 0.08, Math.cos(a) * 0.38); o.rotation.y = i; return o; }));
 
