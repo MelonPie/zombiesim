@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeStructure } from '../render/assets.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
 import { VOXEL, structHalf } from '@shared/constants.js';
-import { NOT_SOLID } from '@shared/solids.js';
+import { NOT_SOLID, bedTurn } from '@shared/solids.js';
 import { floorFor } from '@shared/voxel.js';
 import { axisOf } from '@shared/glass.js';
 import { gameFx } from '@shared/inventions.js';
@@ -26,7 +26,7 @@ export class BuildPlacer {
     window.addEventListener('keydown', (e) => {
       if (!this.menu.open || !this.menu.selected) return;
       if (e.code !== 'KeyR') return;
-      const step = BUILD_RECIPES[this.menu.selected]?.structure === 'glass' ? Math.PI / 2 : Math.PI / 4; // panes run along the grid
+      const step = ['glass', 'bed'].includes(BUILD_RECIPES[this.menu.selected]?.structure) ? Math.PI / 2 : Math.PI / 4; // panes and beds stand square to the grid
       this.rot = (Math.round(this.rot / step) + 1) * step;
     });
   }
@@ -76,14 +76,16 @@ export class BuildPlacer {
     const ground = floor ?? this.world.groundY(gx, gz);
     const gy = recipe.ceiling ? (ceil ?? ground + 3) : ground;
     this.ghost.position.set(gx, gy, gz);
+    const bed = recipe.structure === 'bed';
+    if (bed) this.rot = bedTurn(this.rot);
     this.ghost.rotation.y = this.rot;
 
     // validity: build anywhere except on a solid cell (wall voxel / structure)
     const half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.03;
-    this.valid = !this.world.cellSolid(gx, gz, floor, half, !!recipe.ceiling) && !(recipe.ceiling && ceil === null);
+    this.valid = !this.world.cellSolid(gx, gz, floor, half, !!recipe.ceiling) && !(recipe.ceiling && ceil === null) && (!bed || this.world.bedFree(gx, gz, this.rot, floor, body));
     this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
 
-    this._drag(gx, gz);
+    if (!bed) this._drag(gx, gz); // one bed a click
   }
 
   // A pane goes into the lowest free place of the cell and turns itself along the wall of a house.

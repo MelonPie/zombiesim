@@ -145,6 +145,7 @@ export const BUILD_RECIPES = {
     structure: 'garden',
     footprint: { w: 3, d: 3 },
   },
+  bed: { label: 'Bed', cost: { wood: 4, cloth: 2 }, structure: 'bed', footprint: { w: 0.95, d: 1.95 } },
   // Powered lighting. The generator is the one that matters: the two lamps are
   // dark fixtures until one stands within POWER.RADIUS of them. `ceiling: true`
   // means the placement rides up to the underside of the roof over the cell you

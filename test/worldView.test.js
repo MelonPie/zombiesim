@@ -37,6 +37,8 @@ test('nothing is built where a container, a car, a bed or a thing of the story s
   view.structures.b1 = Object.assign(new THREE.Group(), { userData: { type: 'bed', id: 'b1' } }); view.structures.b1.position.set(0, y, 0);
   view.structureData.b1 = { id: 'b1', type: 'bed', x: 0, z: 0, rot: 0 };
   assert.ok(view.cellSolid(0, 0.8) && !view.cellSolid(0.8, 0), 'bed');
+  assert.ok(view.bedFree(2, 0, 0) && !view.bedFree(1.25, 0, Math.PI / 2), 'another bed reaching into it');
+  assert.ok(!view.bedFree(-5.25, -2.75, 0), 'a bed with its head in the fridge');
   view.solids.add(storyBox({ id: 'desk', look: 'desk', x: 3, y, z: 0 }, true));
   assert.ok(view.cellSolid(3.7, 0) && !view.cellSolid(3, 0.8), 'desk');
 });

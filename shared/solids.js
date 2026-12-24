@@ -24,6 +24,16 @@ export const BED_SIZE = [0.95, 1.95, 0.45];
 export const bedBox = (s, y) => ({ id: `bed:${s.id}`, kind: 'bed', type: 'bed', x: s.x, y, z: s.z, rot: s.rot || 0, hw: BED_SIZE[0] / 2, hd: BED_SIZE[1] / 2, h: BED_SIZE[2], ground: s.y === undefined });
 // Half of what a bed turned by `rot` (quarters) covers: { hx, hz }.
 export const bedHalves = (rot = 0) => (Math.abs(Math.sin(rot)) > 0.7 ? { hx: BED_SIZE[1] / 2, hz: BED_SIZE[0] / 2 } : { hx: BED_SIZE[0] / 2, hz: BED_SIZE[1] / 2 });
+// A bed stands square to the walls: the nearest quarter turn.
+export const bedTurn = (rot) => { const q = Math.round((Number(rot) || 0) / (Math.PI / 2)) % 4; return (Number.isFinite(q) ? q : 0) * (Math.PI / 2); };
+// May a bed stand there? `solid(x, z)` says so of a point, `meets(x, z, hx, hz)` whether a box reaches into the
+// rectangle: World.handlePlace and the ghost of build mode ask the same.
+export function bedFits(x, z, rot, solid, meets) {
+  const { hx, hz } = bedHalves(rot), nx = Math.ceil((2 * hx) / 0.25), nz = Math.ceil((2 * hz) / 0.25);
+  if (meets(x, z, hx, hz)) return false;
+  for (let i = 0; i <= nx; i++) for (let k = 0; k <= nz; k++) if (solid(x + (hx - 0.01) * ((2 * i) / nx - 1), z + (hz - 0.01) * ((2 * k) / nz - 1))) return false;
+  return true;
+}
 // What nobody bumps into, and why. Anything new has a size, blocks as a structure, or stands here:
 // test/solids.test.js asks.
 export const NOT_SOLID = {

@@ -47,7 +47,7 @@ import {
 import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { CAR, carTop, carLean } from '../shared/cars.js';
-import { boxTop, solidHit, containerBox, NOT_SOLID } from '../shared/solids.js';
+import { boxTop, solidHit, containerBox, NOT_SOLID, bedFits, bedHalves, bedTurn } from '../shared/solids.js';
 import { Solids, shotStopped, goalCell } from './solids.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
@@ -1860,8 +1860,9 @@ export class World {
     // already occupied by a wall voxel or an existing structure.
     const floor = floorFor(this.vctx, h, x, z);
     // (over a cupboard a lamp may hang; nothing else reaches into it)
+    const lies = recipe.structure === 'bed', rot = lies ? bedTurn(msg.rot) : msg.rot || 0;
     const over = recipe.ceiling && this.solids.at(x, z, 0, floor), half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.02;
-    if (this.waterAt(x, z) || (!over && this.isSolid(x, z, false, false, floor)) || (half > 0 && this.solids.meeting(x, z, half, half, floor))) {
+    if (this.waterAt(x, z) || (!over && this.isSolid(x, z, false, false, floor)) || (half > 0 && this.solids.meeting(x, z, half, half, floor)) || (lies && !this.bedFits(x, z, rot, floor))) {
       this.events.push({ kind: 'placeBlocked', target: h.id });
       return;
     }
@@ -1889,7 +1890,7 @@ export class World {
       type: recipe.structure,
       x,
       z,
-      rot: msg.rot || 0,
+      rot,
       hp: def?.health || 100,
       buildingId: b ? b.id : null,
       ...(y !== undefined ? { y } : {}),
@@ -1897,6 +1898,14 @@ export class World {
     });
     this.events.push({ kind: 'place', structure: recipe.structure, x, z });
     this.dirty = true;
+  }
+
+  // Is there room for a whole bed, with nobody standing there?
+  bedFits(x, z, rot, floor) {
+    const { hx, hz } = bedHalves(rot), y = floor ?? groundSupportY(this.vctx, x, z);
+    const there = (e) => !e.dead && e.hp > 0 && Math.abs(e.x - x) < hx + 0.2 && Math.abs(e.z - z) < hz + 0.2 && Math.abs((e.y ?? y) - y) < 2;
+    if ([this.humans, this.zombies, this.animals].some((all) => [...all.values()].some(there))) return false;
+    return bedFits(x, z, rot, (px, pz) => this.isSolid(px, pz, false, false, floor) || this.waterAt(px, pz), (...r) => !!this.solids.meeting(...r, floor));
   }
 
   // Where a torch would hang if the player is looking at a wall within reach, or null.

@@ -11,6 +11,7 @@ import { fixture } from '../server/furnish.js';
 import { inBed } from '../server/seats.js';
 import { getItem } from '../shared/items.js';
 import { solidHit } from '../shared/solids.js';
+import { BUILD_RECIPES } from '../shared/recipes.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
 
 const DT = 1 / 15, Q = Math.PI / 2;
@@ -125,4 +126,46 @@ test('not in the settlement', () => {
   w.handleSit(h, { structureId: s.id });
   w.sim = null;
   assert.ok(!h.seat);
+});
+
+// ---- building one ----
+const builder = (w) => { const h = player(w, 3, 3); Object.assign(w.globalInventory, { wood: 4, cloth: 2 }); return h; };
+const placed = (w, h, x, z, rot = 0) => { w.events.length = 0; const had = new Set(w.structures.keys()); w.handlePlace(h, { recipeId: 'bed', x, z, rot }); return [...w.structures.values()].find((s) => !had.has(s.id)); };
+const C = 0.25; // the middle of a cell
+test('building a bed takes 4 wood and 2 cloth, and it is solid', () => {
+  assert.deepEqual(BUILD_RECIPES.bed.cost, { wood: 4, cloth: 2 });
+  const w = house(), h = builder(w), s = placed(w, h, C, C, Q);
+  assert.ok(s?.type === 'bed' && w.solids.get(`bed:${s.id}`));
+  assert.ok(!w.globalInventory.wood && !w.globalInventory.cloth);
+  Object.assign(h, { x: C, z: 1.4 });
+  w.handleSit(h, { structureId: s.id });
+  assert.ok(inBed(w, h));
+});
+test('a bed stands square to the walls, whatever the client says', () => {
+  for (const [rot, want] of [[0.7, 0], [0.9, 1], [-Q, -1], [Math.PI * 1.5, 3], ['x', 0]]) {
+    const w = house(), s = placed(w, builder(w), C, C, rot);
+    assert.ok(Math.abs(Math.sin(s.rot) - Math.sin(want * Q)) < 1e-9 && Math.abs(Math.cos(s.rot) - Math.cos(want * Q)) < 1e-9, `${rot} -> ${s.rot}`);
+  }
+});
+test('no bed whose end would stand in something, though its middle is free', () => {
+  const things = {
+    'a placed wall': (w, x, z) => wallAt(w, x, z),
+    'a container': (w, x, z) => w.solids.add({ id: 'c', kind: 'container', type: 'crate', x, y: w.baseOf({ x, z }), z, rot: 0, hw: 0.3, hd: 0.3, h: 0.5, ground: true }),
+    'another bed': (w, x, z) => bed(w, x, z),
+    'a zombie': (w, x, z) => w.groundEntity(spawnZombie(w, null, x, z)),
+    'somebody': (w, x, z) => player(w, x, z),
+  };
+  for (const [what, put] of Object.entries(things)) for (const rot of [0, Q]) for (const end of [-1, 1]) {
+    const w = house(), h = builder(w);
+    put(w, C + Math.sin(rot) * end * 0.9, C + Math.cos(rot) * end * 0.9);
+    assert.ok(!placed(w, h, C, C, rot), `${what}, rot ${rot}, end ${end}`);
+    assert.ok(w.events.some((e) => e.kind === 'placeBlocked' && e.target === h.id));
+    assert.deepEqual([w.globalInventory.wood, w.globalInventory.cloth], [4, 2], 'nothing paid');
+  }
+});
+test('no bed through the wall of a house', () => {
+  const w = house(), b = Object.values(w.buildings)[0], h = builder(w), x = b.pos.x + b.size.w / 2;
+  let near = 0;
+  for (let d = 0.25; d < 3; d += 0.5) { const s = placed(w, h, x - d, b.pos.z + C, Q); if (s) { near = d; break; } }
+  assert.ok(near >= 1.25 && near <= 2, `${near} m from the outside of the wall`);
 });

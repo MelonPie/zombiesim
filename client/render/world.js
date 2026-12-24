@@ -3,7 +3,7 @@ import { makeContainer, makeStructure, makeDoor } from './assets.js';
 import { makeCar } from './car.js';
 import { initContainer } from './container.js';
 import { carLean } from '@shared/cars.js';
-import { Solids, containerBox, containerYaw, bedBox, meetsSquare } from '@shared/solids.js';
+import { Solids, containerBox, containerYaw, bedBox, bedFits, meetsSquare } from '@shared/solids.js';
 import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
 import { makeSteeple } from './village.js';
@@ -679,6 +679,11 @@ export class WorldView {
       if (Math.abs(x - mesh.position.x) <= wide && Math.abs(z - mesh.position.z) <= wide) return true;
     }
     return !over && !!this.solids.meeting(x, z, half + 0.01, half + 0.01, y);
+  }
+  // Build mode: is there room for a whole bed (World.bedFits)? `body`: whoever builds it is not to stand there.
+  bedFree(x, z, rot, y = undefined, body = null) {
+    const beds = Object.values(this.structures).filter((m) => m.userData.type === 'bed' && Math.abs(m.position.y - (y ?? this.groundY(x, z))) < 2).map((m) => this._bed(m));
+    return bedFits(x, z, rot, (px, pz) => this.cellSolid(px, pz, y) || (!!body && Math.hypot(body.x - px, body.z - pz) < 0.2), (px, pz, hx, hz) => beds.some((b) => meetsSquare(b, px, pz, hx, hz)) || !!this.solids.meeting(px, pz, hx, hz, y));
   }
   // Build mode: where the next pane would go in this cell, or null (World.handlePlace asks the same).
   paneSpot(x, z, rot, body) {
