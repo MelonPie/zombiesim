@@ -9,6 +9,7 @@ import { parkCars, carContainer, carFits, CAR } from './cars.js';
 import { generateTown } from './town.js';
 import { drawCountry } from './country.js';
 import { drawHill } from './hordeHill.js';
+import { settled } from './settle.js';
 export { generateWorld } from './survival.js'; // the world of the front page
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
@@ -154,7 +155,7 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
   }
   // roads, abandoned houses, trees at the foot of the hill
   const H = drawHill(makeRng(Math.imul(seed ^ 0x51ab7e, 2654435761) >>> 0), seed, terrain, fortress), buildings = [fortress, ...H.buildings];
-  return {
+  return settled({
     seed,
     mode: 'horde',
     terrain,
@@ -172,7 +173,7 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
     // cannot path at all and just shuffle straight at the walls until they
     // come into range.
     spawnRing: { r: 72, count: 12, points: H.points },
-  };
+  });
 }
 
 // ---- Pathfinding debug level (the /pathdebug page) ----
@@ -586,12 +587,12 @@ export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
   const vr = makeRng(Math.imul(seed ^ 0x5bd1e995, 2654435761) >>> 0); vr(); vr();
   const V = generateTown(vr, seed, terrain), C = drawCountry(vr, { ...V, lots: V.buildings.map((b) => ({ x: b.pos.x, z: b.pos.z, w: b.size.w, d: b.size.d })) }, seed, terrain);
   const buildings = [home, ...V.buildings, ...C.buildings];
-  return {
+  return settled({
     seed, mode: 'longsim', terrain, trees: [...V.trees, ...C.trees].map((t, i) => ({ id: `t${i}`, ...t })), paint: [...V.paint, ...C.paint], lanes: [...C.lanes, ...V.lanes], waters: [...V.waters, ...C.waters],
     lamps: V.lamps, props: V.props, fixtures: V.fixtures, areas: C.areas, yard: V.yard, streets: [...V.streets, ...C.streets],
     cities: [{ id: 'ls', name: 'Dorf', center: { x: 0, z: 0 }, buildings }],
     buildings: Object.fromEntries(buildings.map((b) => [b.id, b])),
-  };
+  });
 }
 
 // Helper: world-space door position for a building.

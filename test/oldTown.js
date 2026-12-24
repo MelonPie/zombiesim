@@ -1,6 +1,7 @@
 // The towns Survival had before it got a landscape (three grids of one-room houses on open ground), as a
 // plain test world: many tests only need some houses, doors, zombies and water.
 
+import { settled } from '../shared/settle.js';
 import { makeRng } from '../shared/worldgen.js';
 import { VOXEL } from '../shared/constants.js';
 import { CONTAINER_TYPES } from '../shared/items.js';
@@ -115,6 +116,6 @@ export function oldTown(seed) {
   }
   parkCars(makeRng((seed ^ 0xca75) >>> 0), buildings, seed, undefined);
 
-  return { seed, mode: 'survival', cities, buildings };
+  return settled({ seed, mode: 'survival', cities, buildings });
 }
 
