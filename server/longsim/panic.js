@@ -105,7 +105,7 @@ export class Panic {
         if (o === h || o.asleep || o.name === N.left?.name || N.saw?.includes(o.name) || !sees(w, o, h)) continue;
         (N.saw ||= []).push(o.name); if (o.nerve) o.nerve.sawRun = sim.t;
         sim.politics.relate(o, h, 'ran');
-        sim.politics.remember(o, N.left ? `${h.name} ran while ${N.left.name} was calling for help` : `${h.name} lost their nerve and ran`, { kind: 'ran', about: [h.name] });
+        sim.politics.remember(o, N.left ? `${h.name} ran while ${N.left.name} was calling for help` : `${h.name} panicked and ran`, { kind: 'ran', about: [h.name] });
         if (h.boss) sim.politics.trust(o, -6);
       }
     }

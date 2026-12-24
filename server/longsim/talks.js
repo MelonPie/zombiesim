@@ -66,8 +66,8 @@ export class Talks {
     if (dist(a.x, a.z, b.x, b.z) > NEAR || floorsApart(w, a, b) || w.losBlocked(a.x, (a.y ?? 0) + 1.5, a.z, b.x, (b.y ?? 0) + 1.5, b.z)) return false;
     if (!sent && [a, b].some((h) => sim.t - (h.talkedAt ?? -Infinity) < REST)) return false;
     if (reason.w < HEAVY && !sent && sim.t - (this.pairs.get(key(a, b)) ?? -Infinity) < PAIR) return false;
-    // blood, hunger, holes; what they carry is for their work, and equipment can wait ten seconds
-    if ([a, b].some((h) => propose(sim, h).some((p) => p.score >= URGENT && !['store', 'gear'].includes(p.spec.do)))) return false;
+    // blood, hunger, holes; as far as they can do anything about it. What they carry is for their work, equipment can wait ten seconds
+    if ([a, b].some((h) => propose(sim, h).some((p) => p.score >= URGENT && !['store', 'gear'].includes(p.spec.do) && !makeJob(sim, h, p.spec).no))) return false;
     const k = { a: a.id, b: b.id, reason, lines: [], said: {}, t0: sim.t, model: false, done: false, denies: [a, b].find((h) => this.denies(h, h === a ? b : a, reason))?.name || null };
     this.now.push(k); this.pairs.set(key(a, b), sim.t);
     for (const h of [a, b]) { stopWalking(h); h.talkedAt = sim.t; }
@@ -242,12 +242,12 @@ export class Talks {
     const sim = this.sim, P = sim.politics, o = sim.byName(p.to), kind = kept ? 'promiseKept' : 'promiseBroken';
     h.owes = h.owes.filter((x) => x !== p);
     if (!o) return;
-    P.remember(h, `you ${kept ? 'kept' : 'broke'} your word to ${o.name}`, { kind, w: 5, about: [o.name] });
-    P.remember(o, `${h.name} ${kept ? 'kept' : 'broke'} their word to you`, { kind, about: [h.name] });
+    P.remember(h, `you ${kept ? 'kept' : 'broke'} a promise to ${o.name}`, { kind, w: 5, about: [o.name] });
+    P.remember(o, `${h.name} ${kept ? 'kept' : 'broke'} a promise to you`, { kind, about: [h.name] });
     P.bond(o, h.name, kept ? 0.2 : -0.3);
     for (const x of [h, o]) sim.feelings.feel(x, kind);
     this.unsaid(o, { kind, about: h.name });
-    sim.log('feeling', `${h.name} ${kept ? 'kept' : 'broke'} their word to ${o.name}.`, h);
+    sim.log('feeling', `${h.name} ${kept ? 'kept' : 'broke'} a promise to ${o.name}.`, h);
   }
 
   // ---- the evening after a death ----
@@ -295,8 +295,8 @@ export class Talks {
       case 'ran': return me ? `You lost your nerve and ran, and ${o.name} speaks to you about it.${deny}` : `${o.name} ran when it counted, and you have not talked about it yet.`;
       case 'theft': return me ? `You took something from the stores in secret, and ${o.name} speaks to you about it.${deny}` : `${o.name} took something from the stores in secret. You know, and you say it to their face.`;
       case 'saved': return me ? `${o.name} wants to thank you.` : `${o.name} saved your life and you have not thanked them yet.`;
-      case 'promiseKept': return me ? `You kept your word to ${o.name}.` : `${o.name} kept their word to you.`;
-      case 'promiseBroken': return me ? `You broke your word to ${o.name}.` : `${o.name} broke their word to you.`;
+      case 'promiseKept': return me ? `You kept a promise to ${o.name}.` : `${o.name} kept a promise to you.`;
+      case 'promiseBroken': return me ? `You broke a promise to ${o.name}.` : `${o.name} broke a promise to you.`;
       case 'report': return this.sim.boss() === h ? `${o.name} comes to you, the leader, with something about ${r.about}.` : `You tell ${o.name}, who leads, what you saw ${r.about} do.`;
       case 'rumour': return h.unsaid?.some((u) => u.kind === 'rumour' && u.to === o.name) ? `You tell ${o.name}, whom you trust, what you saw ${r.about} do.` : `${o.name} has something to tell you about ${r.about}.`;
       case 'death': return `${r.about} is dead. You talk about it.`;

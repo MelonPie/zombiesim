@@ -219,3 +219,9 @@ test('whoever comes to talk waits a moment until the other is free, and not for 
     if (free) { busy = false; run(sim, 2 / 900, calm); assert.equal(T.now.length, 1); } else { run(sim, 12 / 900, calm); assert.notEqual(a.job, j); }
   }
 });
+
+test('a hole nobody can fill keeps nobody from talking, one they can fill does', () => {
+  const { sim, a, b, T } = pair(); const s = sim.plans.slots.find((x) => x.kind === 'palisade'); sim.lost.add(s.id); a.cargo = {};
+  for (const c of sim.stock.chests()) { delete c.items.wood; delete c.items.nails; } const r = T.reasonOf('ran', 'Klaus');
+  assert.equal(T.begin(a, b, r), true); T.stop(); sim.stock.put(sim.stock.chests()[0], 'wood', 60); sim.stock.put(sim.stock.chests()[0], 'nails', 30); assert.equal(T.begin(a, b, r), false);
+});

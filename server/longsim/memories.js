@@ -53,8 +53,8 @@ export function heaviest(h, day) {
 }
 const DRAW = {
   ran: (x) => [x, `${x} runs when it counts`, -1], leftAlone: (x) => [x, `${x} will not be there when they come`, -1], saved: (x) => [x, `you can count on ${x}`, 1],
-  promiseKept: (x) => [x, `${x} keeps their word`, 1], promiseBroken: (x) => [x, `${x}'s word is worth nothing`, -1], forgiven: (x) => [x, `${x} and you can start again`, 1],
-  punished: (x) => [x, `${x} is harder than they need to be`, -1], reported: (x) => [x, `${x} talks about others behind their backs`, -1], stolen: (x) => [x, `${x} takes what is not theirs`, -1],
+  promiseKept: (x) => [x, `a promise from ${x} counts`, 1], promiseBroken: (x) => [x, `a promise from ${x} is worth nothing`, -1], forgiven: (x) => [x, `${x} and you can start again`, 1],
+  punished: (x) => [x, `${x} is harder than need be`, -1], reported: (x) => [x, `${x} carries tales`, -1], stolen: (x) => [x, `${x} takes what is not theirs`, -1],
 };
 const PLACE = {
   friendDied: 'this place takes the ones you care about', died: 'anybody can be gone by tomorrow', leaderDied: 'nobody can promise you safety here', banished: 'whoever does not fit in here has to go', stolen: 'one of you takes from the others',
