@@ -12,7 +12,7 @@ decision with a price that changes the story: relief, but most of what they buil
 
 | Card | What it brings |
 |---|---|
-| #5 | more buildings; the home is a list of buildings and no longer fixed at (0, 0) |
+| #5 | the settlement grows and takes over the houses next door; its buildings become a list (`server/longsim/homes.js`) |
 | #53, this one | places to live, and the whole group moves to one |
 | later card 1 | the settlement splits, both places live on; visits, trade, moving across |
 | later card 2 | the two become rivals: refusing, demanding, stealing, raiding |
@@ -47,7 +47,9 @@ nothing new may count "all chests / graves / barrels in the world" as theirs.
 
 A **place** describes ground and rooms: id, name, `centre`, plot, buildings with their outlines (`footprintsOf`),
 rooms, doorways, spots for beds, chests and workbench, where to shelter, which side the lane is on. The first home
-becomes one such place and must behave exactly as before. If #5 brings such a record, use that one.
+becomes one such place and must behave exactly as before. Build it on `homes.js` of #5 (footprints, rooms, doorways, beds,
+ground of each building), do not write a second list. #5 leaves the first house at (0, 0) and still counts stores, barrels
+and gardens over the whole world: freeing both from that is work of this card.
 
 - **The farm**: house (12 x 10 m), barn (16 x 12 m, 20 m beside it), the fields behind. Beds go in the house, stores and
   workbench may go in the barn, the strawberry beds on the field soil. **(call)**
@@ -109,7 +111,8 @@ for those who were close to the dead, and character (bold and disloyal ones go s
 `HOME`, `annexesOf`: `plans.js`, `defence.js`, `jobs.js`, `personal.js`, `Sim.js`. Distances from (0, 0): `trips.js`
 (`tripTime`, `hoursTo`, `backInTime`), `jobs.js` (wood, loot, drops), `plans.js` (`place`), `Sim.js` (`_spawn`, `_newcomer`,
 decoys). `Streets` takes the plot of the layout. `Stock.chests`, `barrels`, `gardens`, `countOf`, `benchFor` and `best` look
-at the whole world. #5 may have changed some of it: search again before planning.
+at the whole world. #5 changes part of it (`Plans.yard`, `rooms`, `houseAt`, `shelter`): search again before planning.
+A settlement that took over neighbours (#5) leaves all of its houses behind when it moves.
 
 ## How to tell it works
 
