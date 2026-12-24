@@ -243,6 +243,8 @@ test('world: every place holds nine cans on average', () => {
   for (let seed = 1; seed <= 10; seed++) for (const c of layoutOf(seed).cities) sum[c.id] += c.buildings.flatMap((b) => b.containers).reduce((s, q) => s + cansIn(q.type), 0) / 10;
   for (const [k, n] of Object.entries(sum)) assert.ok(n >= 9, `${k}: ${n.toFixed(1)}`);
 });
+// a bed may stand on a place of the dead: they step off it (#27)
+const underBed = (w, x, z) => !!w.solids.at(x, z, 0.35, undefined, 'bed');
 for (const seed of SEEDS) test(`world: every door, container and place of the dead is reached on foot from the street, seed ${seed}`, () => {
   const w = furnished(layoutOf(seed)), streets = new Streets({ streets: w.layout.streets, yard: { plot: [], centre: [0, 0], garden: 'south' } }), Y = (x, z) => w.supportHeight(x, z, 60);
   const endsAt = (from, x, z) => { const r = findHumanPath(w, from, x, z), e = r.path?.at(-1) || from; return Math.hypot(e.x - x, e.z - z); };
@@ -257,7 +259,7 @@ for (const seed of SEEDS) test(`world: every door, container and place of the de
       const [x, z] = placeAt(w, c, p, at);
       assert.ok(Math.hypot(x - p.x, z - p.z) < 1.8 && endsAt(at, x, z) < 0.9, `${b.name} ${c.id} ${c.type} at ${p.x},${p.z}`);
     }
-    for (const [x, z] of b.spots.filter((_, i) => i % 4 === 0)) assert.ok(endsAt(from, x, z) < 1.2, `${b.name}: spot ${x},${z}`);
+    for (const [x, z] of b.spots.filter(([x, z], i) => i % 4 === 0 && !underBed(w, x, z))) assert.ok(endsAt(from, x, z) < 1.2, `${b.name}: spot ${x},${z}`);
   }
   // and the three places hang together along the streets, over the ridge as well
   const D = streets.from(0).dist;
@@ -273,7 +275,7 @@ const outOf = (w, b, m) => { const d = [...w.doors.values()].find((q) => q.build
 test('the dead: as many as the place says, in their rooms, none in the safe houses', () => {
   for (const seed of [3, 6]) {
     const w = worldOf(seed), n = {};
-    for (const z of w.zombies.values()) { n[z.buildingId] = (n[z.buildingId] || 0) + 1; assert.ok(w.buildings[z.buildingId].spots.some(([x, y]) => x === z.x && y === z.z)); }
+    for (const z of w.zombies.values()) { n[z.buildingId] = (n[z.buildingId] || 0) + 1; assert.ok(w.buildings[z.buildingId].spots.some(([x, y]) => x === z.x && y === z.z) && !underBed(w, z.x, z.z)); }
     for (const b of Object.values(w.buildings)) assert.ok((n[b.id] || 0) <= b.dead[1] && ((n[b.id] || 0) >= b.dead[0] || b.spots.length < 8), `${b.name}: ${n[b.id]} of ${b.dead}`);
     for (const id of w.safeSpawnBuildings) { assert.ok(!n[id]); assert.equal(w.buildings[id].safety, 'safe'); }
     assert.ok(w.zombies.size > 60, `${w.zombies.size}`);

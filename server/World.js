@@ -71,7 +71,7 @@ import {
 } from './Survivor.js';
 import { laneGap } from '../shared/lanes.js';
 import { MAP_VERSION } from '../shared/survival.js';
-import { furnishTown } from './furnish.js';
+import { furnishTown, addBeds } from './furnish.js';
 import { handleSit, tickSeat, getUp, netSeat } from './seats.js';
 import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
@@ -2360,7 +2360,7 @@ export class World {
 
   _fixturesGone() {
     const out = [];
-    for (const [kind, list] of [['lamp', this.layout.lamps], ['prop', this.layout.props]]) for (let i = 0; i < (list?.length || 0); i++) if (!this.structures.has(`town:${kind}:${i}`)) out.push(`town:${kind}:${i}`);
+    for (const [kind, list] of [['lamp', this.layout.lamps], ['prop', this.layout.props], ['bed', this.layout.beds]]) for (let i = 0; i < (list?.length || 0); i++) if (!this.structures.has(`town:${kind}:${i}`)) out.push(`town:${kind}:${i}`);
     return out;
   }
 
@@ -2444,6 +2444,7 @@ export class World {
       globalInventory: this.globalInventory,
       buildings,
       structures: [...this.structures.values()],
+      ...(this.layout.beds ? { beds: 1 } : {}), // the bedrooms have got theirs, see applySnapshot
       survivors,
       ...(this.opts.animals ? { animals: saveAnimals(this) } : {}),
       destroyedTrees: [...this.destroyedTrees],
@@ -2483,13 +2484,14 @@ export class World {
     loadGlass(this.vctx, snap.glass || []);
     if (!snap.glass) clearRuins(this); // saved before there was any
     this.restoreWater(snap.water);
-    this.structures = new StructMap();
+    this.structures.clear(); // the same map: it knows this world, and takes the boxes of the beds away
     for (const s of snap.structures || []) {
       this.structures.set(s.id, s);
       const n = parseInt(String(s.id).slice(1), 10);
       if (!isNaN(n) && n >= structSeq) structSeq = n + 1;
     }
     this.destroyedTrees = new Set(snap.destroyedTrees || []);
+    if (!snap.beds) addBeds(this, this.layout, { careful: true }); // saved before there were any: once
     // door positions are layout-deterministic — only patch the mutable state
     for (const ds of snap.doors || []) {
       const d = this.doors.get(ds.id);

@@ -14,7 +14,20 @@ const BODY = 0.35, NEAR = 0.9, FAR = 1.7; // m: half a body; from the edge of a 
 const ROUND = [[0, 0], [BODY, 0], [-BODY, 0], [0, BODY], [0, -BODY]];
 const EDGE = 3; // cells of the ground round a house
 
-function lookAt(vctx, b, props) {
+// The furniture in and right round a house, and the boxes of its containers.
+export function propsOf(layout, b) {
+  const rx = b.vox.nx * V / 2 + 1, rz = b.vox.nz * V / 2 + 1;
+  return (layout.props || []).filter((p) => Math.abs(p.x - b.pos.x) < rx && Math.abs(p.z - b.pos.z) < rz);
+}
+export function boxesOf(b, y, things = b.containers.filter((c) => !c.car)) {
+  const co = Math.cos(b.rot), si = Math.sin(b.rot);
+  return things.map((c) => containerBox(b, c, { x: b.pos.x + c.lx * co - c.lz * si, y, z: b.pos.z + c.lx * si + c.lz * co }));
+}
+
+// What fits into a house and what shuts something off in it: { y, wrong, stands, places }. `gaps`: the middles of
+// its doorways and `spots`: where nothing may stand, when they are known better than by the look of the walls.
+// `keep`: places that have to be reached, unless something stands on them.
+export function lookAt(vctx, b, props, { gaps = null, spots = b.spots || [], keep = [] } = {}) {
   const v = b.vox, W = v.nx + 2 * EDGE, D = v.nz + 2 * EDGE, y = (v.baseVy + 1) * V, half = structHalf('prop');
   const X = (i) => (v.gx0 - EDGE + i + 0.5) * V, Z = (j) => (v.gz0 - EDGE + j + 0.5) * V;
   const voxel = (x, z) => buildingBlockedAt(vctx, x, z, BODY_K, y);
@@ -22,8 +35,8 @@ function lookAt(vctx, b, props) {
   const free = new Uint8Array(W * D), solid = new Uint8Array(W * D);
   for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) { solid[i * D + j] = voxel(X(i), Z(j)); free[i * D + j] = ROUND.every(([dx, dz]) => !inWay(X(i) + dx, Z(j) + dz)); }
   // the doorways: gaps of three cells between two walls. Their middle, where a body goes through
-  const doorways = [], wall = (i, j) => i >= 0 && j >= 0 && i < W && j < D && solid[i * D + j];
-  for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) {
+  const doorways = gaps || [], wall = (i, j) => i >= 0 && j >= 0 && i < W && j < D && solid[i * D + j];
+  if (!gaps) for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) {
     if (!free[i * D + j]) continue;
     for (const [dx, dz] of [[1, 0], [0, 1]]) if (wall(i + 2 * dx, j + 2 * dz) && wall(i - 2 * dx, j - 2 * dz) && !wall(i + dx, j + dz) && !wall(i - dx, j - dz) && !wall(i + 2 * dz, j + 2 * dx) && !wall(i - 2 * dz, j - 2 * dx)) doorways.push([X(i), Z(j)]);
   }
@@ -38,7 +51,7 @@ function lookAt(vctx, b, props) {
     return seen;
   };
   const clear = (ax, az, bx, bz) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1); for (let t = 1; t < n; t++) if (voxel(ax + ((bx - ax) * t) / n, az + ((bz - az) * t) / n)) return false; return true; };
-  const all = flood([]), spots = b.spots || [];
+  const all = flood([]);
   const reached = (o, seen) => {
     const i0 = Math.floor((o.x - X(0)) / V), j0 = Math.floor((o.z - Z(0)) / V);
     for (let i = Math.max(0, i0 - 4); i <= Math.min(W - 1, i0 + 5); i++) for (let j = Math.max(0, j0 - 4); j <= Math.min(D - 1, j0 + 5); j++) {
@@ -53,6 +66,7 @@ function lookAt(vctx, b, props) {
     for (let c = 0; c < all.length; c++) if (all[c] && !seen[c] && !boxes.some((o) => solidHit(o, X((c / D) | 0), Z(c % D), BODY))) lost++;
     for (const o of boxes) if (!reached(o, seen)) bad += 100;
     for (const [x, z] of spots) if (boxes.some((o) => solidHit(o, x, z, BODY))) bad += 10;
+    for (const [x, z] of keep) if (!seen[Math.floor((x - X(0)) / V + 0.5) * D + Math.floor((z - Z(0)) / V + 0.5)] && !boxes.some((o) => solidHit(o, x, z, BODY))) bad += 10;
     for (const [x, z] of doorways) if (boxes.some((o) => solidHit(o, x, z, BODY))) bad += 100;
     return bad + Math.max(0, lost - 2);
   };
@@ -85,9 +99,8 @@ export function settle(layout) {
   for (const b of list) {
     const things = b.containers.filter((c) => !c.car);
     if (!things.length || b.kind === 'home' || b.vox.plan || b.vox.levels.length) continue;
-    const co = Math.cos(b.rot), si = Math.sin(b.rot), rx = b.vox.nx * V / 2 + 1, rz = b.vox.nz * V / 2 + 1;
-    const H = lookAt(vctx, b, (layout.props || []).filter((p) => Math.abs(p.x - b.pos.x) < rx && Math.abs(p.z - b.pos.z) < rz));
-    const boxes = things.map((c) => containerBox(b, c, { x: b.pos.x + c.lx * co - c.lz * si, y: H.y, z: b.pos.z + c.lx * si + c.lz * co }));
+    const co = Math.cos(b.rot), si = Math.sin(b.rot);
+    const H = lookAt(vctx, b, propsOf(layout, b)), boxes = boxesOf(b, H.y, things);
     let now = H.wrong(boxes);
     for (let pass = 0, again = now > 0; again && pass < 4; pass++) { // moving one may be what another needed
       again = false;

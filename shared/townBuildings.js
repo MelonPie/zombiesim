@@ -310,5 +310,10 @@ export function townBuilding(rng, { id, number, kind, name, x, z, W, D, door, ba
   }
   b.spots = stand.map((s) => { const [lx, lz] = f.local(s.u, s.v); return [+(x + lx).toFixed(2), +(z + lz).toFixed(2)]; });
   b.rooms = p.rooms.map((r) => r.kind);
+  // for shared/beds.js, in metres of the world: [x0, z0, x1, z1]. Not listed: no layout and no save changes
+  const corner = (u, v) => { const [lx, lz] = f.local(u, v); return [x + lx, z + lz]; };
+  const gap = new Set(p.gaps.map(String)), is = (i, j) => gap.has(`${i},${j}`);
+  Object.defineProperty(b, 'doorways', { value: p.gaps.filter(([i, j]) => (is(i - 1, j) && is(i + 1, j)) || (is(i, j - 1) && is(i, j + 1))).map(([i, j]) => corner(i + 0.5, j + 0.5)) }); // their middles
+  Object.defineProperty(b, 'bedrooms', { value: p.rooms.filter((r) => r.kind === 'bedroom').map((r) => { const [ax, az] = corner(r.i0, r.j0), [bx, bz] = corner(r.i1 + 1, r.j1 + 1); return [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)]; }) });
   return b;
 }

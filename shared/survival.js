@@ -4,6 +4,7 @@
 // get what stands in them. Everything is dead and dark: no lamp burns, no water runs.
 
 import { settled } from './settle.js';
+import { bedsOf } from './beds.js';
 import { WORLD } from './constants.js';
 import { rangeOf, townBuilding, housePlan, centrePlan, shopPlan, marketPlan, marketShelves, schoolPlan, churchPlan, churchPews, lodgePlan, lonelyPlan, barnPlan } from './townBuildings.js';
 import { carContainer, carFits, parkCars, CAR } from './cars.js';
@@ -39,7 +40,7 @@ export function generateWorld(seed = WORLD.SEED_DEFAULT) {
     for (const [id, draw] of [['hamlet', drawHamlet], ['village', drawVillage], ['town', drawTown]]) q[id] = draw(rng, P.places[id]);
     if (!q.hamlet || !q.village || !q.town) { why.place = (why.place || 0) + 1; continue; }
     const L = settle(rng, seed, P, q), bad = survivalProblems(L);
-    if (!bad.length) return settled(L);
+    if (!bad.length) { settled(L); L.beds = bedsOf(L); return L; } // the beds last: they go by where everything ended up
     why[bad[0]] = (why[bad[0]] || 0) + 1;
   }
   throw new Error(`no world for seed ${seed}: ${JSON.stringify(why)}`);

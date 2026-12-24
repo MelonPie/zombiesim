@@ -49,7 +49,7 @@ export function populateZombies(world, seed, safeBuildingIds = new Set()) {
     }
     if (b.dead) { // so many, each in a place of its own in one of the rooms
       const [lo, hi] = b.dead, spots = [], n = lo + Math.floor(rng() * (hi - lo + 1));
-      for (const [, s] of b.spots.map((q) => [rng(), q]).sort((p, q) => p[0] - q[0])) if (spots.length < n && spots.every((q) => dist(...q, ...s) > 0.9)) spots.push(s); // not into each other
+      for (const [, s] of b.spots.map((q) => [rng(), q]).sort((p, q) => p[0] - q[0])) if (spots.length < n && spots.every((q) => dist(...q, ...s) > 0.9) && !world.solids.at(...s, 0.35, undefined, 'bed')) spots.push(s); // not into each other, nor where a bed stands now (shared/beds.js)
       for (const [x, z] of spots) spawnZombie(world, b.id, x, z);
       b.safety = spots.length ? 'unsafe' : 'safe';
       continue;
