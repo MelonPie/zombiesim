@@ -7,8 +7,12 @@ register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, 
   ? { url: 'data:text/javascript,export const publicUrl = (p) => p;', shortCircuit: true }
   : next(s.startsWith('@shared/') ? '${shared}' + s.slice(8) : s, c);`)}`);
 
-const classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
-const node = () => ({ style: {}, classList, append() {}, appendChild: (e) => e, replaceChildren() {}, addEventListener() {} });
+const classes = () => { const on = new Set(); return { add: (c) => on.add(c), remove: (c) => on.delete(c), toggle: (c, yes = !on.has(c)) => { if (yes) on.add(c); else on.delete(c); }, contains: (c) => on.has(c) }; };
+const node = () => {
+  const n = { style: {}, classList: classes(), children: [], append(...e) { n.children.push(...e); }, appendChild(e) { n.children.push(e); return e; }, replaceChildren(...e) { n.children = e; }, addEventListener() {} };
+  Object.defineProperty(n, 'className', { set(v) { for (const c of v.split(' ')) n.classList.add(c); } });
+  return n;
+};
 globalThis.document = { createElement: node, createTextNode: (t) => t, getElementById: (id) => (id === 'uiroot' ? node() : null) };
 globalThis.requestAnimationFrame = () => {};
 globalThis.localStorage = { getItem: () => null, setItem() {} };

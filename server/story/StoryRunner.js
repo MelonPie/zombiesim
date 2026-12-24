@@ -44,6 +44,8 @@ export const freshState = (story) => ({
   secret: newSecret(), body: null, wood: { wood: 20, nails: 20 }, endings: [],
 });
 
+const machine = (o) => o.name.replace(' (listen)', '');
+
 export class StoryRunner {
   constructor(world, story, { state = null, onSave = () => {}, respawn = null } = {}) {
     Object.assign(this, { world, story, onSave });
@@ -426,13 +428,25 @@ export class StoryRunner {
     if (o.hold) this.using = { id, t: 0, of: o.hold }; else this.used(id);
   }
 
+  // The machines one can hold the recorder to, and what it shows. The notes are the memory of
+  // which were listened to, so it survives death and holds for old saves too.
+  _reading(o) {
+    const s = this.state.secret, hz = { fans: s.draw, generator: s.draw > 190 ? 50 : 320, pumps: s.counter > 200 ? 90 : 350 }[o.listen];
+    return `${machine(o)}: ${hz} Hz.`;
+  }
+  _hums() {
+    const all = Object.values(this.story.objects).filter((o) => o.listen), left = all.filter((o) => !this.state.notes.includes(this._reading(o)));
+    return { all, left };
+  }
+
   used(id) {
     const o = this.story.objects[id], g = this.goal, s = this.state;
     if (o.take) { s.got[id] = true; s.bag[o.take] = (s.bag[o.take] || 0) + 1; }
     if (o.text) this.say(o.text);
     if (o.listen) {
-      const hz = { fans: s.secret.draw, generator: s.secret.draw > 190 ? 50 : 320, pumps: s.secret.counter > 200 ? 90 : 350 }[o.listen];
-      this.say(`${o.name.replace(' (listen)', '')}: ${hz} Hz.`); this.note(`${o.name.replace(' (listen)', '')}: ${hz} Hz.`);
+      const text = this._reading(o);
+      this.say(text);
+      if (!s.notes.includes(text)) { this.note(text); if (g.object !== id) this.checkpoint(); } // the last one saves by ending the goal
     }
     if (g.object === id) {
       if (g.needs) this.spend(g.needs);
@@ -581,7 +595,7 @@ export class StoryRunner {
     if (g.kind === 'hold') return this.at('yard');
     if (g.kind === 'lock') return this.at('levers');
     if (g.kind === 'carry') return this.at(this.supplies ? 'yard' : 'village');
-    return null; // find: that is for the player to find out
+    return null; // find: a marker on each machine instead, which one it is the player finds out (view)
   }
 
   _text() {
@@ -596,12 +610,12 @@ export class StoryRunner {
   }
 
   view() {
-    const s = this.state, t = this.talk, left = this.waves ? this.waves.left + [...this.world.zombies.values()].filter((z) => z.wave).length : 0;
+    const s = this.state, t = this.talk, hums = this.goal?.kind === 'find' ? this._hums() : null, left = this.waves ? this.waves.left + [...this.world.zombies.values()].filter((z) => z.wave).length : 0;
     const round = (n) => (p) => p && { x: +p.x.toFixed(n), y: +p.y.toFixed(n), z: +p.z.toFixed(n) }, r1 = round(1), r2 = round(2);
     if (this.ending) return { story: s.story, ending: { id: this.ending.id, title: this.ending.title, text: this.ending.text, lines: this.ending.lines.filter((l) => this.cond(l.if)).map((l) => l.t) }, endings: s.endings };
     return {
       story: s.story, you: this.story.you, chapter: { n: s.ch + 1, of: this.story.chapters.length, title: this.chapter.title, intro: this.chapter.intro }, time: this.chapter.time,
-      goal: { id: this.goal.id, kind: this.goal.kind, text: this._text(), at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
+      goal: { id: this.goal.id, kind: this.goal.kind, text: this._text(), at: r1(this.target()), ...(this.goal.kind === 'carry' ? { n: this.supplies, of: this.story.carry } : {}), ...(hums ? { n: hums.all.length - hums.left.length, of: hums.all.length, marks: hums.left.map((o) => ({ name: machine(o), ...r1(this.at(o.at)) })) } : {}), ...(this.waves ? { wave: this.waves.i + 1, waves: this.goal.waves.length, left } : {}) },
       notes: s.notes, bag: Object.entries(s.bag).map(([id, n]) => ({ id, n, name: this.story.items[id].name, text: this.story.items[id].text })),
       tools: { ...(s.tools.lure ? { lure: s.tools.lure } : {}), ...(s.tools.repeller ? { repeller: 1 } : {}) },
       people: Object.fromEntries(Object.entries(this.people).map(([id, p]) => [p.id, { id, name: p.name, role: this.story.cast[id].role, wants: this.goal.kind === 'talk' && this.goal.who === id }])),

@@ -418,6 +418,9 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *The horn of the cave gates* (`StoryUI._horn`, `sfx.horn`) is blast after blast while `view().horn` says where it
     sounds, apart from `lock`, which only comes to whoever stands at the levers. Tests of both sounds run the real
     `StoryUI` on `test/storySpeaker.js`.
+  - *Looking for the hum* (#42, kind `find`): `goal.marks`, a named marker per machine, instead of `goal.at`. What was listened to
+    is read from the notes (`_hums`), there is no list of it. Nothing in there may differ for the right one.
+    `client/story/markers.js` keeps markers apart, and stacks those held at the same edge.
   - *The trial desk plays* (#41) one burst per Play (`StoryUI._deskSound`, `sfx.desk`). Low pitches carry overtones, small
     loudspeakers play nothing below 100 Hz (`partsOf`). The speakers are heard `HEARD` metres from the middle of the cell, or
     left and right could not be told apart. The second trial's pitch comes from the server; nothing in the view may give away

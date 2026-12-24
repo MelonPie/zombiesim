@@ -8,6 +8,7 @@ import { Poles } from './poles.js';
 import { makeLift } from '../render/mine.js';
 import { SILO } from '@shared/worldgen.js';
 import { STORY_SIZES, storyBox } from '@shared/solids.js';
+import { placeMarkers } from './markers.js';
 import { Voices } from './voice.js';
 import { sfx } from '../audio/sfx.js';
 import { hear } from '../audio/hearing.js';
@@ -32,7 +33,7 @@ export class StoryUI {
     Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, levers: false, pitch: 100, loud: 2, speaker: 'left' });
     const root = document.getElementById('uiroot');
     this.goal = root.appendChild(el('div', 'story-goal hidden'));
-    this.marker = root.appendChild(el('div', 'story-marker hidden'));
+    this.markers = Array.from({ length: 3 }, () => root.appendChild(el('div', 'story-marker hidden')));
     this.tools = root.appendChild(el('div', 'story-tools hidden'));
     this.line = root.appendChild(el('div', 'story-line hidden'));
     this.bar = root.appendChild(el('div', 'story-use hidden'));
@@ -157,7 +158,7 @@ export class StoryUI {
   _goal(g) {
     this.goal.classList.remove('hidden');
     this.goal.replaceChildren(el('small', '', this.view.chapter.title), el('div', '', g.text));
-    if (g.kind === 'carry') this.goal.append(el('span', '', `${g.n} of ${g.of}`));
+    if (g.of) this.goal.append(el('span', '', `${g.n} of ${g.of}`));
     if (g.waves) this.goal.append(el('span', '', `Attack ${g.wave} of ${g.waves} · ${g.left} left`));
   }
   _tools(v) {
@@ -297,7 +298,7 @@ export class StoryUI {
 
   // ---- the end ----
   _ending(v) {
-    for (const e of [this.goal, this.marker, this.tools, this.box, this.book, this.bench, this.lock, this.bar]) e.classList.add('hidden');
+    for (const e of [this.goal, ...this.markers, this.tools, this.box, this.book, this.bench, this.lock, this.bar]) e.classList.add('hidden');
     const again = el('button', 'st-main', 'Back to the stories');
     again.addEventListener('click', () => location.reload());
     if (!this._told) { this._told = true; endingParts(v.ending, v.ending.lines).forEach((p, i) => this.voices.say(p, 'narrator', null, { cut: i ? null : 'others', voice: this.voice('narrator') })); }
@@ -332,20 +333,29 @@ export class StoryUI {
     sfx.horn(near ** 2 * (this.voices.lines.now ? HORN.UNDER : 1));
   }
 
-  // ---- every frame: the marker over the goal, turning fans ----
+  // ---- every frame: the markers over the goal, turning fans ----
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
     this._lift(dt); this._hum(); this._horn(); this._deskSound();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
-    const g = this.view?.goal, me = this.hooks.me();
-    if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }
-    const p = (this._p ||= new THREE.Vector3()).set(g.at.x, g.at.y + 2.3, g.at.z), d = Math.hypot(g.at.x - me.x, g.at.y - me.y, g.at.z - me.z);
-    const up = g.at.y - me.y, floor = Math.abs(up) > 2 ? (up > 0 ? ' ▲' : ' ▼') : '';
-    p.project(this.camera);
-    const behind = p.z > 1; let x = behind ? -p.x : p.x, y = behind ? -1 : p.y;
-    x = Math.max(-0.92, Math.min(0.92, x)); y = Math.max(-0.8, Math.min(0.8, y));
-    this.marker.classList.toggle('hidden', d < 2.5);
-    this.marker.textContent = `◆ ${Math.round(d)} m${floor}`;
-    this.marker.style.left = `${(x + 1) * 50}%`; this.marker.style.top = `${(1 - y) * 50}%`;
+    this._markers();
+  }
+
+  // One over the goal, or a named one over each place there is to look at (goal.marks).
+  _markers() {
+    const g = this.view?.goal, me = this.hooks.me(), p = (this._p ||= new THREE.Vector3());
+    const marks = !g || !me || this.view.ending ? [] : (g.marks || (g.at ? [g.at] : [])).flatMap((m) => {
+      const d = Math.hypot(m.x - me.x, m.y - me.y, m.z - me.z), up = m.y - me.y;
+      if (d < 2.5) return [];
+      p.set(m.x, m.y + 2.3, m.z).project(this.camera);
+      return [{ text: `◆ ${m.name ? `${m.name} ` : ''}${Math.round(d)} m${Math.abs(up) > 2 ? (up > 0 ? ' ▲' : ' ▼') : ''}`, x: p.x, y: p.y, behind: p.z > 1 }];
+    });
+    const w = window.innerWidth, h = window.innerHeight, spots = placeMarkers(marks, w, h);
+    for (const [i, e] of this.markers.entries()) {
+      e.classList.toggle('hidden', !marks[i]);
+      if (!marks[i]) continue;
+      e.textContent = marks[i].text;
+      e.style.left = `${spots[i].x / w * 100}%`; e.style.top = `${spots[i].y / h * 100}%`;
+    }
   }
 }

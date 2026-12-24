@@ -143,7 +143,7 @@ export const quietHours = {
       people: { miriam: 'table', pavel: 'kitchen', henning: 'tooldesk', edda: 'desk', tilo: 'hatch', ada: 'medbay' },
       intro: 'With the desk switched off, the needle of the recorder should lie still. It does not.',
       goals: [
-        { id: 'listen', kind: 'find', object: 'listenfans', text: 'Something down in the machines hums at the pitch that draws them. Listen to each one, then tell Henning which it is' },
+        { id: 'listen', kind: 'find', object: 'listenfans', text: 'One of the machines hums at the pitch that draws them. Hold the recorder to the generator, the water pumps and the air fans' },
         { id: 'henning', kind: 'talk', who: 'henning', node: 'hum1', text: 'Confront Henning' },
         { id: 'tell', kind: 'talk', who: 'miriam', node: 'hum4', text: 'Decide what Miriam hears' },
       ],
