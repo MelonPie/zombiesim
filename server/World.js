@@ -46,7 +46,9 @@ import {
 } from '../shared/voxel.js';
 import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
-import { CAR, carHit, carTop, carLean } from '../shared/cars.js';
+import { CAR, carTop, carLean } from '../shared/cars.js';
+import { boxTop, solidHit } from '../shared/solids.js';
+import { Solids } from './solids.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
@@ -178,15 +180,11 @@ export class World {
     this.destroyedTrees = new Set();
     this.treeBuckets = new Map();
     for (const t of this.trees) this._indexTree(t);
-    // cars in the streets (shared/cars.js): solid like the trees, in the same kind of buckets
-    this.cars = Object.values(this.buildings).flatMap((b) => b.containers.filter((c) => c.car).map((c) => c.car));
-    this.carBuckets = new Map();
-    this.carLeans = new Map(); // car -> carLean, worked out when somebody first gets near
-    for (const c of this.cars) {
-      const r = CAR.L / 2 + 0.6, seen = new Set();
-      for (let x = Math.floor((c.x - r) / 4); x <= Math.floor((c.x + r) / 4); x++) for (let z = Math.floor((c.z - r) / 4); z <= Math.floor((c.z + r) / 4); z++) seen.add(treeCell(x * 4, z * 4));
-      for (const k of seen) { const l = this.carBuckets.get(k); if (l) l.push(c); else this.carBuckets.set(k, [c]); }
-    }
+    // whatever else stands in the way (shared/solids.js): the cars in the streets
+    this.solids = new Solids();
+    this.cars = [];
+    this.carBoxes = new Map(); // car -> its box
+    for (const b of Object.values(this.buildings)) for (const c of b.containers) if (c.car) this._addCar(c);
     this.platforms = null; // floors that are no voxels: lift and lids of story mode (floors.js)
     this.story = null; // the story played in this world (story/StoryRunner.js), if any
     this.sim = null; // the settlement this world belongs to (longsim/Sim.js), if any
@@ -779,21 +777,25 @@ export class World {
     return null;
   }
 
-  // The car whose body covers (x, z), with `pad` around it, or null.
-  carAt(x, z, pad = 0) {
-    const near = this.carBuckets.get(treeCell(x, z));
-    if (near) for (const c of near) if (carHit(c, x, z, pad)) return c;
-    return null;
+  // A car: a box with a skin of its own, which leans with the ground it stands on.
+  _addCar({ id, car }) {
+    let lean = null; // worked out when somebody first gets near
+    const top = (x, z) => {
+      lean ||= carLean(car, (gx, gz) => groundSupportY(this.vctx, gx, gz));
+      const dx = x - car.x, dz = z - car.z, s = Math.sin(car.rot), co = Math.cos(car.rot), along = dx * s + dz * co, across = dx * co - dz * s;
+      return lean.y + along * lean.along + across * lean.across + carTop(along, across);
+    };
+    this.cars.push(car);
+    this.carBoxes.set(car, this.solids.add({ id, kind: 'car', type: 'car', car, x: car.x, y: car.y, z: car.z, rot: car.rot, hw: CAR.W / 2, hd: CAR.L / 2, h: CAR.H, ground: true, top }));
   }
 
-  // Height of the skin of car `c` at (x, z): what a player who jumped onto it stands on.
-  carTopAt(c, x, z) {
-    let lean = this.carLeans.get(c);
-    if (!lean) this.carLeans.set(c, lean = carLean(c, (gx, gz) => groundSupportY(this.vctx, gx, gz)));
-    const dx = x - c.x, dz = z - c.z, s = Math.sin(c.rot), co = Math.cos(c.rot);
-    const along = dx * s + dz * co, across = dx * co - dz * s;
-    return lean.y + along * lean.along + across * lean.across + carTop(along, across);
-  }
+  // The solid box (car, container...) covering (x, z), with `pad` (0.6 at most) around it, or null.
+  // `y`: the height of the feet; without it the ground floor is meant.
+  solidAt(x, z, pad = 0, y = undefined) { return this.solids.at(x, z, pad, y); }
+
+  // Only cars: the car whose body covers (x, z), and the height of its skin there.
+  carAt(x, z, pad = 0) { return this.solids.at(x, z, pad, undefined, 'car')?.car || null; }
+  carTopAt(c, x, z) { return boxTop(this.carBoxes.get(c), x, z); }
 
   // The lake or pond covering (x, z), with `pad` around it (layout.waters, still water): solid for
   // everybody, seen and shot across. Not the voxel water of server/water.js.
@@ -974,8 +976,7 @@ export class World {
     if (!ignoreDoors && this.doorBlockingAt(x, z, y)) return true;
     if (buildingBlockedAt(this.vctx, x, z, crawl ? CRAWL_BODY_K : BODY_K, y)) return true;
     if (this.treeAt(x, z) && !this.underground(x, z, y)) return true;
-    const car = this.carAt(x, z);
-    if (car && (y === undefined || Math.abs(y - car.y) < 2)) return true;
+    if (this.solids.at(x, z, 0, y)) return true;
     if (this.waterAt(x, z)) return true;
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s) || (ignoreDoors && s.type === 'gate')) continue; // walkable
@@ -1016,8 +1017,8 @@ export class World {
       const base = surfaceY(this.vctx, t.x, t.z);
       if (y >= base && y <= base + TREE.HEIGHT * t.scale) return true;
     }
-    const car = this.carAt(x, z);
-    if (car && y >= car.y && y <= car.y + CAR.H) return true; // cover, below the roof
+    const box = this.solids.within(x, z, y, y);
+    if (box && y >= box.y && y <= box.y + box.h) return true; // cover, below its top
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s) || STRUCTURES[s.type]?.leafy) continue;
       const half = structHalf(s.type);
@@ -1160,16 +1161,20 @@ export class World {
     return solidVoxel(this.vctx, gx, gy, gz);
   }
 
-  // Nobody but a player stands on a car. Whoever is left on one (their player went) or in one
-  // steps off at the nearer side that is free; no path search leads out of it.
-  _offCar(e) {
-    const c = this.carAt(e.x, e.z);
-    if (!c || (e.y !== undefined && e.y + 1 <= groundSupportY(this.vctx, e.x, e.z))) return; // or in a tunnel under it
-    const ax = Math.cos(c.rot), az = -Math.sin(c.rot), across = (e.x - c.x) * ax + (e.z - c.z) * az;
-    const free = (s) => { const out = s * (CAR.W / 2 + 0.4) - across; return !this.isSolid(e.x + ax * out, e.z + az * out, false, false, e.y); };
-    let side = Math.sign(across) || 1;
-    if (!free(side) && free(-side)) side = -side;
-    e.x += ax * side * 0.15; e.z += az * side * 0.15;
+  // Nobody but a player stands on a box. Whoever is left on one (their player went) or in one (an old
+  // save, something put there) is pushed off at the nearest side that is free, with no wall in between;
+  // no path search leads out of it.
+  _offSolid(e) {
+    const b = this.solids.within(e.x, e.z, e.y ?? groundSupportY(this.vctx, e.x, e.z), (e.y ?? 0) + 1);
+    if (!b || (b.ground && e.y !== undefined && e.y + 1 <= groundSupportY(this.vctx, e.x, e.z))) return; // or in a tunnel under it
+    const dx = e.x - b.x, dz = e.z - b.z, along = dx * b.sin + dz * b.cos, across = dx * b.cos - dz * b.sin;
+    let best = null, least = Infinity;
+    for (const [ax, az, at, half] of [[b.cos, -b.sin, across, b.hw], [-b.cos, b.sin, -across, b.hw], [b.sin, b.cos, along, b.hd], [-b.sin, -b.cos, -along, b.hd]]) {
+      const out = half + 0.4 - at, x = e.x + ax * out, z = e.z + az * out;
+      const cost = out + (this.isSolid(x, z, false, false, e.y) || this.losBlocked(e.x, b.y + 0.5, e.z, x, b.y + 0.5, z) ? 50 : 0);
+      if (cost < least) { least = cost; best = [ax, az]; }
+    }
+    e.x += best[0] * 0.15; e.z += best[1] * 0.15;
   }
 
   // Snap an AI/grounded entity onto the surface beneath it (no jumping/falling anim).
@@ -1180,7 +1185,7 @@ export class World {
       const dx = e.x - bed.s.x, dz = e.z - bed.s.z;
       if (Math.abs(dx) > Math.abs(dz)) e.x += Math.sign(dx) * 0.15; else e.z += (Math.sign(dz) || 1) * 0.15;
     }
-    this._offCar(e);
+    this._offSolid(e);
     // init at GROUND level (floor slab inside a building) — surfaceY would put
     // entities spawned on a footprint column onto the roof
     if (e.y === undefined) e.y = groundSupportY(this.vctx, e.x, e.z);
@@ -1339,10 +1344,10 @@ export class World {
     let support = this.supportHeight(h.x, h.z, h.y + PLAYER.STEP);
     const bed = this.bedAt(h.x, h.z); // jumped onto it
     if (bed && h.y >= bed.top - 0.35) support = Math.max(support, bed.top);
-    const car = this.carAt(h.x, h.z);
-    if (car) { // it carries whoever came from above; one who is inside (an old save) walks out
-      const top = this.carTopAt(car, h.x, h.z);
-      if (was >= top - PLAYER.STEP) support = Math.max(support, top);
+    const box = this.solids.within(h.x, h.z, Math.min(was, h.y) - 0.05, was + PLAYER.STEP);
+    if (box) { // it carries whoever came from above; one who is inside (an old save) walks out
+      const top = boxTop(box, h.x, h.z);
+      if (was >= top - this._hold(box)) support = Math.max(support, top);
     }
     if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; h.leapt = false; } // land / step-up
     else h.grounded = false;
@@ -1442,19 +1447,27 @@ export class World {
     if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
     const bed = this.bedAt(lx, lz);
     if (bed && h.y < bed.top - 0.05 && !this.bedAt(h.x, h.z)) return; // never trap someone already on it
-    if (this._carStops(h, lx, lz, head) || this._carStops(h, tx, tz, head)) return;
+    // looked at every 10 cm: a sprinter's step is longer than a toolbox is deep
+    const dx = lx - h.x, dz = lz - h.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
+    for (let i = 1; i <= n; i++) if (this._solidStops(h, h.x + (dx * i) / n, h.z + (dz * i) / n, head)) return;
+    if (this._solidStops(h, tx, tz, head)) return;
     h.x = tx; h.z = tz;
   }
 
-  // Does a car keep this player from (x, z)? Getting up takes a jump: in the air the feet find a
+  // Up to how far below the top of a box the feet find a hold, in the air. Not on something tall: a
+  // jump would reach the top of a fridge.
+  _hold(box) { return box.kind === 'car' || box.h <= 1.2 ? PLAYER.STEP : 0.05; }
+
+  // Does a box keep this player from (x, z)? Getting up takes a jump: in the air the feet find a
   // hold a step up, walking they don't. On top they walk over it; whoever is in it (an old save)
   // is free to leave.
-  _carStops(h, x, z, head) {
-    const c = this.carAt(x, z);
-    if (!c || head <= groundSupportY(this.vctx, x, z)) return false; // or in a tunnel under it
-    const top = this.carTopAt(c, x, z);
-    if (c === this.carAt(h.x, h.z)) return h.y >= this.carTopAt(c, h.x, h.z) - PLAYER.STEP && h.y < top - PLAYER.STEP;
-    return h.y < top - (h.leapt ? PLAYER.STEP : 0.05);
+  _solidStops(h, x, z, head) {
+    const b = this.solids.within(x, z, h.y, head);
+    if (!b || (b.top && head <= groundSupportY(this.vctx, x, z))) return false; // or in a tunnel under it
+    const top = boxTop(b, x, z), here = solidHit(b, h.x, h.z) ? boxTop(b, h.x, h.z) : null;
+    if (here !== null) return h.y >= here - PLAYER.STEP && h.y < top - PLAYER.STEP;
+    if (h.y < top - (h.leapt ? this._hold(b) : 0.05)) return true;
+    return h.y < top && this.solidSpan(x, z, top + 0.05, top + head - h.y); // no room up there under this ceiling
   }
 
   handleAttack(h, msg) {

@@ -3,6 +3,7 @@ import { makeContainer, makeStructure, makeDoor } from './assets.js';
 import { makeCar } from './car.js';
 import { initContainer } from './container.js';
 import { carLean } from '@shared/cars.js';
+import { containerYaw } from '@shared/solids.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
 import { makeWater, makeSteeple } from './village.js';
 import { TreeView } from './trees.js';
@@ -61,14 +62,6 @@ const NINE = /shadow = \(\s*texture2DCompare\( shadowMap, cubeToUV\([^;]*\) \* \
 const lookup = (o) => `texture2DCompare( shadowMap, cubeToUV( bd3D + offset.${o}, texelSize.y ), dp )`;
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
   .replace(NINE, `shadow = ( ${['yyy', 'xxy', 'xyx', 'yxx'].map(lookup).join(' + ')} ) * 0.25;`);
-
-// Turn a container's front (+Z) away from the wall it stands nearest to, so its
-// doors open into the room.
-function containerYaw(b, c) {
-  const toX = b.size.w / 2 - Math.abs(c.lx), toZ = b.size.d / 2 - Math.abs(c.lz);
-  const local = toX < toZ ? (c.lx > 0 ? -Math.PI / 2 : Math.PI / 2) : (c.lz > 0 ? Math.PI : 0);
-  return local - b.rot;
-}
 
 // Renders the voxel world (via the chunk manager) + building markers,
 // containers, placed structures and trees; keeps structural state in sync.
