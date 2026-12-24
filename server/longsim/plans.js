@@ -11,6 +11,7 @@ import { HOME, annexesOf, inRoom } from '../../shared/homeplan.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
 import { boundsOf } from '../../shared/poly.js';
 import { V } from '../../shared/voxel.js';
+import { bedHalves } from '../../shared/solids.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
 import { perimeterOf, squarePlan, checkPlan, insidePoly, polyDist } from './defence.js';
@@ -27,7 +28,10 @@ const DOORWAYS = Object.fromEntries(['north', 'south'].map((garden) => {
   for (const a of Object.values(annexesOf(garden))) if (a.door) out.push([(a.door.x0 + a.door.x1) / 2, a.door.side * HOME.d / 2]);
   return [garden, out];
 }));
-const byDoorway = (garden, x, z, pad = 1.4) => DOORWAYS[garden].some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < pad);
+const byDoorway = (garden, x, z, pad = 1.4, padZ = pad) => DOORWAYS[garden].some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < padZ);
+// Half of what a thing covers: { hx, hz }. All are squares but beds.
+export const halvesOf = (type, rot, half = STRUCTURES[type]?.half ?? 0.49) => (type === 'bed' ? bedHalves(rot) : { hx: half, hz: half });
+const both = (half) => (typeof half === 'number' ? { hx: half, hz: half } : half);
 
 const HX = HOME.w / 2, HZ = HOME.d / 2;
 const CELL = 0.5; // m, the grid what stands of the wall is flooded on
@@ -114,14 +118,17 @@ export class Plans {
     const any = this.world.structures.gates.map((s) => { const n = { x: Math.round(Math.sin(s.rot || 0)), z: Math.round(Math.cos(s.rot || 0)) }; return { x: s.x, z: s.z, n, al: { x: -n.z, z: n.x }, slot: s }; });
     return any.length ? any : this.gates;
   }
+  // `half`: half a side of it, or { hx, hz }.
   free(x, z, half = 0.5) {
-    const w = this.world;
+    const w = this.world, { hx, hz } = both(half);
     for (const s of w.structures.values()) {
       if (s.clear) continue; // a hedge or an old shed: cleared first (blockersOf)
-      const h = (STRUCTURES[s.type]?.half ?? 0.7) + half - 0.05;
-      if (Math.abs(s.x - x) < h && Math.abs(s.z - z) < h) return false;
+      if (s.type === 'bed') continue; // a box, below
+      const h = (STRUCTURES[s.type]?.half ?? 0.7) - 0.05;
+      if (Math.abs(s.x - x) < h + hx && Math.abs(s.z - z) < h + hz) return false;
     }
-    if (w.solids.meeting(x, z, half)) return false;
+    if (w.solids.meeting(x, z, hx - 0.03, hz - 0.03)) return false;
+    if (hx !== hz) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (buildingBlockedAt(w.vctx, x + a * (hx - 0.1), z + b * (hz - 0.1))) return false; // a bed is long enough to end in the wall
     const t = w.treeAt(x, z);
     return !t || this.onPlot(t.x, t.z);
   }
@@ -237,7 +244,7 @@ export class Plans {
   doorwayOpen(k) { return this.doorCells(k).every((c) => this.world.destroyed.has(c)); }
   // What is in the way of an annex, so that it would have to be moved first.
   annexBlockers(k) {
-    const r = this.annexes[k].room, pad = (s) => 0.5 + Math.max(0.5, STRUCTURES[s.type]?.half ?? 0.5); // up to the middle of its walls
+    const r = this.annexes[k].room, pad = (s) => 0.5 + Math.max(0.5, s.type === 'bed' ? 0.98 : STRUCTURES[s.type]?.half ?? 0.5); // up to the middle of its walls
     return [...this.world.structures.values()].filter((s) => !s.id.startsWith('annex:') && !s.id.startsWith('ring:') && !s.clear && inRoom(r, s.x, s.z, pad(s) + 0.45));
   }
 
@@ -248,10 +255,10 @@ export class Plans {
 
   // { x, z, rot, why } or null. `effect` is what an invention does; plain things go by type.
   place(type, effect = null, sim = null) {
-    const half = type === 'garden' ? 1.5 : type === 'bed' ? 0.5 : 0.45;
-    const ok = (p) => this.free(p.x, p.z, half) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this.yard.garden, p.x, p.z, half + 0.95));
+    const of = (p) => halvesOf(type, p.rot, type === 'garden' ? 1.5 : 0.45);
+    const ok = (p) => { const h = of(p); return this.free(p.x, p.z, h) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this.yard.garden, p.x, p.z, h.hx + 0.95, h.hz + 0.95)); };
     // the best few by their score, and of those the first that shuts nobody off from anything
-    const pick = (list) => list.find((p) => !this.cutsOff(p, half)) || null;
+    const pick = (list) => list.find((p) => !this.cutsOff(p, of(p))) || null;
     const first = (list, why) => { const p = pick(list.filter(ok)); return p && { ...p, why }; };
     const best = (list, score, why) => { const b = pick(list.filter(ok).map((p) => [p, score(p)]).sort((x, y) => y[1] - x[1]).map(([p]) => p)); return b && { ...b, why: typeof why === 'function' ? why(b) : why }; };
     // 30 m: nothing of the kind anywhere near (Infinity would make every spot equally bad)
@@ -260,7 +267,7 @@ export class Plans {
     const room = (name) => [...this._roomSpots()].filter((p) => !name || this.roomAt(p.x, p.z) === name);
     switch (effect || type) {
       case 'garden': return first(YARD.garden, 'where the plan has the strawberry beds');
-      case 'bed': return first([...ROOM.bed, ...room()], 'in the bedroom') || first(yard, 'in the yard, the house is full');
+      case 'bed': return first([...ROOM.bed, ...this._bedSpots()], 'in the bedroom') || first(yard, 'in the yard, the house is full');
       case 'chest': return first([...ROOM.chest, ...room('living'), ...room()], 'with the other stores') || best(yard, (p) => -near(['chest'], p), 'in the yard, the house is full');
       case 'bench': return first(ROOM.bench, 'in the living room') || best(yard, (p) => -Math.hypot(p.x, p.z), 'close to the house');
       case 'tower': return best(YARD.tower, (p) => (sim ? sim.threatOf(this.sideAt(p.x, p.z)) : 0), (p) => `at the ${this.sideAt(p.x, p.z)} wall, where they come from`);
@@ -289,20 +296,33 @@ export class Plans {
     }
     return (this._spots = out);
   }
-  forget() { this._spots = null; this._windows = null; this._wall = null; this._floor = null; }
+  // Where a bed would stand along the walls of a room, either way round, the bedroom first.
+  _bedSpots() {
+    const out = [];
+    for (const [name, r] of Object.entries(this.rooms()).sort(([a], [b]) => (b === 'bedroom') - (a === 'bedroom'))) {
+      if (name === 'hall') continue;
+      for (const rot of [0, Math.PI / 2]) {
+        const { hx, hz } = bedHalves(rot), X = [r.x0 + hx, r.x1 - hx], Z = [r.z0 + hz, r.z1 - hz];
+        for (let x = X[0]; x <= X[1] + 0.01; x += 0.25) for (let z = Z[0]; z <= Z[1] + 0.01; z += 0.25) if (x < X[0] + 0.2 || x > X[1] - 0.2 || z < Z[0] + 0.2 || z > Z[1] - 0.2) out.push(at(+x.toFixed(2), +z.toFixed(2), rot));
+      }
+    }
+    return out;
+  }
+  forget() { this._spots = null; this._windows = null; this._wall = null; this._floor = null; this._reach = null; }
 
   // Would a thing of `half` at p cut part of the house and the yard off? The floor within the
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
   // a few cells less are what it stands on, more is a room nobody gets into any more.
   cutsOff(p, half) {
+    const { hx, hz } = both(half);
     const { reach, key, open, M, N, X, Z } = this._flood();
     // what it stands on, of what could be walked to: the rest that is lost is cut off
     let foot = 0;
     for (let a = 0; a < M; a++) for (let b = 0; b < N; b++) {
       const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
-      if (Math.abs(x - p.x) < half + 0.35 && Math.abs(z - p.z) < half + 0.35 && this._reach.seen[key(a, b)] && open(a, b, x, z)) foot++;
+      if (Math.abs(x - p.x) < hx + 0.35 && Math.abs(z - p.z) < hz + 0.35 && this._reach.seen[key(a, b)] && open(a, b, x, z)) foot++;
     }
-    this._last = reach({ p, half }).n;
+    this._last = reach({ p, hx, hz }).n;
     return this._last < this._reach.n - foot - 2;
   }
   // Can one walk from the hallway to (x, z), doors and gates aside? Outside the yard: yes, as far as
@@ -330,7 +350,7 @@ export class Plans {
           if (a < 0 || b < 0 || a >= M || b >= N || seen[key(a, b)]) continue;
           const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
           seen[key(a, b)] = 1;
-          if (!open(a, b, x, z) || (blocked && Math.abs(x - blocked.p.x) < blocked.half + 0.35 && Math.abs(z - blocked.p.z) < blocked.half + 0.35)) continue;
+          if (!open(a, b, x, z) || (blocked && Math.abs(x - blocked.p.x) < blocked.hx + 0.35 && Math.abs(z - blocked.p.z) < blocked.hz + 0.35)) continue;
           q.push([a, b]);
         }
       }
@@ -398,4 +418,4 @@ function solidAt(world, gx, gy, gz) {
   const b = world.buildings['ls-home'];
   return !!buildingMaterial(b, gx, gy, gz) && !world.destroyed.has(`${gx},${gy},${gz}`);
 }
-import { buildingMaterialAt as buildingMaterial } from '../../shared/voxel.js';
+import { buildingMaterialAt as buildingMaterial, buildingBlockedAt } from '../../shared/voxel.js';

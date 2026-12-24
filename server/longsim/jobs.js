@@ -16,7 +16,7 @@ import { giveGear, takeGear } from '../survivorGear.js';
 import { sizeOfAll } from './stock.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sameIdea as sameName } from './ideas.js';
-import { sideVec } from './plans.js';
+import { sideVec, halvesOf } from './plans.js';
 import { polyDist, boundsOf } from '../../shared/poly.js';
 import { backInTime, wayLength } from './trips.js';
 import { huntingPlace, runHunt, roundsOf } from './hunt.js';
@@ -450,8 +450,8 @@ const MAKE = {
 
   sleep(sim, h) {
     const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
-    const p = bed || sim.plans.shelter(sim.crew().indexOf(h));
-    return { claims: bed ? [bed.id] : [], label: bed ? 'sleeping' : 'sleeping on the floor', steps: [{ go: [p.x, p.z], stop: 0.35 }, { sleep: bed ? bed.id : 'floor' }] };
+    const p = bed || sim.plans.shelter(sim.crew().indexOf(h)), box = bed && sim.world.solids.get(`bed:${bed.id}`), at = box && besideOf(sim.world, box, h); // beside it: Sim.sleep lays them down
+    return { claims: bed ? [bed.id] : [], label: bed ? 'sleeping' : 'sleeping on the floor', steps: [{ go: at ? [at.x, at.z] : [p.x, p.z], stop: 0.35 }, { sleep: bed ? bed.id : 'floor' }] };
   },
 
   bandage(sim, h, { who }) {
@@ -518,10 +518,10 @@ const DO = {
     const there = site.id && sim.world.structures.get(site.id);
     if (there && (there.type === site.type || !/^ring:/.test(site.id))) return true; // somebody was quicker
     if (there) { const old = sim.buildRecipe(there.type); sim.remove(there.id); if (old) for (const [id, q] of Object.entries(old.cost)) { const c = sim.stock.chestFor(id); if (c) sim.stock.put(c, id, Math.ceil(q / 2)); } } // the new plan wants another piece here
-    if (!sim.plans.free(site.x, site.z, STRUCTURES[site.type]?.half ?? 0.49) && !site.side) return 'something is in the way';
+    if (!sim.plans.free(site.x, site.z, halvesOf(site.type, site.rot)) && !site.side) return 'something is in the way';
     if (sim.plans.blockersOf(site, STRUCTURES[site.type]?.half ?? 0.5).length) return 'something is in the way';
     const solid = !STRUCTURES[site.type]?.walk && r.effect !== 'trap';
-    if (solid && sim.bodyAt(site.x, site.z, 0.8, h)) return (h.job.wait = (h.job.wait || 0) + 1) > 60 ? 'somebody is standing in the way' : null;
+    if ((solid || site.type === 'bed') && sim.bodyAt(site.x, site.z, 0.8, h)) return (h.job.wait = (h.job.wait || 0) + 1) > 60 ? 'somebody is standing in the way' : null;
     if (!pay(h, r.cost)) return 'the material is gone';
     sim.place(site, h);
     return true;

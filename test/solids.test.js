@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import * as THREE from 'three';
-import { solidHit, boxTop, containerBox, containerYaw, SIZES, STORY_SIZES, NOT_SOLID } from '../shared/solids.js';
+import { solidHit, boxTop, containerBox, containerYaw, SIZES, STORY_SIZES, NOT_SOLID, bedHalves, meetsSquare } from '../shared/solids.js';
 import { STORIES } from '../shared/stories/index.js';
 import { StoryRunner, STORY, freshState } from '../server/story/StoryRunner.js';
 import { Solids, besideOf, goalCell, shotStopped } from '../server/solids.js';
@@ -20,7 +20,9 @@ import { loadAnimals } from '../server/animals.js';
 import { startSearch } from '../server/search.js';
 import { LongSim } from '../server/longsim/Sim.js';
 import { makeJob } from '../server/longsim/jobs.js';
-import { bareSim, clearTown } from './longsimHelpers.js';
+import { HOME } from '../shared/homeplan.js';
+import { SIM } from '../shared/longsimDefs.js';
+import { bareSim, bareLayout, clearTown } from './longsimHelpers.js';
 import { WEAPONS, PLAYER, structHalf } from '../shared/constants.js';
 import { settle } from '../shared/settle.js';
 import { generateWorld, generateVillageWorld, generateHordeWorld, generateSurvivorWorld, generateStoryWorld, pointInBuilding } from '../shared/worldgen.js';
@@ -332,4 +334,62 @@ test('everything one uses in the story is reached from the lift, and nobody stan
     }
   }
   assert.ok(seen.size >= 10, [...seen].join());
+});
+
+// ---- beds ----
+const bedsIn = (sim) => { const out = []; for (;;) { const p = sim.plans.place('bed'); if (!p || /yard/.test(p.why)) return out; out.push(sim.add('bed', p.x, p.z, { rot: p.rot })); } };
+const toBed = (sim, h) => { const m = makeJob(sim, h, { do: 'sleep' }); assert.ok(m.job, m.why); sim.give(h, m.job); };
+const tick = (sim, h, s, until) => { for (let t = 0; t < s; t += DT) { sim.step(DT); Object.assign(h, { hunger: 90, thirst: 90, rest: 20, hp: h.maxHp, bleeding: false }); sim.world.events.length = 0; if (until?.()) return true; } return false; };
+test('one goes to bed from beside it, lies in the middle, and gets up beside it', () => {
+  const sim = bareSim(7), w = sim.world, h = sim.crew()[0]; clearTown(sim);
+  const bed = sim.add('bed', -6.6, -2.8, { rot: Math.PI / 2 }), box = w.solids.get(`bed:${bed.id}`);
+  assert.ok(w.isSolid(-6.6, -2.8) && w.isSolid(-5.8, -2.8) && !w.isSolid(-6.6, -2.2));
+  toBed(sim, h);
+  assert.ok(tick(sim, h, 40, () => { assert.ok(h.asleep || !solidHit(box, h.x, h.z)); return h.asleep; }), 'gets there');
+  for (let t = 0; t < 60 && h.asleep; t += 1) { h.rest = 20; for (let i = 0; i < 15; i++) w.groundEntity(h); assert.deepEqual([h.x, h.z], [bed.x, bed.z]); }
+  sim.wake(h);
+  assert.ok(!h.asleep && !solidHit(box, h.x, h.z) && solidHit(box, h.x, h.z, 1) && bodyOpenAt(w, h.x, h.z), `${h.x},${h.z}`);
+  sim.remove(bed.id);
+  assert.ok(!w.isSolid(-6.6, -2.8), 'the bed is gone and its box with it');
+});
+test('all six beds of the bedroom are used', () => {
+  const sim = bareSim(7), h = sim.crew()[0]; clearTown(sim);
+  const beds = bedsIn(sim).slice(0, 6);
+  assert.deepEqual(beds.map((b) => [b.x, b.z]), HOME.beds);
+  for (const b of beds) { const at = besideOf(sim.world, sim.world.solids.get(`bed:${b.id}`), { x: 0, z: 0 }); assert.ok(at && findHumanPath(sim.world, { x: 0, z: 0 }, at.x, at.z).done, `${b.x},${b.z}`); }
+  assert.ok(h);
+});
+test('the house has beds for everybody there can be, none of them in a wall or another', () => {
+  const sim = bareSim(7), beds = bedsIn(sim), w = sim.world, boxes = beds.map((b) => w.solids.get(`bed:${b.id}`));
+  assert.ok(beds.length >= SIM.CREW_MAX, `${beds.length} beds`);
+  for (const [i, b] of boxes.entries()) {
+    const { hx, hz } = bedHalves(b.rot);
+    for (const [k, o] of boxes.entries()) assert.ok(i === k || !meetsSquare(o, b.x, b.z, hx - 0.04, hz - 0.04), `bed ${i} in bed ${k}`);
+    for (const s of w.structures.values()) if (s.type !== 'bed') assert.ok(!meetsSquare(b, s.x, s.z, structHalf(s.type) - 0.1), `bed ${i} in ${s.id}`);
+    for (const c of w.buildings['ls-home'].containers) assert.ok(!meetsSquare(w.solids.get(c.id), b.x, b.z, hx - 0.04, hz - 0.04), `bed ${i} in ${c.id}`);
+  }
+});
+test('a save with a bed in a doorway: it goes elsewhere, or its price into the stores', () => {
+  const sim = bareSim(7); clearTown(sim);
+  const good = sim.add('bed', -6.6, -4.6, { rot: Math.PI / 2 }), bad = sim.add('bed', -2, -2.5, { rot: 0 }), save = JSON.parse(JSON.stringify(sim.snapshot()));
+  const again = new LongSim({ seed: 7, layout: bareLayout(7), saved: save }), g = again.world.structures.get(good.id), b = again.world.structures.get(bad.id);
+  assert.deepEqual([g.x, g.z], [good.x, good.z]);
+  assert.ok(b && Math.hypot(b.x + 2, b.z + 2.5) > 1, 'out of the doorway');
+  assert.ok(again.world.solidAt(b.x, b.z)?.id === `bed:${bad.id}` && !again.world.solidAt(-2, -2.5));
+  const wood = again.stock.count('wood'), cloth = again.stock.count('cloth');
+  again.world.structures.delete(bad.id); again.world.structures.set(bad.id, Object.assign(b, { x: -2, z: -2.5, rot: 0 }));
+  again.plans.place = () => null; again._bedsRight();
+  assert.ok(!again.world.structures.has(bad.id) && again.world.structures.has(good.id));
+  assert.deepEqual([again.stock.count('wood') - wood, again.stock.count('cloth') - cloth], [4, 2]);
+});
+
+test('nothing is built into a container, a lamp over it is', () => {
+  const w = house(), b = put(w, 'fridge', 0.25, 0.25), h = person(w, 0.25, 3, { controller: 'c' });
+  w.globalInventory = { wood: 99, nails: 99, metal: 99, glass: 99, electronics: 99, plastic: 99, cloth: 99 };
+  const place = (recipeId, x, z) => { const n = w.structures.size; w.handlePlace(h, { recipeId, x, z, rot: 0 }); return w.structures.size - n; };
+  assert.equal(place('wall', 0.25, 0.25), 0);
+  assert.equal(place('wall', 0.25, 0.75), 0, 'half in it');
+  assert.equal(place('wall', 0.25, 1.25), 1);
+  assert.equal(place('lamp', 0.25, 0.25), 1);
+  assert.ok(w.solids.get(b.id));
 });

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { makeStructure } from '../render/assets.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
-import { VOXEL } from '@shared/constants.js';
+import { VOXEL, structHalf } from '@shared/constants.js';
+import { NOT_SOLID } from '@shared/solids.js';
 import { floorFor } from '@shared/voxel.js';
 import { gameFx } from '@shared/inventions.js';
 
@@ -74,7 +75,8 @@ export class BuildPlacer {
     this.ghost.rotation.y = this.rot;
 
     // validity: build anywhere except on a solid cell (wall voxel / structure)
-    this.valid = !this.world.cellSolid(gx, gz, floor) && !(recipe.ceiling && ceil === null);
+    const half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.03;
+    this.valid = !this.world.cellSolid(gx, gz, floor, half, !!recipe.ceiling) && !(recipe.ceiling && ceil === null);
     this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
 
     // drag-to-place: lay a line of the selected structure as the cursor moves

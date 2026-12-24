@@ -62,6 +62,7 @@ const inventory = new Inventory(net);
 const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, camera, {
   grab: () => { map.close(); loot.close(); fps.setEnabled(false); }, release: () => releaseMouse(),
   setDay: (phase) => setDayPhase(phase), me: () => entityView.getLocal()?.group.position, person: (id) => entityView.humans.get(id)?.group.position, zombie: (id) => entityView.zombies.get(id)?.group.position,
+  solids: () => worldView.solids,
   engine: () => worldView.structures['st-generator']?.position, // stands there from the moment it is mended
 }) : null;
 const buildMenu = new BuildMenu(net, inventory);

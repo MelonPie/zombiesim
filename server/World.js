@@ -47,7 +47,7 @@ import {
 import { supportOf } from './floors.js';
 import { generateTrees, TREE } from '../shared/trees.js';
 import { CAR, carTop, carLean } from '../shared/cars.js';
-import { boxTop, solidHit, containerBox } from '../shared/solids.js';
+import { boxTop, solidHit, containerBox, NOT_SOLID } from '../shared/solids.js';
 import { Solids, shotStopped, goalCell } from './solids.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
@@ -182,6 +182,7 @@ export class World {
     for (const t of this.trees) this._indexTree(t);
     // whatever else stands in the way (shared/solids.js): the cars in the streets, the containers in the houses
     this.solids = new Solids();
+    this.structures.world = this; // beds are boxes as well
     this.cars = [];
     this.carBoxes = new Map(); // car -> its box
     for (const b of Object.values(this.buildings)) for (const c of b.containers) { if (c.car) this._addCar(c); else this.solids.add(containerBox(b, c, this._containerWorld(b, c))); }
@@ -1175,6 +1176,7 @@ export class World {
   // save, something put there) is pushed off at the nearest side that is free, with no wall in between;
   // no path search leads out of it.
   _offSolid(e) {
+    if (e.asleep) return; // in bed
     const b = this.solids.within(e.x, e.z, e.y ?? groundSupportY(this.vctx, e.x, e.z), (e.y ?? 0) + 1);
     if (!b || (b.ground && e.y !== undefined && e.y + 1 <= groundSupportY(this.vctx, e.x, e.z))) return; // or in a tunnel under it
     const dx = e.x - b.x, dz = e.z - b.z, along = dx * b.sin + dz * b.cos, across = dx * b.cos - dz * b.sin;
@@ -1803,7 +1805,9 @@ export class World {
     // build anywhere on open ground, or on the floor one stands on; only reject cells
     // already occupied by a wall voxel or an existing structure.
     const floor = floorFor(this.vctx, h, x, z);
-    if (this.isSolid(x, z, false, false, floor)) {
+    // (over a cupboard a lamp may hang; nothing else reaches into it)
+    const over = recipe.ceiling && this.solids.at(x, z, 0, floor), half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.02;
+    if ((!over && this.isSolid(x, z, false, false, floor)) || (half > 0 && this.solids.meeting(x, z, half, half, floor))) {
       this.events.push({ kind: 'placeBlocked', target: h.id });
       return;
     }

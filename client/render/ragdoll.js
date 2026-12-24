@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { V } from '../../shared/voxel.js';
+import { solidHit } from '../../shared/solids.js';
 
 // Physics for a dead body. Takes over a Mixamo-style skeleton in whatever pose it
 // died in: 18 points (joints) held together by sticks, joint limits that keep knees
@@ -87,7 +88,8 @@ class Frame {
 
 export class Ragdoll {
   // Null when this rig cannot ragdoll.
-  // solid(gx, gy, gz): is that voxel solid. boxes: [{ x, z, half, y0, y1 }] other obstacles.
+  // solid(gx, gy, gz): is that voxel solid. boxes: [{ x, z, half, y0, y1 }] other obstacles;
+  // with { hw, hd, rot } in place of half they stand at an angle (shared/solids.js).
   // velocity: how it was moving. push: what killed it, { x, y, z, h } = m/s and the
   // height above the feet it struck (no h: all of it, a blast).
   static create(model, opts) {
@@ -319,7 +321,7 @@ export class Ragdoll {
 
   _inside(x, y, z) {
     return this._cell(Math.floor(x / V), Math.floor(y / V), Math.floor(z / V)) ||
-      this.boxes.some((b) => Math.abs(x - b.x) < b.half && Math.abs(z - b.z) < b.half && y > b.y0 && y < b.y1);
+      this.boxes.some((b) => y > b.y0 && y < b.y1 && (b.rot === undefined ? Math.abs(x - b.x) < b.half && Math.abs(z - b.z) < b.half : solidHit(b, x, z)));
   }
 
   // Back towards the rib cage until it is out in the open.
@@ -355,7 +357,17 @@ export class Ragdoll {
         }
       }
     }
-    for (const b of this.boxes) this._box(q, r, last, b.x - b.half, b.y0, b.z - b.half, b.x + b.half, b.y1, b.z + b.half);
+    for (const b of this.boxes) if (b.rot !== undefined) this._askew(q, r, last, b); else this._box(q, r, last, b.x - b.half, b.y0, b.z - b.half, b.x + b.half, b.y1, b.z + b.half);
+  }
+
+  // A box at an angle: the point is turned into its frame, pushed out there, and turned back.
+  _askew(q, r, last, b) {
+    const s = Math.sin(b.rot), c = Math.cos(b.rot), far = b.hw + b.hd + r;
+    if (Math.abs(q.pos.x - b.x) > far || Math.abs(q.pos.z - b.z) > far) return;
+    const turn = (v) => { const dx = v.x - b.x, dz = v.z - b.z; v.x = dx * c - dz * s; v.z = dx * s + dz * c; }, back = (v) => { const { x, z } = v; v.x = b.x + x * c + z * s; v.z = b.z - x * s + z * c; };
+    turn(q.pos); turn(q.prev);
+    this._box(q, r, last, -b.hw, b.y0, -b.hd, b.hw, b.y1, b.hd);
+    back(q.pos); back(q.prev);
   }
 
   _box(q, r, last, x0, y0, z0, x1, y1, z1, gx, gy, gz) {

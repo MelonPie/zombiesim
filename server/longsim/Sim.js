@@ -17,9 +17,10 @@ import { saveAnimals, loadAnimals } from '../animals.js';
 import { spawnZombie } from '../Zombie.js';
 import { makeHuman, addToBelt, ammoCount, newBelt } from '../Survivor.js';
 import { dist, bodyOpenAt } from '../combat.js';
+import { besideOf } from '../solids.js';
 import { stopWalking } from '../humanNav.js';
 import { Stock, sizeOfAll } from './stock.js';
-import { Plans, sideVec, gateAt, emptyPlan } from './plans.js';
+import { Plans, sideVec, gateAt, emptyPlan, halvesOf } from './plans.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sees } from '../survivorAI.js';
 import { makeJob, runJob, cellFor } from './jobs.js';
@@ -615,7 +616,25 @@ export class LongSim {
     if (bed) { h.x = bed.x; h.z = bed.z; h.yaw = bed.rot || 0; }
     stopWalking(h);
   }
-  wake(h) { h.asleep = null; h.bedTop = 0; }
+  // Out of bed: on free floor beside it.
+  wake(h) {
+    const box = this.world.solids.get(`bed:${h.asleep}`), at = box && besideOf(this.world, box, h);
+    if (at) { h.x = at.x; h.z = at.z; }
+    h.asleep = null; h.bedTop = 0;
+  }
+  // Beds of an old save that stand in something, or shut something off now that they are solid, go
+  // to the next free place, or their price goes back into the stores.
+  _bedsRight() {
+    for (const s of [...this.world.structures.values()].filter((x) => x.type === 'bed')) {
+      const half = halvesOf('bed', s.rot);
+      this.world.structures.delete(s.id); this.plans.forget();
+      const fine = this.plans.free(s.x, s.z, half) && !this.plans.cutsOff(s, half), p = fine ? s : this.plans.place('bed', null, this);
+      if (p) { Object.assign(s, { x: p.x, z: p.z, rot: p.rot || 0 }); this.world.structures.set(s.id, s); continue; }
+      this.remove(s.id);
+      for (const [id, n] of Object.entries(BUILD.bed.cost)) { const c = this.stock.chestFor(id); if (c) this.stock.put(c, id, n); else this.spill(0, 0, [[id, n]]); }
+    }
+    this.plans.forget();
+  }
 
   // An order from the leader: goes to the front of somebody's list. Returns why not.
   assign(name, spec) {
@@ -1210,6 +1229,7 @@ export class LongSim {
     if (s.defence?.plan) { this.setPlan(s.defence.plan, s.defence.by, s.defence.how); Object.assign(this.defence, s.defence); }
     this.obsolete = new Set(s.obsolete || []);
     this.founding = s.founding || null;
+    this._bedsRight();
     this._snapStanding();
     w.dirty = true;
   }

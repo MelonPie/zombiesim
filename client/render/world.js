@@ -3,7 +3,8 @@ import { makeContainer, makeStructure, makeDoor } from './assets.js';
 import { makeCar } from './car.js';
 import { initContainer } from './container.js';
 import { carLean } from '@shared/cars.js';
-import { containerYaw } from '@shared/solids.js';
+import { Solids, containerBox, containerYaw, bedBox, meetsSquare } from '@shared/solids.js';
+import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
 import { makeWater, makeSteeple } from './village.js';
 import { TreeView } from './trees.js';
@@ -78,6 +79,7 @@ export class WorldView {
     this.movingContainers = new Set(); // doors and lids mid-swing
     this.lifting = new Set(); // shutters on their way up or down
     this.containerPositions = {};
+    this.solids = new Solids(); // cars, containers and the things of the story, as on the server
     this.containerList = []; // same data as an array (hot path: interaction scan)
     this.buildingList = [];
     this.seed = 1337;
@@ -134,9 +136,11 @@ export class WorldView {
             cm.position.set(c.car.x, c.car.y, c.car.z);
             cm.rotation.y = c.car.rot;
             this._cars.push(cm);
+            this.solids.add({ id: c.id, kind: 'car', type: 'car', x: c.car.x, y: c.car.y, z: c.car.z, rot: c.car.rot, hw: CAR.W / 2, hd: CAR.L / 2, h: CAR.H, ground: true });
           } else {
             cm.position.set(wp.x, cy, wp.z);
             cm.rotation.y = c.rot ?? containerYaw(b, c);
+            this.solids.add(containerBox(b, c, { x: wp.x, y: cy, z: wp.z }));
           }
           Object.assign(cm.userData, { containerId: c.id, buildingId: b.id, type: c.type });
           this.scene.add(cm);
@@ -606,25 +610,33 @@ export class WorldView {
 
   // Client mirror of World.isSolid: is this cell occupied by a wall voxel or a
   // placed structure? Used to validate build placement.
-  // `y`: the upper floor one builds on, if it is not the ground.
-  cellSolid(x, z, y = undefined) {
+  // `y`: the upper floor one builds on, if it is not the ground. `half`: half of what is to be built, which
+  // may not reach into a container, a car, a bed or a thing of the story either. `over`: it hangs above them.
+  cellSolid(x, z, y = undefined, half = 0, over = false) {
     if (this.vctx && buildingBlockedAt(this.vctx, x, z, undefined, y)) return true;
     for (const mesh of Object.values(this.structures)) {
       const t = mesh.userData.type;
+      if (t === 'bed' && !over && meetsSquare(this._bed(mesh), x, z, half + 0.01)) return true;
       if (t === 'torch' || t === 'ladder' || t === 'lamp' || STRUCTURES[t]?.walk) continue; // walkable
-      const half = structHalf(t);
+      const wide = structHalf(t);
       if (Math.abs(mesh.position.y - (y ?? this.groundY(mesh.position.x, mesh.position.z))) > 2) continue; // another floor
-      if (Math.abs(x - mesh.position.x) <= half && Math.abs(z - mesh.position.z) <= half) return true;
+      if (Math.abs(x - mesh.position.x) <= wide && Math.abs(z - mesh.position.z) <= wide) return true;
     }
-    return false;
+    return !over && !!this.solids.meeting(x, z, half + 0.01, half + 0.01, y);
   }
+  _bed(mesh) { const s = this.structureData[mesh.userData.id]; return bedBox({ id: mesh.userData.id, x: mesh.position.x, z: mesh.position.z, rot: s?.rot }, mesh.position.y); }
 
   // What a falling body can hit around (x, z), for client/render/ragdoll.js.
   obstacles(x, z) {
-    const boxes = [];
+    const boxes = [], add = (b, y0, y1, along = 0, hd = b.hd) => boxes.push({ x: b.x + Math.sin(b.rot) * along, z: b.z + Math.cos(b.rot) * along, hw: b.hw, hd, rot: b.rot, y0, y1 });
+    for (const b of this.solids.boxes.values()) {
+      if (Math.abs(x - b.x) > 6 || Math.abs(z - b.z) > 6) continue;
+      if (b.kind !== 'car') add(b, b.y, b.y + b.h); else { add(b, b.y, b.y + 0.82); add(b, b.y + 0.82, b.y + 1.37, -0.2, 0.7); } // bonnet and boot, and the cabin
+    }
     for (const mesh of Object.values(this.structures)) {
       const { type, id } = mesh.userData, own = this.structureData[id], p = own?.at ? { x: own.x, y: mesh.position.y, z: own.z } : mesh.position;
       if (Math.abs(x - p.x) > 6 || Math.abs(z - p.z) > 6) continue;
+      if (type === 'bed') { const b = this._bed(mesh); add(b, b.y, b.y + b.h); continue; }
       const height = this.structureData[id]?.high || { wall: 2.2, gate: 2.2, tower: 2.4, generator: 0.9, bench: 0.9, garden: 0.46, palisade: 2.2, loophole: 2.2, chest: 0.7 }[type];
       if (!height || (type === 'gate' && this.structureData[id]?.open)) continue;
       boxes.push({ x: p.x, z: p.z, half: type === 'bench' || type === 'generator' || type === 'tower' ? 0.6 : structHalf(type), y0: p.y, y1: p.y + height });

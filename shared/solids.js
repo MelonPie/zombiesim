@@ -3,7 +3,8 @@
 //   { id, kind: 'car'|'container'|'story'|'bed', type, x, y, z, rot, hw, hd, h, ground, top? }
 // rot turns local +z to (sin rot, cos rot), as for cars; hw is half the width across, hd half the depth
 // along it, y the floor it stands on, `ground` whether that is the ground floor. `top(x, z)`: the world
-// height of its skin where it is not flat (cars). The boxes of a world are kept in server/solids.js.
+// height of its skin where it is not flat (cars). Those of a world are kept in a `Solids` (below); ways round
+// them are in server/solids.js.
 
 // [width, depth, height] of the stock models (shared/looks.js). Another model chosen on /debug changes
 // what one sees, not the box. A container type without a size makes test/solids.test.js fail.
@@ -18,6 +19,11 @@ export const STORY_SIZES = {
   generator: [1.4, 1.4, 1.2], engine: [1.9, 0.8, 0.9, 0.2], bench: [1.8, 0.7, 1.1], benchbare: [1.8, 0.7, 0.94], box: [0.7, 0.35, 1.4],
   canister: [0.35, 0.18, 0.5], sack: [0.7, 0.53, 0.56], panel: [0.9, 0.25, 1.75], desk: [1.6, 0.8, 1.2], fan: [2.14, 0.5, 2.27], pump: [1.3, 0.7, 1.1], levers: [1.3, 0.45, 0.8],
 };
+// The beds of the settlers: structures one walks through for everybody who counts squares, longer than a square.
+export const BED_SIZE = [0.95, 1.95, 0.45];
+export const bedBox = (s, y) => ({ id: `bed:${s.id}`, kind: 'bed', type: 'bed', x: s.x, y, z: s.z, rot: s.rot || 0, hw: BED_SIZE[0] / 2, hd: BED_SIZE[1] / 2, h: BED_SIZE[2], ground: s.y === undefined });
+// Half of what a bed turned by `rot` (quarters) covers: { hx, hz }.
+export const bedHalves = (rot = 0) => (Math.abs(Math.sin(rot)) > 0.7 ? { hx: BED_SIZE[1] / 2, hz: BED_SIZE[0] / 2 } : { hx: BED_SIZE[0] / 2, hz: BED_SIZE[1] / 2 });
 // What nobody bumps into, and why. Anything new has a size, blocks as a structure, or stands here:
 // test/solids.test.js asks.
 export const NOT_SOLID = {
@@ -58,4 +64,79 @@ export function containerYaw(b, c) {
 export function containerBox(b, c, at) {
   const [w, d, h] = SIZES[c.type];
   return { id: c.id, kind: 'container', type: c.type, x: at.x, y: at.y, z: at.z, rot: c.rot ?? containerYaw(b, c), hw: w / 2, hd: d / 2, h, ground: !c.level && !b.vox?.buried };
+}
+
+// ---- the boxes of a world ----
+// In buckets of 4 m: the question "what stands at (x, z)" is asked thousands of times a tick. The
+// server has one (World.solids), and the client one of its own for the build ghost and falling bodies.
+const CELL = 4, REACH = 0.9; // m; REACH: the widest `pad` that finds every box
+const key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
+const KEEP = 0.35; // m paths keep from a box: the radius of a body (combat.js)
+// On the floor a body with its feet at `y` is on? Without `y` the ground floor is meant.
+const level = (b, y) => (y === undefined ? b.ground : y - b.y > -2 && y - b.y < Math.max(b.h, 2) - 0.1);
+
+export class Solids {
+  constructor() { this.boxes = new Map(); this.buckets = new Map(); this.version = 0; }
+
+  get(id) { return this.boxes.get(id); }
+
+  _keys(b) {
+    const s = Math.abs(b.sin), c = Math.abs(b.cos), rx = b.hd * s + b.hw * c + REACH, rz = b.hd * c + b.hw * s + REACH, out = [];
+    for (let x = Math.floor((b.x - rx) / CELL); x <= Math.floor((b.x + rx) / CELL); x++) for (let z = Math.floor((b.z - rz) / CELL); z <= Math.floor((b.z + rz) / CELL); z++) out.push(x * 100003 + z);
+    return out;
+  }
+
+  add(box) {
+    if (this.boxes.has(box.id)) this.remove(box.id);
+    box.sin = Math.sin(box.rot); box.cos = Math.cos(box.rot);
+    this.boxes.set(box.id, box);
+    for (const k of this._keys(box)) { const l = this.buckets.get(k); if (l) l.push(box); else this.buckets.set(k, [box]); }
+    this.version++;
+    return box;
+  }
+
+  remove(id) {
+    const b = this.boxes.get(id);
+    if (!b) return;
+    this.boxes.delete(id);
+    for (const k of this._keys(b)) { const l = this.buckets.get(k).filter((o) => o !== b); if (l.length) this.buckets.set(k, l); else this.buckets.delete(k); }
+    this.version++;
+  }
+
+  // Put a box somewhere else: { x, y, z, rot }, what is missing stays.
+  move(id, to) {
+    const b = this.boxes.get(id);
+    if (!b) return;
+    this.remove(id);
+    this.add(Object.assign(b, to));
+  }
+
+  // The box (of that kind) covering (x, z), with `pad` (0.9 at most) around it, or null.
+  at(x, z, pad = 0, y = undefined, kind = null) {
+    const near = this.buckets.get(key(x, z));
+    if (near) for (const b of near) if ((!kind || b.kind === kind) && level(b, y) && solidHit(b, x, z, pad)) return b;
+    return null;
+  }
+
+  // The box whose heights reach between `lo` and `hi` there (half a metre more for a car on a slope).
+  within(x, z, lo, hi) {
+    const near = this.buckets.get(key(x, z));
+    if (near) for (const b of near) if (b.y - (b.top ? 0.5 : 0) < hi && b.y + b.h + (b.top ? 0.5 : 0.01) > lo && solidHit(b, x, z)) return b;
+    return null;
+  }
+
+  // The box a way may not lead past at (x, z). A car stands askew in the street: more room, or bodies hang on its corners.
+  tooNear(x, z, y, carPad) {
+    const near = this.buckets.get(key(x, z));
+    if (near) for (const b of near) if (level(b, y) && solidHit(b, x, z, b.kind === 'car' ? carPad : KEEP)) return b;
+    return null;
+  }
+
+  // A box that touches the square round (x, z) on that floor.
+  meeting(x, z, hx, hz = hx, y = undefined) {
+    for (let i = Math.floor((x - hx) / CELL); i <= Math.floor((x + hx) / CELL); i++) for (let k = Math.floor((z - hz) / CELL); k <= Math.floor((z + hz) / CELL); k++) {
+      for (const b of this.buckets.get(i * 100003 + k) || []) if (level(b, y) && meetsSquare(b, x, z, hx, hz)) return b;
+    }
+    return null;
+  }
 }

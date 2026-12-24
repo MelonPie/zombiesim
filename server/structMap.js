@@ -3,16 +3,24 @@
 // all of them each time would be most of the tick.
 
 import { STRUCTURES, structHalf } from '../shared/constants.js';
+import { bedBox } from '../shared/solids.js';
 
 const CELL = 4; // m
 const NONE = [];
 const key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
 
 export class StructMap extends Map {
+  // Beds are solid as boxes of their own (`world.solids`): longer than the square of a structure.
+  _lay(id, s) {
+    const old = this.get(id), S = this.world?.solids;
+    if (!S || old === s) return;
+    if (old?.type === 'bed') S.remove(`bed:${id}`);
+    if (s?.type === 'bed') S.add(bedBox(s, this.world.baseOf(s)));
+  }
   // `version` changes with every structure that comes or goes (the ladder links of floors.js)
-  set(id, s) { if (this.get(id) !== s) this.version = (this.version || 0) + 1; if (this._cells && this.get(id) !== s) this._cells = null; return super.set(id, s); }
-  delete(id) { this._cells = null; this.version = (this.version || 0) + 1; return super.delete(id); }
-  clear() { this._cells = null; this.version = (this.version || 0) + 1; super.clear(); }
+  set(id, s) { this._lay(id, s); if (this.get(id) !== s) this.version = (this.version || 0) + 1; if (this._cells && this.get(id) !== s) this._cells = null; return super.set(id, s); }
+  delete(id) { this._lay(id, null); this._cells = null; this.version = (this.version || 0) + 1; return super.delete(id); }
+  clear() { for (const id of this.keys()) this._lay(id, null); this._cells = null; this.version = (this.version || 0) + 1; super.clear(); }
 
   _index() {
     this._cells = new Map();

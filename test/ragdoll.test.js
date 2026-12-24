@@ -128,3 +128,18 @@ test('a rig with other bones is left to its death clip', () => {
   const g = new THREE.Group(); g.add(new THREE.Bone());
   assert.equal(Ragdoll.create(g, { solid: flat }), null);
 });
+
+test('a body dropped over a crate askew comes to rest on it or beside it', () => {
+  const rot = Math.PI / 6, box = { x: 0.1, z: 0.6, hw: 0.5, hd: 0.3, rot, y0: 0, y1: 0.5 };
+  let on = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const { r } = drop('zombie_worker', seed, { boxes: [box], yaw: 0, push: { x: 0, y: 0.3, z: 3, h: 1.2 } });
+    for (const [n, q] of Object.entries(r.p)) {
+      const dx = q.pos.x - box.x, dz = q.pos.z - box.z, along = Math.abs(dx * Math.sin(rot) + dz * Math.cos(rot)), across = Math.abs(dx * Math.cos(rot) - dz * Math.sin(rot));
+      const deep = Math.min(box.hd - along, box.hw - across, box.y1 - q.pos.y);
+      assert.ok(deep < 0.05, `#${seed}: ${n} is ${deep.toFixed(2)} m inside the crate`);
+      if (deep > -0.25 && q.pos.y > 0.4) on++;
+    }
+  }
+  assert.ok(on > 0, 'nobody ever lay on it');
+});

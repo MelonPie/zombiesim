@@ -6,6 +6,7 @@ import { C2S } from '@shared/protocol.js';
 import { makeProp } from './props.js';
 import { makeLift } from '../render/mine.js';
 import { SILO } from '@shared/worldgen.js';
+import { STORY_SIZES, storyBox } from '@shared/solids.js';
 import { Voices } from './voice.js';
 import { sfx } from '../audio/sfx.js';
 import { storyById } from '@shared/stories/index.js';
@@ -89,10 +90,10 @@ export class StoryUI {
     const want = new Map();
     for (const o of v.objects) if (o.look !== 'none' && o.look !== 'mark') want.set(o.id, o);
     v.placed.forEach((p, i) => want.set(`placed${p.kind}${i}${p.x}`, { ...p, look: p.kind }));
-    for (const [id, g] of this.props) if (want.get(id)?.look !== g.userData.look) { this.scene.remove(g); this.props.delete(id); }
+    for (const [id, g] of this.props) if (want.get(id)?.look !== g.userData.look) { this.scene.remove(g); this.props.delete(id); this.hooks.solids?.().remove(`story:${id}`); }
     for (const [id, o] of want) {
       let g = this.props.get(id);
-      if (!g) { g = makeProp(o.look); g.userData.look = o.look; this.scene.add(g); this.props.set(id, g); }
+      if (!g) { g = makeProp(o.look); g.userData.look = o.look; this.scene.add(g); this.props.set(id, g); if (STORY_SIZES[o.look]) this.hooks.solids?.().add(storyBox(o, o.y > -1)); }
       g.position.set(o.x, o.y, o.z);
     }
   }
