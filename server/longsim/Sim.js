@@ -25,12 +25,13 @@ import { Plans, sideVec, gateAt, emptyPlan, halvesOf } from './plans.js';
 import { HOME } from '../../shared/homeplan.js';
 import { sees } from '../survivorAI.js';
 import { makeJob, runJob, cellFor } from './jobs.js';
-import { pickJob, choices, propose, URGENT } from './autopilot.js';
+import { pickJob, choices, propose, URGENT, SELF_CARE } from './autopilot.js';
 import { enlist, sameIdea, FX } from './ideas.js';
 import { recordOf } from '../../shared/inventions.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH, foodDays } from './politics.js';
 import { Rules } from './rules.js';
+import { Feelings } from './feelings.js';
 import { heaviest, convictionFrom, tidy } from './memories.js';
 import { describePlan, insidePoly, polyDist } from './defence.js';
 const FOUNDING = 120; // s of game time the founding talk may take
@@ -47,6 +48,11 @@ const START = { wood: 24, nails: 14, cloth: 8, metal: 8, food: 12, seed: 3, band
 const alive = (e) => e && !e.dead && e.hp > 0;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// What goes on inside somebody: saved, and kept by those who are sent away. Everything of it may be
+// missing in an older save (Politics.join, Feelings.join).
+const INNER = ['persona', 'memory', 'bonds', 'convictions', 'mood', 'grief', 'guilt', 'smoke', 'nerve', 'owes', 'unsaid', 'personal'];
+const inner = (h) => Object.fromEntries(INNER.map((k) => [k, h[k] ?? null]));
 
 // The town and its plans as of this version: a run saved before it cannot go on in it.
 export const TOWN_V = 4;
@@ -66,6 +72,7 @@ export class LongSim {
     this.plans = new Plans(this.world);
     this.streets = new Streets(this.world.layout);
     this.politics = new Politics(this);
+    this.feelings = new Feelings(this); // moods, grief, cravings (feelings.js)
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
     this.obsolete = new Set(); // pieces of an older plan: torn down once the new wall is closed
     this.groups = []; // who stands together against the leader (politics.js)
@@ -136,6 +143,7 @@ export class LongSim {
     for (const [id, n] of Object.entries(kit)) addToBelt(h, id, n, getItem(id));
     this.world.groundEntity(h);
     this.politics?.join(h); // a character, a memory, and a trust in whoever leads
+    this.feelings?.join(h);
     return h;
   }
 
@@ -190,8 +198,9 @@ export class LongSim {
   // twice as long, and on half of it nobody heals and hands shake.
   halfRations(h) { const r = this.rules?.has('sharedRations'); return h.punished?.how === 'rations' || (!!r && foodDays(this) < r.n); }
   foodValue(id) { return (FOOD[id] ?? this.idea(id)?.num ?? 20) * (1 + this.best('cook') / 100); }
-  // their trade, what they brought along (longsimDefs.js PASTS), a tool, how tired they are
-  workTime(h, s, skill) { const own = STRENGTHS[pastOf(h.name).strength]; return +(s / ((h.skill === skill ? 1.3 : 1) * (own.skill === skill ? own.x : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1))).toFixed(2); }
+  // their trade, what they brought along (longsimDefs.js PASTS), a tool, how tired they are, their
+  // mood (not for wounds, nor for what cannot wait: `rush`, set by makeJob)
+  workTime(h, s, skill) { const own = STRENGTHS[pastOf(h.name).strength]; return +(s / ((h.skill === skill ? 1.3 : 1) * (own.skill === skill ? own.x : 1) * (1 + this.worn(h, 'tool') / 100) * (h.rest < 20 ? 0.7 : 1)) * (h.rush || skill === 'medic' ? 1 : this.feelings.pace(h))).toFixed(2); }
   craftTime(h, s) { return +(this.workTime(h, s, 'crafter') / (1 + this.best('workshop') / 100)).toFixed(2); }
 
   // ---- what they know about the enemy ----
@@ -508,6 +517,7 @@ export class LongSim {
   bite(h, z) {
     if (!h.cargo) return;
     h.bitten = this.world.time;
+    this.feelings.feel(h, 'bitten');
     // armour makes a bite hurt less (armorOf, in Zombie.js). It used to give health back after
     // the bite: a bite that killed left them at 1 hp, so the last of them could not die (report: Klaus)
     const a = this.armorOf(h);
@@ -603,6 +613,7 @@ export class LongSim {
   jobDone(h) {
     if (h.job.do === 'repair' && !h.job.noted && h.job.label.startsWith('repairing')) this.log('repair', `${h.name} finished ${h.job.label}`, h);
     this.tally('jobs'); h.done = (h.done || 0) + 1; h.last = h.job.label;
+    if (!SELF_CARE.includes(h.job.do)) this.feelings.feel(h, 'finished');
     this.politics.workedOn(h, `${h.job.do}:${h.job.what || ''}:${h.job.where || h.job.house || ''}`); // side by side with whoever did the same
     this.drop(h); }
   jobFailed(h, why) {
@@ -798,6 +809,7 @@ export class LongSim {
     rec.result = `${f.deaths ? `${many(f.deaths, 'survivor')} killed` : 'nobody died'}, ${many(f.broke, 'part')} of the defences broken, ${used} rounds used, ${Math.round(this.t - f.t0)} s`;
     this.politics.afterAttack(f.deaths, f.broke, this.wave);
     this.log('wave', `Attack ${this.wave} is over after ${Math.round(this.t - f.t0)} s. ${sides} ${f.deaths ? `${many(f.deaths, 'survivor')} died.` : 'Everybody is alive.'} ${used} rounds used.`);
+    if (!f.deaths) for (const h of this.crew()) this.feelings.feel(h, 'noLoss');
     this.state = 'calm'; this.fight = null; this.stance = null;
     for (const h of this.crew()) if (h.order?.type === 'post' || h.order?.hunt) h.order = null;
     this._newcomer();
@@ -916,7 +928,7 @@ export class LongSim {
       }
       // everybody remembers it, whoever liked them more
       const of = { 'died of thirst': 'there was nothing to drink', starved: 'there was nothing to eat', 'bled to death': 'nobody stopped the bleeding' }[how] || 'the dead got them';
-      for (const o of this.crew()) { const friend = (o.bonds?.[h.name] || 0) > 0.3; this.politics.remember(o, `${friend ? 'your friend ' : ''}${h.name}${h.boss ? ', who led you,' : ''} died: ${of}`, { kind: friend ? 'friendDied' : h.boss ? 'leaderDied' : 'died', about: [h.name] }); }
+      for (const o of this.crew()) { const friend = (o.bonds?.[h.name] || 0) > 0.3; this.politics.remember(o, `${friend ? 'your friend ' : ''}${h.name}${h.boss ? ', who led you,' : ''} died: ${of}`, { kind: friend ? 'friendDied' : h.boss ? 'leaderDied' : 'died', about: [h.name] }); this.feelings.feel(o, friend ? 'friendDied' : 'died'); this.feelings.mourn(o, h.name); }
       this.minds?.urge(`${h.name} died`);
     }
     this.world.deadHumans = [];
@@ -1052,7 +1064,7 @@ export class LongSim {
     const leave = (id) => { const n = takeGear(h, id); const c = this.stock.chestFor(id); if (c && n) this.stock.put(c, id, n); };
     if (!guns && this.gunOf(h)) leave(this.gunOf(h));
     if (!this.stock.count('medkit') && !others.some((o) => ammoCount(o, 'medkit') > 0) && ammoCount(h, 'medkit') > 0) leave('medkit');
-    (this.banished ||= []).push({ name: h.name, role: h.role, trait: h.trait, day: dayOf(this.t), t: this.t, by: by?.name || null, persona: h.persona, memory: h.memory, bonds: h.bonds, convictions: h.convictions });
+    (this.banished ||= []).push({ name: h.name, role: h.role, trait: h.trait, day: dayOf(this.t), t: this.t, by: by?.name || null, ...inner(h), owes: [] });
     this.world.humans.delete(h.id);
     this.world.dirty = true;
   }
@@ -1064,7 +1076,7 @@ export class LongSim {
     const b = this.banished[i]; b.back = true;
     const a = Math.random() * Math.PI * 2, at = freeGround(this.world, Math.sin(a) * 60, Math.cos(a) * 60, 20) || { x: 0, z: 0 };
     const h = this.newPerson({ name: b.name, role: b.role, trait: b.trait, ...at, kit: { knife: 1 } });
-    Object.assign(h, { persona: b.persona || h.persona, memory: tidy(b.memory), convictions: b.convictions || [], bonds: b.bonds || h.bonds, hunger: 35, thirst: 30, rest: 45 });
+    Object.assign(h, Object.fromEntries(INNER.filter((k) => b[k] != null).map((k) => [k, b[k]])), { memory: tidy(b.memory), hunger: 35, thirst: 30, rest: 45 });
     const lead = this.boss();
     if (lead) h.trust = lead.name === b.by ? 20 : 45;
     this.politics.remember(h, 'you came back to the settlement that sent you away', { kind: 'banished' });
@@ -1156,7 +1168,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); this.feelings.tick(s); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);
@@ -1209,7 +1221,7 @@ export class LongSim {
   snapshot() {
     const w = this.world;
     const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, thirst: h.thirst, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0, flask: h.flask || 0, model: h.model || null,
-      persona: h.persona, memory: h.memory, convictions: h.convictions || [], bonds: h.bonds, trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
+      ...inner(h), trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
       sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
       v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
@@ -1241,7 +1253,7 @@ export class LongSim {
     for (const d of s.doors) { const x = w.doors.get(d.id); if (x) Object.assign(x, { open: d.open, hp: d.hp ?? DOOR.HP, broken: d.broken }); this._doors.set(d.id, d.broken); }
     const boxes = new Map(s.boxes);
     for (const b of Object.values(w.buildings)) for (const c of b.containers) if (boxes.has(c.id)) { c.searched = true; w.containerItems.set(c.id, boxes.get(c.id)); }
-    for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt(), memory: tidy(p.memory), convictions: p.convictions || [] }); }
+    for (const p of s.people) { const h = this.newPerson(p); Object.assign(h, p, { thirst: p.thirst ?? 80, job: null, next: null, asleep: null, belt: p.belt || newBelt(), memory: tidy(p.memory), convictions: p.convictions || [] }); this.feelings.join(h); }
     for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
     loadAnimals(w, s.animals); // a run from before them gets its animals here, once
     this.politics.restore(s.politics);

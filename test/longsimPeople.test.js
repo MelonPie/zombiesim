@@ -8,6 +8,7 @@ import { bareSim, clearTown, leaderCamp, bareLayout, run } from './longsimHelper
 import { LongSim } from '../server/longsim/Sim.js';
 import { Minds } from '../server/longsim/minds.js';
 import { KEEP, KIND_WEIGHT, makeMemory, pickMemories, convictionFrom, holdConviction } from '../server/longsim/memories.js';
+import { propose, URGENT } from '../server/longsim/autopilot.js';
 import { parseConviction } from '../server/longsim/prompts.js';
 
 // a run saved and loaded again; `change(snapshot)` before
@@ -178,4 +179,84 @@ test('a run saved before this: old memories get weight 4', () => {
   assert.ok(h.memory.length && h.memory.every((m) => m.w === 4 && Array.isArray(m.about)));
   assert.deepEqual(h.convictions, []);
   assert.deepEqual(again(sim).crew()[0].memory, sim.crew()[0].memory);
+});
+
+// ---- mood, grief, craving ----
+
+const F = (sim) => sim.feelings;
+const content = (h) => { h.hunger = h.thirst = h.rest = 80; h.hp = h.maxHp = 100; h.bleeding = false; };
+// `days` of feelings alone, with `each` before every second
+const feel = (sim, days, each = () => {}) => { for (let i = 0; i < days * SIM.DAY; i++) { sim.t++; each(); F(sim).tick(1); } };
+
+test('mood never slows what cannot wait, and slows the rest by a fifth at most', () => {
+  const sim = bareSim(), h = sim.byName('Klaus'); h.skill = 'none'; h.rest = 90;
+  h.mood = 50; const even = sim.workTime(h, 10, 'builder');
+  h.mood = 0; const slow = sim.workTime(h, 10, 'builder');
+  assert.ok(slow > even && slow <= even * 1.2 + 0.01, `${slow} ${even}`);
+  assert.equal(sim.workTime(h, 10, 'medic'), 10, 'nobody bandages more slowly for being sad');
+  h.rush = true; assert.equal(sim.workTime(h, 10, 'builder'), 10); h.rush = false;
+  h.mood = 90; assert.ok(sim.workTime(h, 10, 'builder') < even);
+});
+
+test('what cannot wait is made at full pace: makeJob says so while it adds up the work', async () => {
+  const { makeJob } = await import('../server/longsim/jobs.js');
+  const sim = bareSim(), h = sim.byName('Klaus'); h.mood = 0; h.skill = 'none'; h.rest = 90;
+  const time = (force) => makeJob(sim, h, { do: 'build', what: 'torch', force }).job.steps.find((s) => s.work).work;
+  assert.ok(time(true) < time(false)); assert.ok(!h.rush);
+});
+
+test('with everything wrong at once the mood stops falling at 15 and everybody still eats', () => {
+  const sim = bareSim(); clearTown(sim); const h = sim.byName('Otto');
+  F(sim).mourn(h, 'Frieda'); h.smoke = { last: sim.t - SIM.DAY, since: sim.t - SIM.DAY };
+  feel(sim, 2, () => { h.hunger = 10; h.thirst = 60; h.rest = 10; h.hp = 30; if (h.grief) h.grief.until = sim.t + 99; });
+  assert.ok(h.mood >= 14 && h.mood < 25, String(h.mood));
+  const top = propose(sim, h)[0]; assert.ok(['eat', 'drink'].includes(top.spec.do) && top.score >= URGENT);
+});
+
+test('grief lasts longer for a friend, twice as long for whoever lost somebody before, never over three days', () => {
+  const sim = bareSim(), days = (h, bond) => { h.bonds.Frieda = bond; h.grief = null; F(sim).mourn(h, 'Frieda'); return (h.grief.until - sim.t) / SIM.DAY; };
+  const klaus = sim.byName('Klaus'), ilse = sim.byName('Ilse');
+  assert.deepEqual([days(klaus, 0), days(klaus, 0.4), days(klaus, 0.7)], [1, 2, 3]);
+  assert.deepEqual([days(ilse, 0), days(ilse, 0.4)], [2, 3]);
+  klaus.bonds.Frieda = 0; F(sim).mourn(klaus, 'Frieda');
+  assert.equal((klaus.grief.until - sim.t) / SIM.DAY, 3, 'a lesser grief does not end a greater one');
+});
+
+test('a craving sinks the mood to a floor and is over after five days', () => {
+  const sim = bareSim(); clearTown(sim); const h = sim.byName('Otto'), k = sim.byName('Klaus');
+  let low = 100;
+  feel(sim, 4.5, () => { content(h); content(k); h.x = k.x; h.z = k.z; low = Math.min(low, h.mood); });
+  assert.ok(low >= 29 && low < F(sim).resting(h) - 8, `${low}`);
+  assert.ok(F(sim).craves(h));
+  feel(sim, 0.7, () => { content(h); });
+  assert.ok(!F(sim).craves(h)); assert.equal(F(sim).target(h), F(sim).resting(h));
+  h.smoke = { last: sim.t, since: sim.t, over: false }; assert.ok(!F(sim).craves(h), 'just smoked');
+});
+
+test('a meal together lifts both, eating alone nobody', () => {
+  const sim = bareSim(), [a, b, c] = sim.crew(); for (const h of [a, b, c]) h.mood = 50;
+  a.x = b.x = 0; a.z = 0; b.z = 1; c.x = 40;
+  F(sim).ate(a); F(sim).ate(c); assert.deepEqual([a.mood, c.mood], [50, 50]);
+  sim.t += 20; F(sim).ate(b); assert.ok(a.mood > 50 && b.mood > 50 && c.mood === 50);
+});
+
+test('low and without trust they refuse more often; a feeling has words, never a number', () => {
+  const sim = leaderCamp(bareSim()), h = sim.crew()[1]; h.trust = 50; h.persona.loyalty = 0;
+  const refused = (mood) => { let n = 0; for (let i = 0; i < 400; i++) { h.mood = mood; h.roll = null; h.sulk = null; if (sim.politics.obeys(h, { do: 'chop' })) n++; } return n; };
+  assert.equal(refused(50), 0); const n = refused(0); assert.ok(n > 25 && n < 110, String(n));
+  h.mood = 10; F(sim).mourn(h, 'Frieda'); assert.ok(/close to breaking/.test(F(sim).words(h)) && /miss Frieda/.test(F(sim).words(h)) && !/\d/.test(F(sim).words(h)));
+  assert.ok(F(sim).weighs(h).split(' ').length <= 3);
+});
+
+test('mood and grief survive a save; without them a person starts at their resting mood', () => {
+  const sim = bareSim(), h = sim.crew()[1]; h.mood = 23; F(sim).mourn(h, 'Frieda');
+  const same = again(sim).crew()[1]; assert.equal(same.mood, 23); assert.deepEqual(same.grief, h.grief);
+  const old = again(sim, (s) => { for (const p of s.people) for (const k of ['mood', 'grief', 'smoke', 'convictions', 'nerve', 'owes', 'unsaid', 'personal', 'guilt']) delete p[k]; });
+  for (const o of old.crew()) assert.equal(o.mood, F(old).resting(o));
+  run(old, 0.02);
+});
+
+test('everybody who comes has a mood, and a death leaves grief', () => {
+  const sim = bareSim(); clearTown(sim); const [a, b] = sim.crew(), was = b.mood;
+  a.hp = 0; run(sim, 0.003); assert.equal(b.grief.name, a.name); assert.ok(b.mood < was);
 });

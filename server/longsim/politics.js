@@ -136,6 +136,7 @@ export class Politics {
     const sim = this.sim, b = this.leader();
     const awake = sim.crew().filter((h) => !h.asleep); // the evening by the fire
     for (let i = 0; i < awake.length; i++) for (let j = i + 1; j < awake.length; j++) this.relate(awake[i], awake[j], 'fire');
+    if (awake.length > 1 && sim.state === 'calm' && !sim.vigil) for (const h of awake) sim.feelings.feel(h, 'quietEvening');
     if (this.electing) return;
     if (!b && this.nextElection !== null && sim.t >= this.nextElection) { this.elect('they know each other now'); return; }
     if (!b && this.nextElection === null) this.nextElection = sim.t + SIM.DAY * 0.5; // the leader died
@@ -205,7 +206,7 @@ export class Politics {
     // one decision per person for two game hours: how often orders come does not make a camp disobedient
     const sim = this.sim;
     if (h.roll && sim.t - h.roll.t < POLITICS.ROLL) return h.roll.refused ? h.roll.why : null;
-    const p = h.trust >= POLITICS.OBEY ? 0 : ((POLITICS.OBEY - h.trust) / POLITICS.OBEY) * (1 - h.persona.loyalty * 0.6) + (h.punished ? 0.15 : 0);
+    const p = (sim.feelings?.defiance(h) || 0) + (h.trust >= POLITICS.OBEY ? 0 : ((POLITICS.OBEY - h.trust) / POLITICS.OBEY) * (1 - h.persona.loyalty * 0.6) + (h.punished ? 0.15 : 0));
     if (Math.random() >= p) { h.roll = { t: sim.t, refused: false }; return null; }
     h.refused++; this.trouble = sim.t;
     const why = h.trust < 20 ? `${b.name} does not deserve to be followed` : h.punished ? 'not after what was done to me' : 'that is not what we need now';
@@ -235,6 +236,7 @@ export class Politics {
     h.refused = 0; this.trouble = sim.t;
     this.trust(h, -P.severity * 8, `${by.name} punished you: ${P.text}`, 'punished');
     this.bond(h, by.name, -0.1 * P.severity);
+    sim.feelings.feel(h, 'punished');
     sim.log('politics', `${by.name} punishes ${h.name} with ${P.text}${why ? `: "${why}"` : ''}.`, by);
     if (how === 'banish') this._banish(h, by);
     else if (how !== 'warning') {

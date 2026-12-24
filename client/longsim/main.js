@@ -111,7 +111,7 @@ const color = (p) => (p < 25 ? '#ff5a4d' : p < 50 ? '#d29922' : '#3fb950');
 const bar = (name, p) => { const i = node('i'); i.style.width = `${Math.max(0, Math.min(100, p))}%`; i.style.background = color(p); return [node('span', '', name), node('div', 'bar', null, i)]; };
 let peopleKey = '';
 function showPeople() {
-  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo, p.trust, p.sulk, p.punished, p.refused, p.group]), followed, slow.dead?.length]);
+  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.mood, p.weighs, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo, p.trust, p.sulk, p.punished, p.refused, p.group]), followed, slow.dead?.length]);
   if (key === peopleKey) return;
   peopleKey = key;
   el('people').replaceChildren(...list.map((p) => {
@@ -121,7 +121,8 @@ function showPeople() {
       node('div', 'row', null, node('b', '', `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}`), node('span', 'dim', `${p.role} · ${p.gun ? `${p.gun} ${p.rounds}` : 'no gun'}`)),
       ...(p.model ? [node('div', 'dim model', `🧠 ${p.model}`)] : []),
       node('div', p.asleep ? 'dim' : '', p.asleep ? 'asleep 💤' : p.doing), ...(p.todo.length ? [node('div', 'dim', `next: ${p.todo.join(', ')}`)] : []),
-      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest), ...(p.trust != null ? bar('trust', p.trust) : [])),
+      node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest), ...bar('mood', p.mood ?? 50), ...(p.trust != null ? bar('trust', p.trust) : [])),
+      ...(p.weighs ? [node('div', 'k-feeling', p.weighs)] : []),
       ...(p.group ? [node('div', '', null, node('span', 'tag group', `stands with others against: ${p.group}`))] : []),
       ...(p.sulk ? [node('div', 'mid', `sulks: refused to ${p.sulk}`)] : []),
       ...(p.punished ? [node('div', 'bad', `punished: ${p.punished}`)] : p.refused ? [node('div', 'mid', `refused ${p.refused}× lately`)] : []),
@@ -147,7 +148,7 @@ function askMind() {
   if (connected) net.send(C2S.LONGSIM, { action: 'mind', id: followed });
   mindT = setTimeout(askMind, 4000);
 }
-const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight' };
+const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight', conviction: 'lying awake, making up their mind' };
 function showMind(m) {
   if (m.id !== followed) return;
   const key = JSON.stringify(m);
@@ -172,7 +173,7 @@ function showMind(m) {
 // ---- right: the four tabs ----
 const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary', 'politics'], politics: ['politics', 'decision'],
   votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'hunt', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
-const ICON = { politics: '🗳', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', hunt: '🦌', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
+const ICON = { politics: '🗳', feeling: '💔', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', hunt: '🦌', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
 const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent ? 'dim' : 'mid', `${v.yes ? '✓' : '✗'} ${v.who}${v.model ? ` (${v.model})` : ''}: ${v.why}`));
 // Names of places in a line of the log can be clicked: the camera goes there.
 function goTo(x, z, dist = 45) { follow(null); cam.at.set(x, 3, z); cam.dist = Math.min(cam.dist, dist); }

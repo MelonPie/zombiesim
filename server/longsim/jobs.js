@@ -501,7 +501,9 @@ export function makeJob(sim, h, spec) {
   else if (kind === 'build' && !sim.buildRecipe(spec.what) && sim.craftRecipe(spec.what)) kind = 'craft';
   if (!kind) return no(`nobody knows what "${spec.do}" means`);
   if (kind === 'plant' && sim.gardens().some((g) => g.sown && (g.crop || 0) >= 3)) { const r = MAKE.harvest(sim, h, spec); if (r.steps) return { job: finish(r, 'harvest', spec) }; }
-  const r = MAKE[kind](sim, h, spec);
+  let r;
+  h.rush = !!spec.force; // what cannot wait is done at full pace, whatever the mood (Sim.workTime)
+  try { r = MAKE[kind](sim, h, spec); } finally { h.rush = false; }
   if (!r.no && r.out && !spec.force && !backInTime(sim, h, r)) return no('too far to be back before dark');
   return r.no ? r : { job: finish(r, kind, spec) };
 }
@@ -612,7 +614,7 @@ const DO = {
     pay(h, { [id]: m });
     h.hunger = Math.min(100, h.hunger + m * sim.foodValue(id)); // half rations are less often, not less (Sim.halfRations)
     if (id === 'strawberry') h.thirst = Math.min(100, h.thirst + m * BERRY_JUICE);
-    sim.tally('eaten', m); if (id === 'meat') sim.tally('ate:meat', m);
+    sim.feelings.ate(h); sim.tally('eaten', m); if (id === 'meat') sim.tally('ate:meat', m);
     return true;
   },
   demolish(sim, h, { id, why }) {
