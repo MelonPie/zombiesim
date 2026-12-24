@@ -64,7 +64,7 @@ longer get onto what could be reached before (cars, low containers, beds, window
 - `server/mantle.js`, new: find the edge, move, break off. Its state is `h.mantle`; `h.climb` is the ladder of the AI.
 - `server/World.js`: jump and landing in `applyControlledInput`, a line in the state message, the actions that need hands.
 - `shared/constants.js`: the numbers above in `PLAYER` and a `MANTLE` of its own.
-- `client/render/entities.js` (height in the air), `client/render/climb.js` (pose), `client/render/viewmodel.js` (hands),
+- `client/render/straight.js`, new, and `entities.js` (height in the air), `client/render/climb.js` (pose), `client/render/climbHands.js` (hands),
   `client/main.js` (Space at once).
 
 ## Not in this
