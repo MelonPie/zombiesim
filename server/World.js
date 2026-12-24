@@ -790,7 +790,7 @@ export class World {
     this.carBoxes.set(car, this.solids.add({ id, kind: 'car', type: 'car', car, x: car.x, y: car.y, z: car.z, rot: car.rot, hw: CAR.W / 2, hd: CAR.L / 2, h: CAR.H, ground: true, top }));
   }
 
-  // The solid box (car, container...) covering (x, z), with `pad` (0.6 at most) around it, or null.
+  // The solid box (car, container...) covering (x, z), with `pad` (0.9 at most) around it, or null.
   // `y`: the height of the feet; without it the ground floor is meant.
   solidAt(x, z, pad = 0, y = undefined) { return this.solids.at(x, z, pad, y); }
 
