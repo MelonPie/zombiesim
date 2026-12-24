@@ -1,17 +1,18 @@
 # Beds to lie down in (#27)
 
-**Why.** Alex wants beds in the world that one can lie down in, for the look, as on the benches (#32). The earlier
-agreement on #27 (a need for sleep, a second bar, sleeping on the floor) is void: in Survival there is neither
-tiredness nor hunger. Taking hunger out is a piece of work of its own: `2026-12-24-no-hunger-design.md`.
+**Why.** Alex wants beds in the world that one can lie down in, as on the benches (#32), and in Survival a way to skip
+the night: when all players lie in bed at the same time. The earlier agreement on #27 (a need for sleep, a second bar,
+sleeping on the floor) is void: nobody gets tired. Hunger in Survival stays exactly as it is.
 
 **Goals.** Beds in the bedrooms of Survival, in the fortress of the horde and in the bunker of the story; beds one can
-build; players lie down and get up; crew of Survival lies down at night.
+build; players lie down and get up; crew of Survival lies down at night; all players in bed skip the night in Survival.
 
-**Not wanted.** Any effect: no healing, no bar, no dimmed screen, no passing of time, no lying on the floor. No change
+**Not wanted.** Any other effect: no tiredness, no bar, no healing, no lying on the floor. No change to hunger. No change
 for the settlers of /longsim, nor to their village. The Survival world on prod must not be reset or moved about.
 
 ## Decided by Alex
-- Purely cosmetic. `E` lies down, the view is from the pillow; `E`, moving or a hit gets one up. Others see it.
+- No tiredness. All players in bed at the same time skip the night (Survival); otherwise a bed is for the look.
+- `E` lies down, the view is from the pillow; `E`, moving or a hit gets one up. Others see it.
 - 4 wood and 2 cloth to build one, the price of the settlers.
 - Crew without anything to do lie down in a free bed at night.
 - Built as one more kind of seat.
@@ -54,6 +55,17 @@ is "**E** Lie down", offered only when the bed is looked at and free, as with so
 **Building.** `BUILD_RECIPES.bed` in every mode, turned with `R`, checked at its real length by server and ghost. No
 `about`. The settlers' own recipe in `longsimDefs.js` stays apart.
 
+**Skipping the night, in Survival only.** While it is night (`dayPhase()` before 0.25 or after 0.75) and every player lies
+in a bed, for 5 s without a break, the clock jumps to the next morning (`DAYCYCLE.START`).
+- *Every player*: all connected ones with a living body. Spectators and those waiting to come back do not count; crew
+  never does. Alone on the server, one is enough.
+- Whoever lies down at night while others are up: all are told "2 of 3 players are in bed".
+- Only the clock jumps (`world.dayOrigin`, which is saved). Zombies, hunger, gardens and everything else go on as if
+  nothing had happened. A hit gets a player up and so breaks it off.
+- All clients are told by the event `dayPhase`, which exists (`server/cheats.js`). Their screen goes dark for the last
+  of the 5 s and comes back in the morning light. Players stay in bed until they get up; crew get up by themselves.
+- By day a bed skips nothing.
+
 **Crew, in Survival only.** In `survivorAI.js`, as the last thing before strolling: at night (`dayPhase()` before 0.25 or
 after 0.75) whoever has no order, no post, no conversation and sees no zombie goes to the nearest free bed within 25 m
 they can walk to, and lies down until morning. A bed that cannot be reached is not tried again that night. Lying down
@@ -64,7 +76,8 @@ them, or a blow. `tickSeat` today throws out everybody without a player; that ha
 - Tests: lying down and each way of getting up; one bed, one body; somebody in bed is bitten from the free sides; twelve
   seeds of Survival with most bedrooms (at least 80%) holding a bed, nothing out of reach, and every other thing where it
   was; an old save gets beds once; crew lie down at night and get up for each reason; the village of /longsim is
-  unchanged for the same seeds; all three endings of the story and the orders of the horde as before.
+  unchanged for the same seeds; the night is skipped with one player and with three, not with two of three, not by day,
+  not when one is hit in the 5 s, and hunger is the same before and after; all three endings of the story and the orders of the horde as before.
 - In the real client: pictures of a bed in a house, the view from the pillow, and somebody else lying there.
 
 ## Left to the builder
