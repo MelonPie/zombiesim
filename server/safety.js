@@ -47,7 +47,7 @@ export function tickMigration(world, dt) {
   const buildingList = Object.values(world.buildings);
   if (world.layout.sleepers) { moveSleepers(world, buildingList); return; }
   for (const z of world.zombies.values()) {
-    if (z.dead || z.state === 'chase') continue;
+    if (z.dead || z.state === 'chase' || z.alarm) continue;
     if (Math.random() > SAFETY.MIGRATION_CHANCE) continue;
     const here = world.buildings[z.buildingId];
     if (!here) continue;
@@ -79,7 +79,7 @@ function moveSleepers(world, list) {
   const players = [...world.humans.values()].filter((h) => h.controller && !h.dead && !h.spectator);
   if (!players.length) return;
   for (const z of world.zombies.values()) {
-    if (z.dead || z.state === 'chase' || z.migrateTo || Math.random() > SAFETY.MIGRATION_CHANCE / 3) continue; // each of them searches a way
+    if (z.dead || z.state === 'chase' || z.alarm || z.migrateTo || Math.random() > SAFETY.MIGRATION_CHANCE / 3) continue; // each of them searches a way
     const here = world.buildings[z.buildingId];
     if (!here || !players.some((p) => (p.x - z.x) ** 2 + (p.z - z.z) ** 2 < AWAKE * AWAKE)) continue;
     const next = list.filter((b) => b !== here && b.spots?.length && !world.safeSpawnBuildings.includes(b.id)).map((b) => [Math.hypot(b.pos.x - here.pos.x, b.pos.z - here.pos.z), b]).filter(([d]) => d < 45).sort((p, q) => p[0] - q[0]).slice(0, 3);

@@ -9,6 +9,7 @@ import { chaseMove, setCrawl, followPath, findHumanPath } from './path.js';
 import { laneClear } from './humanNav.js';
 import { owns } from './yard.js';
 import { tickClimb } from './floors.js';
+import { indoorsOf, tickAlarm, endAlarm } from './alarm.js';
 
 // How close a chewing zombie must be to its stand-off spot to bite from it.
 // Loose enough that crowd separation cannot keep bumping it out of range,
@@ -408,7 +409,6 @@ function moveHouse(world, z, dt) {
 }
 // From the middle of its house; a school is longer than the leash. On its way home it is a shorter one.
 const leashOf = (world, b, z) => { if (world.sim) return LEASH; const wide = Math.hypot(b.size.w, b.size.d) / 2; return z.migrateTo ? Math.max(LEASH / 2, wide) : Math.max(LEASH, wide + 8); };
-const indoorsOf = (b, z) => !!b && Math.abs(z.x - b.pos.x) <= b.size.w / 2 && Math.abs(z.z - b.pos.z) <= b.size.d / 2;
 
 // Targets = living humans (players + faction survivors).
 export function tickZombie(world, z, dt, humans) {
@@ -430,7 +430,7 @@ export function tickZombie(world, z, dt, humans) {
   // one close by: a whole house coming out at the first step through the door killed looters.
   // And they do not go far from it: past LEASH they lose interest and wander back in.
   const home = world.sleepers && !z.relentless && z.buildingId && world.buildings[z.buildingId];
-  const leashed = home && !(z.migrateTo && !z.migrateTo.home) && dist2(z.x, z.z, home.pos.x, home.pos.z) > leashOf(world, home, z) ** 2; // on its way home it is not turned round again at the end of the leash
+  const leashed = home && !z.alarm && !(z.migrateTo && !z.migrateTo.home) && dist2(z.x, z.z, home.pos.x, home.pos.z) > leashOf(world, home, z) ** 2; // on its way home it is not turned round again at the end of the leash
   const blind = world.sleepers && !z.relentless && !z.target;
   for (const h of humans) {
     if (h.dead || h.hp <= 0 || (leashed && (world.sim || dist2(z.x, z.z, h.x, h.z) > TOUCH * TOUCH))) continue;
@@ -444,6 +444,7 @@ export function tickZombie(world, z, dt, humans) {
   }
 
   if (target) {
+    if (z.alarm) endAlarm(world, z);
     z.state = 'chase';
     z.target = target.id;
     const d = dist(z.x, z.z, target.x, target.z);
@@ -478,6 +479,8 @@ export function tickZombie(world, z, dt, humans) {
   }
 
   setCrawl(world, z, false); // crawling only happens along a chase path
+
+  if (z.alarm) { tickAlarm(world, z, dt); return; } // to where the shot came from
 
   // migration toward another building
   if (world.sleepers && !world.sim && z.migrateTo) { z.state = 'migrate'; z.target = null; moveHouse(world, z, dt); return; }

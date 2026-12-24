@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateWorld } from '../shared/worldgen.js';
 import { World } from '../server/World.js';
-import { ALARM, WEAPONS, ZOMBIE, STRUCTURES } from '../shared/constants.js';
+import { ALARM, SAFETY, WEAPONS, ZOMBIE, STRUCTURES } from '../shared/constants.js';
 import { makeHuman } from '../server/Survivor.js';
-import { spawnZombie } from '../server/Zombie.js';
+import { spawnZombie, setOut } from '../server/Zombie.js';
 import { shootAt, tickHuman } from '../server/survivorAI.js';
+import { pathStats } from '../server/path.js';
+import { tickMigration } from '../server/safety.js';
 import { hitFrom, hear } from '../server/alarm.js';
 
 const layouts = new Map();
@@ -123,4 +125,111 @@ test('who has better things to do ignores it', () => {
   const w = field(), h = body(w, FX, FZ), s = makeHuman(w, { x: FX, z: FZ + 3 });
   for (const o of [h, s, null]) hitFrom(w, o, { x: FX, z: FZ }); // callers need not ask what they hit
   assert.equal(s.alarm, undefined);
+});
+
+// ---- going there ----
+
+const houseOf = (w, area = 'town') => Object.values(w.buildings).find((q) => q.area === area && q.kind === 'house' && q.dead[1]);
+const outOf = (w, b, m) => { const d = [...w.doors.values()].find((q) => q.buildingId === b.id); return d.axis === 'z' ? [d.x, d.z + d.side * m] : [d.x + d.side * m, d.z]; };
+const inside = (b, z) => Math.abs(z.x - b.pos.x) <= b.size.w / 2 && Math.abs(z.z - b.pos.z) <= b.size.d / 2;
+
+test('it comes from 30 m and stands where the shot was fired', () => {
+  const w = field(), h = body(w, FX, FZ), z = dead(w, FX, FZ + 30), o = shoot(w, h, z);
+  w.humans.clear(); run(w, 20);
+  assert.ok(gap(z, o) < 2, `${gap(z, o)} m off`); assert.equal(z.alarm ?? null, null); assert.equal(z.state, 'idle');
+  const at = { x: z.x, z: z.z }; run(w, 10); assert.ok(gap(z, at) < 0.5, 'it stays');
+});
+test('shot at again on the way it turns to the new place', () => {
+  const w = field(), z = dead(w, FX, FZ + 40);
+  hitFrom(w, z, { x: FX, z: FZ }); run(w, 3); assert.ok(z.z < FZ + 35);
+  hitFrom(w, z, { x: FX, z: FZ + 80 });
+  const at = z.z; run(w, 3); assert.ok(z.z > at + 5, `it went ${z.z - at} m`);
+});
+test('steady fire from one who moves about does not hold them up', () => {
+  const w = field(), all = Array.from({ length: 12 }, (_, i) => dead(w, FX - 5 + (i % 4) * 3, FZ + 60 + Math.floor(i / 4) * 3)), was = all.map((z) => z.z);
+  for (let i = 0; i < 90; i++) { if (i % 5 === 0) hear(w, FX + Math.sin(i / 20) * 5, FZ + 44); w.tick(1 / 15); }
+  all.forEach((z, i) => assert.ok(was[i] - z.z > 8, `${i} went ${was[i] - z.z} m in 6 s`));
+});
+test('one that sleeps 60 m away wakes when it is hit', () => {
+  const w = field(), h = body(w, FX, FZ), z = dead(w, FX, FZ + 60);
+  hitFrom(w, z, h); run(w, 5);
+  assert.ok(z.z < FZ + 50, `${z.z - FZ} m away`);
+});
+test('from 78 m, further than a path search reaches, it comes too', () => {
+  const w = field(), z = dead(w, FX, FZ + 78);
+  hitFrom(w, z, { x: FX, z: FZ }); run(w, ALARM.MAX);
+  assert.ok(gap(z, { x: FX, z: FZ }) < 3, `${gap(z, { x: FX, z: FZ })} m off`);
+});
+test('it goes for a human it sees on the way', () => {
+  const w = field(), z = dead(w, FX, FZ + 40), h = body(w, FX + 6, FZ + 15);
+  hitFrom(w, z, { x: FX, z: FZ });
+  let i = 0; while (z.alarm && i++ < 300) w.tick(1 / 15);
+  assert.equal(z.state, 'chase'); assert.equal(z.target, h.id); assert.ok(z.z > FZ + 12);
+  run(w, 5); assert.ok(gap(z, h) < 2);
+});
+test('a house of the town: it comes out past its leash and does not walk home', () => {
+  const w = worldOf(3), b = houseOf(w), [sx, sz] = b.spots[0], z = dead(w, sx, sz, b.id);
+  // a place on the street 35 m off or so that one can walk to
+  const place = w.layout.streets.flatMap(([ax, az, bx, bz]) => [0, 0.25, 0.5, 0.75, 1].map((t) => ({ x: ax + (bx - ax) * t, z: az + (bz - az) * t }))).filter((n) => Math.hypot(n.x - b.pos.x, n.z - b.pos.z) > 30 && !w.isSolid(n.x, n.z)).sort((p, q) => Math.hypot(p.x - b.pos.x, p.z - b.pos.z) - Math.hypot(q.x - b.pos.x, q.z - b.pos.z))[0];
+  hitFrom(w, z, place); let i = 0; while (z.alarm && i++ < 60 * 15) w.tick(1 / 15);
+  assert.ok(gap(z, place) < 3, `${gap(z, place)} m off`); assert.equal(z.buildingId, null);
+  body(w, z.x + 25, z.z, { spectator: false, dead: false }); // somebody near enough to keep it awake
+  const at = { x: z.x, z: z.z }; run(w, 60); assert.ok(gap(z, at) < 3, `${gap(z, at)} m from where it stopped`);
+});
+test('one that did not get out of its house still belongs to it', () => {
+  const w = worldOf(3), b = houseOf(w), z = dead(w, ...b.spots[0], b.id), [x, zz] = b.spots.at(-1);
+  hitFrom(w, z, { x, z: zz, y: z.y }); run(w, ALARM.MAX + 1);
+  assert.equal(z.alarm ?? null, null); assert.ok(inside(b, z)); assert.equal(z.buildingId, b.id);
+});
+for (const where of ['behind the door', 'on the roof']) test(`the shooter in a closed house, ${where}: nothing is bitten`, () => {
+  const w = worldOf(3), b = houseOf(w), [x, z0] = b.spots[0];
+  for (const d of w.doors.values()) d.open = false;
+  const all = [16, 18, 20].map((m) => dead(w, ...outOf(w, b, m)));
+  const place = { x, z: z0, y: where === 'on the roof' ? 60 : b.baseY + 0.5 }, hp = () => [...w.doors.values(), ...w.structures.values()].map((q) => q.hp);
+  const was = hp(), gone = w.destroyed.size, damage = w.damageVoxel; let bites = 0;
+  w.damageVoxel = function (...a) { bites++; return damage.apply(this, a); };
+  for (const z of all) hitFrom(w, z, place);
+  run(w, ALARM.MAX + 1);
+  assert.equal(bites, 0); assert.deepEqual(hp(), was); assert.equal(w.destroyed.size, gone);
+  for (const z of all) { assert.equal(z.alarm ?? null, null); assert.ok(gap(z, b.pos) < 16, `${gap(z, b.pos)} m from the house`); }
+});
+test('a follower arrives later than the one it follows', () => {
+  const w = field(), a = dead(w, FX, FZ + 40), b = dead(w, FX + 3, FZ + 40), place = { x: FX, z: FZ }, at = {};
+  hitFrom(w, a, place);
+  run(w, 30, (t) => { for (const [k, z] of [['a', a], ['b', b]]) if (!at[k] && gap(z, place) < 3) at[k] = t; });
+  assert.ok(at.a && at.b && at.b > at.a + 3, JSON.stringify(at));
+});
+test('twenty at once: all on their way after 5 s, none stuck in the end', () => {
+  const w = worldOf(3), list = Object.values(w.buildings).filter((b) => b.area === 'town' && b.kind === 'house' && b.spots.length), b = list[0], [x, z] = outOf(w, b, 4);
+  const near = list.flatMap((q) => q.spots.map((s) => [q.id, ...s])).sort((p, q) => Math.hypot(p[1] - x, p[2] - z) - Math.hypot(q[1] - x, q[2] - z)).filter(([, sx, sz]) => Math.hypot(sx - x, sz - z) > 5).slice(0, 20);
+  const all = near.map(([id, sx, sz]) => dead(w, sx, sz, id)), was = all.map((o) => ({ x: o.x, z: o.z }));
+  for (const o of all) hitFrom(w, o, { x, z });
+  const t0 = performance.now(); const best = all.map(() => 0); run(w, 5, () => all.forEach((o, i) => { best[i] = Math.max(best[i], gap(o, was[i])); }));
+  all.forEach((o, i) => assert.ok(best[i] > 1, `${i} went ${gap(o, was[i])} m, ${gap(o, { x, z })} m to go`));
+  run(w, ALARM.MAX + ALARM.LOOK - 5 + 1);
+  const ms = (performance.now() - t0) / ((ALARM.MAX + ALARM.LOOK + 1) * 15);
+  assert.ok(all.every((o) => !o.alarm)); assert.ok(ms < 10, `${ms} ms a tick`);
+  assert.ok(all.filter((o) => gap(o, { x, z }) < 5).length >= 17, `${all.map((o) => gap(o, { x, z }).toFixed(1))}`);
+});
+test('an alarm ends a move to another house', () => {
+  const w = worldOf(3), b = houseOf(w), z = dead(w, ...b.spots[0], b.id), next = Object.values(w.buildings).find((q) => q !== b && q.spots?.length), [x, zz] = outOf(w, b, 8);
+  body(w, x + 25, zz);
+  z.buildingId = next.id; setOut(w, z, ...next.spots[0], { from: b.id });
+  hear(w, x, zz); assert.ok(z.alarm); assert.equal(z.migrateTo, null); assert.equal(z.buildingId, b.id);
+  for (let i = 0; i < 40; i++) { w._migrationTimer = SAFETY.MIGRATION_INTERVAL; tickMigration(w, 0.1); } // nor does it set out anew meanwhile
+  assert.equal(z.migrateTo, null); assert.ok(z.alarm);
+  run(w, ALARM.MAX + 1); assert.equal(z.alarm ?? null, null); assert.equal(z.migrateTo, null);
+});
+test('the caves of the story stay calm', () => {
+  const w = field(), z = dead(w, FX, FZ + 10); z.cave = true;
+  hear(w, FX, FZ); run(w, 3);
+  assert.equal(z.alarm, undefined); assert.ok(Math.abs(z.z - FZ - 10) < 0.5);
+});
+test('no way on, and the place out of reach: it does not search for ever', () => {
+  const w = field(), z = dead(w, FX, FZ + 78);
+  // walled in: a ring of palisades 6 m wide
+  for (let i = -6; i <= 6; i++) for (const [x, zz] of [[i, -6], [i, 6], [-6, i], [6, i]]) { const id = `p${x}:${zz}`; w.structures.set(id, { id, type: 'wall', x: FX + x, z: FZ + 78 + zz, rot: 0, hp: 1e5, buildingId: null }); }
+  hitFrom(w, z, { x: FX, z: FZ });
+  let n = 0, seen = pathStats.expansions; run(w, 25, () => { if (pathStats.expansions !== seen) { n++; seen = pathStats.expansions; } });
+  assert.equal(z.alarm ?? null, null, 'still trying'); assert.ok(n > 0 && n < 6, `${n} searches`); assert.ok(z.z > FZ + 70);
 });

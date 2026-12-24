@@ -416,7 +416,7 @@ export class World {
     // zombies (AI moves in 2D, then snap to the surface beneath them)
     for (const z of this.zombies.values()) {
       // a town is full of the dead in their houses: nobody near, nothing to do
-      if (this.sleepers && !z.relentless && !z.order && !z.climb && z.hp > 0 && (z.state === 'idle' || !z.state) && !targets.some((h) => (h.x - z.x) ** 2 + (h.z - z.z) ** 2 < 1600)) continue;
+      if (this.sleepers && !z.relentless && !z.order && !z.climb && !z.alarm && z.hp > 0 && (z.state === 'idle' || !z.state) && !targets.some((h) => (h.x - z.x) ** 2 + (h.z - z.z) ** 2 < 1600)) continue;
       tickZombie(this, z, dt, targets); this.groundEntity(z);
     }
 
@@ -645,7 +645,7 @@ export class World {
             pushFrom(p.vx, p.vz, p.damage, impact.y - (v.y ?? 0)));
           if (v.kind === 'animal') v.by = p.ownerId;
           provoke(this, v, p.ownerId);
-          hitFrom(this, v, p.from);
+          hitFrom(this, v, p.from ?? p);
           impact.victim.lastDamage = this.time;
         }
         this.events.push({
