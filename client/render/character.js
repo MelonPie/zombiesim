@@ -3,6 +3,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { loadGLTF } from './models.js';
 import { makeHumanoid } from './assets.js';
 import { Ragdoll } from './ragdoll.js';
+import { makeFlame } from './flame.js';
 import { animOverride, animSpeed, moveSpeed, modelFor } from './assetConfig.js';
 import { PLAYER, ZOMBIE, SURVIVOR } from '@shared/constants.js';
 
@@ -66,11 +67,14 @@ export function clipForState(clips, state, elementId = null) {
 
 // How a weapon sits in the fist, in the hand bone's frame (metres): y runs towards
 // the fingers, z is the weapon's up. Offsets bring the grip into the palm. `upright`
-// models stand on their handle (+Y) instead of pointing along -Z.
+// models stand on their handle (+Y) instead of pointing along -Z. `scale` shrinks the model, `flame`
+// ({ y, size } in the model's own metres) burns on it, `shadow: false` keeps it from casting one.
 const GRIP = {
   pistol: { at: [0, 0.17, -0.07] }, rifle: { at: [0, 0.25, -0.09] }, rpg: { at: [0, 0.13, 0.13] },
   crossbow: { at: [0, 0.2, -0.1] }, bat: { at: [0, 0.02, 0.02] }, knife: { at: [0, 0.08, 0.02] },
   knuckles: { at: [0, 0.09, 0] }, pickaxe: { at: [0, -0.12, 0.02], upright: true },
+  // turned like the others, its +Y points up in the raised hand; a shadow would darken what it lights
+  torch: { at: [0, 0.08, -0.16], scale: 0.5, flame: { y: 1.02, size: 0.55 }, shadow: false },
 };
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const _fwd = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4();
@@ -342,7 +346,7 @@ export class Character {
     if (k >= 1) this._from = null;
   }
 
-  // Put a weapon (WEAPONS id; 'fists' = nothing) into the right hand, so you can see
+  // Put a weapon (WEAPONS id; 'fists' = nothing) or a torch into the right hand, so you can see
   // what someone is armed with. Only rigs with a Mixamo-style hand bone can hold one.
   hold(weapon) {
     if (!this.model || weapon === this._held) return;
@@ -355,15 +359,20 @@ export class Character {
     if (!hand) return;
     loadGLTF(name).then((gltf) => {
       if (this._held !== weapon) return; // changed again while loading
-      const m = gltf.scene.clone(true);
-      m.traverse((o) => { if (o.isMesh) { o.castShadow = this._shadow; this.shadowMeshes.push(o); } });
+      const m = gltf.scene.clone(true), grip = GRIP[weapon] || { at: [0, 0.08, 0] };
+      m.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = this._shadow && grip.shadow !== false;
+        if (grip.shadow !== false) this.shadowMeshes.push(o);
+      });
       hand.updateWorldMatrix(true, false);
       // weapons are in metres with the muzzle/blade along -Z; the hand bone runs along
       // +Y towards the fingers and carries the rig's own scale
-      m.scale.setScalar(1 / (hand.getWorldScale(new THREE.Vector3()).y || 1));
-      const grip = GRIP[weapon] || { at: [0, 0.08, 0] };
+      const metre = 1 / (hand.getWorldScale(new THREE.Vector3()).y || 1);
+      m.scale.setScalar(metre * (grip.scale || 1));
       if (!grip.upright) m.rotation.set(Math.PI / 2, 0, 0);
-      m.position.set(...grip.at).multiplyScalar(m.scale.x);
+      m.position.set(...grip.at).multiplyScalar(metre);
+      if (grip.flame) { const f = makeFlame(grip.flame.size); f.position.y = grip.flame.y; m.add(f); }
       hand.add(m);
       this._heldMesh = m;
     }).catch(() => {});
@@ -401,6 +410,9 @@ export class Character {
     bone.parent.getWorldQuaternion(_p).invert();
     bone.quaternion.slerp(_p.multiply(world), this._aimK);
   }
+
+  // Dead hands: a torch goes out. Its flame shares one material, which fading the body would clone.
+  dropTorch() { if (this._held === 'torch') this.hold('fists'); }
 
   // Only nearby characters cast shadows (each caster is an extra shadow-pass draw).
   setShadow(on) {

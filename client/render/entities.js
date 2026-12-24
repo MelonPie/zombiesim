@@ -5,6 +5,7 @@ import { Character } from './character.js';
 import { Animal } from './animal.js';
 import { modelFor } from './assetConfig.js';
 import { makeBubble } from './bubble.js';
+import { TORCH_LIGHT, carriedLight } from './carried.js';
 import { V, surfaceVyTerrain, supportY } from '@shared/voxel.js';
 import { getItem } from '@shared/items.js';
 import { ZOMBIE, NET } from '@shared/constants.js';
@@ -132,6 +133,7 @@ export class EntityView {
     if (!fell && !entry.character.playDeath()) return false;
     this.retired.delete(id);
     const { group, character } = entry;
+    character.dropTorch();
     if (entry.bar) group.remove(entry.bar); // no hp bar over a corpse
     if (entry.bubble) this._bubble(entry, null);
     if (!fell) group.position.set(x, y ?? this.groundY(x, z), z);
@@ -441,7 +443,7 @@ export class EntityView {
     const cull2 = this.cullDist * this.cullDist;
     for (const entry of this.humans.values()) {
       this._tickBubble(entry, dt);
-      entry.character.hold(entry.data.weapon);
+      entry.character.hold(entry.data.torch ? 'torch' : entry.data.weapon);
     }
     for (const map of [this.humans, this.zombies]) {
       for (const entry of map.values()) {
@@ -470,7 +472,7 @@ export class EntityView {
           entry.character.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
           if (group.visible && d2 < ANIM_DISTANCE * ANIM_DISTANCE) {
             const attacking = (entry.data.state === 'chase' && entry.speed < 0.4) || !!entry.data.hit;
-            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!entry.data.aim, !!entry.data.down, entry.back);
+            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back);
           } else entry.character.stand(); // animations rest out here, positions do not
         }
       }
@@ -506,6 +508,23 @@ export class EntityView {
         this.corpses.splice(i, 1);
       }
     }
+  }
+
+  // The torches in people's hands as emitters for lightpick.js, one object each whose place changes
+  // in every frame. `own` is the player's, by their own belt (`ownHolds`) and not by the state, which
+  // comes later; `others` those of everybody in view. Call after interpolate().
+  carriedLights(ownHolds) {
+    let own = null;
+    const others = [];
+    for (const [id, entry] of this.humans) {
+      const mine = id === this.localId;
+      if (mine ? !ownHolds : !entry.data.torch || !entry.group.visible) continue;
+      const { position: p, rotation } = entry.group;
+      entry.light ??= { id: `carried-${id}`, ...TORCH_LIGHT, moves: true };
+      Object.assign(entry.light, carriedLight({ x: p.x, y: p.y, z: p.z, yaw: rotation.y, crouch: entry.data.crouch }));
+      if (mine) own = entry.light; else others.push(entry.light);
+    }
+    return { own, others };
   }
 
   getLocal() {

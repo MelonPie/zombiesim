@@ -27,6 +27,7 @@ import { structHalf, STRUCTURES, POWER } from '@shared/constants.js';
 import { isPowered } from '@shared/power.js';
 import { initWater } from '@shared/lakes.js';
 import { LightRanker, LightSlots } from './lightpick.js';
+import { TORCH_LIGHT } from './carried.js';
 
 const DRAW_DIST_DEFAULT = 80; // metres of ground streaming radius (≈ old RENDER_RADIUS 10)
 const TREE_MARGIN = 14;       // trees draw slightly further than the ground
@@ -51,10 +52,10 @@ const TREE_MARGIN = 14;       // trees draw slightly further than the ground
 // pixel costs shadow lookups there; what 6 leave out in the silo is 5% of the light in view at most.
 const POINT_LIGHT_POOL = 6;
 const SPOT_LIGHT_POOL = 2;
-const TORCH_LIGHT_RANGE = 11; // m (matches the old per-torch light)
-const LIGHT_REFRESH = 0.25;   // s between two looks at what burns (nothing here moves)
+const LIGHT_REFRESH = 0.25;   // s between two looks at what burns (what is carried moves by itself)
 const SHADOW_TURN = 0.2;      // s between two redraws of the shadows that take turns
 const LOOK = 1 / 30;          // s between two looks at which light is in view
+const SHADOW_STEP = 0.25;     // m a carried light may move away from its last shadow
 const JUMP = 6;               // m in one frame: a teleport, a respawn, the first look around
 
 // three.js softens the shadow of a point light with 9 lookups per pixel and light. Four, at the corners
@@ -89,6 +90,7 @@ export class WorldView {
     this._roofless = false;
     this.torchShadows = true;
     this.nearShadows = 2; // see _paceShadows
+    this.carried = { own: null, others: [] }; // torches in people's hands, see setCarried
   }
 
   // Full water state from WELCOME.
@@ -286,20 +288,37 @@ export class WorldView {
   // Street lamps burn after dark only (/longsim; without this call always).
   setDark(dark) { if (dark !== this.dark) { this.dark = dark; this._lightTimer = 0; } }
 
+  // The torches people carry (EntityView.carriedLights), before every update(). `own` has a light of
+  // the pool for itself, `others` are chosen among the lamps. One drawn or put away counts at once.
+  setCarried({ own, others }) {
+    const ids = others.map((e) => e.id).join();
+    if (ids !== this._carriedIds) { this._carriedIds = ids; this._lightTimer = 0; }
+    this.carried = { own, others };
+  }
+
+  // Make the lights before the first one burns: every material is compiled again for them, which
+  // nobody should feel while drawing the torch.
+  preparePointLights() { this._ensurePointPool(); }
+
   // Which lamp shadows the next shadow frame draws again: the `nearShadows` lit ones nearest to the
-  // eye always, those whose slot moved on or near which somebody dug at once, the others in turn. By
-  // day (setDark) none in turn. Touches neither the number of lights nor `castShadow`.
+  // eye always, those whose slot moved on, near which somebody dug or that were carried away
+  // from their shadow at once, the others in turn. By day (setDark) none in turn. Touches neither the
+  // number of lights nor `castShadow`.
   _paceShadows(moved, eye, dt) {
-    const lights = this._pointLights;
-    for (const i of moved) lights[i].shadow.needsUpdate = true;
+    const lights = this._pointLights, redraw = (l) => { l.shadow.needsUpdate = true; l.userData.drawnAt = l.position.clone(); };
+    for (const i of moved) redraw(lights[i]);
+    for (const [i, { e }] of this._points.slots.slots.entries()) {
+      const l = lights[i];
+      if (e?.moves && !(l.userData.drawnAt?.distanceTo(l.position) < SHADOW_STEP)) redraw(l);
+    }
     const d = (l) => l.position.distanceToSquared(eye), lit = lights.filter((l) => l.intensity > 0).sort((a, b) => d(a) - d(b));
-    for (const l of lit.splice(0, this.nearShadows)) l.shadow.needsUpdate = true;
+    for (const l of lit.splice(0, this.nearShadows)) redraw(l);
     this._shadowTimer = (this._shadowTimer ?? 0) - dt;
     this._dug = Math.max(0, (this._dug ?? 0) - dt); // the walls are meshed anew some frames after the change
     if (this._shadowTimer > 0 || !lit.length || (this.dark === false && !this._dug)) return;
     this._shadowTimer = SHADOW_TURN;
     this._shadowTurn = (this._shadowTurn ?? 0) + 1;
-    lit.sort((a, b) => a.id - b.id)[this._shadowTurn % lit.length].shadow.needsUpdate = true;
+    redraw(lit.sort((a, b) => a.id - b.id)[this._shadowTurn % lit.length]);
   }
 
   // Create a light pool. Deferred until an emitter of that kind is actually in
@@ -310,7 +329,7 @@ export class WorldView {
     if (this._pointLights) return;
     this._pointLights = [];
     for (let i = 0; i < POINT_LIGHT_POOL; i++) {
-      const l = new THREE.PointLight(0xffa64d, 0, TORCH_LIGHT_RANGE, 2);
+      const l = new THREE.PointLight(TORCH_LIGHT.color, 0, TORCH_LIGHT.range, 2);
       l.layers.enable(VIEWMODEL_LAYER); // also lights the in-hand weapon pass
       l.shadow.mapSize.set(256, 256); // cube shadow = 6 passes; keep them tiny
       l.shadow.bias = -0.005;
@@ -364,7 +383,7 @@ export class WorldView {
       if (flame) {
         const f = mesh.userData.flameAt; // on a wall: out in front of it
         const at = f ? f.clone().applyQuaternion(mesh.quaternion).add(p) : { x: p.x, y: p.y + 1.25, z: p.z }; // flame height
-        points.push({ id, x: at.x, y: at.y, z: at.z, color: 0xffa64d, range: TORCH_LIGHT_RANGE, power: 14, flicker: true });
+        points.push({ id, x: at.x, y: at.y, z: at.z, ...TORCH_LIGHT });
       } else if (t === 'lamp') { // the group sits ON the ceiling, the bulb hangs below it
         points.push({ id, x: p.x, y: p.y - POWER.LAMP_DROP - 0.16, z: p.z, color: 0xfff3d0, range: POWER.LAMP_RANGE, power: POWER.LAMP_INTENSITY });
       } else { // the beam runs along the structure's facing (local +Z), tilted down
@@ -389,6 +408,7 @@ export class WorldView {
     if (this._lightTimer <= 0) {
       this._lightTimer = LIGHT_REFRESH;
       const [points, spots] = this._emitters();
+      points.push(...this.carried.others);
       this._points.ranker.setEmitters(points);
       this._spots.ranker.setEmitters(spots);
       if (points.length) this._ensurePointPool();
@@ -402,14 +422,16 @@ export class WorldView {
     this._lookTimer = (this._lookTimer ?? 0) - dt;
     const look = this._lookTimer <= 0;
     if (look) this._lookTimer = LOOK;
-    const choose = ({ ranker, slots }) => {
+    const { own } = this.carried;
+    if (own) this._ensurePointPool();
+    const choose = ({ ranker, slots }, mine = null) => {
       const all = jumped || slots.slots.every((s) => !s.e);
       ranker.sight = !above;
       if (look || all) ranker.scan(from, all);
       if (jumped) slots.clear();
-      return slots.step(ranker.ranked(), dt);
+      return slots.step(ranker.ranked(), dt, mine);
     };
-    const moved = choose(this._points);
+    const moved = choose(this._points, own);
     choose(this._spots);
     this._flicker = (this._flicker || 0) + dt;
     const wobble = 1 + Math.sin(this._flicker * 11) * 0.08; // subtle flame flicker

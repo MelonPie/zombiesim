@@ -1148,6 +1148,8 @@ function frame(now) {
   perfNow.anim = performance.now() - t;
 
   const me = entityView.getLocal();
+  worldView.setCarried(entityView.carriedLights(!game.dead && inventory.equippedItemId() === 'torch'));
+  if (inventory.belt.some((s) => s?.id === 'torch')) worldView.preparePointLights(); // before it is drawn
 
   // stream/remesh voxel chunks around the viewpoint + tree-fall animations
   t = performance.now();
