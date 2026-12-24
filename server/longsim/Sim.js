@@ -48,7 +48,7 @@ const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // The town and its plans as of this version: a run saved before it cannot go on in it.
 export const TOWN_V = 4;
-const newWorld = (seed, layout = null) => new World(seed, { layout: layout || generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false, animals: ANIMAL.COUNT.longsim, day: SIM.DAY });
+const newWorld = (seed, layout = null) => new World(seed, { layout: layout || generateVillageWorld(seed), wanderers: false, migration: false, populate: false, animals: ANIMAL.COUNT.longsim, day: SIM.DAY });
 
 export class LongSim {
   // minds: the models (minds.js) or null; book: IdeaBook; onLog: every log row as it comes
@@ -1198,7 +1198,7 @@ export class LongSim {
       people: this.crew().map(person),
       zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
       animals: saveAnimals(w),
-      structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
+      structures: [...w.structures.values()], destroyed: [...w.destroyed], voxHealth: [...w.voxHealth], water: w.waterSnapshot(), trees: [...w.destroyedTrees], planted: w.planted, drops: [...w.droppedItems.values()],
       doors: [...w.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
       boxes: Object.values(w.buildings).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [c.id, w.containerItems.get(c.id) || []])),
     };
@@ -1213,6 +1213,7 @@ export class LongSim {
     for (const x of s.structures) w.structures.set(x.id, x);
     for (const k of s.destroyed) w.destroyed.add(k);
     w.voxHealth = new Map(s.voxHealth);
+    w.restoreWater(s.water);
     for (const id of s.trees) w.destroyedTrees.add(id);
     for (const t of s.planted) w.plantTree(t);
     for (const d of s.drops) w.droppedItems.set(d.id, d);

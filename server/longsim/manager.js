@@ -19,7 +19,7 @@ import * as files from './store.js';
 const SAVE_EVERY = 20_000, LOG_EVERY = 2_000; // ms
 export const SPEEDS = [1, 2, 4, 8, 16];
 const TICK_BUDGET = 30; // ms a server tick may spend on the settlement: at 16x it falls behind instead of making the game lag
-const empty = () => new World(1, { layout: generateVillageWorld(1), wanderers: false, migration: false, water: false, populate: false });
+const empty = () => new World(1, { layout: generateVillageWorld(1), wanderers: false, migration: false, populate: false });
 
 export class SimManager {
   // onWorld(world): the run was replaced, everybody watching needs the new village

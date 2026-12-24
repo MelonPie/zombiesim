@@ -167,9 +167,9 @@ export class World {
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).
     this.water = opts.water === false ? new Map() : initWater(this.vctx, seed, layout.bounds); // vkey -> fill 1..WATER.MAX
-    // a drawn landscape begins with its lakes level: nothing to settle, and what has changed since is
-    // all that has to be saved and sent
-    this.waterBase = this.water.size && layout.terrain?.land ? new Map(this.water) : null;
+    // a drawn landscape and ponds in basins begin level: nothing to settle, and what has changed since
+    // is all that has to be saved and sent
+    this.waterBase = this.water.size && (layout.terrain?.land || layout.terrain?.basins) ? new Map(this.water) : null;
     this.waterActive = new Set(this.waterBase ? [] : this.water.keys());
     this.waterChanges = new Map(); // delta buffer drained by the net layer
     this._waterTick = 0;
@@ -2310,7 +2310,7 @@ export class World {
   }
 
   // Full water state ([[vkey, fill]]) — WELCOME only; runtime sync is deltas.
-  // With a drawn landscape { changed }: only what is no longer as shared/lakes.js fills it.
+  // With a drawn landscape or basins { changed }: only what is no longer as shared/lakes.js fills it.
   netWater() {
     return this.waterBase ? { changed: this._waterChanged() } : [...this.water];
   }
@@ -2319,6 +2319,21 @@ export class World {
     for (const [k, f] of this.water) if (this.waterBase.get(k) !== f) out.push([k, f]);
     for (const k of this.waterBase.keys()) if (!this.water.has(k)) out.push([k, 0]);
     return out;
+  }
+  // The same for a save, with what still flows (the main game and /longsim).
+  waterSnapshot() { return this.waterBase ? { changed: this._waterChanged(), active: [...this.waterActive], ...(this.layout.terrain.basins ? { basins: 1 } : {}) } : [...this.water]; }
+  // Older saves know nothing of water: then it stays as it was made. Ask after `destroyed` is filled.
+  restoreWater(snap) {
+    if (snap?.changed) {
+      for (const [k, f] of snap.changed) if (f > 0) this.water.set(k, f); else this.water.delete(k);
+      this.waterActive = new Set(snap.active);
+    } else if (Array.isArray(snap)) {
+      this.water = new Map(snap);
+      this.waterActive = new Set(this.water.keys());
+    }
+    // saved before the ponds were water: where somebody had dug beside or under one, it runs out now
+    if (this.waterBase && !snap?.basins) for (const k of this.destroyed) activateAround(this, ...parseVkey(k));
+    this._waterUnsettled = this.waterActive.size > 0;
   }
 
   // ---- persistence ----
@@ -2365,7 +2380,7 @@ export class World {
       destroyedTrees: [...this.destroyedTrees],
       voxDestroyed: [...this.destroyed],
       voxHealth: [...this.voxHealth],
-      water: this.waterBase ? { changed: this._waterChanged(), active: [...this.waterActive] } : [...this.water],
+      water: this.waterSnapshot(),
       doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
     };
   }
@@ -2395,15 +2410,7 @@ export class World {
     this.destroyed.clear();
     for (const k of snap.voxDestroyed || []) this.destroyed.add(k);
     this.voxHealth = new Map(snap.voxHealth || []);
-    // older snapshots have no water field — keep the fresh deterministic init
-    if (snap.water?.changed) {
-      for (const [k, f] of snap.water.changed) if (f > 0) this.water.set(k, f); else this.water.delete(k);
-      this.waterActive = new Set(snap.water.active);
-      this._waterUnsettled = this.waterActive.size > 0;
-    } else if (snap.water) {
-      this.water = new Map(snap.water);
-      this.waterActive = new Set(this.water.keys());
-    }
+    this.restoreWater(snap.water);
     this.structures = new StructMap();
     for (const s of snap.structures || []) {
       this.structures.set(s.id, s);
