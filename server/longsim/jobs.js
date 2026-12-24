@@ -21,6 +21,7 @@ import { polyDist, boundsOf } from '../../shared/poly.js';
 import { backInTime, wayLength } from './trips.js';
 import { huntingPlace, runHunt, roundsOf } from './hunt.js';
 import { cutOut } from '../glass.js';
+import { PERSONAL, PERSONAL_DO } from './personal.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
@@ -393,6 +394,7 @@ const MAKE = {
     if (w.structures.get(what)?.clear || /^(old )?(hedges?|sheds?)$/.test(k)) return MAKE.clear(sim, h, { what }); // the gardens as they found them
     const s = (w.structures.get(what)?.town ? null : w.structures.get(what)) || all.filter((x) => x.type === k || x.look === k || sim.labelOf(x) === k || sameName(sim.labelOf(x), k)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
     if (!s) return no(`there is no ${what} to tear down`);
+    if (s.type === 'grave') return no('nobody touches a grave');
     if (claimedBy(sim, h, s.id)) return no('somebody is at it already');
     if (s.type === 'garden' && s.sown && (s.crop || 0) > 0) return no('there are strawberries growing in it');
     const at = standBy(sim, s, h);
@@ -495,7 +497,7 @@ export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); r
 
 // -> { job } or { no: reason }
 export function makeJob(sim, h, spec) {
-  let kind = kindOf(spec.do);
+  let kind = kindOf(spec.do) || (Object.hasOwn(PERSONAL, spec.do) ? spec.do : null);
   if (kind === 'craft' && /meat/i.test(spec.what || '')) kind = 'cook';
   if (kind === 'craft' && !sim.craftRecipe(spec.what) && sim.buildRecipe(spec.what)) kind = 'build'; // "craft a torch"
   else if (kind === 'build' && !sim.buildRecipe(spec.what) && sim.craftRecipe(spec.what)) kind = 'craft';
@@ -503,7 +505,7 @@ export function makeJob(sim, h, spec) {
   if (kind === 'plant' && sim.gardens().some((g) => g.sown && (g.crop || 0) >= 3)) { const r = MAKE.harvest(sim, h, spec); if (r.steps) return { job: finish(r, 'harvest', spec) }; }
   let r;
   h.rush = !!spec.force; // what cannot wait is done at full pace, whatever the mood (Sim.workTime)
-  try { r = MAKE[kind](sim, h, spec); } finally { h.rush = false; }
+  try { r = (MAKE[kind] || PERSONAL[kind])(sim, h, spec); } finally { h.rush = false; }
   if (!r.no && r.out && !spec.force && !backInTime(sim, h, r)) return no('too far to be back before dark');
   return r.no ? r : { job: finish(r, kind, spec) };
 }
@@ -787,7 +789,7 @@ export function runJob(sim, h, dt) {
   }
   if (s.sleep) { sim.sleep(h, s.sleep); return; }
   if (s.do) {
-    const r = DO[s.do](sim, h, s);
+    const r = (DO[s.do] || PERSONAL_DO[s.do])(sim, h, s);
     if (r === true) next();
     else if (r) sim.jobFailed(h, r);
     return;

@@ -10,6 +10,7 @@ import { WEAPONS } from '../../shared/constants.js';
 import { makeJob } from './jobs.js';
 import { sizeOfAll } from './stock.js';
 import { woodsEmpty } from './hunt.js';
+import { openGrave } from './personal.js';
 
 export const URGENT = 78;
 // What somebody who sulks still does: look after themselves, nothing for the group (politics.js).
@@ -126,6 +127,10 @@ export function propose(sim, h) {
   const unarmed = crew.filter((o) => !sim.gunOf(o)).length - n('pistol') - n('rifle') - n('crossbow');
   if (unarmed > 0 && perHead > 18) { add(57, { do: 'craft', what: 'pistol' }, 'not everybody has a gun'); if (!arrows) add(50, { do: 'craft', what: 'crossbow' }, 'a crossbow saves bullets'); }
   if (crew.some((o) => !(o.belt || []).some((s) => s && WEAPONS[s.id]))) add(60, { do: 'craft', what: 'bat' }, 'somebody has no weapon at all');
+
+  // a grave, by whoever was closest to them. Everyday work runs at 70 to 77: below that it would never be dug
+  const grave = !night && safeOut && openGrave(sim, h);
+  if (grave) add(URGENT - 1, { do: 'dig' }, `${grave.name} should not lie there like that`);
 
   // ---- the place ----
   const beds = sim.countOf('bed');

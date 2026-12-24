@@ -66,6 +66,12 @@ const MAKE = {
   loophole: (s) => corner(withPlates(mesh(geo('loop', () => stakes(true)), wood()), s), s, () => mesh(geo('pal', () => stakes(false)), wood())),
   partition: () => mesh(geo('plankwall', () => boards([...[0, 1, 2, 3].map((i) => [0.25, 2.35, 0.1, -0.375 + i * 0.25, 1.17, 0]), [1, 0.12, 0.06, 0, 0.5, 0.07], [1, 0.12, 0.06, 0, 1.9, 0.07]])), wood()),
   prop: (s) => (PROPS[s?.look] || PROPS.table)(),
+  // a mound of earth with a cross of two boards, which stands out in the light: bleached
+  grave: (s) => {
+    const cross = mesh(geo('cross', () => boards([[0.1, 1, 0.06, 0, 0.45, 0, 0.03], [0.56, 0.1, 0.05, 0, 0.66, 0.05, -0.04]])), bleached());
+    if (s?.look === 'wall') return cross;
+    return group(cross, mesh(geo('mound', () => { const g = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(0.42, 0.24, 0.85); return g.translate(0, -0.03, 1); }), flat(0x6b4f38)));
+  },
   // the old gardens: a hedge nobody has cut for a while, a shed of grey boards
   hedge: (s) => {
     const n = Math.abs(Math.round((s?.x || 0) * 3 + (s?.z || 0) * 5)) % 4, g = mesh(geo(`hedge${n}`, () => mergeGeometries(Array.from({ length: 9 }, (_, i) => {

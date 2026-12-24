@@ -260,3 +260,52 @@ test('everybody who comes has a mood, and a death leaves grief', () => {
   const sim = bareSim(); clearTown(sim); const [a, b] = sim.crew(), was = b.mood;
   a.hp = 0; run(sim, 0.003); assert.equal(b.grief.name, a.name); assert.ok(b.mood < was);
 });
+
+// ---- graves ----
+
+const { graveSpot } = await import('../server/longsim/personal.js');
+const { makeJob, standBy } = await import('../server/longsim/jobs.js');
+const { parseLeader } = await import('../server/longsim/prompts.js');
+const healthy = (sim) => { for (const h of sim.crew()) content(h); };
+
+test('a death leaves a grave within one calm day, dug by whoever was closest', () => {
+  const sim = bareSim(); clearTown(sim); const [a, b, c, d] = sim.crew(); d.bonds[a.name] = 0.7;
+  a.hp = 0; run(sim, 0.001); assert.equal(sim.graves.length, 1);
+  run(sim, 0.6, () => healthy(sim));
+  const g = sim.graves[0], s = sim.world.structures.get(g.id);
+  assert.ok(s, 'there is a grave'); assert.equal(g.by, d.name); assert.equal(s.type, 'grave');
+  assert.ok(sim.rows.some((r) => r.kind === 'life' && r.text.includes(`grave for ${a.name}`)));
+  assert.ok(!sim.standing.has(g.id), 'its loss is no damage to the defences');
+  assert.equal(makeJob(sim, b, { do: 'demolish', what: g.id }).no, 'nobody touches a grave');
+  const next = again(sim); assert.deepEqual(next.graves, sim.graves); assert.ok(next.world.structures.has(g.id) && !next.standing.has(g.id));
+});
+
+test('graves shut nobody off, take no place the plan needs, and lie side by side', () => {
+  const sim = bareSim(); clearTown(sim); const got = [];
+  for (let i = 0; i < 6; i++) {
+    const p = graveSpot(sim); assert.ok(p && !p.wall, `grave ${i}`);
+    assert.ok(sim.plans.free(p.x, p.z, 0.3) && !sim.plans.cutsOff(p, 0.3));
+    for (const s of [...sim.plans.slots, ...sim.plans.front, ...sim.plans.outer, ...sim.plans.Y.garden]) assert.ok(Math.hypot(s.x - p.x, s.z - p.z) > 1.1);
+    sim.add('grave', p.x, p.z, { id: `grave:${i}` }); sim.graves.push({ name: `N${i}`, x: p.x, z: p.z, id: `grave:${i}` }); got.push(p);
+  }
+  for (const p of got.slice(1)) assert.ok(got.some((q) => q !== p && Math.abs(Math.hypot(q.x - p.x, q.z - p.z) - 1.6) < 0.01));
+  for (const c of sim.stock.chests()) assert.ok(sim.plans.reachable(...standBy(sim, c)), 'the stores can be reached');
+});
+
+test('with no room in the gardens it is a cross at the wall of the house', () => {
+  const sim = bareSim(); clearTown(sim); const free = sim.plans.free.bind(sim.plans);
+  sim.plans.free = (x, z, h) => Math.abs(z) < 7 && free(x, z, h);
+  const p = graveSpot(sim); assert.ok(p?.wall, JSON.stringify(p)); assert.ok(Math.abs(p.x) < 9 && Math.abs(p.z) < 7);
+});
+
+test('the leader cannot order what is personal', () => {
+  const o = parseLeader(JSON.stringify({ say: 'x', jobs: ['dig', 'steal', 'mourn', 'vigil', 'smoke'].map((k) => ({ who: 'Otto', do: k })) }), ['Otto']);
+  assert.deepEqual(o.jobs, []);
+});
+
+test('an alarm during the digging sends the digger to the post, and the grave is dug later', () => {
+  const sim = bareSim(); clearTown(sim); const [a, b] = sim.crew();
+  a.hp = 0; let k = 0; const digging = () => sim.crew().find((h) => h.job?.do === 'dig' && h.job.steps[h.job.i]?.work);
+  run(sim, 0.6, () => { healthy(sim); if (!k && digging()) { k = 1; const h = digging(); sim._alarm(b, 'saw'); sim.step(1 / 15); assert.ok(h.job?.do !== 'dig'); sim.state = 'calm'; for (const o of sim.crew()) if (o.order?.type === 'post') o.order = null; } });
+  assert.ok(k, 'somebody dug'); assert.ok(sim.graves[0].id, 'and finished later');
+});

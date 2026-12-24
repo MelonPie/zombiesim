@@ -81,6 +81,7 @@ function drawLabels() {
   if (near) {
     for (const c of slow.chests || []) label(c.id, c.x, 4.4, c.z, `${c.label || c.name} ${c.fill}%`, 'place', seen);
     for (const s of Object.values(worldView.structures)) if (s.userData.type === 'idea') label(s.userData.id, s.position.x, s.position.y + 1.9, s.position.z, ideaName(s.userData.id), 'place', seen);
+      else if (s.userData.type === 'grave') label(s.userData.id, s.position.x, s.position.y + 1.2, s.position.z, `✝ ${worldView.structureData[s.userData.id]?.name || ''}`, 'place', seen);
   }
   for (const [id, d] of labels) if (!seen.has(id)) { d.remove(); labels.delete(id); }
 }

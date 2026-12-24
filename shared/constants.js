@@ -269,6 +269,7 @@ export const STRUCTURES = {
   hedge: { health: 60, half: 0.5, height: 1.1, leafy: true }, oldshed: { health: 120, half: 1.1, height: 2.2 },
   streetlamp: { health: 400, half: 0.2, height: 4.6 }, // along the streets of the town; some still burn
   bed: { health: 80, half: 0.5, walk: true },
+  grave: { health: 200, half: 0.3, height: 0.9 }, // the cross; the mound before it is only picture
   sapling: { health: 30, half: 0.3, walk: true },
   idea: { health: 100, half: 0.49, height: 1.1 }, // something they came up with themselves
 };

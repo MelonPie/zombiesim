@@ -77,6 +77,7 @@ export class LongSim {
     this.panic = new Panic(this); // who loses their nerve (panic.js)
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
     this.obsolete = new Set(); // pieces of an older plan: torn down once the new wall is closed
+    this.graves = []; // { name, day, t, x, z, wall, id, by }: `id` null until somebody dug it (personal.js)
     this.groups = []; // who stands together against the leader (politics.js)
     this.rules = new Rules(this); // what they agreed on, all of them (rules.js)
     this.book = book;
@@ -933,6 +934,7 @@ export class LongSim {
       const of = { 'died of thirst': 'there was nothing to drink', starved: 'there was nothing to eat', 'bled to death': 'nobody stopped the bleeding' }[how] || 'the dead got them';
       for (const o of this.crew()) { const friend = (o.bonds?.[h.name] || 0) > 0.3; this.politics.remember(o, `${friend ? 'your friend ' : ''}${h.name}${h.boss ? ', who led you,' : ''} died: ${of}`, { kind: friend ? 'friendDied' : h.boss ? 'leaderDied' : 'died', about: [h.name] }); this.feelings.feel(o, friend ? 'friendDied' : 'died'); if (friend) o.nerve.lost = this.t; this.feelings.mourn(o, h.name); }
       this.panic.died(h.name);
+      if (this.crew().length) this.graves.push({ name: h.name, day: dayOf(this.t), t: this.t, x: null, z: null, wall: false, id: null, by: null });
       this.minds?.urge(`${h.name} died`);
     }
     this.world.deadHumans = [];
@@ -946,7 +948,7 @@ export class LongSim {
 
   // ---- what was torn down ----
 
-  _snapStanding() { for (const s of this.world.structures.values()) if (!s.town && !this.standing.has(s.id)) this.standing.set(s.id, { type: s.type, x: s.x, z: s.z, name: this.labelOf(s) }); }
+  _snapStanding() { for (const s of this.world.structures.values()) if (!s.town && s.type !== 'grave' && !this.standing.has(s.id)) this.standing.set(s.id, { type: s.type, x: s.x, z: s.z, name: this.labelOf(s) }); }
   _damage() {
     const w = this.world, gone = new Map();
     for (const [id, s] of this.standing) {
@@ -1228,7 +1230,7 @@ export class LongSim {
       ...inner(h), trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
       sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
-      v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
+      v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], graves: this.graves, banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
       focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen], places: [...this.map.places], animals: this.map.animals, grounds: this.map.grounds, lastAnimal: this.map.lastAnimal }, grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
@@ -1263,6 +1265,7 @@ export class LongSim {
     this.politics.restore(s.politics);
     this.rules.restore(s.rules);
     this.groups = s.groups || [];
+    this.graves = s.graves || [];
     this.banished = s.banished || [];
     if (s.defence?.plan) { this.setPlan(s.defence.plan, s.defence.by, s.defence.how); Object.assign(this.defence, s.defence); }
     this.obsolete = new Set(s.obsolete || []);
