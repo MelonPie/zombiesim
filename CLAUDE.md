@@ -925,13 +925,21 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Nothing is compiled on drawing it*: with a torch in the belt `preparePointLights` makes the pool and warms up
     shadow and flame. Check `renderer.info.programs.length` after touching it.
 
-- **Crouch (`C`)** — `PLAYER.CROUCH_*`, sent as a level on the existing INPUT message.
+- **Crouch (`C`, held)** — `PLAYER.CROUCH_*`, sent as a level on the existing INPUT message.
   `_moveHoriz` lowers **both** ends of the collision span (the feet too, not just the
   head) — that is what actually admits a crouched player to a 2-voxel gap. Step-up stays
-  available while crouched or you could never climb a tunnel ramp, and standing back up is
-  refused while something is overhead, mirroring `setCrawl` for zombies. Known gap:
+  available while crouched or you could never climb a tunnel ramp. Known gap:
   `player.glb` ships no crawl clip, so a crouched player still renders as walking in third
   person; first-person camera height is correct.
+  - *Room for the head* (#46) is `server/headroom.js`, earth included. Do not put the earth into `solidSpan` or
+    `columnBlocked` for it: walking against a step of earth has to lift the body. `canStand` also asks above the edge
+    of the body, but a full wall beside one is no lintel. Let go without room (event `noHeadroom`), one stays low and
+    stands up by oneself; whoever steps up under a lintel, onto a window sill, ducks (`mustDuck`). A jump ends at the
+    ceiling (`riseTo`), and whoever is inside something already is never held.
+  - *The eyes go down with the key and up with the server's `crouch`* (`FpsControls.stance`). `roofOver` keeps the
+    camera below a block above it, because one may walk upright into a low tunnel of earth.
+  - *A keyup can get lost*: whatever swallows keys calls `fps.releaseKeys()`, as the chat and `blur` do. `blur` also
+    sends the input at once, a hidden tab draws no more frames.
 
   **A waypoint alone cannot express `breach`** — this was shipped broken once and caught
   in play-testing ("every leader said eat the walls, then they all used the door"). The

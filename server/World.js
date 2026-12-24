@@ -55,6 +55,7 @@ import { durabilityOf } from '../shared/blocks.js';
 import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js';
 import { initWater, tickWater, activateAround } from './water.js';
 import { depthAt, slowed, tickSwim, bankStops } from './swim.js';
+import { canStand, riseTo, mustDuck } from './headroom.js';
 import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
@@ -1345,13 +1346,14 @@ export class World {
     if (h.dead) return;
     h.input = msg.move ? { x: msg.move.x, z: msg.move.z } : { x: 0, z: 0 };
     // Stance is a level, not an edge (inputs are re-sent every 50 ms). Standing
-    // back UP is refused while something is overhead — the same gate setCrawl
-    // applies to zombies, or the player pops up inside a lintel.
-    const wantCrouch = !!msg.crouch;
+    // back UP is refused while something is overhead (headroom.js) — the same gate
+    // setCrawl applies to zombies, or the player pops up inside a lintel. It is asked
+    // again with every input, so they stand up by themselves once there is room.
+    const wantCrouch = !!msg.crouch, letGo = h.down && !wantCrouch;
     h.down = wantCrouch; h.up = !!msg.up; // both held, for swimming
     if (h.swim) { /* there it is a way to go and no stance: tickSwim */ }
-    else if (!wantCrouch && h.crouch && this.solidSpan(h.x, h.z, h.y + PLAYER.CROUCH_HEIGHT, h.y + PLAYER.HEIGHT)) {
-      h.crouch = true; // stuck low until it clears
+    else if (!wantCrouch && h.crouch && !canStand(this, h)) {
+      if (letGo) this.events.push({ kind: 'noHeadroom', target: h.id });
     } else {
       h.crouch = wantCrouch;
     }
@@ -1391,6 +1393,10 @@ export class World {
     h.vy = (h.vy || 0) - PROJECTILE.GRAVITY * dt;
     const was = h.y;
     h.y += h.vy * dt;
+    if (h.vy > 0) { // up to the ceiling and no further
+      const y = riseTo(this, h, was, h.y);
+      if (y < h.y) { h.y = y; h.vy = 0; }
+    }
     // Step-up stays available while crouched: fitting through a low gap is
     // decided by the horizontal span test in _moveHoriz, and a crouched player
     // still has to climb the ramp of a dug tunnel to get out of it.
@@ -1402,6 +1408,7 @@ export class World {
       const top = boxTop(box, h.x, h.z);
       if (was >= top - this._hold(box)) support = Math.max(support, top);
     }
+    if (support > was + 0.01 && !h.crouch && h.y <= support && mustDuck(this, h, offSlab(support))) h.crouch = true; // up into a window: handleInput has them stand up again
     if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; h.leapt = false; } // land / step-up
     else h.grounded = false;
   }

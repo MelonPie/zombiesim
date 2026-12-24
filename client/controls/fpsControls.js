@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { PLAYER, WATER } from '@shared/constants.js';
 
+const UNDER = 0.13; // m the camera keeps below a block: its near plane reaches that far up
+
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 // First/third-person controller: pointer-lock mouse look + WASD. Produces a
@@ -15,6 +17,7 @@ export class FpsControls {
     this.thirdPerson = false;
     this.enabled = true;
     this.locked = false;
+    this.roofOver = null; // (x, z, feet, up to) => underside of the block above, or null
 
     canvas.addEventListener('click', () => {
       if (this.enabled && !this.locked) this._lock();
@@ -28,8 +31,12 @@ export class FpsControls {
       this.pitch -= e.movementY * 0.0025;
       this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch));
     });
-    window.addEventListener('keydown', (e) => { this.keys[e.code] = true; });
+    window.addEventListener('keydown', (e) => {
+      if (e.target?.tagName === 'TEXTAREA' || e.target?.tagName === 'INPUT') return; // a "c" in a bug report
+      this.keys[e.code] = true;
+    });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+    window.addEventListener('blur', () => this.releaseKeys());
   }
 
   // Panels switch the controller off to free the mouse and back on when they
@@ -57,23 +64,18 @@ export class FpsControls {
     this.thirdPerson = !this.thirdPerson;
   }
 
-  // Crouch is a TOGGLE, not a held key: you crawl through a tunnel for many
-  // seconds, and the server may refuse to let you stand again while something
-  // is overhead, so a held key would fight the simulation.
-  // Not in water to the hips: there C is down and Space up, for as long as they are held.
-  toggleCrouch() {
-    if (!this.wet) this.crouch = !this.crouch;
-  }
-  get low() { return this.wet ? !!this.keys['KeyC'] : !!this.crouch; }
+  // Whoever takes the keyboard away also takes the keyup: nobody goes on walking or crouching by themselves.
+  releaseKeys() { this.keys = {}; }
+
+  // Held keys. C is crouch and in the water down, Space there is up. Letting go of C is only a wish: under
+  // something low the server keeps the body down until there is room (server/headroom.js).
+  get low() { return !!this.keys['KeyC']; }
   get up() { return !!this.keys['Space']; }
 
-  // Every frame: how deep the player stands in water, and what the server says of them. Whoever swims
-  // has the eyes where the server has them; going down moves the body, not the eyes in it.
-  inWater(depth, { swim, crouch } = {}) {
-    this.wet = depth > WATER.HIPS || !!swim;
-    if (this.wet) this.crouch = false;
-    this.lowEyes = swim ? !!crouch : null;
-  }
+  // Every frame, what the server says of the player. The eyes go down at once with the key and up only with
+  // the body. Whoever swims has them where the server has them; going down moves the body, not the eyes in it.
+  stance({ swim, crouch } = {}) { this.swims = !!swim; this.crouched = !!crouch; }
+  get lowEyes() { return this.crouched || (this.low && !this.swims); }
 
   // On a seat ({ eye: height of the eyes, yaw: the way it faces, back: m the eyes are behind its middle, at the
   // pillow of a bed }) or off it (null). Whoever sits down is
@@ -105,12 +107,16 @@ export class FpsControls {
   // Position the camera from the local player's interpolated world position.
   updateCamera(playerPos) {
     // ease between stances so ducking into a hole is a movement, not a cut
-    const want = this.seat ? this.seat.eye : this.lowEyes ?? this.low ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT;
+    const want = this.seat ? this.seat.eye : this.lowEyes ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT;
     if (this._eye === undefined) this._eye = want;
     this._eye += (want - this._eye) * 0.25;
-    const eye = this._eye;
     this._back = (this._back || 0) + ((this.seat?.back || 0) - (this._back || 0)) * 0.25;
     const bx = -Math.sin(this._seatYaw || 0) * this._back, bz = -Math.cos(this._seatYaw || 0) * this._back;
+    if (!this.thirdPerson && !this.seat) { // never into the block above, on a step in a low tunnel for one
+      const roof = this.roofOver?.(playerPos.x, playerPos.z, playerPos.y, playerPos.y + this._eye + UNDER) ?? null;
+      if (roof !== null) this._eye = Math.min(this._eye, roof - UNDER - playerPos.y);
+    }
+    const eye = this._eye;
     if (this._toTurn) {
       const step = Math.abs(this._toTurn) < 0.01 ? this._toTurn : this._toTurn * 0.15;
       this.yaw += step; this._toTurn -= step;

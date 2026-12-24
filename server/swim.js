@@ -4,7 +4,7 @@
 
 import { PLAYER, PROJECTILE, WATER } from '../shared/constants.js';
 import { waterTop } from '../shared/lakes.js';
-import { V, solidVoxel } from '../shared/voxel.js';
+import { shut, canStand } from './headroom.js';
 
 const { HIPS, FLOAT, SWIM } = WATER;
 const DRAG = 5;     // 1/s: how fast the water takes on its own speed what moves up or down in it
@@ -22,17 +22,9 @@ export function depthAt(world, x, y, z) {
 export const slowed = (depth) => (depth > HIPS ? WATER.DEEP : depth > WATER.KNEES ? WATER.SHALLOW : 1);
 export const wade = (world, e) => (world.water?.size && e.y !== undefined ? slowed(depthAt(world, e.x, e.y, e.z)) : 1);
 
-// Is the body stopped at (x, z) between those heights? On land earth stops nobody, one is lifted onto it
-// (columnBlocked). Whoever swims would end up inside the bank.
-function shut(world, x, z, from, to) {
-  const gx = Math.floor(x / V), gz = Math.floor(z / V);
-  for (let gy = Math.floor(from / V); gy * V < to - 1e-3; gy++) if (solidVoxel(world.vctx, gx, gy, gz)) return true;
-  return world.solidSpan(x, z, from, to);
-}
-// The same for a step sideways, for who is in the water to the hips or jumping out of it.
+// Is a step sideways stopped, for who is in the water to the hips or jumping out of it? On land earth stops
+// nobody, one is lifted onto it (columnBlocked). Whoever swims would end up inside the bank.
 export const bankStops = (world, h, x, z, feet, head) => (h.leapt ? h.outOfWater : depthAt(world, h.x, h.y, h.z) > HIPS) && shut(world, x, z, feet, head) && !shut(world, h.x, h.z, feet, head);
-
-const roomToStand = (world, h) => !shut(world, h.x, h.z, h.y + PLAYER.CROUCH_HEIGHT, h.y + PLAYER.HEIGHT);
 
 // The rim right ahead (where one swims, else where one looks), if it is one to get out over.
 function bankAhead(world, h, top) {
@@ -80,6 +72,6 @@ export function tickSwim(world, h, dt) {
   // flat on the bottom, and so for as long as one stays down there
   if (y <= bottom) { y = bottom; h.vy = 0; if (down) h.crouch = true; }
   h.y = y;
-  if (h.crouch && !down && (up || !h.dive) && roomToStand(world, h)) h.crouch = false;
+  if (h.crouch && !down && (up || !h.dive) && canStand(world, h)) h.crouch = false;
   return true;
 }

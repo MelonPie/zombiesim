@@ -42,6 +42,7 @@ import { sleepDark } from './ui/sleep.js';
 installErrorCapture();
 import { pointInBuilding } from '@shared/worldgen.js';
 import { waterTop } from '@shared/lakes.js';
+import { roofOver } from '@shared/voxel.js';
 
 // ---- bootstrap ----
 const canvas = document.getElementById('game');
@@ -52,9 +53,10 @@ const worldView = new WorldView(scene);
 const entityView = new EntityView(scene, worldView);
 const viewModel = new ViewModel(scene, camera);
 const fps = new FpsControls(canvas, camera);
+fps.roofOver = (x, z, y, to) => worldView.vctx && roofOver(worldView.vctx, x, z, y, to);
 const buildCam = new BuildCamera(canvas, camera);
 const chat = new Chat(net, { // player chat + the cheat menu it can unlock
-  onFocus: () => fps.setEnabled(false),
+  onFocus: () => { fps.releaseKeys(); fps.setEnabled(false); }, // it swallows the keys
   onBlur: () => releaseMouse(),
   toast: (msg, color) => hud.toast(msg, color),
 });
@@ -393,6 +395,7 @@ function handleEvents(events) {
       case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
       case 'weak': if (e.target === game.localId) { hud.toast('You are getting weak. Eat something.', '#e74c3c'); sfx.error(); } break;
       case 'noSeat': if (e.target === game.localId) { hud.toast(e.lie ? 'There is no room to lie down' : 'No room to sit there', '#999'); sfx.error(); } break;
+      case 'noHeadroom': if (e.target === game.localId) hud.toast('No room to stand up', '#999'); break;
       case 'needFood': if (e.target === game.localId) { hud.toast('You need food first.', '#e74c3c'); sfx.error(); } break;
       case 'full': if (e.target === game.localId) { hud.toast('You are full.', '#999'); sfx.error(); } break;
       case 'mustCook': if (e.target === game.localId) { hud.toast('It has to be cooked first.', '#e74c3c'); sfx.error(); } break;
@@ -501,7 +504,6 @@ window.addEventListener('keydown', (e) => {
     case 'KeyF': toggleFlashlight(); break;
     case 'KeyG': if (!story) doStation(); break;
     case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
-    case 'KeyC': fps.toggleCrouch(); break; // crouch: fits the gaps zombies gnaw
     case 'KeyR': if (!game.buildMode) net.reload(); break; // R rotates the ghost in build mode
     case 'Space': game.pendingJump = true; e.preventDefault(); break;
     case 'Escape': closePanels(); break;
@@ -514,7 +516,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => { if (e.code === 'KeyE') { cancelSearch(); story?.letGo(); } });
-window.addEventListener('blur', () => cancelSearch());
+window.addEventListener('blur', () => { cancelSearch(); fps.releaseKeys(); sendInput(); }); // no frame may follow in a hidden tab
 
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
@@ -1160,6 +1162,14 @@ function updateDayNight(playerPos) {
   }
 }
 
+// What the held keys and the view say, to the server.
+function sendInput() {
+  if (!entityView.getLocal()) return;
+  const mv = fps.getMoveIntent();
+  net.input({ move: { x: mv.x, z: mv.z }, sprint: mv.sprint, crouch: mv.crouch ? 1 : 0, up: fps.up ? 1 : 0, yaw: fps.yaw, pitch: fps.pitch, jump: game.pendingJump });
+  game.pendingJump = false;
+}
+
 // ---- main loop ----
 const waterTintEl = document.getElementById('watertint');
 let last = performance.now();
@@ -1195,18 +1205,15 @@ function frame(now) {
     placer.update();
   } else if (me) {
     fps.sit(sits && { eye: sits.high + (sits.lie ? PLAYER.LIE_EYE : PLAYER.SIT_EYE), yaw: me.data.yaw, back: sits.lie ? PLAYER.LIE_BACK : 0 });
-    const body = me.group.position, surface = waterTop(worldView.water, body.x, body.y + 0.05, body.z);
-    fps.inWater(surface === null ? 0 : surface - body.y, me.data);
-    fps.updateCamera(body);
+    fps.stance(me.data);
+    fps.updateCamera(me.group.position);
     entityView.setHideLocal(!fps.thirdPerson);
 
     // send input at ~20 Hz
     inputAccum += dt;
     if (inputAccum >= 0.05) {
       inputAccum = 0;
-      const mv = fps.getMoveIntent();
-      net.input({ move: { x: mv.x, z: mv.z }, sprint: mv.sprint, crouch: fps.low ? 1 : 0, up: fps.up ? 1 : 0, yaw: fps.yaw, pitch: fps.pitch, jump: game.pendingJump });
-      game.pendingJump = false;
+      sendInput();
     }
   }
 

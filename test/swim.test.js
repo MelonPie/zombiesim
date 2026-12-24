@@ -151,16 +151,11 @@ test('the browser is told who swims, and nobody seems to fall', () => {
   assert.equal(w.netState().players.find((p) => p.id === h.id).swim, undefined);
 });
 
-test('in the browser C is held in the water and a switch on land, and the eyes follow the body', () => {
+test('in the browser the eyes of a swimmer follow the server, not the key', () => {
   const fps = new FpsControls({ addEventListener() {} }, { position: { set(x, y) { this.y = y; } }, lookAt() {} });
-  const press = () => { key('keydown', 'KeyC'); fps.toggleCrouch(); }, eyes = () => { for (let i = 0; i < 60; i++) fps.updateCamera({ x: 0, y: 0, z: 0 }); return fps.camera.position.y; };
-  press(); key('keyup', 'KeyC'); assert.equal(fps.low, true, 'on land it stays');
-  near(eyes(), PLAYER.CROUCH_EYE_HEIGHT, 0.01);
-  fps.inWater(1.5, {}); assert.equal(fps.low, false, 'not carried into the water');
-  press(); assert.equal(fps.low, true); key('keyup', 'KeyC'); assert.equal(fps.low, false);
-  press(); fps.inWater(2, { swim: 1 }); near(eyes(), PLAYER.EYE_HEIGHT, 0.01, 'going down the body moves, not the eyes in it');
-  key('keyup', 'KeyC'); fps.inWater(2, { swim: 1, crouch: 1 }); near(eyes(), PLAYER.CROUCH_EYE_HEIGHT, 0.01, 'flat on the bottom');
-  fps.inWater(0, {}); assert.equal(fps.low, false); press(); key('keyup', 'KeyC'); assert.equal(fps.low, true, 'on land again');
+  const eyes = () => { for (let i = 0; i < 60; i++) fps.updateCamera({ x: 0, y: 0, z: 0 }); return fps.camera.position.y; };
+  key('keydown', 'KeyC'); fps.stance({ swim: 1 }); assert.equal(fps.low, true); near(eyes(), PLAYER.EYE_HEIGHT, 0.01, 'going down the body moves, not the eyes in it');
+  key('keyup', 'KeyC'); fps.stance({ swim: 1, crouch: 1 }); assert.equal(fps.low, false); near(eyes(), PLAYER.CROUCH_EYE_HEIGHT, 0.01, 'flat on the bottom');
   key('keydown', 'Space'); assert.equal(fps.up, true); key('keyup', 'Space'); assert.equal(fps.up, false);
 });
 

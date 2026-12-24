@@ -543,6 +543,19 @@ export function ceilingY(vctx, x, z, maxUp = 8, from = undefined) {
   return null;
 }
 
+// The underside of the lowest block above a body with its feet at `y`, up to `to`, or null. Only one with air below
+// it: whoever walks up a slope is in the earth for a moment, and that is no ceiling.
+export function roofOver(vctx, x, z, y, to) {
+  const gx = Math.floor(x / V), gz = Math.floor(z / V), ci = columnInfo(vctx, gx, gz);
+  let gy = Math.floor((y + V) / V), below = columnSolid(vctx, ci, gx, gy - 1, gz);
+  for (; gy * V < to; gy++) {
+    const solid = columnSolid(vctx, ci, gx, gy, gz);
+    if (solid && !below) return gy * V;
+    below = solid;
+  }
+  return null;
+}
+
 // Like surfaceY but the first solid top ≤ maxY (landing/step-up support).
 export function supportY(vctx, x, z, maxY) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
