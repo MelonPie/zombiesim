@@ -69,7 +69,7 @@ export const quietHours = {
     welder: { name: 'Welding set', look: 'engine', at: 'village', hold: 2, take: 'coil', supply: true, text: 'The copper coil comes out in one piece.' },
     panel: { name: 'Switch panel', look: 'panel', at: 'engineside', hold: 1.5, text: 'The new fuse clicks in. The lights stop flickering.' },
     levers: { name: 'Levers of the cave gates', look: 'levers', at: 'levers', lock: true },
-    trialdesk: { name: 'Trial desk', look: 'desk', at: 'desk', trial: true, if: 'subject' },
+    trialdesk: { name: 'Trial desk', look: 'desk', at: 'desk', trial: true, off: 'deskoff' },
     booth: { name: 'Hearing booth', look: 'panel', at: 'clinicroom', hold: 2, take: 'amplifier', if: 'clinicrun', text: 'Four screws and it is yours.' },
     listengenerator: { name: 'Generator (listen)', look: 'mark', at: 'engineside', hold: 1, listen: 'generator', if: 'has_recorder' },
     listenpumps: { name: 'Water pumps (listen)', look: 'pump', at: 'pumps', hold: 1, listen: 'pumps', if: 'has_recorder' },

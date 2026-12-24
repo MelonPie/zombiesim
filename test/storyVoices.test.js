@@ -201,3 +201,18 @@ test('taking the belt takes the box off the bench in front of the player, not th
   assert.deepEqual(parts(), before.slice(0, 3), 'top and both sides, no box');
   assert.deepEqual(ui.things(), [], 'no prompt');
 });
+
+test('the trial desk goes dark in its place, without a prompt (#37)', () => {
+  const shown = new Set(), scene = { add: (...o) => o.forEach((x) => shown.add(x)), remove: (o) => shown.delete(o) };
+  const ui = new StoryUI({ send() {} }, scene, null, { grab() {}, release() {}, setDay() {}, me: () => null });
+  const show = (look, on) => {
+    ui.apply(view({ objects: [{ id: 'trialdesk', name: 'Trial desk', look, x: 1, y: 2, z: 3, on }] }));
+    assert.equal(shown.size, 1); const [g] = shown; assert.deepEqual(g.position.toArray(), [1, 2, 3]);
+    return { parts: g.children.map((c) => [...Object.values(c.geometry.parameters).slice(0, 3), ...c.position.toArray()].join(' ')), glow: g.children.filter((c) => c.material.emissive.getHex() !== 0).length };
+  };
+  const off = show('deskoff', false);
+  assert.deepEqual([off.glow, ui.things().length], [0, 0]);
+  const on = show('desk', true);
+  assert.deepEqual([on.glow, ui.things().length], [1, 1]);
+  assert.deepEqual(on.parts, off.parts, 'the same desk');
+});

@@ -17,7 +17,8 @@ const BUILD = {
   canister: (g) => { g.add(box(0.35, 0.5, 0.18, mat(0x7c2f25), 0, 0.25), tube(0.04, 0.1, dark(), 0.1, 0.54)); },
   sack: (g) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 10), cloth()); s.scale.set(1, 0.8, 0.75); s.position.y = 0.28; s.castShadow = true; g.add(s); },
   panel: (g) => { g.add(box(0.9, 1.3, 0.25, steel(), 0, 1.1), box(0.1, 0.1, 0.05, light(0x7ee787), -0.25, 1.45, 0.14), box(0.1, 0.1, 0.05, light(0xe0564a), 0, 1.45, 0.14), box(0.08, 0.4, 0.12, dark(), 0.25, 1, 0.16)); },
-  desk: (g) => { g.add(box(1.6, 0.08, 0.8, wood(), 0, 0.85), box(0.1, 0.85, 0.7, wood(), -0.7, 0.42), box(0.1, 0.85, 0.7, wood(), 0.7, 0.42), box(0.7, 0.35, 0.4, dark(), -0.2, 1.06), box(0.5, 0.2, 0.02, light(0xf1c45c), -0.2, 1.08, 0.21)); },
+  desk: (g, display = light(0xf1c45c)) => { g.add(box(1.6, 0.08, 0.8, wood(), 0, 0.85), box(0.1, 0.85, 0.7, wood(), -0.7, 0.42), box(0.1, 0.85, 0.7, wood(), 0.7, 0.42), box(0.7, 0.35, 0.4, dark(), -0.2, 1.06), box(0.5, 0.2, 0.02, display, -0.2, 1.08, 0.21)); },
+  deskoff: (g) => BUILD.desk(g, mat(0x1d1a12)),
   fan: (g) => {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.12, 10, 28), steel()); ring.position.y = 1.2; g.add(ring, box(1.2, 0.2, 0.5, dark(), 0, 0.1));
     const rotor = new THREE.Group(); rotor.position.y = 1.2;

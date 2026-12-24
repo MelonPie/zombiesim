@@ -17,7 +17,7 @@ export const SIZES = {
 // The things of story mode, by their look (client/story/props.js): [width, depth, height, offset across].
 export const STORY_SIZES = {
   generator: [1.4, 1.4, 1.2], engine: [1.9, 0.8, 0.9, 0.2], bench: [1.8, 0.7, 1.1], benchbare: [1.8, 0.7, 0.94], box: [0.7, 0.35, 1.4],
-  canister: [0.35, 0.18, 0.5], sack: [0.7, 0.53, 0.56], panel: [0.9, 0.25, 1.75], desk: [1.6, 0.8, 1.2], fan: [2.14, 0.5, 2.27], pump: [1.3, 0.7, 1.1], levers: [1.3, 0.45, 0.8],
+  canister: [0.35, 0.18, 0.5], sack: [0.7, 0.53, 0.56], panel: [0.9, 0.25, 1.75], desk: [1.6, 0.8, 1.2], deskoff: [1.6, 0.8, 1.2], fan: [2.14, 0.5, 2.27], pump: [1.3, 0.7, 1.1], levers: [1.3, 0.45, 0.8],
 };
 // The beds of the settlers: structures one walks through for everybody who counts squares, longer than a square.
 export const BED_SIZE = [0.95, 1.95, 0.45];

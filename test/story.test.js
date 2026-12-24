@@ -120,6 +120,58 @@ test('the tool bench stays when the belt is taken, also after a reload', () => {
   }
 });
 
+test('the trial desk always stands in the laboratory, and is on only while a trial runs (#37)', () => {
+  const goals = story.chapters.flatMap((c, ch) => c.goals.map((g, goal) => [ch, goal, g]));
+  const desk = (r) => r.view().objects.find((o) => o.id === 'trialdesk');
+  const looksAt = (name, r, w, on) => {
+    const o = desk(r), p = r.at('desk');
+    assert.ok(o, `${name}: it is gone`);
+    assert.deepEqual([o.look, o.on], on ? ['desk', true] : ['deskoff', false], name);
+    assert.ok(Math.hypot(o.x - p.x, o.z - p.z) < 0.01, `${name}: moved`);
+    assert.equal(w.solidAt(p.x, p.z, 0, p.y)?.id, 'story:trialdesk', `${name}: not solid`);
+  };
+  for (const [ch, goal, g] of goals) {
+    const { r, w, step } = start(at(ch, goal, { flags: { ...(ch > 0 && { power: true }), ...(ch === 5 && { off: true }), ...(/^\w+$/.test(g.if || '') && { [g.if]: true }) } })), name = `${story.chapters[ch].id}/${g.id}`;
+    step(0.1);
+    looksAt(name, r, w, r.goal.kind === 'trial');
+  }
+  // the trials called off for Pavel: straight on to Edda, with the desk still there
+  const off = start(at(4, 4, { flags: { power: true, subject: true, stopped: true } }));
+  assert.equal(off.r.goal.id, 'close');
+  looksAt('stopped', off.r, off.w, false);
+});
+
+test('the trial desk goes dark when the trial is solved, stays lit when one breaks out, and does nothing when off (#37)', () => {
+  const { r, w, step, put, saves } = start(at(2, 2)), desk = (run = r) => run.view().objects.find((o) => o.id === 'trialdesk');
+  put(r.at('desk')); step(0.1);
+  assert.ok(desk().on);
+  r.trial.broke = true; step(0.2);
+  assert.ok(!r.subject.held && desk().on, 'one is loose');
+  applyDamage(r.subject, 1e6); step(9);
+  assert.ok(r.subject.held && desk().on, 'the next one is in the cell');
+  r.trial.solved = true; step(3);
+  assert.equal(r.goal.id, 'talk');
+  for (const [when, run] of [['solved', r], ['loaded', start(JSON.parse(JSON.stringify(saves.at(-1)))).r]]) assert.deepEqual([desk(run)?.look, desk(run)?.on], ['deskoff', false], when);
+  const before = JSON.stringify(r.state);
+  put(r.at('desk'));
+  r.handle(r.player, { action: 'use', id: 'trialdesk' }); r.handle(r.player, { action: 'play', pitch: 200, loud: 2, speaker: 'left' }); step(0.2);
+  assert.equal(JSON.stringify(r.state), before);
+  assert.ok(!r.using && !r.view().trial);
+});
+
+test('Edda stands beside the trial desk, not in it, and can be walked up to (#37)', () => {
+  for (const [ch, goal] of [[2, 0], [2, 3], [4, 0], [4, 6]]) {
+    const { r, w } = start(at(ch, goal, { flags: { power: true, subject: true } })), e = r.people.edda, lab = r.at('labdoor');
+    for (const d of w.doors.values()) d.open = true;
+    assert.ok(!w.solidAt(e.x, e.z, 0, e.y), 'in the desk');
+    assert.ok(Math.hypot(e.x - r.at('desk').x, e.z - r.at('desk').z) < 2, 'near it');
+    assert.ok(findHumanPath(w, { ...lab }, e.x, e.z, e.y).done, 'reached');
+    Object.assign(r.player, { x: e.x, y: e.y, z: e.z });
+    r.handle(r.player, { action: 'talk', id: 'edda' });
+    assert.ok(r.talk?.goal);
+  }
+});
+
 test('three things fit, and one is enough to go on', () => {
   const full = start(at(1, 1));
   for (const id of ['garagefuse', 'garagediesel', 'bakerysack']) { const { r, put, step } = full; put(r.at(story.objects[id].at)); for (const z of [...full.w.zombies.keys()]) full.w.zombies.delete(z); r.handle(r.player, { action: 'use', id }); step(1.7); }

@@ -9,6 +9,8 @@
 // `if` leaves a goal out, `start` and `do` are effects at its beginning and end. Conditions are
 // flag names, `!flag` for not, `has_item` for the bag. `from` is where the player starts when
 // restored at that goal (otherwise the chapter's `start`), `sprint` tells the pilot to run.
+// An object stays when it is used up (`leaves`) or not needed (`off`, for the desk of the trials),
+// each with the look it has then.
 // Effects are at effects(); the two large ones: `flight: n` opens the caves and sends n of the dead
 // down on the lift, `gather: place` puts everybody there and shuts the shaft.
 //
@@ -351,7 +353,7 @@ export class StoryRunner {
       const wanted = g?.object === id;
       if (o.supply && g?.kind !== 'carry') continue;
       if (o.listen && g?.kind !== 'find') continue;
-      if (o.trial && g?.kind !== 'trial') continue;
+      if (o.trial && g?.kind !== 'trial') { out.push({ id, name: o.name, look: o.off, hold: 0, ...this.at(o.at), on: false }); continue; }
       if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' }); continue; }
       if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'generator', 'panel', 'fan', 'pump'].includes(o.look)) continue;
       out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...(o.take ? { item: this.story.items[o.take].name } : {}) });
