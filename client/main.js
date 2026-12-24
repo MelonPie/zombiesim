@@ -1172,6 +1172,7 @@ function frame(now) {
   gate.tick(dt);
   let t = performance.now();
   entityView.interpolate(dt, camera.position);
+  story?.poles.frame(story.view); // after the bodies have moved, or the poles trail behind the hands
   perfNow.anim = performance.now() - t;
 
   const me = entityView.getLocal();

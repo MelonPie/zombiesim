@@ -310,7 +310,7 @@ export class StoryUI {
   // ---- every frame: the marker over the goal, turning fans ----
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
-    this._lift(dt); this.poles.frame(this.view); this._hum(); this._horn();
+    this._lift(dt); this._hum(); this._horn();
     const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
     const g = this.view?.goal, me = this.hooks.me();
     if (!g?.at || !me || this.view.ending) { this.marker.classList.add('hidden'); return; }

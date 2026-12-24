@@ -15,9 +15,9 @@ import { bodyOpenAt } from '../combat.js';
 import { walkTo, stopWalking } from '../humanNav.js';
 import { findHumanPath } from '../path.js';
 
-// PACE, RUN, PUSH in m/s, GAP the metres between two of them, COLLAR s to put it on. No headway for
+// PACE, RUN, PUSH in m/s, GAP the metres between two of them, LIFT s until the bars are up, COLLAR s to put it on. No headway for
 // GHOST s: through people, for GHOST_TIME s. For SKIP s: put further along.
-export const LEAD = { PACE: 2, RUN: 3.6, GAP: 1.5, COLLAR: 1.5, PUSH: 1.2, GHOST: 4, GHOST_TIME: 5, SKIP: 15, SWAY: 0.15 };
+export const LEAD = { PACE: 2, RUN: 3.6, GAP: 1.5, LIFT: 1.4, COLLAR: 1.5, PUSH: 1.2, GHOST: 4, GHOST_TIME: 5, SKIP: 15, SWAY: 0.15 };
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const face = (e, t) => { if (flat(e, t) > 0.05) e.yaw = Math.atan2(t.x - e.x, t.z - e.z); };
@@ -60,7 +60,7 @@ export class Lead {
     this.zombie.convoy = false;
     this.lock.close('cage'); this.lock.close('cell');
     for (const p of [this.front, this.back]) {
-      Object.assign(p, { convoy: false, equipped: p.weaponAway, order: { type: 'post', ...p.home } });
+      Object.assign(p, { convoy: false, equipped: p.weaponAway, order: { type: 'post', ...p.home, calm: true } });
       stopWalking(p);
     }
   }
@@ -140,6 +140,7 @@ export class Lead {
   }
 
   _collar(dt) {
+    if ((this.lift = (this.lift || 0) + dt) < LEAD.LIFT) return;
     const z = this.zombie, to = { x: z.x - LEAD.GAP, y: this.front.y, z: z.z };
     if (!this.t && !this._step(this.front, to, LEAD.PACE, dt, 0.3)) return;
     face(this.front, z); face(this.back, z); face(z, this.front);

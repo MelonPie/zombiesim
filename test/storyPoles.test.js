@@ -12,7 +12,7 @@ const s = story({ x: 0, y: 0, z: 0 }, {
   reach: (id, to) => reached.set(id, to && to.clone()),
 });
 const { poles } = s.ui, shown = () => [poles.front.visible, poles.back.visible, poles.collar.visible, poles.chain.visible];
-const show = (v) => { s.ui.view = v; s.frame(); };
+const show = (v) => { poles.frame(v); };
 // both ends of a cylinder in the world
 const ends = (m) => [-0.5, 0.5].map((y) => { m.updateMatrixWorld(true); return new THREE.Vector3(0, y, 0).applyMatrix4(m.matrixWorld); });
 

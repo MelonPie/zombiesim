@@ -382,8 +382,15 @@ listed in `vite.config.js` `rollupOptions.input`).
     ladder under a lid (`shut`) is no way for anybody. It needs power and stays up in a siege.
   - *The cave gates* (`lock.js`): horn, outer gate, chamber, inner gate, cage. Those that live in the
     caves (`z.cave`) stroll near their `home`, hunt nobody and are nobody's target; the horn calls one
-    every `GAP` seconds onto `z.lane`. The cage holds one, the rest breaks out. The caught one is then
-    chained in the cell of the laboratory.
+    every `GAP` seconds onto `z.lane`. The cage holds one, the rest breaks out.
+  - *The caught one is led to the laboratory* (#38, `lead.js`): Emre walks by the path search of people, the zombie and
+    Henning stand on the trail he leaves, so only he can get stuck (`GHOST`: through people, `SKIP`: put further along).
+    The walk is no goal of its own but the start of the goal `threshold` (saved goal numbers), and over with the flag
+    `delivered`; until then a reload begins it again at the cage, the desk is off and there is no trial. After a breakout the
+    next one is brought the same way. All three are `convoy`: `tickHuman` leaves them alone and nobody pushes them.
+    Bars and cell door shut with `lock.close`, which waits until nobody is inside: never set `lock.cell` or `lock.cage`
+    to false for it. An open cage also opens the lid of the old shaft, except while `lock.led`.
+    Collar, poles and chain are `client/story/poles.js`, drawn after the bodies have moved or they trail behind the hands.
     The goal text is worked out from gates, horn and dead (`Lock.hint`) and must lead out of every mistake
     by itself; a test does nothing but obey it.
   - *Bars, gates and fence are rows of `wall` pieces a metre apart, each 0.7 m wide.* `long: 1` on the record closes
