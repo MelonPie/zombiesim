@@ -10,13 +10,13 @@ export const BLOCK_MATERIALS = {
   brick: { durability: 220, tint: 0x9a5a44 }, // the walls of the town's houses (b.wall)
   // the top voxel of the ground where layout.paint covers it, earth below
   gravel: { durability: 80, tint: 0x807666 },
-  paving: { durability: 150, tint: 0x96928a },
+  paving: { durability: 150, tint: 0x96928a }, // no voxel: the slab on a block of earth (slabs.js)
   asphalt: { durability: 240, tint: 0x3a3c3e },
 };
 
 // Kinds of layout.paint that are one of the materials above with a top face of its own: road
-// markings and the furrows of a field. Every other kind is the material of that name.
-export const GROUND_TOPS = { line: 'asphalt', soil: 'earth' };
+// markings, the furrows of a field, and the block under a slab. Every other kind is the material of that name.
+export const GROUND_TOPS = { line: 'asphalt', soil: 'earth', paving: 'earth' };
 export const groundMaterial = (kind) => GROUND_TOPS[kind] || kind || 'earth';
 
 export const CRACK_STAGES = 4; // 0 = none, CRACK_STAGES = about to break

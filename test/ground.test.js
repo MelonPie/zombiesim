@@ -35,7 +35,7 @@ function grassIn(sim) {
 
 test('the top block of a road is what it is covered with, earth below it', () => {
   const { at } = strip([[0, 0, 1, 1, 'asphalt'], [1, 0, 2, 1, 'paving'], [2, 0, 3, 1, 'gravel']]);
-  assert.deepEqual([at(0), at(2), at(4), at(6)], ['asphalt', 'paving', 'gravel', 'earth']);
+  assert.deepEqual([at(0), at(2), at(4), at(6)], ['asphalt', 'earth', 'gravel', 'earth'], 'paving is a slab on earth (slabs.js)');
   assert.deepEqual([at(0, 1), at(2, 1), at(4, 1)], ['earth', 'earth', 'earth']);
 });
 
@@ -52,12 +52,12 @@ test('every kind of ground in the town is a material the game knows', () => {
   }
 });
 
-test('roads take more hits of the pickaxe than earth: gravel 3, paving 5, asphalt 8', () => {
+test('roads take more hits of the pickaxe than earth: gravel 3, asphalt 8', () => {
   const w = village(), hits = (material) => {
     const { gx, gz } = spotOn(w, material), gy = surfaceVyTerrain(gx, gz, w.seed, w.layout.terrain);
     for (let n = 1; n < 50; n++) if (w.damageVoxel(gx, gy, gz, 34) === 'broken') return n;
   };
-  assert.deepEqual([hits('gravel'), hits('paving'), hits('asphalt')], [3, 5, 8]);
+  assert.deepEqual([hits('gravel'), hits('asphalt')], [3, 8]);
   assert.equal(durabilityOf('earth'), 60);
 });
 

@@ -3,7 +3,7 @@
 // corners lie inside what covers it. Only for looks. The strokes and their order are those of `paintLanes`
 // and `paintCells`: change one and the other has to follow, or the picture shows what the block is not.
 
-import { V } from './voxel.js';
+import { VOXEL as V } from './constants.js';
 
 const BUCKET = 8; // metres, a chunk of the client
 const REACH = 0.2; // a border frays no further than this
@@ -24,9 +24,10 @@ export function coverIndex(paint, lanes) {
   };
   const band = (l, r, kind) => {
     const n = strokes.push({ kind, r }) - 1;
-    for (let i = 1; i < l.p.length; i++) {
+    for (let i = 1, at = 0; i < l.p.length; i++) { // `at`: metres from the start of the lane
       const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i];
-      put(Math.min(ax, bx) - r, Math.min(az, bz) - r, Math.max(ax, bx) + r, Math.max(az, bz) + r, { n, e: [ax, az, bx, bz] });
+      put(Math.min(ax, bx) - r, Math.min(az, bz) - r, Math.max(ax, bx) + r, Math.max(az, bz) + r, { n, e: [ax, az, bx, bz], at });
+      at += Math.sqrt((bx - ax) ** 2 + (bz - az) ** 2);
     }
   };
   for (const l of lanes || []) if (l.walk) band(l, l.w / 2 + l.walk, 'paving');

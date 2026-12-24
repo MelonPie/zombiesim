@@ -10,6 +10,7 @@ import { VOXEL } from './constants.js';
 import { terrainHeight } from './terrain.js';
 import { groundMaterial, variantOf } from './blocks.js';
 import { makeGlass } from './glass.js';
+import { slabsOf, slabIn, slabTop } from './slabs.js';
 
 export const V = VOXEL;
 
@@ -322,6 +323,7 @@ export function windowWallColumn(b, gx, gz, row = 0) {
 // vctx = { buildings:[], seed, destroyed:Set, terrain? } + a footprint bucket
 // index. `destroyed` is held by reference — callers mutate it in place.
 // `paintList` and `lanes` are the lists the cover of the columns (`paint`) was made from (covers.js).
+// `slabs` is the outline of the pavements on it (slabs.js), null without any.
 // `terrain` is the optional per-map terrain modifier (see terrainHeight).
 
 const BUCKET = 32; // cells per bucket side (16 m)
@@ -382,7 +384,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lan
       }
     }
   }
-  return { buildings: list, seed, destroyed, terrain, buckets, glass: makeGlass(), paintList: paint, lanes, ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
+  return { buildings: list, seed, destroyed, terrain, buckets, glass: makeGlass(), paintList: paint, lanes, slabs: slabsOf(paint, lanes), ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
 }
 
 // The building whose footprint claims column (gx,gz), or null.
@@ -432,11 +434,11 @@ export function voxelMaterialAt(vctx, gx, gy, gz) {
   return columnMaterialAt(columnInfo(vctx, gx, gz), gx, gy, gz);
 }
 
-// What one stands on at (x,z) under the open sky: the material of the highest voxel still
+// What one stands on at (x,z) under the open sky: a slab of paving, or the material of the highest voxel still
 // there (a roof counts as the top too), null at the bottom of the world.
 export function topMaterialAt(vctx, x, z) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V), ci = columnInfo(vctx, gx, gz);
-  for (let gy = ci.topVy; gy > ci.botVy; gy--) if (columnSolid(vctx, ci, gx, gy, gz)) return columnMaterialAt(ci, gx, gy, gz);
+  for (let gy = ci.topVy; gy > ci.botVy; gy--) if (columnSolid(vctx, ci, gx, gy, gz)) return gy === ci.tVy && slabIn(vctx, ci, gx, gz) ? 'paving' : columnMaterialAt(ci, gx, gy, gz);
   return null;
 }
 
@@ -502,7 +504,7 @@ export function surfaceY(vctx, x, z) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   const ci = columnInfo(vctx, gx, gz);
   for (let gy = ci.topVy; gy > ci.botVy; gy--) {
-    if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V;
+    if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V + (gy === ci.tVy ? slabTop(vctx, ci, x, z) : 0);
   }
   return (ci.botVy + 1) * V;
 }
@@ -547,7 +549,7 @@ export function supportY(vctx, x, z, maxY) {
   const ci = columnInfo(vctx, gx, gz);
   let gy = Math.min(ci.topVy, Math.floor((maxY + 1e-3) / V) - 1);
   for (; gy > ci.botVy; gy--) {
-    if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V;
+    if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V + (gy === ci.tVy ? slabTop(vctx, ci, x, z) : 0);
   }
   return (ci.botVy + 1) * V;
 }
