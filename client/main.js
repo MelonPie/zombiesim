@@ -36,7 +36,7 @@ import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
 import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
-import { seatOf, placesOf } from '@shared/seats.js';
+import { seatOf, placesOf, standsBack } from '@shared/seats.js';
 import { sleepDark } from './ui/sleep.js';
 
 installErrorCapture();
@@ -893,11 +893,11 @@ function bestInteraction() {
       // only one that is looked at, and behind doors and cupboards: a sofa stands beside most of them
       const lie = seatOf(worldView.structureData[id]).lie;
       for (const [n, p] of placesOf(worldView.structureData[id]).entries()) {
-        const dx = p.x - pos.x, dz = p.z - pos.z;
-        if ((dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / (Math.hypot(dx, dz) || 1) < 0.7 || !entityView.placeFree(id, n)) continue;
+        const dx = p.x - pos.x, dz = p.z - pos.z, straight = (dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / (Math.hypot(dx, dz) || 1);
+        if (straight < 0.7 || !entityView.placeFree(id, n)) continue;
         const had = out.length;
         consider(p.x, mesh.position.y + 0.6, p.z, lie ? '<b>E</b> Lie down' : '<b>E</b> Sit down', () => net.sit(id));
-        if (out.length > had) out[had].d += 0.7;
+        if (out.length > had) out[had].d += standsBack(seatOf(worldView.structureData[id]), straight);
       }
     } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
       const id = mesh.userData.id;

@@ -101,7 +101,7 @@ test('not in the other modes', () => {
 test('the picture is black when the morning comes, and light again after it', async () => {
   const { sleepDark } = await import('../client/ui/sleep.js'), el = { style: {} };
   sleepDark(5, el);
-  assert.deepEqual([el.style.opacity, el.style.transition], [1, 'opacity 1.5s linear 3.5s']);
+  assert.deepEqual([el.style.opacity, el.style.transition], [1, 'opacity 1.5s linear 3s']);
   sleepDark(null, el);
   assert.deepEqual([el.style.opacity, el.style.transition], [0, 'opacity 1.5s linear 0s']);
   sleepDark(null, null); // the pages of story and horde

@@ -13,6 +13,11 @@ export const SEATS = {
 export const BED = { places: [0], ahead: 0, high: 0.42, lie: true };
 export const seatOf = (s) => (s?.type === 'bed' ? BED : s?.type === 'prop' && Object.hasOwn(SEATS, s.look || '') ? SEATS[s.look] : null);
 
+// How much further off a seat counts than it is, when E has to choose between things: behind doors and cupboards,
+// a sofa stands beside most of them. Not a bed one looks straight at (`straight`: the cosine of the angle), whose
+// edge is a metre nearer than its middle.
+export const standsBack = (def, straight) => (def.lie && straight > 0.85 ? -1 : 0.7);
+
 // The places of a seat in the world: [{ x, z, yaw }].
 export function placesOf(s) {
   const def = seatOf(s), yaw = s.rot || 0, sin = Math.sin(yaw), cos = Math.cos(yaw);

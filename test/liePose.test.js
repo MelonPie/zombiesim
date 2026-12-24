@@ -68,12 +68,15 @@ test('the eyes of whoever lies are at the pillow, and back over the feet once th
   globalThis.window ??= { addEventListener() {} }; globalThis.document ??= { addEventListener() {} };
   const camera = new THREE.PerspectiveCamera(), fps = new FpsControls({ addEventListener() {} }, camera), body = { x: 5, y: 1, z: 2 };
   const settle = () => { for (let i = 0; i < 80; i++) fps.updateCamera(body); };
-  fps.yaw = 2;
+  fps.yaw = 2; fps.pitch = -0.9; // looking down at the bed
   fps.sit({ eye: BED.high + PLAYER.LIE_EYE, yaw: Math.PI / 2, back: PLAYER.LIE_BACK });
   settle();
   const c = camera.position;
   assert.ok(Math.abs(c.x - (5 - PLAYER.LIE_BACK)) < 0.01 && Math.abs(c.z - 2) < 0.01 && Math.abs(c.y - 1 - BED.high - PLAYER.LIE_EYE) < 0.01, `${c.toArray()}`);
   assert.ok(Math.abs(fps.yaw - Math.PI / 2) < 0.02, 'looking to the feet');
+  assert.ok(Math.abs(fps.pitch - 0.1) < 0.02, `not into the pillow: ${fps.pitch}`);
+  fps.pitch = 1; settle();
+  assert.equal(fps.pitch, 1, 'and from then on where they like');
   fps.sit(null); settle();
   assert.ok(Math.hypot(c.x - 5, c.z - 2) < 0.01 && Math.abs(c.y - 1 - PLAYER.EYE_HEIGHT) < 0.01);
 });

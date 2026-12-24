@@ -105,3 +105,15 @@ test('saved at night, they stand beside the bed after loading', () => {
   run(v, 0.2);
   assert.ok(h.seat || free(v, h));
 });
+test('called away on the way there: the bed is free for others, and theirs again afterwards', () => {
+  const w = house(), s = bed(w), a = crew(w, 9, 0);
+  assert.ok(run(w, 5, () => a.bed) !== null);
+  a.order = { type: 'stay', x: a.x, z: a.z };
+  run(w, 45);
+  a.order = null;
+  assert.ok(run(w, 30, () => inBed(w, a)) !== null, 'not written off');
+  w.handleSit(a, {}); a.order = { type: 'stay', x: a.x, z: a.z };
+  a.bed = { id: s.id, x: 1, z: 0, since: w.time, at: w.time };
+  const b = crew(w, -4, 0);
+  assert.ok(run(w, 30, () => inBed(w, b)) !== null, 'not kept for somebody who does not come');
+});

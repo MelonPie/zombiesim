@@ -11,6 +11,7 @@ import { fixture } from '../server/furnish.js';
 import { inBed } from '../server/seats.js';
 import { getItem } from '../shared/items.js';
 import { solidHit } from '../shared/solids.js';
+import * as seatRules from '../shared/seats.js';
 import { BUILD_RECIPES } from '../shared/recipes.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
 
@@ -168,4 +169,11 @@ test('no bed through the wall of a house', () => {
   let near = 0;
   for (let d = 0.25; d < 3; d += 0.5) { const s = placed(w, h, x - d, b.pos.z + C, Q); if (s) { near = d; break; } }
   assert.ok(near >= 1.25 && near <= 2, `${near} m from the outside of the wall`);
+});
+
+test('whoever looks straight at a bed is offered the bed, not the drawer beside it', () => {
+  const rank = (s, d, straight) => d + seatRules.standsBack(seatRules.seatOf(s), straight), b = { type: 'bed' }, sofa = { type: 'prop', look: 'sofa' };
+  assert.ok(rank(b, 1.5, 1) < 1.2, 'its edge is a metre nearer than its middle');
+  assert.ok(rank(b, 1.5, 0.75) > 1.5, 'only seen from the corner of the eye: behind other things');
+  assert.ok(rank(sofa, 1.2, 1) > 1.5, 'a sofa as ever');
 });

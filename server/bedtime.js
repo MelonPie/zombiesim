@@ -14,6 +14,10 @@ const NEAR = 25; // m they go for a bed
 const PATIENCE = 40; // s of walking before they give one up
 const LOOK_EVERY = 1; // s between looks for a free one
 
+// The bed somebody is on the way to: { id, x, z, y, since, at }. `at` is when they last walked: called away by a
+// fight or an order they let go of it, and it is not their fault that they never got there.
+const walking = (world, h) => !!h.bed && world.time - h.bed.at < 1;
+
 // The nearest bed nobody has and nobody is on the way to.
 function freeBed(world, h) {
   let best = null, bd = NEAR;
@@ -21,7 +25,7 @@ function freeBed(world, h) {
     if (s.type !== 'bed') continue;
     const d = dist(h.x, h.z, s.x, s.z);
     if (d >= bd || h.noBed?.has(s.id) || taken(world, s.id, 0)) continue;
-    if ([...world.humans.values()].some((o) => o !== h && !o.controller && !o.dead && o.bed?.id === s.id)) continue;
+    if ([...world.humans.values()].some((o) => o !== h && !o.controller && !o.dead && o.bed?.id === s.id && walking(world, o))) continue;
     bd = d; best = s;
   }
   return best;
@@ -31,7 +35,8 @@ function freeBed(world, h) {
 export function goToBed(world, h, dt) {
   if (!world.opts.nights || !h.faction) return false;
   if (!isNight(world)) { h.bed = h.noBed = null; return false; }
-  if (!h.bed) {
+  if (!walking(world, h)) {
+    h.bed = null;
     if (h.bedLook > world.time) return false;
     h.bedLook = world.time + LOOK_EVERY;
     const s = freeBed(world, h), box = s && world.solids.get(`bed:${s.id}`), at = box && besideOf(world, box, h);
@@ -40,7 +45,7 @@ export function goToBed(world, h, dt) {
     stopWalking(h);
     h.bed = { id: s.id, x: at.x, z: at.z, y: s.y, since: world.time };
   }
-  h.mind = 'bed';
+  h.mind = 'bed'; h.bed.at = world.time;
   const { id, x, z, y, since } = h.bed, s = world.structures.get(id);
   const there = !!s && walkTo(world, h, x, z, SURVIVOR.MOVE_SPEED, dt, 0.4, y);
   if (!there && s && !h.nav?.blocked && world.time - since < PATIENCE) return true;

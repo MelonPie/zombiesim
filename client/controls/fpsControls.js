@@ -68,8 +68,8 @@ export class FpsControls {
   // pillow of a bed }) or off it (null). Whoever sits down is
   // turned round to look the way the seat does, and from then on looks where they like.
   sit(seat) {
-    if (seat && !this.seat) this._toTurn = wrap(seat.yaw - this.yaw);
-    if (!seat) this._toTurn = 0;
+    if (seat && !this.seat) { this._toTurn = wrap(seat.yaw - this.yaw); this._toLift = seat.back ? 0.1 - this.pitch : 0; } // who lies down was looking at the bed
+    if (!seat) this._toTurn = this._toLift = 0;
     this.seat = seat;
     if (seat) this._seatYaw = seat.yaw;
   }
@@ -103,6 +103,10 @@ export class FpsControls {
     if (this._toTurn) {
       const step = Math.abs(this._toTurn) < 0.01 ? this._toTurn : this._toTurn * 0.15;
       this.yaw += step; this._toTurn -= step;
+    }
+    if (this._toLift) {
+      const step = Math.abs(this._toLift) < 0.01 ? this._toLift : this._toLift * 0.15;
+      this.pitch += step; this._toLift -= step;
     }
     if (this.thirdPerson) {
       const dist = 5;

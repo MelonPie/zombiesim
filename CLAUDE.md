@@ -239,11 +239,26 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Whoever sits is inside the square of the furniture*: no movement, no pushing apart. `getUp` puts them on free
     floor beside it, and every end of sitting has to go through it, death and leaving too. A way that leads
     to them ends there as well (`goalCell`), or the dead search for a goal nobody can reach.
-  - `take` and `getUp` know nothing of sitting, so beds (#27) can use them.
+  - `take` and `getUp` know nothing of sitting: beds use them too.
   - *The pose is code* (`client/render/sit.js`), over the idle clip; a clip (#35) replaces `_pose`. It is made while the
     rig stands, and gives the mixer its own values back before each step.
   - `wood()` in `settlement.js` is nearly black in daylight (the photo is dark and tinted darker), `bleached()` is
     for what stands outside.
+
+- **Beds** (#27) — a structure `bed` is a seat with `lie` (`BED` in `shared/seats.js`), for whoever built it: in the bedrooms of
+  Survival, the sick room of the fortress, the bunker (`BEDS` in `dressing.js`), and `BUILD_RECIPES.bed` in every mode.
+  It has no effect but the night. Not in /longsim: the settlers sleep by rules of their own (`h.asleep` in `Sim.js`).
+  - *Its box is longer than its square.* Whether one fits is `bedFits` (`shared/solids.js`), asked by server and ghost. One gets up
+    over a long side, rather the one one came from.
+  - *`bedsOf` (`shared/beds.js`) runs last and without `rng`*, so nothing else in the world of a seed changes and `MAP_VERSION` stays;
+    `test/bedsWorld.test.js` holds hashes from before. About 56% of the bedrooms hold one, in the others it would shut something off.
+    It may stand on a place of the dead (`b.spots`): whoever puts somebody there has to ask.
+  - *The mark `beds` in a save*: without it the beds are put in once on loading (`addBeds`, `careful`), not where somebody built or a wall is gone.
+  - *The night* (`server/night.js`, `opts.nights`, Survival only): all connected living players in bed for `NIGHT.SLEEP` s, and
+    `turnClock` sets the morning. Only the clock jumps. Whoever turns the clock uses `turnClock`.
+  - *Crew* (`server/bedtime.js`, `opts.nights` as well) lie down at night as the last thing before strolling. `h.seat.crew` keeps
+    `tickSeat` from throwing them out; `staysInBed` says what gets them up, a new reason to get up goes there.
+  - The pose is `client/render/lie.js`, on the same base as sitting (`RestPose` in `sit.js`).
 
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
