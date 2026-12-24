@@ -58,7 +58,7 @@ const OBEYW = 40;
 
 // What they live through together, and how much it changes what one thinks of the other
 // (a's liking of b; `both` changes b's of a as well).
-export const RELATE = { work: [0.02, true], helped: [0.25, false], fire: [0.03, true], sameVote: [0.03, true], otherVote: [-0.03, true], solidarity: [0.08, true], punished: [-0.3, false], harmed: [-0.12, false] };
+export const RELATE = { work: [0.02, true], helped: [0.25, false], fire: [0.03, true], sameVote: [0.03, true], otherVote: [-0.03, true], solidarity: [0.08, true], punished: [-0.3, false], harmed: [-0.12, false], leftAlone: [-0.35, false], ran: [-0.08, false] };
 
 export class Politics {
   constructor(sim) { this.sim = sim; this.leaderSince = 0; this.nextElection = null; this.lastPlan = -Infinity; this.electing = false; this.history = []; }

@@ -180,7 +180,7 @@ function look(world, h) {
   const attacked = world.time - h.lastDamage < 2 || (closest && dist(h.x, h.z, closest.x, closest.z) < 5);
 
   // calling: only worth it with someone in sight to hear it
-  if (attacked && closest) {
+  if (attacked && closest && h.mind !== 'panic') {
     const heard = friends(world, h).some((f) => sees(world, h, f));
     if (heard) {
       if (!(h.callUntil > world.time)) say(world, h, 'Help!');
@@ -192,7 +192,7 @@ function look(world, h) {
   const busy = closest && dist(h.x, h.z, closest.x, closest.z) < 6;
   const before = h.helping;
   h.helping = null;
-  if (!busy && !h.stationedStructure && !h.fleeing) {
+  if (!busy && !h.stationedStructure && !h.fleeing && h.mind !== 'panic') {
     let bd = Infinity;
     for (const f of friends(world, h)) {
       const inNeed = f.controller ? world.time - f.lastDamage < CALL_TIME : f.callUntil > world.time;
@@ -264,6 +264,8 @@ export function tickHuman(world, h, dt) {
 
   const foe = alive(world.zombies.get(h.foe)) ? world.zombies.get(h.foe) : null;
   const threat = nearestSeen(world, h);
+
+  if (world.sim?.panic.tick(h, threat, dt)) return; // the settlers of /longsim may lose their nerve (longsim/panic.js)
 
   // a zombie at arm's length is the more urgent trouble, and nobody leaves a tower for it
   const enemy = grudge(world, h);
@@ -344,7 +346,7 @@ function fight(world, h, z, dt) {
 
 const hash = (s) => { let n = 0; for (const c of String(s)) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n; };
 
-function swing(world, h, z, w) {
+export function swing(world, h, z, w) {
   h.attackCd = w.cooldown;
   h.struckAt = world.time;
   h.shooting = false;
