@@ -2186,6 +2186,7 @@ export class World {
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
         ...(h.crouch ? { crouch: 1 } : {}), // drives the client's crawl pose
+        ...(h.belt[h.equipped]?.id === 'torch' ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it
         // AI humans: what they are doing (wheel), calling for help, mid-swing
         ...(h.controller ? {} : {
           mind: h.mind || 'idle',
