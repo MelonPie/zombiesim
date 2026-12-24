@@ -188,3 +188,15 @@ test('one or two people left: no error for a day, and a save in the middle of a 
   const b = new LongSim({ saved: JSON.parse(JSON.stringify(sim.snapshot())), layout: bareLayout(7) });
   assert.equal(b.talks.now.length, 0); assert.equal(b.byName('Otto').unsaid.length, 1); run(b, 0.02);
 });
+
+test('after a denied lie nobody is closer, whatever they said', () => {
+  const o = pair(); o.P.remember(o.a, 'Klaus lost their nerve and ran', { kind: 'ran', about: ['Klaus'] });
+  const came = o.T.settle(o.a, o.b, { kind: 'ran', about: 'Klaus', w: 9 }, { Otto: { act: 'warmer' }, Klaus: { act: 'warmer' } }, 'Klaus');
+  assert.ok(/knows better/.test(came) && !/closer/.test(came), came);
+});
+
+test('forgiving one thing does not lift the guilt towards somebody else', () => {
+  const o = pair(); o.b.guilt = { name: 'Ilse', until: 1e9, heavy: true }; o.a.bonds.Klaus = -0.4;
+  o.T.settle(o.a, o.b, { kind: 'theft', about: 'Klaus', w: 7 }, { Otto: { act: 'forgive' } });
+  assert.equal(o.b.guilt?.name, 'Ilse');
+});

@@ -159,7 +159,7 @@ export class Talks {
       if (r.kind === 'death') h.spoke = { [r.about]: (h.spoke?.[r.about] || 0) + 1 };
     }
     this.sim.offences?.talked(a, b, r);
-    const act = (h) => said[h.name]?.act, both = (x) => act(a) === x && act(b) === x;
+    const act = (h) => said[h.name]?.act, both = (x) => act(a) === x && act(b) === x && !out.some((l) => /denied it/.test(l));
     if (both('warmer')) return ['They are closer.', ...out.filter((x) => !/likes/.test(x))].join(' ');
     if (both('colder')) return 'They parted in anger.';
     return [...new Set(out)].join(' ') || 'Nothing came of it.';
@@ -172,7 +172,7 @@ export class Talks {
       case 'colder': near(-0.12); F.feel(h, 'badTalk'); h.cold = { day: dayOf(sim.t), n: (h.cold?.day === dayOf(sim.t) ? h.cold.n : 0) + 1 }; out.push(`${h.name} is further from ${o.name} now.`); return;
       case 'forgive': {
         if (!(P.likes(h, o) < 0) && !(['ran', 'theft', 'promiseBroken'].includes(r.kind) && r.about === o.name)) { warmer(); return; }
-        h.bonds[o.name] = Math.max(0, P.likes(h, o)); F.feel(h, 'goodTalk'); o.guilt = null;
+        h.bonds[o.name] = Math.max(0, P.likes(h, o)); F.feel(h, 'goodTalk'); if (o.guilt && (o.guilt.name === h.name || (r.kind === 'ran' && !o.guilt.name))) o.guilt = null;
         P.remember(h, `you forgave ${o.name}`, { kind: 'forgiven', about: [o.name] }); P.remember(o, `${h.name} forgave you`, { kind: 'forgiven', about: [h.name] });
         out.push(`${h.name} forgives ${o.name}.`); return;
       }
