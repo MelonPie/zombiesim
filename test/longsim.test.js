@@ -298,6 +298,13 @@ test('bleeding behind the closed wall, they bandage although something scratches
   assert.equal(h.bleeding, false);
 });
 
+test('one of them seen through a loophole keeps nobody from bandaging, one inside the wall does', () => {
+  const sim = bareSim(7); clearTown(sim); square(sim); closeRing(sim); sim.plans.refresh(); sim._ringShut = undefined;
+  const h = sim.crew()[0], x = sim.plans.box.x1; Object.assign(h, { x: x - 2, z: -4, bleeding: true }); h.job = { do: 'bandage' };
+  assert.ok(sim.wallBetween(h, { x: x + 1.2, z: -6 })); assert.equal(sim.hasToWork(h, { x: x + 1.2, z: -6 }), true);
+  assert.equal(sim.hasToWork(h, { x: x - 3, z: -7 }), false);
+});
+
 test('a settlement from before gets the new zombies bit by bit', () => {
   const old = new LongSim({ seed: 7 }); old.wave = 35;
   const snap = JSON.parse(JSON.stringify(old.snapshot()));

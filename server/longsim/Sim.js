@@ -230,7 +230,7 @@ export class LongSim {
 
   // Things that do not wait for a zombie some way off: blood, hunger, an empty gun.
   hasToWork(h, foe) {
-    if (!h.job || dist(h.x, h.z, foe.x, foe.z) < 6) return false;
+    if (!h.job || (dist(h.x, h.z, foe.x, foe.z) < 6 && !this.wallBetween(h, foe))) return false; // (behind the wall is not close, or they bleed to death firing through a loophole)
     return ['bandage', 'eat', 'drink', 'treat', 'gear', 'sleep'].includes(h.job.do) || h.hunger < 25 || h.thirst < 25 || h.bleeding;
   }
   // With the rings closed the only ways through are the gates (two, where they are differs
