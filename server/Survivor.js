@@ -179,7 +179,7 @@ function placeToAppear(world, city) {
   const near = world._corners.filter(([x, z]) => Math.hypot(x - city.center.x, z - city.center.z) < 80);
   for (let t = 0; t < 20 && near.length; t++) {
     const [x, z] = near[Math.floor(Math.random() * near.length)];
-    if (bodyOpenAt(world, x, z)) return { x, z };
+    if (bodyOpenAt(world, x, z) && !world.waterAt(x, z, 0.5)) return { x, z };
   }
   return null;
 }

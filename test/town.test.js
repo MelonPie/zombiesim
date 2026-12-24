@@ -66,12 +66,12 @@ test('village: every seed keeps the rules, and no two gardens are alike', () => 
   assert.equal(new Set(SEEDS.map((n) => layoutOf(n).yard.garden)).size, 2, 'gardens north and south');
 });
 test('village: the same seed is the same place', () => assert.equal(JSON.stringify(generateVillageWorld(5)), JSON.stringify(layoutOf(5))));
-test('village: water is walked round and seen across', () => {
+test('village: water is waded through and seen across', () => {
   const w = worldOf(layoutOf(2)), p = w.layout.waters[0];
-  assert.ok(w.waterAt(p.x, p.z) && w.isSolid(p.x, p.z) && !w.losBlocked(p.x - p.rx - 1, 5, p.z, p.x + p.rx + 1, 5, p.z));
+  assert.ok(w.waterAt(p.x, p.z) && !w.isSolid(p.x, p.z) && !w.losBlocked(p.x - p.rx - 1, 5, p.z, p.x + p.rx + 1, 5, p.z));
   assert.ok(!w.waterAt(p.x + p.rx + 0.5, p.z) && w.waterAt(p.x + p.rx + 0.5, p.z, 1));
   const r = findHumanPath({ ...w, sim: {} , __proto__: w }, { x: p.x - p.rx - 2, y: 3.5, z: p.z }, p.x + p.rx + 2, p.z);
-  assert.ok(r.done && r.path.every((q) => !w.waterAt(q.x, q.z)), 'round it');
+  assert.ok(r.done && r.path.some((q) => w.waterAt(q.x, q.z)), 'through it');
 });
 test('village: nothing solid stands on the middle of a lane but cars, and a lane is an even band', () => {
   for (const seed of SEEDS) {

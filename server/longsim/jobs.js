@@ -50,7 +50,7 @@ export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6]) {
   let best = null, bs = Infinity;
   for (const r of radii) for (let k = 0; k < 16; k++) {
     const cc = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5, x = cc(s.x + Math.sin((k * Math.PI) / 8) * r), z = cc(s.z + Math.cos((k * Math.PI) / 8) * r);
-    if (!bodyOpenAt(sim.world, x, z) || sim.world.solids.tooNear(x, z, undefined, 0.45) || (!s.scale && sim.world.treeAt(x, z, 0.45))) continue;
+    if (!bodyOpenAt(sim.world, x, z) || sim.world.waterAt(x, z) || sim.world.solids.tooNear(x, z, undefined, 0.45) || (!s.scale && sim.world.treeAt(x, z, 0.45))) continue;
     // a spot behind the wall of the room is free as well, but the way there goes round
     // the house: chests in the living room were served from the yard outside. Looked at
     // below the windows, which start at one metre
@@ -246,7 +246,7 @@ const MAKE = {
     const b = boundsOf(sim.plans.yard.plot), between = (lo, hi) => Math.round(lo + Math.random() * (hi - lo));
     for (let i = 0; i < 160 && spots.length < n; i++) {
       const near = i < 80, x = near ? between(b.x0, b.x1) : between(b.x0 - 60, b.x1 + 60), z = near ? between(b.z0, b.z1) : between(b.z0 - 60, b.z1 + 60);
-      if ((near ? !sim.plans.onPlot(x, z) : polyDist(sim.plans.yard.plot, x, z) > 60) || !sim.plans.beyond(x, z, 3) || !bodyOpenAt(sim.world, x, z) || !rootsIn(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
+      if ((near ? !sim.plans.onPlot(x, z) : polyDist(sim.plans.yard.plot, x, z) > 60) || !sim.plans.beyond(x, z, 3) || !bodyOpenAt(sim.world, x, z) || sim.world.waterAt(x, z, 1) || !rootsIn(sim.world, x, z) || sim.avoid.get(`tree:${x}:${z}`) > sim.t) continue;
       if (sim.world.trees.some((t) => !sim.world.destroyedTrees.has(t.id) && dist(t.x, t.z, x, z) < 2.6)) continue;
       if ([...sim.world.structures.values(), ...spots].some((s) => dist(s.x, s.z, x, z) < 2.6)) continue;
       if (Object.values(sim.world.buildings).some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 + 2 && Math.abs(z - b.pos.z) < b.size.d / 2 + 2)) continue;

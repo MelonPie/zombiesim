@@ -223,7 +223,7 @@ export class World {
     // round the house, each where nothing else stands: off the street, the path to the door and the neighbours
     const lanes = (this.layout.lanes || []).filter((l) => l.kind !== 'line'), used = [], reach = Math.max(b.size.w, b.size.d) / 2;
     const free = (x, z, r) => laneGap(lanes, x, z) > r + 0.5 && !this.vctx.paint?.has(Math.floor(x / V) * 131071 + Math.floor(z / V)) && used.every((u) => Math.hypot(u[0] - x, u[1] - z) > r + u[2] + 1)
-      && [0, 1, 2, 3, 4, 5, 6, 7].every((i) => [r, r / 2].every((q) => { const px = x + Math.sin(i * Math.PI / 4) * q * 1.4, pz = z + Math.cos(i * Math.PI / 4) * q * 1.4; return !this.isSolid(px, pz) && !pointInBuilding(b, px, pz); }));
+      && [0, 1, 2, 3, 4, 5, 6, 7].every((i) => [r, r / 2].every((q) => { const px = x + Math.sin(i * Math.PI / 4) * q * 1.4, pz = z + Math.cos(i * Math.PI / 4) * q * 1.4; return !this.isSolid(px, pz) && !this.waterAt(px, pz) && !pointInBuilding(b, px, pz); }));
     for (const [id, type, r] of [['dbg-bench', 'bench', 1], ['dbg-garden', 'garden', 1.8], ['dbg-gate', 'gate', 1.2], ['dbg-tower-1', 'tower', 1.3], ['dbg-tower-2', 'tower', 1.3], ['dbg-tower-3', 'tower', 1.3]]) {
       let at = null;
       for (let d = reach + 2; d < reach + 24 && !at; d += 1) for (let i = 0; i < 24 && !at; i++) { const x = Math.round(b.pos.x + Math.sin((i * Math.PI) / 12) * d) + V / 2, z = Math.round(b.pos.z + Math.cos((i * Math.PI) / 12) * d) + V / 2; if (free(x, z, r)) at = [x, z]; }
@@ -801,8 +801,9 @@ export class World {
   carAt(x, z, pad = 0) { return this.solids.at(x, z, pad, undefined, 'car')?.car || null; }
   carTopAt(c, x, z) { return boxTop(this.carBoxes.get(c), x, z); }
 
-  // The lake or pond covering (x, z), with `pad` around it (layout.waters, still water): solid for
-  // everybody, seen and shot across. Not the voxel water of server/water.js.
+  // Does a pond or lake of layout.waters cover (x, z), with `pad` around it? Only for whoever looks for a
+  // place for something: nothing is built, planted or born there. It stops nobody: they lie in basins full
+  // of voxel water (terrain.basins, server/water.js), and everybody wades through.
   waterAt(x, z, pad = 0) {
     const l = this.layout.waters;
     if (l) for (const w of l) if (((x - w.x) / (w.rx + pad)) ** 2 + ((z - w.z) / (w.rz + pad)) ** 2 < 1) return true;
@@ -981,7 +982,6 @@ export class World {
     if (buildingBlockedAt(this.vctx, x, z, crawl ? CRAWL_BODY_K : BODY_K, y)) return true;
     if (this.treeAt(x, z) && !this.underground(x, z, y)) return true;
     if (this.solids.at(x, z, 0, y)) return true;
-    if (this.waterAt(x, z)) return true;
     for (const s of this.structures.near(x, z)) {
       if (!blocks(s) || (ignoreDoors && s.type === 'gate')) continue; // walkable
       const half = structHalf(s.type);
@@ -1807,7 +1807,7 @@ export class World {
     const floor = floorFor(this.vctx, h, x, z);
     // (over a cupboard a lamp may hang; nothing else reaches into it)
     const over = recipe.ceiling && this.solids.at(x, z, 0, floor), half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.02;
-    if ((!over && this.isSolid(x, z, false, false, floor)) || (half > 0 && this.solids.meeting(x, z, half, half, floor))) {
+    if (this.waterAt(x, z) || (!over && this.isSolid(x, z, false, false, floor)) || (half > 0 && this.solids.meeting(x, z, half, half, floor))) {
       this.events.push({ kind: 'placeBlocked', target: h.id });
       return;
     }
@@ -1887,7 +1887,7 @@ export class World {
     const x = (Math.floor((h.x + fx * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
     const z = (Math.floor((h.z + fz * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
     const floor = floorFor(this.vctx, h, x, z);
-    if (this.isSolid(x, z, false, false, floor)) {
+    if (this.waterAt(x, z) || this.isSolid(x, z, false, false, floor)) {
       this.events.push({ kind: 'placeBlocked', target: h.id });
       return;
     }

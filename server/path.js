@@ -153,7 +153,6 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
   const near = world.solids?.tooNear(wx, wz, fromY, world.town ? 0.45 : 0.3);
   if (near && (near.kind === 'car' || !squeeze(world, wx, wz, fromY))) return { cost: Infinity }; // nor cars and containers: round them (in a town with room for a body between a car and the corner of a house)
-  if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
   // a street lamp is thinner than a cell: one stood pushed against it for a whole attack
   if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
   let base = 0;
@@ -393,7 +392,6 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     if (world.town && world.treeAt(wx, wz, 0.48)) return { cost: Infinity };
     // a slanted car's corner, a thin post (a street lamp) poke out between the points a body
     // is tested at, and between two cells of the path: keep off them
-    if (world.waterAt?.(wx, wz, 0.4)) return { cost: Infinity };
     if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
     const y = standAt(world, wx, wz, fromY);
     const near = y === null ? null : world.solids?.tooNear(wx, wz, y, 0.45);
