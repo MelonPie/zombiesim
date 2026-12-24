@@ -10,6 +10,8 @@ import { ammoCount } from '../Survivor.js';
 import { leaderName } from '../../shared/zombieNames.js';
 import { chat } from '../llm.js';
 import { choices } from './autopilot.js';
+import { makeJob } from './jobs.js';
+import { wishes } from './personal.js';
 import { woodsEmpty, placeName } from './hunt.js';
 import { shapeIdea, sameIdea, FX } from './ideas.js';
 import { personaWords, trustWords, POLITICS, PUNISH } from './politics.js';
@@ -20,7 +22,7 @@ import {
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
   ELECT_SYSTEM, parseElect, defenceSystem, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
   GROUP_SYSTEM, parseGroup, RULE_SYSTEM, parseRuleAnswer, REWRITE_SYSTEM, parseRewrite, RULEJUDGE_SYSTEM, parseRuleJudge,
-  CONVICTION_SYSTEM, parseConviction, TALK_SYSTEM, parseTalk,
+  CONVICTION_SYSTEM, parseConviction, TALK_SYSTEM, parseTalk, WITNESS_SYSTEM, parseWitness,
 } from './prompts.js';
 import { RULE_KINDS, ROUNDS } from './rules.js';
 import { stripName, clampWords } from '../hordePlans.js';
@@ -268,6 +270,15 @@ export class Minds {
     if (l) this._came(h, 'talk', `${l.text} (${l.stance ? `${l.stance.act}${l.stance.kind ? ` ${l.stance.kind}` : ''}` : 'no stance: goes by character'})`);
     return l || null;
   }
+  // What somebody does with what they saw (offences.js): 'quiet', 'confront', 'friend', 'report' or null.
+  async witness(o, w) {
+    this._uses('talk');
+    const b = this.sim.boss(), raw = await this._call('witness', WITNESS_SYSTEM, [this.person(w, { about: [o.who, b?.name].filter(Boolean) }), `YOU SAW IT: ${o.who} ${this.sim.offences.text(o)}.`,
+      b ? `${b.name} leads you; you ${trustWords(w.trust ?? 50)} them.` : 'Nobody leads you: reporting means saying it by the fire in front of everybody.', this.outlook(), 'One line:'].join('\n'), { tokens: 50, who: w });
+    const a = raw && parseWitness(raw);
+    if (a) this._came(w, 'witness', `${a.act}: ${a.why}`);
+    return a?.act || null;
+  }
   // The evening after a death: whoever was closest speaks, whether or not calls are short.
   eulogy(h, names) { return this._fire(h, false, { about: names }); }
   // What they make of the heaviest thing of the day. The conviction, or null.
@@ -285,6 +296,7 @@ export class Minds {
     return `HOW THEY STAND TO YOU: ${o.map((h) => `${h.name} (${personaWords(h.persona).split(';')[0]}) ${trustWords(h.trust ?? 50)}s you${h.refused ? `, refused you ${h.refused}×` : ''}${h.punished ? `, is being punished (${PUNISH[h.punished.how].text})` : ''}`).join('; ')}.`
       + ` YOUR DEFENCE PLAN: ${describePlan(this.sim.plans.plan)} ${wallNow(this.sim.plans)}.${this.sim.t - P.lastPlan > POLITICS.REPLAN ? ' You may draw a new one ("replan").' : ''}`
       + `${(this.sim.groups || []).length ? ` STANDING TOGETHER AGAINST YOU: ${this.sim.groups.map((g) => `${g.members.join(', ')} (${g.cause}${g.demand ? `; they demand: ${g.demand}` : ''})`).join('; ')}.` : ''}`
+      + `${this.sim.offences.words() ? ` PROVEN: ${this.sim.offences.words()}.` : ''}`
       + ` RULES: ${this.sim.rules.list.length ? `${this.sim.rules.words()} (${5 - this.sim.rules.list.length} more possible)` : 'none yet, at most five'}${this.sim.rules.talk ? `; they are talking about: "${this.sim.rules.talk.text}"` : ''}.`;
   }
 
@@ -421,9 +433,9 @@ export class Minds {
   // ---- the others ----
 
   async _choose(h) {
-    const sim = this.sim, list = choices(sim, h, 5);
+    const sim = this.sim, list = [...choices(sim, h, 4), ...wishes(sim, h).filter((w) => !makeJob(sim, h, w.spec).no).slice(0, 2)];
     if (list.length < 2) return;
-    const name = (p) => `${p.spec.do}${p.spec.what ? ` ${sim.nameOf(p.spec.what)}` : ''}${p.spec.who ? ` ${p.spec.who}` : ''}${p.spec.where ? ` (${p.spec.where})` : ''}: ${p.spec.why}`;
+    const name = (p) => p.text ? `${p.text} (${p.spec.why})` : `${p.spec.do}${p.spec.what ? ` ${sim.nameOf(p.spec.what)}` : ''}${p.spec.who ? ` ${p.spec.who}` : ''}${p.spec.where ? ` (${p.spec.where})` : ''}: ${p.spec.why}`;
     const raw = await this._call('survivor', MEMBER_SYSTEM, memberPrompt({ who: this.person(h), goal: h.boss || !sim.boss() ? '' : `${sim.goal || 'nothing said'} (you ${trustWords(h.trust ?? 50)} ${sim.boss().name})`, now: this.outlook() }, list.map(name)), { tokens: 90, who: h });
     const o = raw && parseMember(raw, list.length, h.name);
     if (!o || !sim.crew().includes(h)) return;

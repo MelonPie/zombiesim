@@ -48,7 +48,7 @@ export const LEADER_SYSTEM = [
   '"replan":null or "why you want to draw a new defence plan (walls, traps, yard, order)",',
   '"rule":null or {"text":"a rule for all of you, at most 20 words","replace":null or the number of the rule it replaces,"drop":null or the number of a rule to drop},',
   '"concede":null or "NAME of somebody in a group that demands something of you, when you give in to them"}',
-  'They elected you, and they follow you as far as they trust you: with little trust they refuse orders. Who refused you at least twice you may punish: warning, watch (the night on the wall), rations (half food for a day), disarm (no gun for a day), banish (they have to leave). A punishment harder than what was done costs you the trust of the others, and if most of them lose it they elect somebody else. Leading well is what keeps their trust: people alive, food, a wall that holds.',
+  'They elected you, and they follow you as far as they trust you: with little trust they refuse orders. Who refused you at least twice you may punish: warning, watch (the night on the wall), rations (half food for a day), disarm (no gun for a day), banish (they have to leave). A punishment harder than what was done costs you the trust of the others, and if most of them lose it they elect somebody else. Whoever is proven to have taken from the stores you may punish as well, step by step: a warning the first time, up to half rations the second, no gun the third, banishment only after that. Running away in fear is no crime unless all of you made a rule about it. Leading well is what keeps their trust: people alive, food, a wall that holds.',
   'Rules are what all of you agreed on, at most five; anybody may propose one and everybody has to agree, round by round. They bind you as well.',
   'Deer and rabbits live at the edges of the forests and on the meadows, and there will be no new ones. Somebody with a gun or crossbow can hunt (where: the name of the place, or null) and brings home raw meat and hide. Raw meat feeds nobody: it has to be cooked at a campfire (cook). Three hides make a leather vest that keeps teeth out.',
   'You only know what your people have seen: houses as they found them, things they saw lying around. Somebody has to go and look.',
@@ -192,6 +192,18 @@ export function parseTalk(raw, name = '') {
   }
   return null;
 }
+// Somebody saw one of the others do something. What do they do with it?
+export const WITNESS_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. You saw one of the others do something wrong, and nobody knows that you know. Decide what you do, with your own character, with what they mean to you and what you think of whoever leads.',
+  'Answer with ONE line and nothing else: QUIET|WHY (you keep it to yourself) or CONFRONT|WHY (you say it to their face) or FRIEND|WHY (you tell somebody you trust) or REPORT|WHY (you tell the leader). WHY is at most 12 words in your own voice.',
+].join('\n');
+export function parseWitness(raw) {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^\W*(quiet|confront|friend|report)\b\W*(.*)$/i.exec(l.trim());
+    if (m) return { act: m[1].toLowerCase(), why: line(m[2], 14, 110) };
+  }
+  return null;
+}
 // In the night after something heavy: what they make of it.
 export const CONVICTION_SYSTEM = [
   'You are a survivor in a small settlement among zombies, lying awake at night. Something happened that you cannot get out of your head. Say in one sentence what you believe from now on: about one of the others, about this place, or about yourself.',
@@ -246,7 +258,7 @@ export function parseRuleJudge(raw, kinds, hows) {
   if (!o || !kinds[o.kind]) return null;
   const r = { kind: o.kind }, range = N_RANGE[o.kind];
   if (range) { const n = Math.round(+o.n); if (!Number.isFinite(n)) return null; r.n = Math.max(range[0], Math.min(range[1], n)); }
-  if (o.kind === 'punishLadder' || o.kind === 'punishCap') { r.x = hows.find((h) => String(o.x || '').toLowerCase().includes(h)); if (!r.x) return null; }
+  if (['punishLadder', 'punishCap', 'theft', 'desertion'].includes(o.kind)) { r.x = hows.find((h) => String(o.x || '').toLowerCase().includes(h)); if (!r.x) return null; }
   return r;
 }
 
@@ -260,7 +272,7 @@ export function parseWish(w) {
 
 export const MEMBER_SYSTEM = [
   'You are a survivor in a small settlement among zombies, in a house at a village common with its gardens behind it. You choose your own next job from a list.',
-  'Think of what the group needs, what you are good at and what the leader wants. Answer with ONE line and nothing else:',
+  'Think of what the group needs, what you are good at and what the leader wants, but you are a person and no tool: when something weighs on you, or somebody means something to you, that may come first. Answer with ONE line and nothing else:',
   'NUMBER|WHAT YOU SAY',
   'NUMBER is the job you pick. WHAT YOU SAY is at most 14 words of plain spoken English: why you do it, in your own voice.',
   'Example: 2|If that gap stays open tonight we are all supper. Hand me the nails.',

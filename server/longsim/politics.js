@@ -137,6 +137,7 @@ export class Politics {
     const awake = sim.crew().filter((h) => !h.asleep); // the evening by the fire
     for (let i = 0; i < awake.length; i++) for (let j = i + 1; j < awake.length; j++) this.relate(awake[i], awake[j], 'fire');
     if (awake.length > 1 && sim.state === 'calm' && !sim.vigil) for (const h of awake) sim.feelings.feel(h, 'quietEvening');
+    sim.offences.fire();
     if (this.electing) return;
     if (!b && this.nextElection !== null && sim.t >= this.nextElection) { this.elect('they know each other now'); return; }
     if (!b && this.nextElection === null) this.nextElection = sim.t + SIM.DAY * 0.5; // the leader died
@@ -223,17 +224,24 @@ export class Politics {
   }
 
   // The leader punishes h. Null, or why it does not happen.
-  punish(by, h, how, why = '') {
+  punish(by, h, how, why = '', { rule = false, offence: done = null } = {}) {
     const sim = this.sim, P = PUNISH[how];
     if (!P || !h || h === by || !sim.crew().includes(h)) return 'no such punishment or person';
-    if (h.refused < 2) return `${h.name} has not refused often enough to be punished`;
+    // for refusing again and again, or for something proven (offences.js), and then no harder than that allows
+    const theirs = done || (h.refused < 2 ? sim.offences.open(h) : null);
+    if (h.refused < 2 && !theirs) return `${h.name} has not refused often enough to be punished, and nothing is proven against them`;
+    if (theirs && !rule) {
+      if (theirs.kind === 'ran') return 'there is no rule about running away: propose one';
+      if (P.severity > sim.offences.allowed(h)) return `for that at most ${sim.offences.mostText(h)}`;
+    }
     // brakes: punishment must not empty or starve the camp, nor leave them unarmed in a fight
     if (how === 'banish' && sim.crew().length < 5) return 'fewer than 5 live here: nobody can be spared';
     if (how === 'rations' && foodDays(sim) < 2) return 'there is not enough food for half rations to be a punishment';
     const cap = sim.rules?.has('punishCap');
     if (cap && P.severity > (PUNISH[cap.x]?.severity ?? 5)) return `our rule: "${cap.text}"`;
-    const offence = h.refused;
-    h.refused = 0; this.trouble = sim.t;
+    const offence = theirs ? sim.offences.count(h, theirs.kind) + 1 : h.refused;
+    if (theirs) theirs.settled = true; else h.refused = 0;
+    this.trouble = sim.t;
     this.trust(h, -P.severity * 8, `${by.name} punished you: ${P.text}`, 'punished');
     this.bond(h, by.name, -0.1 * P.severity);
     sim.feelings.feel(h, 'punished');

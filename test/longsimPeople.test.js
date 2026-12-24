@@ -309,3 +309,80 @@ test('an alarm during the digging sends the digger to the post, and the grave is
   run(sim, 0.6, () => { healthy(sim); if (!k && digging()) { k = 1; const h = digging(); sim._alarm(b, 'saw'); sim.step(1 / 15); assert.ok(h.job?.do !== 'dig'); sim.state = 'calm'; for (const o of sim.crew()) if (o.order?.type === 'post') o.order = null; } });
   assert.ok(k, 'somebody dug'); assert.ok(sim.graves[0].id, 'and finished later');
 });
+
+// ---- things to do that are not work ----
+
+const { wishes } = await import('../server/longsim/personal.js');
+const noon = (sim) => { sim.t = SIM.DAY * 0.2; sim.world.time = sim.t; for (const h of sim.crew()) { content(h); h.job = null; h.todo = []; h.next = null; h.bonds = {}; } };
+// a grave that is there already
+function buried(sim, name = 'Frieda') { const p = graveSpot(sim), s = sim.add('grave', p.x, p.z, { id: 'grave:x', name }); sim.standing.delete(s.id); sim.graves.push({ name, day: 1, t: sim.t, ...p, id: s.id, by: 'x' }); }
+const doing = (sim, h) => { h.job = null; h.order = null; sim._nextJob(h); return h.job?.do; };
+
+test('a strong feeling comes before an order once a day and is no refusal', () => {
+  const sim = leaderCamp(bareSim()), [b, h] = sim.crew(); noon(sim); buried(sim); b.persona.strictness = 0.9;
+  F(sim).mourn(h, 'Frieda'); h.todo = [{ do: 'build', what: 'torch', by: 'leader' }]; h.trust = 60;
+  assert.equal(doing(sim, h), 'mourn'); assert.equal(h.todo.length, 1); assert.ok(!h.refused && !h.sulk);
+  assert.ok(sim.politics.likes(b, h) < 0, 'a strict leader notices');
+  assert.equal(doing(sim, h), 'build', 'then the order');
+  h.todo = [{ do: 'build', what: 'torch', by: 'leader' }]; h.personal.did = {}; assert.equal(doing(sim, h), 'build', 'only once a day');
+});
+
+test('blood, hunger and holes come before any feeling', () => {
+  const sim = bareSim(); clearTown(sim); noon(sim); buried(sim); const h = sim.crew()[1]; F(sim).mourn(h, 'Frieda');
+  h.bleeding = true; assert.equal(doing(sim, h), 'bandage'); h.bleeding = false; h.hunger = 20; assert.equal(doing(sim, h), 'eat');
+  h.hunger = 80; sim.state = 'fight'; assert.deepEqual(wishes(sim, h), []); sim.state = 'calm'; sim.t = SIM.DAY * 0.6;
+  assert.ok(wishes(sim, h).every((w) => w.spec.do === 'smoke'), 'nobody goes to a grave at night');
+});
+
+test('what somebody wants follows from how they feel', () => {
+  const sim = bareSim(); clearTown(sim); noon(sim); const [g, o, i, k] = sim.crew(), has = (h, d) => wishes(sim, h).find((w) => w.spec.do === d);
+  assert.deepEqual(wishes(sim, g).map((w) => w.spec.do), []);
+  k.guilt = { name: 'Ilse', until: 1e9, heavy: true }; assert.ok(has(k, 'apologise').strong && has(k, 'apologise').spec.who === 'Ilse');
+  i.unsaid = [{ kind: 'saved', about: 'Greta', to: null, t: sim.t }, { kind: 'promiseBroken', about: 'Otto', to: null, t: sim.t }]; assert.ok(has(i, 'thank') && has(i, 'speakout').strong);
+  g.bonds.Klaus = 0.5; k.mood = 20; assert.equal(has(g, 'sit').spec.who, 'Klaus');
+  o.smoke.last = sim.t - SIM.DAY; assert.ok(has(o, 'seek') && !has(o, 'smoke')); sim.stock.put(sim.stock.chests()[0], 'cigarettes', 3); assert.ok(has(o, 'smoke') && !has(o, 'seek'));
+  k.guilt = null; assert.ok(has(k, 'alone'), 'low and careful');
+  for (const h of sim.crew()) for (const w of wishes(sim, h)) assert.ok(w.spec.personal && w.spec.why && w.text && w.score > 0 && w.score <= 1);
+});
+
+test('smoking ends the craving and takes one from the stores', () => {
+  const sim = bareSim(); clearTown(sim); noon(sim); const o = sim.byName('Otto'); o.smoke.last = sim.t - SIM.DAY; sim.stock.put(sim.stock.chests()[0], 'cigarettes', 3);
+  sim.give(o, makeJob(sim, o, { do: 'smoke' }).job); run(sim, 0.06, () => content(o)); assert.ok(!F(sim).craves(o)); assert.equal(sim.stock.count('cigarettes'), 2);
+});
+
+test('somebody goes to apologise, and they talk about it', () => {
+  const sim = bareSim(); clearTown(sim); noon(sim); const k = sim.byName('Klaus'), i = sim.byName('Ilse'); k.guilt = { name: 'Ilse', until: 1e9, heavy: false };
+  sim.give(i, { do: 'train', steps: [{ work: 500 }], i: 0, t: 0, stuck: 0, needs: {}, claims: [], label: 'x' });
+  sim.give(k, makeJob(sim, k, { do: 'apologise', who: 'Ilse' }).job); run(sim, 0.06, () => healthy(sim));
+  assert.ok(sim.rows.some((r) => r.kind === 'talk' && /Klaus and Ilse talked about Klaus running away/.test(r.text)), sim.rows.filter((r) => r.kind === 'talk').map((r) => r.text).join('|'));
+});
+
+test('never more than a quarter of the daylight', () => {
+  const sim = bareSim(); clearTown(sim); sim.t = 0; buried(sim); const h = sim.byName('Otto'); let most = 0;
+  run(sim, 0.45, () => { healthy(sim); F(sim).mourn(h, 'Frieda'); h.guilt = { name: 'Klaus', until: 1e9, heavy: true }; h.smoke.last = sim.t - SIM.DAY; if (h.personal) h.personal.did = {}; most = Math.max(most, h.personal?.spent || 0); });
+  assert.ok(most > 20 && most <= 112 + 95, String(most));
+});
+
+test('the models are offered four pieces of work and at most two personal things', async () => {
+  const sim = leaderCamp(bareSim()); noon(sim); buried(sim); const h = sim.crew()[1]; F(sim).mourn(h, 'Frieda'); h.guilt = { name: 'Klaus', until: 1e9 }; h.unsaid = [{ kind: 'saved', about: 'Ilse', to: null, t: sim.t }];
+  const asked = listening(sim, () => '5|I have to go to her.'); await sim.minds._choose(h);
+  const list = asked[0].user.split('JOBS:')[1].match(/^\d\. .*$/gm); assert.equal(list.length, 6); assert.ok(/Frieda/.test(list[4]), list.join('\\n'));
+  assert.equal(h.next.do, 'mourn'); h.personal = { ...h.personal, first: dayOf(sim.t) }; assert.equal(doing(sim, h), 'mourn'); assert.equal(h.job.by, 'choice');
+});
+
+test('without a model they do personal things too', () => {
+  const sim = bareSim(); clearTown(sim); sim.crew()[0].hp = 0;
+  run(sim, 2, () => healthy(sim)); assert.ok(sim.tallies.personal > 0, JSON.stringify(sim.tallies));
+});
+
+test('whoever they go to is asleep, away or dead by then: the job ends, nothing hangs', () => {
+  for (const gone of [(sim, p) => sim.sleep(p, 'floor'), (sim, p) => { p.hp = 0; }, (sim, p) => { p.job = { do: 'loot', out: true, steps: [{ work: 500 }], i: 0, t: 0, needs: {}, claims: [], label: 'x' }; }]) {
+    const sim = bareSim(); clearTown(sim); noon(sim); const [h, p] = [sim.byName('Klaus'), sim.byName('Ilse')]; h.x = 0; h.z = 14; h.nav = null;
+    const j = makeJob(sim, h, { do: 'sit', who: 'Ilse' }).job; sim.give(h, j); gone(sim, p); run(sim, 0.05, () => content(h)); assert.notEqual(h.job, j);
+  }
+});
+
+test('nobody likes to work beside somebody they resent', () => {
+  const sim = bareSim(); clearTown(sim); noon(sim); const [a, h] = sim.crew(); sim.stock.take(sim.stock.nearestWith(['bandage'], 0, 0), 'bandage', 4); sim.stock.put(sim.stock.chests()[0], 'cloth', 30); const score = () => propose(sim, h).find((p) => p.key === 'craft:bandage')?.score;
+  a.job = { do: 'craft', what: 'bandage', claims: [], needs: {}, steps: [], i: 0 }; const even = score(); h.bonds[a.name] = -0.5; assert.ok(score() < even);
+});

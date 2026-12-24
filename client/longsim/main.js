@@ -149,7 +149,7 @@ function askMind() {
   if (connected) net.send(C2S.LONGSIM, { action: 'mind', id: followed });
   mindT = setTimeout(askMind, 4000);
 }
-const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight', talk: 'talking to somebody', conviction: 'lying awake, making up their mind' };
+const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight', talk: 'talking to somebody', witness: 'saw something: what to do with it', conviction: 'lying awake, making up their mind' };
 function showMind(m) {
   if (m.id !== followed) return;
   const key = JSON.stringify(m);

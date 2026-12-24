@@ -57,6 +57,8 @@ export function propose(sim, h) {
       if (fits(ROLE[h.role] || [], key)) score += 7;
       // what a friend is doing pulls a little (politics.js: relations)
       if (crew.some((o) => o !== h && o.job && sim.politics.likes(h, o) > 0.3 && (o.job.what ? `${o.job.do}:${o.job.what}` : o.job.do) === key)) score += 4;
+      // and what somebody they resent is doing pushes them off
+      if (crew.some((o) => o !== h && o.job && sim.politics.likes(h, o) < -0.3 && (o.job.what ? `${o.job.do}:${o.job.what}` : o.job.do) === key)) score -= 6;
       score = Math.min(score, URGENT - 1);
     }
     out.push({ score, key, spec: { ...spec, why, ...(score >= URGENT ? { force: true } : {}) } }); // what cannot wait does not wait for the light either

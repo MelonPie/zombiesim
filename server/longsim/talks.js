@@ -18,7 +18,7 @@ const NEAR = 4, REST = 90, PAIR = SIM.DAY / 2, LONG = 40, SHORT = 9; // m; s bet
 const UNSAID = 4, KEPT = SIM.DAY * 2, CALM = 40, EVENING = 0.66;
 const alive = (e) => e && !e.dead && e.hp > 0;
 // `w`: how much it matters. From HEAVY on they do not wait for half a day to pass, and take four lines.
-const WEIGHT = { ran: 9, saved: 8, theft: 7, promiseKept: 7, promiseBroken: 8, report: 8, death: 6, lowFriend: 5, meal: 3, watch: 2, fire: 2 }, HEAVY = 7;
+const WEIGHT = { ran: 9, saved: 8, theft: 7, promiseKept: 7, promiseBroken: 8, report: 8, rumour: 7, death: 6, lowFriend: 5, meal: 3, watch: 2, fire: 2 }, HEAVY = 7;
 const RUMOURS = ['ran', 'leftAlone', 'stolen', 'saved', 'promiseBroken', 'promiseKept', 'punished', 'reported', 'refused', 'heard'];
 
 // What somebody remembers in the second person, as they would tell it themselves.
@@ -52,6 +52,7 @@ export class Talks {
     if (phaseOf(sim.t) > 0.62 && phaseOf(sim.t) < 0.95 && [a, b].every((h) => ['rest', 'cook', 'guard', 'organize'].includes(h.job?.do))) return { kind: 'fire', about: null, w: WEIGHT.fire };
     return null;
   }
+  reasonOf(kind, about) { return { kind, about, w: WEIGHT[kind] || 5 }; }
   _free(h) {
     const foe = h.foe && this.sim.world.zombies.get(h.foe);
     return alive(h) && !h.asleep && !h.bleeding && h.mind !== 'panic' && !this.of(h) && !(alive(foe) && !this.sim.wallBetween(h, foe))
@@ -133,7 +134,7 @@ export class Talks {
         if (mine) return roll < 0.35 + p.loyalty * 0.4 ? { act: 'promise', kind: 'stand' } : { act: roll < 0.85 ? 'warmer' : 'nothing' };
         return { act: roll < 0.35 + L * 0.5 + p.loyalty * 0.4 - p.strictness * 0.35 - (o.guilt?.heavy ? 0.3 : 0) ? 'forgive' : 'colder' };
       case 'saved': case 'promiseKept': return { act: mine && roll < 0.4 ? 'nothing' : 'warmer' };
-      case 'report': return { act: mine ? 'nothing' : 'warmer' };
+      case 'report': case 'rumour': return { act: mine ? 'nothing' : 'warmer' };
       case 'death': return { act: h.mood >= o.mood ? 'comfort' : roll < 0.5 ? 'tell' : 'warmer' };
       case 'lowFriend': return mine ? { act: roll < 0.5 ? 'tell' : 'warmer' } : { act: 'comfort' };
       default:
@@ -167,7 +168,7 @@ export class Talks {
     const warmer = () => { near(0.12); F.feel(h, 'goodTalk'); if (r.kind === 'saved' && r.about === o.name) F.feel(o, 'thanked'); out.push(`${h.name} likes ${o.name} better for it.`); };
     switch (s.act) {
       case 'warmer': warmer(); return;
-      case 'colder': near(-0.12); F.feel(h, 'badTalk'); out.push(`${h.name} is further from ${o.name} now.`); return;
+      case 'colder': near(-0.12); F.feel(h, 'badTalk'); h.cold = { day: dayOf(sim.t), n: (h.cold?.day === dayOf(sim.t) ? h.cold.n : 0) + 1 }; out.push(`${h.name} is further from ${o.name} now.`); return;
       case 'forgive': {
         if (!(P.likes(h, o) < 0) && !(['ran', 'theft', 'promiseBroken'].includes(r.kind) && r.about === o.name)) { warmer(); return; }
         h.bonds[o.name] = Math.max(0, P.likes(h, o)); F.feel(h, 'goodTalk'); o.guilt = null;
@@ -283,7 +284,7 @@ export class Talks {
 
   topic(a, b, r) {
     return { ran: `about ${r.about} running away`, saved: `about how ${r.about} helped`, theft: 'about what is missing from the stores', promiseKept: 'about a promise that was kept', promiseBroken: 'about a promise that was broken',
-      report: `about what ${a.name} knows of ${r.about}`, death: `about ${r.about}`, lowFriend: `about how ${r.about} is doing`, meal: 'over a meal', watch: 'on watch', fire: 'in the evening' }[r.kind] || 'for a while';
+      report: `about what ${a.name} saw ${r.about} do`, rumour: `about ${r.about}, who was not there`, death: `about ${r.about}`, lowFriend: `about how ${r.about} is doing`, meal: 'over a meal', watch: 'on watch', fire: 'in the evening' }[r.kind] || 'for a while';
   }
   // What h is told of why they are talking.
   why(h, o, k) {
@@ -295,6 +296,7 @@ export class Talks {
       case 'promiseKept': return me ? `You kept your word to ${o.name}.` : `${o.name} kept their word to you.`;
       case 'promiseBroken': return me ? `You broke your word to ${o.name}.` : `${o.name} broke their word to you.`;
       case 'report': return this.sim.boss() === h ? `${o.name} comes to you, the leader, with something about ${r.about}.` : `You tell ${o.name}, who leads, what you saw ${r.about} do.`;
+      case 'rumour': return h.unsaid?.some((u) => u.kind === 'rumour' && u.to === o.name) ? `You tell ${o.name}, whom you trust, what you saw ${r.about} do.` : `${o.name} has something to tell you about ${r.about}.`;
       case 'death': return `${r.about} is dead. You talk about it.`;
       case 'lowFriend': return me ? `You are low, and ${o.name} has noticed.` : `${o.name} is low, and you are their friend.`;
       case 'meal': return `You are eating together.`;

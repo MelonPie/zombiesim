@@ -4,10 +4,11 @@
 // it: the parser goes by the kinds of jobs.js.
 
 import { topMaterialAt } from '../../shared/voxel.js';
-import { SIM } from '../../shared/longsimDefs.js';
+import { SIM, dayOf, isNight, pastOf } from '../../shared/longsimDefs.js';
 import { HOME } from '../../shared/homeplan.js';
 import { dist } from '../combat.js';
-import { standBy, cellFor } from './jobs.js';
+import { foodDays } from './politics.js';
+import { standBy, cellFor, makeJob, pay } from './jobs.js';
 
 const no = (why) => ({ no: why });
 const HALF = 0.3, APART = 1.6; // m: half a cross, between two graves
@@ -58,6 +59,58 @@ function circle(sim, h) {
   return { at: cellFor(sim.world, cx + Math.sin(a) * r, cz + Math.cos(a) * r), face: [cx, cz] };
 }
 
+const SHARED = ['build', 'repair', 'reinforce', 'chop', 'clear', 'plant', 'harvest', 'planttree', 'collect', 'demolish', 'annex'];
+const mine = (j) => ({ ...j, personal: true });
+const around = (sim, h, who) => { const p = who && sim.byName(who); return p && p !== h && !p.asleep && !p.job?.out ? p : null; };
+const said = (h, who, kinds) => kinds.find((k) => h.unsaid?.some((u) => u.kind === k && u.about === who));
+// Walk to somebody and begin a talk about `kind` (talks.js); if it cannot begin, that was it.
+function seeing(sim, h, who, kind, label, about = who) {
+  const p = around(sim, h, who);
+  return p ? mine({ label: label(p), steps: [{ to: p.id }, { talk: p.id, kind, about }] }) : no(`${who} is not around`);
+}
+
+// What h would rather do now than work, strongest first: { score: 0 to 1, strong, text, spec }. `strong`
+// may come before an order, once a day (Sim._nextJob). Everything else is drawn by chance there and
+// not by score: everyday work runs at 70 to 77 all day, and nobody would ever go.
+export const PERSONAL_TIME = 112; // s of daylight a day, a quarter of it
+export function wishes(sim, h) {
+  const F = sim.feelings, P = sim.politics, out = [], today = dayOf(sim.t), me = h.personal?.day === today ? h.personal : { spent: 0, did: {} }, night = isNight(sim.t);
+  if (sim.state !== 'calm' || sim.expected() < 40 || (me.spent || 0) >= PERSONAL_TIME || (h.sulk && sim.t < h.sulk.until)) return out;
+  const add = (score, what, why, text, { who = null, strong = false } = {}) => { if (!me.did?.[`${what}:${who || ''}`]) out.push({ score, strong, text, spec: { do: what, who, why, personal: true } }); };
+  const there = (n) => !!around(sim, h, n), craves = F.craves(h), stored = sim.stock.count('cigarettes') > 0;
+  if (craves && (stored || h.smoke.own > 0)) add(0.7, 'smoke', 'I need a cigarette', 'smoke a cigarette');
+  if (night) return out;
+  if (F.grieves(h) && sim.graves.some((g) => g.id && g.name === h.grief.name)) add(0.9, 'mourn', `I miss ${h.grief.name}`, `go to ${h.grief.name}'s grave`, { strong: sim.t - (h.grief.since ?? 0) < SIM.DAY });
+  if (h.guilt?.name && there(h.guilt.name)) add(h.guilt.heavy ? 1 : 0.7, 'apologise', `I ran and left ${h.guilt.name}`, `tell ${h.guilt.name} you are sorry for running`, { who: h.guilt.name, strong: !!h.guilt.heavy });
+  for (const u of h.unsaid || []) {
+    if (!there(u.to || u.about)) continue;
+    if (u.kind === 'report') { add(0.8, 'report', `${u.to} should know about ${u.about}`, `tell ${u.to} what you saw ${u.about} do`, { who: u.to }); continue; }
+    const thanks = u.kind === 'saved' || u.kind === 'promiseKept', word = u.kind.startsWith('promise');
+    if (thanks) add(0.6, 'thank', `${u.about} was there for me`, `thank ${u.about}`, { who: u.about, strong: word });
+    else if (['ran', 'theft', 'promiseBroken'].includes(u.kind)) add(0.6, 'speakout', `${u.about} has to hear it from me`, `have it out with ${u.about}`, { who: u.about, strong: word });
+  }
+  for (const p of h.owes || []) if (p.kind === 'cigarettes' && there(p.to)) { if (stored) add(0.8, 'bring', `I promised ${p.to} cigarettes`, `bring ${p.to} the cigarettes you promised`, { who: p.to }); else add(0.4, 'seek', `I promised ${p.to} cigarettes`, 'look for cigarettes in the houses'); }
+  const friends = sim.crew().filter((o) => o !== h && there(o.name)).sort((a, b) => P.likes(h, b) - P.likes(h, a)), low = friends.find((o) => o.mood < 38 && P.likes(h, o) > 0.3);
+  if (low) add(0.5, 'sit', `${low.name} is not well`, `sit with ${low.name}, who is low`, { who: low.name });
+  else if (F.alone(h) && friends[0]) add(0.5, 'sit', 'I cannot stand the silence', `sit with ${friends[0].name} for a while`, { who: friends[0].name });
+  // taking more than one's share, in secret: the disloyal or the desperate, never when food is short
+  const desperate = craves && sim.t - h.smoke.last > SIM.DAY * 1.5;
+  if ((h.persona.loyalty < 0.45 || desperate) && (h.mood < 38 || h.hunger < 40 || craves) && foodDays(sim) >= 1) add(0.25, 'steal', 'nobody will miss it', craves && stored ? 'take some cigarettes for yourself when nobody looks' : 'take something to eat for yourself when nobody looks');
+  if (craves && !stored && !out.some((w) => w.spec.do === 'seek')) add(0.3, 'seek', 'there may be cigarettes somewhere', 'look for cigarettes in the houses');
+  const dear = friends.find((o) => P.likes(h, o) > 0.4 && SHARED.includes(o.job?.do) && !o.job.personal && !o.job.out);
+  if (dear) add(0.3, 'helpfriend', `${dear.name} could use a hand`, `help ${dear.name}, who is ${dear.job.label}`, { who: dear.name });
+  if ((h.mood < 30 && h.persona.boldness < 0.5 && pastOf(h.name).burden !== 'lonely') || h.cold?.day === today && h.cold.n >= 2) add(0.4, 'alone', 'leave me be', 'be alone for a while');
+  return out.sort((a, b) => b.strong - a.strong || b.score - a.score);
+}
+// Counts what goes into it, and that it was done today.
+export function begun(sim, h, spec) {
+  const day = dayOf(sim.t);
+  if (h.personal?.day !== day) h.personal = { day, spent: 0, first: h.personal?.first ?? null, did: {} };
+  (h.personal.did ||= {})[`${spec.do}:${spec.who || ''}`] = 1;
+  sim.tally('personal'); sim.tally(`personal:${spec.do}`);
+}
+export function spend(sim, h, s) { if (h.job?.personal && !isNight(sim.t) && h.personal) h.personal.spent = (h.personal.spent || 0) + s; }
+
 export const PERSONAL = {
   dig(sim, h) {
     const g = openGrave(sim, h);
@@ -74,9 +127,87 @@ export const PERSONAL = {
     const p = circle(sim, h);
     return { label: `sitting together for ${sim.vigil.names.join(' and ')}`, steps: [{ go: p.at, stop: 0.7, soft: 'vigil' }, { work: 25, face: p.face, still: true }] };
   },
+
+  mourn(sim, h) {
+    const g = h.grief && sim.graves.find((q) => q.id && q.name === h.grief.name), at = g && standBy(sim, g, h, [0.95, 1.2, 1.5]);
+    if (!at) return no('there is no grave to stand at');
+    return mine({ label: `at ${g.name}'s grave`, steps: [{ go: at, stop: 0.5 }, { work: 14, face: [g.x, g.z], still: true }, { do: 'mourned' }] });
+  },
+  smoke(sim, h) {
+    if (h.smoke?.own > 0) return mine({ label: 'having a smoke', steps: [{ work: 8 }, { do: 'smoke' }] });
+    if (!h.smoke || !sim.stock.count('cigarettes')) return no('there are no cigarettes');
+    return mine({ needs: { cigarettes: 1 }, label: 'having a smoke', steps: [{ fetch: { cigarettes: 1 } }, { work: 8 }, { do: 'smoke' }] });
+  },
+  seek(sim, h) {
+    const r = makeJob(sim, h, { do: 'loot', why: 'there may be cigarettes' });
+    return r.job ? mine({ ...r.job, label: `${r.job.label}, for cigarettes` }) : r;
+  },
+  // cigarettes they promised somebody, when there are some in the stores
+  bring(sim, h, { who }) {
+    const p = around(sim, h, who);
+    if (!p) return no(`${who} is not around`);
+    if (!sim.stock.count('cigarettes')) return no('there are no cigarettes');
+    return mine({ needs: { cigarettes: 1 }, label: `bringing ${p.name} a cigarette`, steps: [{ fetch: { cigarettes: 1 } }, { to: p.id }, { do: 'hand' }, { store: 1 }] });
+  },
+  sit: (sim, h, { who }) => seeing(sim, h, who, 'lowFriend', (p) => `sitting with ${p.name}`),
+  apologise: (sim, h, { who }) => seeing(sim, h, who, 'ran', (p) => `going to ${p.name} to say sorry`, h.name),
+  thank: (sim, h, { who }) => seeing(sim, h, who, said(h, who, ['saved', 'promiseKept']) || 'saved', (p) => `thanking ${p.name}`),
+  speakout: (sim, h, { who }) => seeing(sim, h, who, said(h, who, ['ran', 'theft', 'promiseBroken']) || 'ran', (p) => `having it out with ${p.name}`),
+  report: (sim, h, { who }) => { const u = h.unsaid?.find((x) => x.kind === 'report' && x.to === who); return u ? seeing(sim, h, who, 'report', (p) => `telling ${p.name} something`, u.about) : no('there is nothing to report'); },
+  // One portion of food, or a few cigarettes, when nobody looks. Never medicine or ammunition, and
+  // never when the food is short.
+  steal(sim, h) {
+    if (foodDays(sim) < 1) return no('there is too little left');
+    const craves = sim.feelings.craves(h) && sim.stock.count('cigarettes') > 0, item = craves ? 'cigarettes' : ['food', 'meat', 'strawberry'].find((id) => sim.stock.count(id) > 0), c = item && sim.stock.nearestWith([item], h.x, h.z), at = c && standBy(sim, c, h);
+    if (!at) return no('there is nothing to take');
+    return mine({ label: 'looking into the stores', steps: [{ go: at, stop: 0.5 }, { do: 'steal', chest: c.id, item, n: item === 'cigarettes' ? 3 : 1 }] });
+  },
+  // the same work beside them, never what is somebody's own business
+  helpfriend(sim, h, { who }) {
+    const p = around(sim, h, who), j = p?.job;
+    if (!j || j.personal || !SHARED.includes(j.do)) return no(`${who} needs no help`);
+    const r = makeJob(sim, h, { do: j.do, what: j.what, where: j.where, count: 3 });
+    return r.job ? mine({ ...r.job, label: `helping ${p.name}: ${r.job.label}` }) : r;
+  },
+  alone(sim, h) {
+    const b = sim.plans.box, others = sim.crew().filter((o) => o !== h);
+    let at = null, far = -1;
+    for (let i = 0; i < 12; i++) {
+      const x = b.x0 + 2 + Math.random() * (b.x1 - b.x0 - 4), z = b.z0 + 2 + Math.random() * (b.z1 - b.z0 - 4);
+      if (!sim.plans.inside(x, z) || !sim.plans.reachable(x, z)) continue;
+      const d = Math.min(40, ...others.map((o) => dist(o.x, o.z, x, z)));
+      if (d > far) { far = d; at = cellFor(sim.world, x, z); }
+    }
+    if (!at) return no('there is nowhere to be alone');
+    return mine({ label: 'wants to be alone for a while', steps: [{ go: at, stop: 0.8 }, { work: 20, still: true }, { do: 'calmed' }] });
+  },
 };
 
 export const PERSONAL_DO = {
+  mourned(sim, h) {
+    sim.feelings.feel(h, 'comfort', 0.75);
+    if (h.grief) { h.grief.until -= SIM.DAY * 0.2; sim.log('feeling', `${h.name} stood at ${h.grief.name}'s grave for a while.`, h); }
+    return true;
+  },
+  smoke(sim, h) { if (h.smoke?.own > 0 ? h.smoke.own-- : pay(h, { cigarettes: 1 })) { sim.feelings.smoked(h); sim.tally('smoked'); } return true; },
+  // Waits up to 20 s for nobody to look; then the bold do it anyway, and the others leave it.
+  steal(sim, h, { chest, item, n }) {
+    const j = h.job, c = sim.world.structures.get(chest);
+    if (!c?.items?.[item]) return true;
+    if (j.eyes > j.t) return null;
+    j.eyes = j.t + 0.5;
+    const saw = sim.crew().filter((o) => o !== h && !o.asleep && dist(o.x, o.z, h.x, h.z) < SIM.SIGHT && sim.seen(o, h.x, h.z, 1.2)).map((o) => o.name);
+    if (saw.length && j.t < 20) return null;
+    if (saw.length && Math.random() >= h.persona.boldness) return true;
+    const got = sim.stock.take(c, item, n);
+    if (item === 'cigarettes') { sim.feelings.smoked(h); h.smoke.own = (h.smoke.own || 0) + got - 1; } else h.hunger = Math.min(100, h.hunger + sim.foodValue(item));
+    const what = item === 'cigarettes' ? 'cigarettes' : 'food';
+    sim.politics.remember(h, `you took ${what} from the stores in secret`, { w: 5, about: [] });
+    sim.offences.add('theft', h, { what, saw }); sim.tally('thefts');
+    return true;
+  },
+  hand(sim, h) { sim.talks.found(h); return true; },
+  calmed(sim, h) { sim.feelings.feel(h, 'quietEvening'); return true; },
   grave(sim, h, { name, spot }) {
     const g = sim.graves.find((q) => q.name === name && !q.id);
     if (!g) return true;

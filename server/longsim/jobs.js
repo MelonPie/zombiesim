@@ -744,7 +744,15 @@ export function runJob(sim, h, dt) {
   if (s.to) {
     const p = sim.world.humans.get(s.to);
     if (!p || p.dead) { sim.jobFailed(h, 'they are gone'); return; }
+    if (j.personal && (p.asleep || p.job?.out)) { sim.jobDone(h); return; } // gone to bed or out by now: another time
     if (walk(p.x, p.z, 1.3)) next();
+    return;
+  }
+  if (s.talk) { // it holds both of them until it is over (Sim.work); if it cannot begin, on with the day
+    const p = sim.world.humans.get(s.talk);
+    if (j.talked || !p) { next(); return; }
+    j.talked = true; stopWalking(h);
+    sim.talks.begin(h, p, sim.talks.reasonOf(s.kind, s.about), { sent: true });
     return;
   }
   if (s.work) {

@@ -18,6 +18,8 @@ export const RULE_KINDS = {
   punishLadder: 'who refuses N times gets X, by the rule',
   term: 'a new election every N days',
   planVote: 'a new defence plan needs N% of the votes',
+  theft: 'whoever takes from the stores in secret gets X',
+  desertion: 'whoever leaves somebody behind gets X',
   sharedRations: 'when the food lasts less than N days, everybody eats half',
 };
 const WORDS = { once: 1, one: 1, twice: 2, two: 2, three: 3, thrice: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10 };
@@ -34,6 +36,11 @@ export function readRule(text) {
   if (forbidsSurvival(t)) return { kind: null };
   // "no punishment harder than a warning", "nobody is banished for refusing": a cap, never the punishment itself
   if (/no punishment harder than|at most (a )?(warning|watch|ration)/.test(t)) return { kind: 'punishCap', x: HOW(t.split(/harder than|at most/)[1] || '') || 'watch' };
+  // what follows theft or running away (offences.js), unless it says what does NOT follow
+  if (!/\b(no|nobody|no one|never|not)\b/.test(t) && HOW(t)) {
+    if (/\b(steal|steals|stole|stealing|thief|thieves|theft)\b|\btakes?\b.*\b(stores?|secret)\b/.test(t)) return { kind: 'theft', x: HOW(t) };
+    if (/\bruns?\b.*\b(away|off|behind)\b|\bleaves?\b.*\bbehind\b|\b(deserts?|desertion|abandons?)\b/.test(t)) return { kind: 'desertion', x: HOW(t) };
+  }
   const banned = /\b(no|nobody|no one|never|not)\b/.test(t) && HOW(t);
   if (banned && banned !== 'warning') return { kind: 'punishCap', x: Object.keys(PUNISH).find((k) => PUNISH[k].severity === PUNISH[banned].severity - 1) };
   if (/refus/.test(t) && HOW(t)) return { kind: 'punishLadder', n: Math.max(2, Math.min(5, numberIn(t) || 2)), x: HOW(t) };
@@ -149,6 +156,8 @@ export class Rules {
       [(h) => 1 - h.persona.ambition, 'We choose our leader again every four days.'],
       [(h) => (h.role === 'farmer' ? 0.7 : 0.3), 'When the food lasts less than two days, everybody eats half.'],
       [(h) => (h.role === 'guard' ? 0.7 : 0.3), 'At least two on watch at night.'],
+      ...(sim.offences.recent('theft') ? [[(h) => 0.8 + h.persona.strictness, 'Whoever steals from the stores gets half rations.']] : []),
+      ...(sim.offences.recent('ran') ? [[(h) => 0.8 + h.persona.strictness, 'Whoever runs and leaves somebody behind keeps the night watch.']] : []),
     ].filter(([, t]) => { const k = readRule(t).kind; return !this.has(k) && !this.failed.some((f) => f.text === t && sim.t - f.t < AGAIN); });
     if (!offers.length) return;
     let best = null, bs = -1;
@@ -162,6 +171,7 @@ export class Rules {
     const n = r.n ?? numberIn(talk.text);
     let want = null; // what they would have instead
     if (r.kind === 'punishLadder') { const soft = p.strictness < 0.4 && n < 4 ? n + 1 : p.strictness > 0.7 && n > 2 ? n - 1 : null; if (soft !== null && soft !== n) want = [n, soft]; else if (p.strictness < 0.3 && ['disarm', 'banish', 'rations'].includes(r.x)) return { who: h.name, agree: false, text: 'a night watch, not more' }; }
+    if ((r.kind === 'theft' || r.kind === 'desertion') && p.strictness < 0.3 && ['disarm', 'banish', 'rations'].includes(r.x) && talk.round < 3 && likes < 0.5) return { who: h.name, agree: false, text: 'a warning is enough the first time' };
     if (r.kind === 'curfew' && p.boldness > 0.7 && likes < 0.3) return { who: h.name, agree: false, text: 'and who fetches the wood in winter? only after midnight' };
     if (r.kind === 'term' && p.loyalty > 0.7 && n < 4) want = [n, n + 1];
     if (r.kind === 'planVote' && n === 100 && p.boldness > 0.7) want = [100, 75];

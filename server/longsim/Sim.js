@@ -34,6 +34,8 @@ import { Rules } from './rules.js';
 import { Feelings } from './feelings.js';
 import { Panic } from './panic.js';
 import { Talks } from './talks.js';
+import { Offences } from './offences.js';
+import { wishes, begun, spend } from './personal.js';
 import { heaviest, convictionFrom, tidy } from './memories.js';
 import { describePlan, insidePoly, polyDist } from './defence.js';
 const FOUNDING = 120; // s of game time the founding talk may take
@@ -44,6 +46,7 @@ import { boundsOf } from '../../shared/poly.js';
 import { freeGround, wayTime, wayLength, hoursTo } from './trips.js';
 
 const LOG_KEEP = 500;
+const WISH = 0.35; // chance that the strongest wish wins over work, each time somebody looks for something to do
 const GUNS = ['pistol', 'rifle', 'crossbow'];
 const KIT = [{ pistol: 1, bullet: 48, bat: 1 }, { bat: 1 }, { pistol: 1, bullet: 36 }, { bat: 1 }];
 const START = { wood: 24, nails: 14, cloth: 8, metal: 8, food: 12, seed: 3, bandage: 4, bullet: 30, sapling: 1 };
@@ -77,6 +80,7 @@ export class LongSim {
     this.feelings = new Feelings(this); // moods, grief, cravings (feelings.js)
     this.panic = new Panic(this); // who loses their nerve (panic.js)
     this.talks = new Talks(this); // who talks with whom, what they promised (talks.js)
+    this.offences = new Offences(this); // theft and running away: who knows, what follows (offences.js)
     this.vigil = null; // { names, on, spoken, there }: the evening after a death (talks.js)
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
     this.obsolete = new Set(); // pieces of an older plan: torn down once the new wall is closed
@@ -621,10 +625,11 @@ export class LongSim {
     if (h.job) runJob(this, h, dt); else h.order = null;
   }
   jobDone(h) {
+    if (h.job.do === 'organize') this.offences.counted(h);
     if (h.job.do === 'guard' && isNight(this.t)) this.talks.watched(h);
     if (h.job.do === 'repair' && !h.job.noted && h.job.label.startsWith('repairing')) this.log('repair', `${h.name} finished ${h.job.label}`, h);
     this.tally('jobs'); h.done = (h.done || 0) + 1; h.last = h.job.label;
-    if (!SELF_CARE.includes(h.job.do)) this.feelings.feel(h, 'finished');
+    if (!SELF_CARE.includes(h.job.do) && !h.job.personal) this.feelings.feel(h, 'finished');
     this.politics.workedOn(h, `${h.job.do}:${h.job.what || ''}:${h.job.where || h.job.house || ''}`); // side by side with whoever did the same
     this.drop(h); }
   jobFailed(h, why) {
@@ -680,6 +685,14 @@ export class LongSim {
     const top = propose(this, h)[0];
     const urgent = top && top.score >= URGENT ? pickJob(this, h, { min: URGENT }) : null;
     if (urgent) { this.give(h, urgent.job); return; }
+    // a strong feeling goes before an order, once a day. The order stays on the list: this is no refusal
+    const wants = wishes(this, h), today = dayOf(this.t);
+    if (wants[0]?.strong && h.personal?.first !== today && this._wish(h, wants[0])) {
+      h.personal.first = today;
+      const b = this.boss();
+      if (h.todo.length && b && b !== h && b.persona.strictness > 0.7) this.politics.bond(b, h.name, -0.03);
+      return;
+    }
     while (h.todo.length) { // what the leader asked for
       const spec = h.todo.shift(), r = makeJob(this, h, spec);
       if (r.job && (!r.job.out || this._mayLeave(spec))) { this.give(h, r.job); return; }
@@ -688,11 +701,19 @@ export class LongSim {
     if (h.next) { // their own choice, made while they were busy
       const spec = h.next; h.next = null;
       const r = makeJob(this, h, spec);
-      if (r.job && (!r.job.out || this._mayLeave(spec))) { this.give(h, r.job); this.minds?.wantsToChoose(h); return; }
+      if (r.job && (!r.job.out || this._mayLeave(r.job))) { if (r.job.personal) begun(this, h, spec); this.give(h, r.job); this.minds?.wantsToChoose(h); return; }
     }
+    // nobody is all work: by chance, by how strong it is (personal.js wishes says why not by score)
+    if (wants[0] && Math.random() < wants[0].score * WISH && this._wish(h, wants[0])) { this.minds?.wantsToChoose(h); return; }
     const best = pickJob(this, h);
     if (best) this.give(h, best.job);
     this.minds?.wantsToChoose(h);
+  }
+  _wish(h, w) {
+    const r = makeJob(this, h, { ...w.spec, by: 'choice' });
+    if (!r.job || (r.job.out && !this._mayLeave(r.job))) return false;
+    begun(this, h, w.spec); this.give(h, r.job);
+    return true;
   }
   // Nobody goes looting into an attack, whatever the leader says.
   _mayLeave(spec) {
@@ -1167,6 +1188,12 @@ export class LongSim {
     if (P.wantPlan) { P.wantPlan = false; const plan = P.instinctPlan(b); if (plan && P.wouldChange(b, this.plans.plan, this.plans.share())) P.propose(plan, b, 'how I would do it'); }
     for (const g of [...(this.groups || [])]) if (g.demand && b.persona.strictness < 0.4) P.concede(g); // a lenient leader gives in
     for (const h of P.others()) {
+      const o = this.offences.open(h);
+      if (h.refused < 2 && o?.kind === 'theft') { // as hard as it may be for the strict, a step less for the others
+        const strict = b.persona.strictness, most = this.offences.allowed(h), sev = strict > 0.7 ? Math.min(most, strict > 0.85 ? 5 : 4) : strict > 0.4 ? Math.max(1, most - 1) : 1;
+        P.punish(b, h, Object.keys(PUNISH).find((k) => PUNISH[k].severity === sev), 'what is in the stores belongs to all of us');
+        continue;
+      }
       if (h.refused < 2) continue;
       const s = b.persona.strictness, how = s > 0.85 && h.refused >= 5 ? 'banish' : s > 0.75 ? 'rations' : s > 0.55 ? 'watch' : 'warning';
       P.punish(b, h, how, 'orders are orders');
@@ -1184,7 +1211,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); this.feelings.tick(s); this.talks.tick(); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); this.feelings.tick(s); this.talks.tick(); this.offences.tick(); for (const h of this.crew()) spend(this, h, s); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);
@@ -1240,7 +1267,7 @@ export class LongSim {
       ...inner(h), trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
       sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
     return {
-      v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), groups: this.groups || [], graves: this.graves, vigil: this.vigil && { names: this.vigil.names, on: null, spoken: false }, banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
+      v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), offences: this.offences.save(), groups: this.groups || [], graves: this.graves, vigil: this.vigil && { names: this.vigil.names, on: null, spoken: false }, banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
       focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen], places: [...this.map.places], animals: this.map.animals, grounds: this.map.grounds, lastAnimal: this.map.lastAnimal }, grim: 1, grimFrom: this.grimFrom || 0,
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
@@ -1273,6 +1300,7 @@ export class LongSim {
     for (const z of s.zombies) { const m = spawnZombie(w, z.buildingId || null, z.x, z.z); Object.assign(m, z); w.groundEntity(m); if (m.wave && this.fight) this._order(m); }
     loadAnimals(w, s.animals); // a run from before them gets its animals here, once
     this.politics.restore(s.politics);
+    this.offences.restore(s.offences);
     this.rules.restore(s.rules);
     this.groups = s.groups || [];
     this.graves = s.graves || []; this.vigil = s.vigil || null;

@@ -75,6 +75,7 @@ export class Panic {
     stopWalking(h);
     sim.politics.remember(h, N.left ? `you lost your nerve and ran while ${N.left.name} was calling for help` : 'you lost your nerve and ran', { kind: 'ownPanic', about: N.left ? [N.left.name] : [] });
     sim.feelings.feel(h, 'ownPanic', N.heavy ? 2 : 1);
+    if (N.left) sim.offences.add('ran', h, { what: `left ${N.left.name} behind`, saw: [N.left.name, ...(N.saw || [])].filter((n) => sim.byName(n)) });
     h.guilt = { name: N.left?.name || null, until: sim.t + 2 * SIM.DAY, heavy: !!N.heavy };
   }
   // Somebody died: was it whoever they had left behind just now?
