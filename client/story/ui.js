@@ -241,9 +241,10 @@ export class StoryUI {
     row.append(play, leave);
     this.bench.append(this.deskTitle, el('span', 'st-dim', 'Agitation'), this.rage, ...this.forPitch, ...this.forSilence, range('Loudness', 1, 5, 1, 'loud', ''), row, el('h4', '', 'What it does'), this.readings);
   }
+  clock() { return performance.now(); }
   _lamp(off) { if (off === this.dark) return; this.dark = off; sfx.click(); }
   _play() {
-    const now = this._t || 0, t = this.view?.trial;
+    const now = this.clock(), t = this.view?.trial; // not the time of the last frame: that may be seconds ago
     if (now - this._played < DESK.AGAIN) return; // Enter with the focus on the button arrives twice
     this._played = now;
     this.send('play', { pitch: this.pitch, loud: this.loud, speaker: this.speaker, dark: this.dark, hush: this.hush, thumper: this.thumper });

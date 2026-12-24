@@ -9,6 +9,7 @@ const speakers = { left: { x: 37.25, y: 0, z: -21.75 }, right: { x: 37.25, y: 0,
 // somebody sitting at the desk, looking at the cell; `sent` is what went to the server
 function desk(kind = 'threshold', more = {}, set = {}) {
   const s = page(DESK, { ear: () => ({ ...s.me, yaw: Math.atan2(4.5, -3) }) });
+  s.ui.clock = () => speaker.now * 1000;
   s.sent = []; s.ui.net.send = (type, m) => s.sent.push(m);
   s.ui.view = { trial: { kind, rage: 0, log: [], solved: false, broke: false, speakers, ...more } };
   Object.assign(s.ui, { desk: true }, set);
@@ -97,6 +98,11 @@ test('Enter on the focused button is one attempt, not two', () => {
   s.ui._play(); s.ui._play(); s.frame(0.05);
   assert.equal(s.sent.length, 1); assert.deepEqual(freqs(), [200]);
   s.frame(0.1); s.ui._play(); assert.equal(s.sent.length, 2);
+});
+
+test('on a machine that hardly draws, two presses are still two', () => {
+  const s = desk(); s.ui._play(); speaker.now += 0.5; s.ui._play(); // no frame in between
+  assert.equal(s.sent.length, 2);
 });
 
 test('in another tab, without pictures, it ends by itself', () => {
