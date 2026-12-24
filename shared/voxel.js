@@ -321,6 +321,7 @@ export function windowWallColumn(b, gx, gz, row = 0) {
 // ---- voxel context: pure adapter so shared code stays side-free ----
 // vctx = { buildings:[], seed, destroyed:Set, terrain? } + a footprint bucket
 // index. `destroyed` is held by reference — callers mutate it in place.
+// `paintList` and `lanes` are the lists the cover of the columns (`paint`) was made from (covers.js).
 // `terrain` is the optional per-map terrain modifier (see terrainHeight).
 
 const BUCKET = 32; // cells per bucket side (16 m)
@@ -339,7 +340,7 @@ export function paintCells(list) {
 // Lanes that bend are sent as lines with a width (layout.lanes: { kind, w, walk, p: [[x, z], ...] })
 // and become columns here: every column whose middle is within half the width of the line. All the
 // pavements (`walk` metres on each side) first, the lanes over them; what stands in `m` already
-// (layout.paint) stays on top.
+// (layout.paint) stays on top. The picture on them is worked out in covers.js, with the same strokes.
 export function paintLanes(m, lanes) {
   const under = new Map();
   const band = (l, r, kind) => {
@@ -381,7 +382,7 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lan
       }
     }
   }
-  return { buildings: list, seed, destroyed, terrain, buckets, glass: makeGlass(), ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
+  return { buildings: list, seed, destroyed, terrain, buckets, glass: makeGlass(), paintList: paint, lanes, ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
 }
 
 // The building whose footprint claims column (gx,gz), or null.

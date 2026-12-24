@@ -1,0 +1,115 @@
+// What lies on a cell of ground and how deep its corners are inside it (#34): the picture has to say
+// the same as the blocks (paintLanes), only with the true lines.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { coverIndex, coverField, cellStrokes } from '../shared/covers.js';
+import { paintCells, paintLanes, makeVoxContext, V } from '../shared/voxel.js';
+import { generateWorld } from '../shared/survival.js';
+import { generateVillageWorld, generateHordeWorld } from '../shared/worldgen.js';
+
+const N = 16;
+const near = (a, b, what) => { assert.equal(a.length, b.length); a.forEach((n, i) => assert.ok(Math.abs(n - b[i]) < 1e-6, `${what || ''} ${a} is not ${b}`)); };
+const cellAt = (index, gx, gz) => coverField(index, gx, gz, 1)(0, 0);
+const WORLDS = [['Survival 31802', generateWorld(31802)], ['Survival 7', generateWorld(7)], ['village 5', generateVillageWorld(5)], ['horde 7331', generateHordeWorld(7331)]];
+// every chunk with something on it
+function chunksOf(L) {
+  const all = paintLanes(paintCells(L.paint), L.lanes), out = new Set();
+  for (const k of all.keys()) { const gx = Math.round(k / 131071), gz = k - gx * 131071; out.add(`${Math.floor(gx / N)},${Math.floor(gz / N)}`); }
+  return [...out].map((s) => s.split(',').map(Number));
+}
+
+test('no lanes, no paint: grass everywhere', () => {
+  for (const index of [coverIndex(), coverIndex([], []), coverIndex(undefined, null)]) {
+    const f = coverField(index, -8, -8, N);
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) assert.deepEqual(f(x, z), { base: 'grass', over: [], mark: null });
+  }
+});
+
+test('a straight road', () => {
+  const road = (z) => coverIndex([], [{ kind: 'asphalt', w: 6, walk: 2, p: [[-20, z], [20, z]] }]);
+  assert.deepEqual(cellAt(road(0), 0, 0), { base: 'asphalt', over: [], mark: null });
+  const c = cellAt(road(0.25), 0, 6); // z 3..3.5
+  assert.equal(c.base, 'paving'); assert.equal(c.over.length, 1); assert.equal(c.over[0].kind, 'asphalt');
+  near(c.over[0].d, [0.25, 0.25, -0.25, -0.25]);
+});
+
+test('painted rectangles are the whole blocks they touch', () => {
+  const f = (...p) => coverIndex([p]);
+  const edge = cellAt(f(0.1, 0.1, 2.2, 2.2, 'paving'), 0, 2); // becomes 0..2.5
+  assert.equal(edge.base, 'grass'); assert.equal(edge.over[0].kind, 'paving'); near(edge.over[0].d, [0, 0.5, 0, 0.5]);
+  const thin = f(0, 0, 0.5, 5, 'line'); // no corner of it is inside, and still it is all line
+  assert.deepEqual(cellAt(thin, 0, 4), { base: 'line', over: [], mark: null });
+  assert.equal(cellAt(thin, 1, 4).over[0].kind, 'line');
+  assert.deepEqual(cellAt(f(3, 0, 1, 5, 'paving'), 4, 4), { base: 'grass', over: [], mark: null }, 'turned inside out it covers no block');
+});
+
+test('two roads that meet are one surface', () => {
+  const index = coverIndex([], [{ kind: 'asphalt', w: 6, walk: 2, p: [[-20, 0.2], [20, 0.2]] }, { kind: 'asphalt', w: 4, walk: 2, p: [[0.2, 0], [0.2, 30]] }]);
+  for (let gz = -14; gz < 30; gz++) for (let gx = -20; gx < 20; gx++) {
+    const c = cellAt(index, gx, gz), kinds = [c.base, ...c.over.map((o) => o.kind)];
+    assert.equal(new Set(kinds).size, kinds.length, `${gx},${gz}: ${kinds}`);
+  }
+});
+
+test('picture and block agree, and two layers are enough', () => {
+  for (const [name, L] of WORLDS) {
+    const cells = paintLanes(paintCells(L.paint), (L.lanes || []).filter((l) => l.kind !== 'line')), index = coverIndex(L.paint, L.lanes);
+    let n = 0, same = 0, most = 0;
+    for (const [cx, cz] of chunksOf(L)) {
+      const f = coverField(index, cx * N, cz * N, N), all = cellStrokes(index, cx * N, cz * N, N);
+      for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+        const c = f(x, z), block = cells.get((cx * N + x) * 131071 + cz * N + z) || 'grass';
+        most = Math.max(most, all(x, z).over.length);
+        const top = [...c.over].reverse().find((o) => o.d.reduce((a, b) => a + b) > 0)?.kind || c.base;
+        if (c.over.length) { n++; same += top === block; } else assert.equal(top, block, `${name}: ${cx * N + x},${cz * N + z} away from any border`);
+      }
+    }
+    assert.ok(n > 100, name); assert.ok(same / n >= 0.995, `${name}: ${same} of ${n}`); assert.ok(most <= 2, `${name}: ${most} layers`);
+  }
+});
+
+test('corners agree between neighbours, also from chunk to chunk and left of zero', () => {
+  for (const [name, L] of WORLDS) {
+    const index = coverIndex(L.paint, L.lanes);
+    let n = 0;
+    for (const [cx, cz] of chunksOf(L).filter((_, i) => i % 5 === 0)) {
+      const fields = [0, 1].map((j) => [0, 1].map((i) => coverField(index, (cx + i) * N, (cz + j) * N, N)));
+      const at = (x, z) => fields[z >> 4][x >> 4](x & 15, z & 15);
+      for (let z = 0; z < 2 * N - 1; z++) for (let x = 0; x < 2 * N - 1; x++) {
+        const c = at(x, z);
+        for (const [o, mine, its] of [[at(x + 1, z), [1, 3], [0, 2]], [at(x, z + 1), [2, 3], [0, 1]]]) for (const a of c.over) {
+          const b = o.over.find((q) => q.kind === a.kind);
+          if (b) { n++; near(mine.map((i) => a.d[i]), its.map((i) => b.d[i]), `${name} ${cx},${cz} ${x},${z} ${a.kind}`); }
+        }
+      }
+    }
+    assert.ok(n > 100, `${name}: ${n}`);
+  }
+});
+
+test('a mark is exact', () => {
+  const lanes = [{ kind: 'asphalt', w: 8, walk: 0, p: [[-10, -10], [10, 10]] }, { kind: 'line', w: 0.5, walk: 0, p: [[0, 0], [3, 3]] }];
+  const index = coverIndex([], lanes), len = Math.hypot(3, 3), r = Math.SQRT1_2;
+  let n = 0;
+  for (const [ox, oz] of [[0, 0], [-16, 0], [0, -16], [-16, -16]]) {
+    const f = coverField(index, ox, oz, N);
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+      const m = f(x, z).mark, c = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => [(ox + x + i) * V, (oz + z + j) * V]);
+      const across = c.map(([a, b]) => (b - a) * r), along = c.map(([a, b]) => (a + b) * r - len / 2);
+      const mid = [(ox + x + 0.5) * V, (oz + z + 0.5) * V], inside = Math.abs(mid[1] - mid[0]) * r < 0.25 && Math.abs((mid[0] + mid[1]) * r - len / 2) < len / 2;
+      if (inside) assert.ok(m, `${mid} lies on it`);
+      if (!m) continue;
+      n++; near([m.halfW, m.halfLen], [0.25, len / 2]);
+      const s = Math.sign(m.across[1] - m.across[0]) === Math.sign(across[1] - across[0]) ? 1 : -1;
+      near(m.across.map((v) => v * s), across); near(m.along, along);
+    }
+  }
+  assert.ok(n >= 12 && n < 40, `${n} cells`);
+  assert.equal(cellAt(coverIndex([[0, 0, 5, 5, 'paving']], lanes), 2, 2).mark, null, 'none under a painted rectangle');
+});
+
+test('a voxel context keeps the lists it was made from', () => {
+  const paint = [[0, 0, 1, 1, 'soil']], lanes = [{ kind: 'asphalt', w: 4, walk: 0, p: [[0, 0], [9, 0]] }];
+  const c = makeVoxContext({ buildings: [], seed: 1, destroyed: new Set(), paint, lanes });
+  assert.equal(c.paintList, paint); assert.equal(c.lanes, lanes);
+});
