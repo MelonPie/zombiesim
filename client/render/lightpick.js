@@ -3,13 +3,15 @@
 // load it: test/lights.test.js holds it to the plan of the silo.
 //
 // An emitter is { id, x, y, z, range, power }, standing where its flame or bulb is. It may bring
-// `rays`, the directions it shines in (a floodlight); without them it lights all round.
+// `rays`, the directions it shines in (a floodlight); without them it lights all round. One with
+// `moves` (a torch somebody carries) is one object whose place is changed in every frame.
 import { raycastVoxel, parseVkey, V as VOXEL } from '../../shared/voxel.js';
 
 const GRID = 0.8;     // m between the points of the floor a light is followed to
 const REACH = 0.7;    // of its range: what lies further out is hardly lit
 const PULL = 0.15;    // m a sample stays in front of the surface it was found on
 const MOST = 200;     // samples per light; on open ground, where there are more, every second one does
+const FOLLOW = 1;     // m a carried light may move before it is followed over the floor again
 const OTHER_FLOOR = 1e4; // no light gets through the slab between: these come last
 
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
@@ -18,7 +20,7 @@ export class LightRanker {
   // perFrame: how many emitters one scan() rates (at least 2, or no new one gets its turn); max: how many of the nearest get looked at at all.
   constructor(vctx, { perFrame = 3, max = 24, raycast = raycastVoxel } = {}) {
     Object.assign(this, { vctx, perFrame, max, raycast });
-    this.known = new Map(); // id -> { e, samples, score, turn }
+    this.known = new Map(); // id -> { e, samples, score, turn, at: where the samples were taken }
     this.eye = { x: 0, y: 0, z: 0 };
     this.turn = 0;
     this.sight = true; // false: nothing is looked at, the nearest count (a camera above open roofs)
@@ -27,9 +29,12 @@ export class LightRanker {
   setEmitters(list) {
     const next = new Map();
     for (const e of list) {
-      const k = this.known.get(e.id);
-      if (k && k.e.x === e.x && k.e.y === e.y && k.e.z === e.z && k.e.range === e.range) { k.e = e; next.set(e.id, k); }
-      else next.set(e.id, { e, samples: null, score: null, turn: 0 });
+      const k = this.known.get(e.id), at = k?.at;
+      if (k && e.moves) { // keeps its rating while it is followed anew, or its light would drop out
+        if (at && dist2(at, e) >= FOLLOW ** 2) k.samples = null;
+        k.e = e; next.set(e.id, k);
+      } else if (at && at.x === e.x && at.y === e.y && at.z === e.z && at.range === e.range) { k.e = e; next.set(e.id, k); }
+      else next.set(e.id, { e, samples: null, score: null, turn: 0, at: null });
     }
     this.known = next;
   }
@@ -49,7 +54,10 @@ export class LightRanker {
       if (left < cost) break;
       left -= cost;
       k.turn = ++this.turn;
-      if (fresh) k.samples = this._samples(k.e);
+      if (fresh) {
+        k.samples = this._samples(k.e);
+        k.at = { x: k.e.x, y: k.e.y, z: k.e.z, range: k.e.range }; // a copy: a carried one is changed in place
+      }
       if (!fresh || all) k.score = this._rate(k);
     }
   }
@@ -117,15 +125,30 @@ export class LightSlots {
   // After a jump to another place: the next step lights everything there at once.
   clear() { for (const s of this.slots) Object.assign(s, { e: null, level: 0 }); }
 
-  // `ranked` as LightRanker gives it. Returns the slots that got another emitter.
-  step(ranked, dt) {
+  // `ranked` as LightRanker gives it. `own`: the torch in the player's hand, not in `ranked`; it has
+  // a slot at once and for as long as it is there. Returns the slots that got another emitter.
+  step(ranked, dt, own = null) {
     const { slots } = this, moved = new Set(), byId = new Map(ranked.map((r) => [r.e.id, r.e]));
+    if (own) byId.set(own.id, own);
     for (const s of slots) { s.e = (s.e && byId.get(s.e.id)) || null; if (!s.e) s.level = 0; }
     const held = new Set(slots.filter((s) => s.e).map((s) => s.e.id)), start = held.size === 0;
     const worth = ({ e, score }) => (!held.has(e.id) ? score : score > 0 ? score * KEEP : score / KEEP);
-    const best = ranked.map((r) => ({ e: r.e, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, slots.length).map((r) => r.e);
+    let mine = null;
+    if (own) {
+      mine = slots.find((s) => s.e === own);
+      if (!mine) { // an empty slot, else that of the lamp worth least
+        const left = new Map(ranked.map((r) => [r.e.id, worth(r)])), of = (s) => (s.e ? left.get(s.e.id) : -Infinity);
+        mine = slots.reduce((a, b) => (of(b) < of(a) ? b : a));
+        if (mine.e) held.delete(mine.e.id);
+        mine.e = own;
+        moved.add(slots.indexOf(mine));
+      }
+      mine.level = 1;
+    }
+    const best = ranked.map((r) => ({ e: r.e, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, slots.length - (own ? 1 : 0)).map((r) => r.e);
     const chosen = new Set(best.map((e) => e.id)), waiting = best.filter((e) => !held.has(e.id));
     for (const [i, s] of slots.entries()) {
+      if (s === mine) continue;
       if (s.e && chosen.has(s.e.id)) { s.level = Math.min(1, s.level + dt / FADE); continue; }
       if (s.e) s.level = Math.max(0, s.level - dt / FADE);
       if (s.level > 0 || !waiting.length) continue;

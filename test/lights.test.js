@@ -179,3 +179,55 @@ test('from above open roofs the nearest are lit, and nothing is looked at', () =
   assert.equal(rays, 0);
   assert.equal(r.ranked()[0].e.id, 'lamp0-13');
 });
+
+test('a carried light is followed anew only after a metre, and keeps its rating until then', () => {
+  const { ctx, y } = house(); let rays = 0;
+  const r = new LightRanker(ctx, { raycast: (...a) => { rays++; return raycastVoxel(...a); } });
+  const eye = { x: 12, y: y + 1.6, z: 12 }, e = { id: 't', x: 10, y: y + 1.5, z: 10, range: 11, power: 14, moves: true };
+  r.setEmitters([e]); r.scan(eye, true);
+  const samples = r.known.get('t').samples;
+  e.x += 0.6; r.setEmitters([e]);
+  assert.equal(r.known.get('t').samples, samples);
+  e.x += 0.6; r.setEmitters([e]);
+  assert.equal(r.known.get('t').samples, null);
+  assert.ok(r.ranked()[0].score > 0, 'still counts as seen');
+  rays = 0; r.scan(eye); assert.ok(rays > 0);
+  assert.ok(r.known.get('t').samples);
+});
+
+test('the own torch is lit at once and keeps its slot against anything', () => {
+  const s = new LightSlots(2), own = em('own');
+  s.step(list(['a', 2], ['b', 1]), 0.05);
+  const moved = s.step(list(['a', 2], ['b', 1]), 0.05, own);
+  assert.deepEqual(s.slots.map((x) => [x.e.id, x.level]), [['a', 1], ['own', 1]]);
+  assert.deepEqual(moved, new Set([1]));
+  run({ step: (l, dt) => s.step(l, dt, own) }, list(['c', 99], ['d', 98], ['e', 97]), 2);
+  assert.ok(ids(s).includes('own') && ids(s).includes('c'));
+  assert.equal(s.slots.find((x) => x.e.id === 'own').level, 1);
+});
+
+test('an empty slot is taken before a lamp goes out', () => {
+  const s = new LightSlots(2);
+  s.step(list(['a', 1]), 0.05);
+  s.step(list(['a', 1]), 0.05, em('own'));
+  assert.deepEqual(ids(s), ['a', 'own']);
+});
+
+test('the own torch put away: dark at once, the lamp fades back in', () => {
+  const s = new LightSlots(2), l = list(['a', 2], ['b', 1]);
+  s.step(l, 0.05, em('own'));
+  s.step(l, 0.05);
+  assert.ok(!ids(s).includes('own'));
+  assert.ok(s.slots.find((x) => x.e?.id === 'b').level < 0.2);
+  run(s, l, FADE);
+  assert.ok(s.slots.every((x) => x.level > 0.99));
+});
+
+test('after a jump the own torch burns in the first step', () => {
+  const s = new LightSlots(2), own = em('own');
+  s.step(list(['a', 2], ['b', 1]), 0.05, own);
+  s.clear();
+  s.step(list(['c', 2], ['d', 1]), 0.05, own);
+  assert.deepEqual(new Set(ids(s)), new Set(['c', 'own']));
+  assert.ok(s.slots.every((x) => x.level === 1));
+});
