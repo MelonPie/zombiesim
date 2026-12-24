@@ -6,7 +6,8 @@
 import { topMaterialAt } from '../../shared/voxel.js';
 import { SIM } from '../../shared/longsimDefs.js';
 import { HOME } from '../../shared/homeplan.js';
-import { standBy } from './jobs.js';
+import { dist } from '../combat.js';
+import { standBy, cellFor } from './jobs.js';
 
 const no = (why) => ({ no: why });
 const HALF = 0.3, APART = 1.6; // m: half a cross, between two graves
@@ -46,6 +47,17 @@ export function digger(sim, g) {
 }
 export const openGrave = (sim, h) => sim.graves.find((g) => !g.id && (!digger(sim, g) || digger(sim, g) === h) && !(sim.avoid.get(`dig:${g.name}`) > sim.t)) || null;
 
+// A place among the others, round the campfire or in the living room, and what they look at.
+function circle(sim, h) {
+  const fire = [...sim.world.structures.values()].filter((s) => s.type === 'campfire' && sim.plans.inside(s.x, s.z)).sort((a, b) => dist(a.x, a.z, 0, 0) - dist(b.x, b.z, 0, 0))[0], i = Math.max(0, sim.crew().indexOf(h));
+  if (fire) {
+    const a = i * 2.4, r = 1.6 + Math.floor(i / 6) * 0.9, at = cellFor(sim.world, fire.x + Math.sin(a) * r, fire.z + Math.cos(a) * r);
+    return { at, face: [fire.x, fire.z] };
+  }
+  const R = HOME.rooms.living, cx = (R.x0 + R.x1) / 2, cz = (R.z0 + R.z1) / 2, a = i * 2.4, r = 0.7 + (i % 3) * 0.5;
+  return { at: cellFor(sim.world, cx + Math.sin(a) * r, cz + Math.cos(a) * r), face: [cx, cz] };
+}
+
 export const PERSONAL = {
   dig(sim, h) {
     const g = openGrave(sim, h);
@@ -55,6 +67,12 @@ export const PERSONAL = {
     const p = graveSpot(sim), at = p && standBy(sim, p, h, [0.95, 1.2, 1.5]);
     if (!at) { sim.avoid.set(`dig:${g.name}`, sim.t + 300); return no('there is no place for a grave'); }
     return { claims: [`grave:${g.name}`], label: `digging a grave for ${g.name}`, steps: [{ go: at, stop: 0.5 }, { work: 20, face: [p.x, p.z] }, { do: 'grave', name: g.name, spot: p }] };
+  },
+  // The evening after a death (talks.js _vigil hands it out): round the fire, or in the living room.
+  vigil(sim, h) {
+    if (!sim.vigil) return no('there is nobody to sit together for');
+    const p = circle(sim, h);
+    return { label: `sitting together for ${sim.vigil.names.join(' and ')}`, steps: [{ go: p.at, stop: 0.7, soft: 'vigil' }, { work: 25, face: p.face, still: true }] };
   },
 };
 

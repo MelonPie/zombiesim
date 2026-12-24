@@ -509,7 +509,7 @@ export function makeJob(sim, h, spec) {
   if (!r.no && r.out && !spec.force && !backInTime(sim, h, r)) return no('too far to be back before dark');
   return r.no ? r : { job: finish(r, kind, spec) };
 }
-const finish = (r, kind, spec) => ({ do: kind, what: spec.what || null, where: spec.where || null, why: spec.why || '', by: spec.by || 'self', i: 0, t: 0, stuck: 0, needs: {}, claims: [], ...r });
+const finish = (r, kind, spec) => ({ do: kind, what: spec.what || null, where: spec.where || null, why: spec.why || '', by: spec.by || 'self', i: 0, t: 0, stuck: 0, needs: {}, claims: [], ...(spec.force ? { urgent: true } : {}), ...r });
 
 // ---- carrying it out ----
 
@@ -594,7 +594,7 @@ const DO = {
   looted(sim, h, { n }) {
     const b = houseNo(sim, n);
     if (b && n) sim.map.houses[n] = { ...sim.map.houses[n], at: sim.t, left: b.containers.filter((c) => !c.searched || sim.world.containerItems.get(c.id)?.length).length };
-    sim.looted(h, n); return true;
+    sim.looted(h, n); sim.talks.found(h); return true;
   },
   pick(sim, h, { id }) {
     const i = sim.world.droppedItems.get(id);
@@ -751,7 +751,7 @@ export function runJob(sim, h, dt) {
     stopWalking(h);
     if (s.face) h.yaw = Math.atan2(s.face[0] - h.x, s.face[1] - h.z);
     h.hammer = ((h.hammer || 0) + dt) % 1.1; // the client swings on `hit`
-    if (!j.watch && s.face && h.hammer < dt) { h.struckAt = sim.world.time; h.shooting = false; }
+    if (!j.watch && !s.still && s.face && h.hammer < dt) { h.struckAt = sim.world.time; h.shooting = false; }
     if (j.t >= s.work) next();
     return;
   }

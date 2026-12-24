@@ -20,7 +20,7 @@ import {
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
   ELECT_SYSTEM, parseElect, defenceSystem, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
   GROUP_SYSTEM, parseGroup, RULE_SYSTEM, parseRuleAnswer, REWRITE_SYSTEM, parseRewrite, RULEJUDGE_SYSTEM, parseRuleJudge,
-  CONVICTION_SYSTEM, parseConviction,
+  CONVICTION_SYSTEM, parseConviction, TALK_SYSTEM, parseTalk,
 } from './prompts.js';
 import { RULE_KINDS, ROUNDS } from './rules.js';
 import { stripName, clampWords } from '../hordePlans.js';
@@ -38,6 +38,7 @@ export function aroundText(sim) {
 
 export const MIND = {
   PER_HOUR: 260, // calls, all together
+  TALK: 40, // of them for talks, and
   THINK: 20, // calls an hour for convictions, half of it while nobody watches
   LEADER_EVERY: 120, LEADER_SOONEST: 35, // s of simulated time between two decisions
   MEMBER_GAP: 24, // s of real time between two survivors choosing
@@ -82,6 +83,8 @@ export class Minds {
   _used(what) { const from = Date.now() - 3600e3, l = (this.asked[what] ||= []); while (l[0] < from) l.shift(); return l.length; }
   _uses(what) { (this.asked[what] ||= []).push(Date.now()); }
   mayThink() { return !this.offline && this.spare() && this._used('think') < MIND.THINK * (this.watched ? 1 : 0.5); }
+
+  mayTalk() { return !this.offline && this.spare() && this._used('talk') + 4 <= MIND.TALK * (this.watched ? 1 : 0.5); }
 
   // One question to a model. null when it may not, cannot or does not answer.
   // `who`: somebody with a model of their own. If that one fails, the common one answers.
@@ -254,6 +257,19 @@ export class Minds {
       `YOUR PAST: ${p.past} ${cap(STRENGTHS[p.strength].text)}; ${BURDENS[p.burden].text}.`,
       beliefs.length ? `YOU BELIEVE: ${beliefs.join('; ')}.` : '', mem.length ? `WHAT YOU REMEMBER: ${mem.map(tell).join('; ')}.` : '', likes.length ? `${cap(likes.join(', '))}.` : ''].filter(Boolean).join('\n');
   }
+  // h's next line in a talk (talks.js), or null.
+  async talkLine(h, other, talk) {
+    this._uses('talk');
+    const like = h.bonds?.[other.name] || 0;
+    const raw = await this._call('talk', TALK_SYSTEM, [this.person(h, { about: [other.name, talk.reason.about].filter(Boolean) }),
+      `YOU ARE TALKING TO ${other.name}, ${other.trait}${other.boss ? ', who leads you' : ''}. You ${like > 0.3 ? 'like them' : like < -0.2 ? 'resent them' : 'get along'}.`, `WHY: ${this.sim.talks.why(h, other, talk)}`,
+      talk.lines.length ? `SAID SO FAR:\n${talk.lines.map((l) => `${l.who}: ${l.text}`).join('\n')}` : 'You speak first.', 'Your line:'].join('\n'), { tokens: 80, timeoutMs: 12000, who: h });
+    const l = raw && this.sim.crew().includes(h) && parseTalk(raw, h.name);
+    if (l) this._came(h, 'talk', `${l.text} (${l.stance ? `${l.stance.act}${l.stance.kind ? ` ${l.stance.kind}` : ''}` : 'no stance: goes by character'})`);
+    return l || null;
+  }
+  // The evening after a death: whoever was closest speaks, whether or not calls are short.
+  eulogy(h, names) { return this._fire(h, false, { about: names }); }
   // What they make of the heaviest thing of the day. The conviction, or null.
   async conviction(h, m) {
     this._uses('think');
@@ -424,16 +440,18 @@ export class Minds {
   }
   async _fire(h, idle = false, { about = [] } = {}) {
     const sim = this.sim, t = sim.waves.at(-1);
-    const raw = await this._call('evening', FIRE_SYSTEM, [this.person(h, { about }), this.report(), t ? '' : 'You have not been here for long.',
+    const raw = await this._call('evening', FIRE_SYSTEM, [this.person(h, { about }), about.length ? `THIS EVENING ALL OF YOU SIT TOGETHER FOR ${about.join(' AND ')}, WHO DIED. You were closest to them, and the others look at you. Speak about them ("say"): what they were like, what you will miss. No wish and no rule now.` : '', this.report(), t ? '' : 'You have not been here for long.',
       idle ? 'You have a quiet hour and look around: what would make life here safer, easier or better? Think of something nobody has made yet.' : '',
       Math.random() < 0.65 ? 'If you propose something, make it an ITEM this time: to carry, wear, eat, drink from or keep something in.' : '',
       sim.book?.list.length ? `ALREADY THOUGHT OF: ${sim.book.list.filter((e) => !sim.book.constructor.stale(e) && !e.banned).slice(-25).map((e) => e.name).join(', ')}.${this._turned().length ? ` VOTED DOWN LATELY: ${this._turned().map((t) => t.name).join(', ')}.` : ''}${sim.book.bannedNames().length ? ` NEVER AGAIN (taken back): ${sim.book.bannedNames().slice(-30).join(', ')}.` : ''}` : '', 'JSON:'].filter(Boolean).join('\n'), { tokens: 260, who: h });
     const o = raw && sim.crew().includes(h) && parseFire(raw, h.name);
-    if (!o) return;
+    if (!o) return false;
+    if (about.length) { o.wish = null; o.rule = null; }
     const rule = o.rule && !sim.rules.talk ? sim.rules.proposeToday(h, o.rule) : 'they are talking about another rule';
     this._came(h, 'evening', [o.wish ? `wishes for ${o.wish.name}: ${o.wish.purpose || ''}` : 'no wish', o.rule ? `rule: ${o.rule.text || `drop ${o.rule.drop}`}${rule ? ` (${rule})` : ''}` : ''].filter(Boolean).join('\n'));
     if (o.say) { h.thought = o.say; sim.say(h, o.say); }
     if (o.wish) this.wish(h, o.wish);
+    return !!o.say;
   }
   async _diary() {
     const sim = this.sim, b = sim.boss() || sim.crew().slice().sort((x, y) => x.came - y.came)[0], day = dayOf(sim.t);

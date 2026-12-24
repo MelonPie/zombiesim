@@ -71,9 +71,11 @@ export function propose(sim, h) {
   if (h.rest < 45 && !(h.restedAt > sim.t - 300)) add(night ? 30 : 63, { do: 'refresh' }, 'my legs are tired');
   if (h.hp < h.maxHp * 0.5) add(84, { do: 'treat' }, 'I am wounded');
   for (const o of crew) if (o !== h && o.hp < o.maxHp * 0.4) add(h.role === 'medic' ? 80 : 60, { do: 'treat', who: o.name }, `${o.name} is badly hurt`);
-  const onWatch = h.punished?.how === 'watch' && night; // the leader's punishment: the night on the wall
+  const owed = night && h.owes?.find((p) => p.kind === 'watch'); // promised somebody to take theirs (talks.js)
+  if (owed && !owed.done) add(URGENT - 1, { do: 'guard' }, `I promised ${owed.to} to take their watch`);
+  const onWatch = h.punished?.how === 'watch' && night && !crew.some((o) => o.owes?.some((p) => p.kind === 'watch' && p.to === h.name)); // the leader's punishment: the night on the wall
   if (onWatch) add(URGENT - 1, { do: 'guard' }, `${h.punished.by} gave me the night watch`);
-  if (night) add(h.rest < 80 ? Math.min(90, 101 - h.rest * 0.55) - (eta < 60 ? 25 : 0) - (onWatch ? 45 : 0) : 0, { do: 'sleep' }, 'it is night and I am tired');
+  if (night) add(h.rest < 80 ? Math.min(90, 101 - h.rest * 0.55) - (eta < 60 ? 25 : 0) - (onWatch || (owed && !owed.done) ? 45 : 0) : 0, { do: 'sleep' }, 'it is night and I am tired');
   else if (h.rest < 45) add(h.rest < 18 ? 88 : h.rest < 30 ? 66 : 25, { do: 'sleep' }, 'I can hardly keep my eyes open');
   if (sizeOfAll(h.cargo) > 0) add(79, { do: 'store' }, 'my hands are full');
   const gear = sim.gearFor(h);

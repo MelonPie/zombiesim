@@ -149,7 +149,7 @@ function askMind() {
   if (connected) net.send(C2S.LONGSIM, { action: 'mind', id: followed });
   mindT = setTimeout(askMind, 4000);
 }
-const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight', conviction: 'lying awake, making up their mind' };
+const ROLE = { leader: 'as the leader: the plan for everybody', survivor: 'choosing the next job', evening: 'by the fire in the evening', vote: 'voting on a wish', diary: 'writing the diary', battle: 'leading the fight', talk: 'talking to somebody', conviction: 'lying awake, making up their mind' };
 function showMind(m) {
   if (m.id !== followed) return;
   const key = JSON.stringify(m);
@@ -172,8 +172,8 @@ function showMind(m) {
 }
 
 // ---- right: the four tabs ----
-const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary', 'politics'], politics: ['politics', 'decision'],
-  votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'hunt', 'repair', 'milestone'], story: ['diary', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
+const FILTERS = { all: null, decisions: ['decision', 'choice', 'talk', 'order', 'idea', 'vote', 'diary', 'politics'], people: ['talk', 'feeling', 'politics', 'death'], politics: ['politics', 'decision'],
+  votes: ['vote', 'idea'], fights: ['wave', 'alarm', 'damage', 'death', 'order', 'repair', 'health'], work: ['build', 'craft', 'farm', 'loot', 'hunt', 'repair', 'milestone'], story: ['diary', 'feeling', 'life', 'death', 'milestone', 'day', 'wave', 'idea', 'end'] };
 const ICON = { politics: '🗳', feeling: '💔', decision: '★', choice: '💬', talk: '💬', order: '📣', wave: '🧟', alarm: '🔔', damage: '💥', repair: '🔧', death: '✝', build: '🔨', craft: '🛠', farm: '🍓', hunt: '🦌', loot: '🎒', idea: '💡', vote: '✋', diary: '📖', health: '❤', life: '👤', milestone: '🏁', day: '☀', trouble: '⚠', run: '▶', end: '■' };
 const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent ? 'dim' : 'mid', `${v.yes ? '✓' : '✗'} ${v.who}${v.model ? ` (${v.model})` : ''}: ${v.why}`));
 // Names of places in a line of the log can be clicked: the camera goes there.
@@ -189,6 +189,7 @@ function logLine(r) {
   const p = node('p', `k-${r.kind}`);
   p.append(node('time', '', `D${r.day} ${r.clock}`), `${ICON[r.kind] || '·'} `, ...(r.who && !r.text.includes(r.who) ? [node('b', '', `${r.who}: `)] : []), ...placesIn(r.text));
   const m = r.more;
+  if (m?.lines) p.append(...m.lines.map((l) => node('div', 'line', null, node('b', '', `${l.who}: `), l.text)));
   if (m?.jobs?.length || m?.thinking || m?.refused?.length) {
     p.append(node('details', '', null, node('summary', '', m.jobs?.length ? `${m.jobs.length} order${m.jobs.length > 1 ? 's' : ''}` : 'why'),
       ...(m.thinking ? [node('div', '', m.thinking)] : []), ...(m.focus?.length ? [node('div', '', `Focus: ${m.focus.join(', ')}`)] : []), ...(m.jobs || []).map((j) => node('div', '', `→ ${j}`)), ...(m.refused || []).map((j) => node('div', 'mid', `✗ ${j}`))));

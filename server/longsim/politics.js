@@ -86,7 +86,7 @@ export class Politics {
   likes(a, b) { return a?.bonds?.[b?.name] || 0; }
   // b was bandaged or treated by a
   // (`near`: they would hardly have lived without it)
-  helped(a, b, near = false) { if (a !== b) { this.relate(b, a, 'helped'); this.remember(b, near ? `${a.name} saved your life` : `${a.name} took care of your wounds`, { kind: near ? 'saved' : 'helped' }); } }
+  helped(a, b, near = false) { if (a !== b) { this.relate(b, a, 'helped'); this.remember(b, near ? `${a.name} saved your life` : `${a.name} took care of your wounds`, { kind: near ? 'saved' : 'helped' }); if (near) this.sim.talks.unsaid(b, { kind: 'saved', about: a.name }); } }
   // h finished work on `what`; whoever finished the same in the last minute worked with them
   workedOn(h, what) {
     const t = this.sim.t;

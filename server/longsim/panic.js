@@ -67,6 +67,7 @@ export class Panic {
     sim.politics.relate(caller, h, 'leftAlone');
     sim.politics.remember(caller, `${h.name} ran and left you alone with them`, { kind: 'leftAlone', about: [h.name] });
     sim.feelings.feel(caller, 'leftAlone');
+    sim.talks.unsaid(caller, { kind: 'ran', about: h.name });
   }
   _over(h) {
     const sim = this.sim, N = h.nerve;

@@ -175,6 +175,23 @@ export function parseGroup(raw, name = '') {
   return null;
 }
 
+// Two of them talk. Each line comes from the speaker's own model; the stance is what it changes.
+export const TALK_SYSTEM = [
+  'You are a survivor in a small settlement among zombies, talking to one of the others. Say your next line to them, in your own voice, out of your own past, mood and memories: short, plain, spoken words. Answer what they said. People stumble, dodge, joke, go quiet; they do not make speeches and do not talk like a report. Never mention numbers about how you feel.',
+  'Answer with ONE line and nothing else: WORDS|STANCE',
+  'WORDS is at most 18 words. STANCE is what this does to you, one of:',
+  'warmer (you like them better), colder (you like them less), forgive (you forgive what they did), promise stand (you will stand by them in the next attack), promise cigarettes (you will bring them some), promise watch (you take their next watch), tell (you confide something to them), comfort (you lift them up), nothing.',
+  'Example: You left me at that gate, and you know it.|colder',
+].join('\n');
+export function parseTalk(raw, name = '') {
+  for (const l of String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n').reverse()) {
+    const m = /^(.*?)\|([^|]*)$/.exec(l.trim()), text = m && stripName(line(m[1], 18, 130), name).replace(/^["'“]+|["'”]+$/g, '').trim();
+    if (!text || !/[a-zäöüß]/i.test(text)) continue;
+    const s = m[2].toLowerCase(), act = ['warmer', 'colder', 'forgive', 'promise', 'tell', 'comfort', 'nothing'].find((x) => s.includes(x));
+    return { text, stance: act ? { act, ...(act === 'promise' ? { kind: ['cigarettes', 'watch'].find((x) => s.includes(x)) || 'stand' } : {}) } : null };
+  }
+  return null;
+}
 // In the night after something heavy: what they make of it.
 export const CONVICTION_SYSTEM = [
   'You are a survivor in a small settlement among zombies, lying awake at night. Something happened that you cannot get out of your head. Say in one sentence what you believe from now on: about one of the others, about this place, or about yourself.',
