@@ -108,3 +108,20 @@ test('a body dropped over a crate askew comes to rest on it or beside it', () =>
   }
   assert.ok(on > 0, 'nobody ever lay on it');
 });
+
+test('the dead lie on a pavement, not in it, and half on a kerb is no hole', () => {
+  const low = (r) => Math.min(...Object.values(r.p).map((q) => q.pos.y)), higher = [];
+  for (let seed = 1; seed <= 6; seed++) {
+    const push = { x: 0, y: 0.4, z: 2, h: 1.2 }, slab = () => 0.1;
+    const on = drop('zombie_worker', seed, { push, slab, y: 0.1 }).r, off = drop('zombie_worker', seed, { push }).r;
+    assert.ok(on.asleep);
+    higher.push(on.p.pelvis.pos.y - off.p.pelvis.pos.y);
+    assert.ok(low(on) > 0.1 && low(on) < 0.17, `#${seed}: ${low(on)}`);
+    const { r } = drop('zombie_worker', seed, { push, slab: (x) => (x > 0.1 ? 0.1 : 0) });
+    assert.ok(r.asleep, `#${seed} on the kerb`);
+    for (const [n, q] of Object.entries(r.p)) assert.ok(q.pos.y > (q.pos.x > 0.15 ? 0.1 : 0), `#${seed}: ${n} in the ground at ${q.pos.x.toFixed(2)},${q.pos.y.toFixed(2)}`);
+  }
+  // a hair's breadth makes a body fall into another pose now and then, so not each by itself
+  higher.sort((a, b) => a - b);
+  assert.ok(Math.abs(higher[3] - 0.1) < 0.03, `${higher}`);
+});

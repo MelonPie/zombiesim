@@ -3,6 +3,7 @@ import { makeContainer, makeStructure, makeDoor } from './assets.js';
 import { makeCar } from './car.js';
 import { initContainer } from './container.js';
 import { carLean } from '@shared/cars.js';
+import { slabTop } from '@shared/slabs.js';
 import { Solids, containerBox, containerYaw, bedBox, bedFits, meetsSquare } from '@shared/solids.js';
 import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
@@ -13,6 +14,7 @@ import {
   buildingBlockedAt,
   raycastVoxel,
   surfaceY,
+  columnInfo,
   groundSupportY,
   ceilingY,
   solidVoxel,
@@ -710,7 +712,14 @@ export class WorldView {
       if (!height || (type === 'gate' && this.structureData[id]?.open)) continue;
       boxes.push({ x: p.x, z: p.z, half: type === 'bench' || type === 'generator' || type === 'tower' ? 0.6 : structHalf(type), y0: p.y, y1: p.y + height });
     }
-    return { solid: (gx, gy, gz) => solidVoxel(this.vctx, gx, gy, gz), boxes };
+    const columns = new Map(); // a body asks hundreds of times a frame, always about the same few
+    const slab = this.vctx.slabs && ((px, pz, gy) => {
+      const gx = Math.floor(px / V), gz = Math.floor(pz / V), k = gx * 131071 + gz;
+      let ci = columns.get(k);
+      if (!ci) columns.set(k, ci = columnInfo(this.vctx, gx, gz));
+      return gy === ci.tVy ? slabTop(this.vctx, ci, px, pz) : 0;
+    });
+    return { solid: (gx, gy, gz) => solidVoxel(this.vctx, gx, gy, gz), slab, boxes };
   }
 
   // In build mode, make walls/roofs see-through so you can place inside.

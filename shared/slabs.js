@@ -93,3 +93,7 @@ export function slabTop(vctx, ci, x, z) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   return (paved ? slabIn(vctx, ci, gx, gz) : !vctx.destroyed.has(`${gx},${ci.tVy},${gz}`)) ? SLAB : 0;
 }
+
+// Rows of a body are counted from the top of the block, or whoever stands on a slab would reach into one row
+// more: the height of the feet without the slab under them. Blocks end at multiples of V, only slabs do not.
+export const offSlab = (y) => (Math.abs(y - Math.floor(y / V) * V - SLAB) < 1e-6 ? y - SLAB : y);

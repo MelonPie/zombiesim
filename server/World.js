@@ -84,6 +84,7 @@ import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as yard from './yard.js';
 import { help, cheaper, BARREL } from '../shared/yard.js';
+import { offSlab } from '../shared/slabs.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
@@ -1489,15 +1490,16 @@ export class World {
     // and the feet because a crouched body gets no auto step-up. Leaving feet
     // at STEP would start the span above a 2-row hole and the player would
     // still be blocked by the very gap they are trying to use.
-    const feet = h.y + (h.crouch && !h.swim ? 0.05 : PLAYER.STEP);
-    const head = h.y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
+    const y = offSlab(h.y); // 10 cm of pavement must not make a gap too low
+    const feet = y + (h.crouch && !h.swim ? 0.05 : PLAYER.STEP);
+    const head = y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
     const R = 0.3; // body radius kept clear of walls (> camera near-plane reach)
     const lx = tx + Math.sign(tx - h.x) * R;
     const lz = tz + Math.sign(tz - h.z) * R;
     if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
     if (this.water.size && bankStops(this, h, lx, lz, feet, head)) return;
     // glass from the feet up, a low pane is no step; whoever has jumped into its cell walks out
-    if (glassSolid(this.vctx, lx, lz, h.y + 0.05, head) && !glassSolid(this.vctx, h.x, h.z, h.y + 0.05, head)) return;
+    if (glassSolid(this.vctx, lx, lz, y + 0.05, head) && !glassSolid(this.vctx, h.x, h.z, y + 0.05, head)) return;
     const bed = this.bedAt(lx, lz);
     if (bed && h.y < bed.top - 0.05 && !this.bedAt(h.x, h.z)) return; // never trap someone already on it
     // looked at every 10 cm: a sprinter's step is longer than a toolbox is deep

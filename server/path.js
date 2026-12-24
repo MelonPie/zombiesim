@@ -28,6 +28,7 @@ import {
   buildingAtCell,
   floorRows,
 } from '../shared/voxel.js';
+import { offSlab } from '../shared/slabs.js';
 import { durabilityOf } from '../shared/blocks.js';
 import { dist2, moveToward, tryMove, bodyOpenAt } from './combat.js';
 import { planGuess } from './planField.js';
@@ -194,11 +195,12 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // looks free that a body only gets into, never past. Dear, not forbidden: somebody pressed into a
   // corner still has to be reached, and got out of one. (/longsim plans its nights without it.)
   const tight = !world.sim && feet >= 0 && feet <= 2 && !!ci.b?.vox.inner && !bodyOpenAt(bare, wx, wz, false, fromY);
+  const rowY = offSlab(fromY);
   // chew seconds of intact voxels in the vertical span [fromY+lo, fromY+hi]
   const spanChew = (lo, hi) => {
     let c = 0;
-    const gyLo = Math.floor((fromY + lo) / V);
-    const gyHi = Math.floor((fromY + hi) / V);
+    const gyLo = Math.floor((rowY + lo) / V);
+    const gyHi = Math.floor((rowY + hi) / V);
     for (let gy = gyLo; gy <= gyHi; gy++) {
       const m = columnMaterialAt(ci, gx, gy, gz);
       if (!m) continue;
@@ -213,8 +215,8 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // clear in that span — the sill rows a window is missing, at stock durability
   const portChew = (lo, hi) => {
     let c = 0;
-    const gyLo = Math.floor((fromY + lo) / V);
-    const gyHi = Math.floor((fromY + hi) / V);
+    const gyLo = Math.floor((rowY + lo) / V);
+    const gyHi = Math.floor((rowY + hi) / V);
     for (let gy = gyLo; gy <= gyHi; gy++) {
       if (!columnMaterialAt(ci, gx, gy, gz)) c += chewSeconds(durabilityOf('wood'));
     }
