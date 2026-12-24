@@ -6,6 +6,7 @@ import { V, CRAWL_BODY_K, solidVoxel } from '../shared/voxel.js';
 import { makeRng } from '../shared/worldgen.js';
 import { dist, dist2, applyDamage, pushFrom, moveToward, bodyOpenAt } from './combat.js';
 import { chaseMove, setCrawl, followPath, findHumanPath } from './path.js';
+import { smash, handOf } from './glass.js';
 import { laneClear } from './humanNav.js';
 import { owns } from './yard.js';
 import { tickClimb } from './floors.js';
@@ -456,6 +457,7 @@ export function tickZombie(world, z, dt, humans) {
       const blocked = world.reachBlocked(z, target);
       if (!blocked) {
         setCrawl(world, z, false); // stand up to bite (unless still in a hole)
+        if (z.attackCd <= 0 && smash(world, handOf(z), handOf(target))) z.attackCd = ZOMBIE.ATTACK_COOLDOWN; // glass between them: that first
         if (z.attackCd <= 0) {
           applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1) * (1 - (world.sim ? world.sim.armorOf(target) : owns(target, 'armor')) / 100), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
           target.lastDamage = world.time;

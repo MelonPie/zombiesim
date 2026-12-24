@@ -20,6 +20,7 @@ import { magRounds, usesMag, ammoCount, equippedWeaponId } from './Survivor.js';
 import { walkTo, stopWalking } from './humanNav.js';
 import { equipBest, healSelf } from './survivorGear.js';
 import { startSearch } from './search.js';
+import { smash, handOf } from './glass.js';
 import { besideOf, shotStopped } from './solids.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard'];
@@ -347,7 +348,7 @@ function swing(world, h, z, w) {
   h.attackCd = w.cooldown;
   h.struckAt = world.time;
   h.shooting = false;
-  if (world.reachBlocked(h, z, z.crawl ? 0.4 : 1.2)) return;
+  if (world.reachBlocked(h, z, z.crawl ? 0.4 : 1.2) || smash(world, handOf(h), handOf(z, z.crawl ? 0.4 : 1.2))) return; // on glass a blow is spent
   applyDamage(z, w.damage * (h.edge || 1), pushFrom(z.x - h.x, z.z - h.z, w.damage));
   z.lastDamage = world.time;
   hitFrom(world, z, h);

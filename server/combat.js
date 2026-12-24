@@ -35,7 +35,9 @@ export function tryMove(world, ent, nx, nz) {
   const crawl = !!ent.crawl;
   const open = bodyOpenAt(world, ent.x, ent.z, crawl, ent.y)
     ? (x, z) => bodyOpenAt(world, x, z, crawl, ent.y)
-    : (x, z) => !world.isSolid(x, z, crawl, false, ent.y);
+    : world.isSolid(ent.x, ent.z, crawl, false, ent.y) && !world.isSolid(ent.x, ent.z, crawl, false, ent.y, true)
+      ? (x, z) => !world.isSolid(x, z, crawl, false, ent.y, true) // in the cell of a pane: always out of it
+      : (x, z) => !world.isSolid(x, z, crawl, false, ent.y);
   if (open(nx, nz)) { ent.x = nx; ent.z = nz; return; }
   if (open(nx, ent.z)) { ent.x = nx; return; }
   if (open(ent.x, nz)) { ent.z = nz; return; }

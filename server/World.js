@@ -75,6 +75,8 @@ import { furnishTown } from './furnish.js';
 import { handleSit, tickSeat, getUp, netSeat } from './seats.js';
 import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
+import { shotThrough, smash, strike, handOf, settle, blast, biteGlass } from './glass.js';
+import { glassBlocks, glassSolid, intactOn } from '../shared/glass.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
@@ -392,6 +394,8 @@ export class World {
       p.life = GRENADE.FUSE + 1;
     }
     this.projectiles.set(id, p);
+    // whoever stands right behind a window: the pane may be between their eye and the muzzle
+    if (Math.hypot(ox - owner.x, oz - owner.z) < 2) shotThrough(this, handOf(owner, owner.crouch ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT), p);
     if (kind === 'bullet' || kind === 'rocket') { noise(this, ox, oz); hear(this, ox, oz, oy); } // a bolt and a thrown grenade are silent
     return p;
   }
@@ -626,7 +630,10 @@ export class World {
       const nz = p.z + p.vz * dt;
       p.life -= dt;
 
-      const impact = this._projectileImpact(p, nx, ny, nz);
+      const impact = this._projectileImpact(p, nx, ny, nz), v = impact?.victim;
+      // glass on the way breaks and stops nothing. A victim is hit half a metre before its middle,
+      // the pane it leans on is in between
+      shotThrough(this, p, v ? { x: v.x, y: impact.y, z: v.z } : impact || { x: nx, y: ny, z: nz });
 
       if (p.fuse != null) {
         // fused: bounce off the hit, otherwise keep arcing
@@ -703,6 +710,7 @@ export class World {
           s.cooldown = s.garrison ? def.cooldown * 0.5 : def.cooldown;
           hitFrom(this, target, { x: s.x, z: s.z, y: this.baseOf(s) });
           noise(this, s.x, s.z); // the dead do not come for it, or a base with a tower had no peace
+          shotThrough(this, { x: s.x, y: this.baseOf(s) + 2.8, z: s.z }, handOf(target));
           this.events.push({ kind: 'towerFire', from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } });
         }
       } else if (s.type === 'garden' && this.sim) {
@@ -985,9 +993,11 @@ export class World {
   // `crawl` lowers the wall-voxel body profile so crawlers pass low holes —
   // doors, trees and structures block either way.
   // `y` is the height of the feet; without it the ground floor is meant.
-  isSolid(x, z, crawl = false, ignoreDoors = false, y = undefined) {
+  // `noGlass`: as if there were no panes.
+  isSolid(x, z, crawl = false, ignoreDoors = false, y = undefined, noGlass = false) {
     if (!ignoreDoors && this.doorBlockingAt(x, z, y)) return true;
     if (buildingBlockedAt(this.vctx, x, z, crawl ? CRAWL_BODY_K : BODY_K, y)) return true;
+    if (!noGlass && glassBlocks(this.vctx, x, z, crawl, y)) return true;
     if (this.treeAt(x, z) && !this.underground(x, z, y)) return true;
     if (this.solids.at(x, z, 0, y)) return true;
     for (const s of this.structures.near(x, z)) {
@@ -1237,6 +1247,7 @@ export class World {
   // their own (report fx81z).
   explode(ex, ey, ez, by = null) {
     const { RADIUS, CARVE_RADIUS, DAMAGE, STRUCT_DAMAGE, BLOCK_DAMAGE } = EXPLOSION;
+    blast(this, ex, ey, ez, RADIUS); // before the walls go that hold the panes
     const core = CARVE_RADIUS * 0.62; // inner radius that is punched clean through
     forEachVoxelInSphere(this.vctx, ex, ey, ez, CARVE_RADIUS, ({ gx, gy, gz, dist: d }) => {
       if (d <= core) {
@@ -1466,6 +1477,8 @@ export class World {
     const lx = tx + Math.sign(tx - h.x) * R;
     const lz = tz + Math.sign(tz - h.z) * R;
     if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
+    // glass from the feet up, a low pane is no step; whoever has jumped into its cell walks out
+    if (glassSolid(this.vctx, lx, lz, h.y + 0.05, head) && !glassSolid(this.vctx, h.x, h.z, h.y + 0.05, head)) return;
     const bed = this.bedAt(lx, lz);
     if (bed && h.y < bed.top - 0.05 && !this.bedAt(h.x, h.z)) return; // never trap someone already on it
     // looked at every 10 cm: a sprinter's step is longer than a toolbox is deep
@@ -1531,6 +1544,13 @@ export class World {
         h.x, (h.y ?? 0) + 1.4, h.z,
         target.x, (target.y ?? 0) + 1.2, target.z
       ) || this.reachBlocked(h, target))) target = null;
+      // glass in between: the blow is spent on it, the next one lands
+      if (target && smash(this, handOf(h, 1.4), handOf(target))) {
+        h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: 'broke glass' };
+        this.events.push({ kind: 'swing', target: h.id });
+        h.attackCd = w.cooldown;
+        return;
+      }
       // nothing to fight: a placed torch under the crosshair pops back out as a
       // dropped item — checked before digging so you reclaim it instead of
       // mining the ground behind it
@@ -1539,6 +1559,15 @@ export class World {
         if (st) {
           this._reclaimStructure(st);
           h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: `reclaimed ${st.type}` };
+          this.events.push({ kind: 'swing', target: h.id });
+          h.attackCd = w.cooldown;
+          return;
+        }
+      }
+      if (!target && msg.origin && msg.dir) {
+        const res = strike(this, msg.origin, msg.dir, w.dig ? w.digReach || 4 : (w.range || 1.5) + 0.6);
+        if (res) {
+          h.lastAction = { kind: 'melee', weapon: wId || 'fists', result: res };
           this.events.push({ kind: 'swing', target: h.id });
           h.attackCd = w.cooldown;
           return;
@@ -1607,6 +1636,7 @@ export class World {
       this.voxHealth.delete(k);
       for (const s of this.structures.values()) if (s.on === k) this._reclaimStructure(s); // its torch falls
       activateAround(this, gx, gy, gz); // nearby water equalizes into the hole
+      settle(this, gx, gy, gz); // and panes it held fall
       return 'broken';
     }
     this.voxHealth.set(k, cur);
@@ -1624,7 +1654,16 @@ export class World {
     let dx = target.x - z.x, dy = ((target.y ?? 0) + 1.1) - ay, dz = target.z - z.z;
     const d = Math.hypot(dx, dy, dz) || 1;
     dx /= d; dy /= d; dz /= d;
-    // placed structures first — march the bite ray through their collision boxes
+    // placed structures first — march the bite ray through their collision boxes. Glass goes with
+    // one bite, unless a wall stands before it (in the wall itself the panes go first)
+    let walled = false;
+    const glass = (x, zz) => {
+      if (walled) return false;
+      if (biteGlass(this, z, Math.floor(x / V), Math.floor(zz / V))) return true;
+      walled = buildingBlockedAt(this.vctx, x, zz, z.crawl ? CRAWL_BODY_K : BODY_K, z.y);
+      return false;
+    };
+    if (glass(z.x, z.z)) return true;
     for (let t = 0.2; t <= ZOMBIE.CHEW_RANGE; t += 0.15) {
       const x = z.x + dx * t, y = ay + dy * t, zz = z.z + dz * t;
       const dr = this.doorBlockingAt(x, zz);
@@ -1655,7 +1694,10 @@ export class World {
         this.dirty = true;
         return true;
       }
+      if (glass(x, zz)) return true;
     }
+    // a pane beside the ray that a shoulder hangs on
+    for (const [i, k] of [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) if (i * dx + k * dz > -0.1 && biteGlass(this, z, Math.floor((z.x + i) / V), Math.floor((z.z + k) / V))) return true;
     // The bite ray leaves the mouth at chest height, which is exactly where a
     // firing port is: aimed at the wall UNDER a window it sails through the
     // opening and finds nothing, so that column could never be chewed at all
@@ -1866,7 +1908,8 @@ export class World {
     const before = cellOf(hit.x - d.x * 0.01, hit.y - d.y * 0.01, hit.z - d.z * 0.01);
     const nx = before.gx - hit.gx, nz = before.gz - hit.gz;
     if (before.gy !== hit.gy || Math.abs(nx) + Math.abs(nz) !== 1) return null; // not the side of it
-    // nothing in between: a closed door, a placed wall
+    // nothing in between: a closed door, a placed wall, a pane
+    if (intactOn(this.vctx, h.x, eye, h.z, hit.x, hit.y, hit.z).length) return null;
     for (let t = 0.2; t < hit.dist; t += 0.15) if (this.isSolid(h.x + d.x * t, h.z + d.z * t) && this.solidPointAt(h.x + d.x * t, eye + d.y * t, h.z + d.z * t)) return null;
     const x = nx ? (hit.gx + (nx > 0 ? 1 : 0)) * V + nx * WALL_TORCH.OUT : hit.x;
     const z = nz ? (hit.gz + (nz > 0 ? 1 : 0)) * V + nz * WALL_TORCH.OUT : hit.z;
@@ -1899,7 +1942,8 @@ export class World {
     const x = (Math.floor((h.x + fx * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
     const z = (Math.floor((h.z + fz * 1.2) / WORLD.GRID) + 0.5) * WORLD.GRID;
     const floor = floorFor(this.vctx, h, x, z);
-    if (this.waterAt(x, z) || this.isSolid(x, z, false, false, floor)) {
+    const low = (floor ?? h.y ?? 0) + 0.3;
+    if (this.waterAt(x, z) || this.isSolid(x, z, false, false, floor) || intactOn(this.vctx, h.x, low, h.z, x, low, z).length) {
       this.events.push({ kind: 'placeBlocked', target: h.id });
       return;
     }

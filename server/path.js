@@ -11,6 +11,7 @@
 
 import { yardWay } from './yardWay.js';
 import { goalCell, squeeze } from './solids.js';
+import { inTheWay } from './glass.js';
 import { structHalf, STRUCTURES, PLAYER, ZOMBIE, DOOR, SURVIVOR, LADDER } from '../shared/constants.js';
 import { styledAim } from './moveStyle.js';
 import {
@@ -145,7 +146,14 @@ export function doorwayCells(world) {
 // 2-voxel wall hole reads as a free CRAWL cell while standing would chew — and
 // a solid wall is cheapest breached as a crawl-hole (2 voxels) rather than a
 // full stand-height one (3).
+// Where a body fits is asked as if there were no glass: a pane costs one blow, and only where nothing else is
+// left to chew, so that a glazed house is entered the way it would be without. Priced as shut, no breach
+// under a window could be finished.
+const unglazed = new WeakMap(); // world -> the same without panes
+const withoutGlass = (world) => { let w = unglazed.get(world); if (!w) unglazed.set(world, w = { isSolid: (x, z, crawl, doors, y) => world.isSolid(x, z, crawl, doors, y, true) }); return w; };
+
 function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
+  const bare = withoutGlass(world);
   const wx = (gx + 0.5) * V, wz = (gz + 0.5) * V;
   if (world.treeAt(wx, wz)) return { cost: Infinity }; // zombies can't chew trees
   // The village of /longsim stands in a wood: cells a body cannot slide past a trunk in
@@ -181,11 +189,11 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const ci = columnInfo(world.vctx, gx, gz);
   // the row of the building's shell the feet are on, and the floor that belongs to it
   const feet = ci.b ? Math.round(fromY / V) - ci.b.vox.baseVy : 0;
-  if (!dr && feet <= 2 && doorwaySet.has(key) && !bodyOpenAt(world, wx, wz, false, fromY)) return { cost: Infinity };
+  if (!dr && feet <= 2 && doorwaySet.has(key) && !bodyOpenAt(bare, wx, wz, false, fromY)) return { cost: Infinity };
   // In a house with rooms the doorways inside have edges too, and between a counter and the wall a cell
   // looks free that a body only gets into, never past. Dear, not forbidden: somebody pressed into a
   // corner still has to be reached, and got out of one. (/longsim plans its nights without it.)
-  const tight = !world.sim && feet >= 0 && feet <= 2 && !!ci.b?.vox.inner && !bodyOpenAt(world, wx, wz, false, fromY);
+  const tight = !world.sim && feet >= 0 && feet <= 2 && !!ci.b?.vox.inner && !bodyOpenAt(bare, wx, wz, false, fromY);
   // chew seconds of intact voxels in the vertical span [fromY+lo, fromY+hi]
   const spanChew = (lo, hi) => {
     let c = 0;
@@ -250,23 +258,25 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const wallLine = !!ci.b && feet < ci.b.vox.ny && feet > -BODY_K && perimeterColumn(ci.b, gx, gz);
   const alongZ = wallLine && (gx === ci.b.vox.gx0 || gx === ci.b.vox.gx0 + ci.b.vox.nx - 1);
   const wallFits = (crawl) => [0, V / 2, -V / 2].some((t) =>
-    bodyOpenAt(world, wx + (alongZ ? 0 : t), wz + (alongZ ? t : 0), crawl, fromY));
+    bodyOpenAt(bare, wx + (alongZ ? 0 : t), wz + (alongZ ? t : 0), crawl, fromY));
   const passable = (chews, crawl) =>
     chews > 0 || baseChew || !wallLine || wallFits(crawl);
-  const standCost = passable(standChew, false) ? base + standChew + WALK : Infinity;
+  const pane = (chews, crawl) => (chews > 0 || !inTheWay(world, gx, gz, fromY, crawl).length ? 0 : ZOMBIE.ATTACK_COOLDOWN);
+  const standGlass = pane(standChew, false), crawlGlass = pane(crawlChew, true);
+  const standCost = passable(standChew, false) ? base + standChew + standGlass + WALK : Infinity;
   // biting from the ground is awkward — crawl-chew costs extra, so crawling
   // is a CLEARANCE advantage (free through existing holes, or finishing a
   // partly-dug one), never a cheaper way to breach an intact wall than the
   // door route (report d8xrl regression)
   const crawlCost = passable(crawlChew, true)
-    ? base + crawlChew * CRAWL_CHEW_MULT + CRAWL_T
+    ? base + crawlChew * CRAWL_CHEW_MULT + crawlGlass + CRAWL_T
     : Infinity;
   if (standCost === Infinity && crawlCost === Infinity) return { cost: Infinity };
   if (crawlCost < standCost) {
     // crawl never auto-steps: arrival height stays at the entry height
-    return { cost: crawlCost, chew: baseChew || crawlChew > 0, crawl: true, standY: fromY };
+    return { cost: crawlCost, chew: baseChew || crawlChew > 0 || crawlGlass > 0, crawl: true, standY: fromY };
   }
-  const chew = baseChew || standChew > 0;
+  const chew = baseChew || standChew > 0 || standGlass > 0;
   // stand height on arrival: normal step-up when open; a chewed-through cell
   // is entered at ~the height you chewed at
   const standY = chew ? fromY : supportOf(world, wx, wz, fromY + PLAYER.STEP);

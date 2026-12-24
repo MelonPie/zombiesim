@@ -20,6 +20,7 @@ import { sideVec, halvesOf } from './plans.js';
 import { polyDist, boundsOf } from '../../shared/poly.js';
 import { backInTime, wayLength } from './trips.js';
 import { huntingPlace, runHunt, roundsOf } from './hunt.js';
+import { cutOut } from '../glass.js';
 
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
@@ -628,6 +629,7 @@ const DO = {
   knock(sim, h, { k }) {
     const cells = sim.plans.doorCells(k);
     for (const c of cells) { sim.world.destroyed.add(c); sim.world.voxHealth.delete(c); sim.openings.add(c); }
+    cutOut(sim.world, cells);
     sim.world.dirty = true; sim.plans.forget();
     sim.log('milestone', `${h.name} knocked a doorway through the house wall: there is a new room (${k})`, h);
     return true;
