@@ -351,7 +351,7 @@ export class StoryRunner {
   handle(h, msg) {
     if (!h || h.dead || h !== this.player) return;
     const { action } = msg;
-    if (this.ending) return;
+    if (this.ending || (h.mantle && ['use', 'lock', 'tool'].includes(action))) return; // (climbing takes both hands)
     if (action === 'talk') this.startTalk(String(msg.id));
     else if (action === 'answer') this.answer(msg.n | 0);
     else if (action === 'leave') this.talk = null;
@@ -478,7 +478,7 @@ export class StoryRunner {
     if (this.talk && !this.near(h, this.people[this.talk.who], STORY.TALK + 1.5)) this.talk = null;
     if (this.using) {
       const o = this.objects().find((x) => x.id === this.using.id);
-      if (!o || !this.near(h, o, STORY.REACH + 0.4)) this.using = null;
+      if (!o || h.mantle || !this.near(h, o, STORY.REACH + 0.4)) this.using = null;
       else if ((this.using.t += dt) >= this.using.of) { this.using = null; this.used(o.id); }
     }
     const g = this.goal;

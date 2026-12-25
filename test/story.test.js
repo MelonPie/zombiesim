@@ -74,6 +74,14 @@ test('a choice taken back halfway has no effect', () => {
   assert.ok(!r.state.flags.stopped);
 });
 
+test('climbing takes both hands: nothing is used, and what one was at ends (#47)', () => {
+  const { r, put } = start(at(0, 2)), use = () => r.handle(r.player, { action: 'use', id: 'beltbox' });
+  put(r.at('tooldesk'));
+  r.player.mantle = {}; use(); assert.equal(r.using, null);
+  r.player.mantle = null; use(); assert.ok(r.using);
+  r.player.mantle = {}; r.tick(DT); assert.equal(r.using, null);
+});
+
 test('the needed item is asked for and used up', () => {
   const { r, w, step, put } = start(at(0, 2));
   put(r.at('tooldesk'));
