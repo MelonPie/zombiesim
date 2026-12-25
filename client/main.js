@@ -843,6 +843,7 @@ document.getElementById('settingsbtn').addEventListener('click', openSettings);
 document.getElementById('settingsclose').addEventListener('click', closeSettings);
 // the credits page lives under the deployment prefix like every other page
 document.getElementById('credits-link').href = `${import.meta.env.BASE_URL}credits.html`;
+document.getElementById('menu-link').href = import.meta.env.BASE_URL;
 
 // ---- interactions (E / G) ----
 // Gather all interactables that are within range, near our height, and NOT

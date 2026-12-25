@@ -28,7 +28,7 @@ asking, as soon as it is clear, and say so in a word:
 | `LTS` | long time simulation, `/longsim` |
 | `story` | story mode, `/story` |
 | `horde` | organized horde, `/llmzombie` |
-| `Survival` | the main game, `index.html` |
+| `Survival` | the main game, `survival.html` |
 
 More than one is fine; a change to the game as a whole gets all four. What touches no mode (tools, the
 board) gets none. What needs Meshy credits also gets `meshy`: `gh issue edit <n> --add-label meshy`. Labels that are there already are Alex's: if they do not fit, ask.

@@ -12,7 +12,9 @@ npm install
 npm run dev      # starts the game server (ws://localhost:8080) + Vite client
 ```
 
-Open http://localhost:5173. Open a second tab to join the same world as another survivor.
+Open http://localhost:5173: the main menu, which asks for a name first and leads to Survival
+(`/survival`), Waves (`/llmzombie`), Story (`/story`) and the debug pages (`/debug`). The same
+browser is always the same player; open Survival in another browser to join as another survivor.
 
 - `npm run server` — game server only
 - `npm run client` — client only (expects server on :8080)

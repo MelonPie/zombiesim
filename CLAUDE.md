@@ -1,10 +1,17 @@
 # ZombieSim
 
 Multiplayer three.js zombie scavenging game. Authoritative node server (`server/index.js`,
-plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: game `index.html`,
+plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: main menu `index.html`, Survival `survival.html`,
 asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`, story mode `story.html`,
 pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, long time simulation `longsim.html`, LLM settings `llm.html` — every page must be
 listed in `vite.config.js` `rollupOptions.input`).
+
+- **Main menu** (`/`, #56) — `client/index.html` with `client/menu/`: Survival, Waves (`/llmzombie`), Story, Debug, or the
+  name prompt first (`enter.js` decides). It is there at once because it imports no three.js, no `client/main.js` and no
+  `ui/devbar.js`; keep it that way. The profile is made by `POST /profile` (token in the body), the same `claim` as the
+  connection of a game, and the server's name counts. The three modes share only name and account: belt, inventory and
+  hunger are Survival's. A new page needs its name in `server/pages.js` besides `vite.config.js`; an unknown address
+  leads to the menu. The backgrounds are `client/public/menu/*.webp`, taken from the game.
 
 - `/debug` — asset/animation viewer. Characters map locomotion states to GLB clips;
   weapons map first-person actions (idle/shoot/reload/melee/equip, derived per weapon —
@@ -129,7 +136,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   pointer lock and the movement keys alone (walk while reading; the first click puts it
   away), so anything that opens a panel must call `map.close()`. North is -z.
 
-- **Survival's map** — the main mode (`/`) is called Survival: `layout.mode`, room id and the bug reports say
+- **Survival's map** — the main mode (`/survival`) is called Survival: `layout.mode`, room id and the bug reports say
   `survival` (`modeOf` in `server/modes.js` still takes `main` from old pages). `generateWorld` in
   `shared/survival.js`: a hamlet and a village on one side of a ridge, a town on the other, a road through the
   one gap, a track over the top, three houses far out. Four files, each drawn again until no rule is broken:

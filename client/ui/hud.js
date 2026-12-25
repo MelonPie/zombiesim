@@ -17,7 +17,7 @@ export class HUD {
     // horde-mode wave HUD (only present on llmzombie.html — guard every use)
     this.waveEl = document.getElementById('waveinfo');
     this.waveBannerEl = document.getElementById('wavebanner');
-    // main-world survivor tally (only present on index.html — guard every use)
+    // main-world survivor tally (only present on survival.html — guard every use)
     this.survivorsEl = document.getElementById('survivors');
   }
 

@@ -22,7 +22,7 @@ export const MODES = {
   LTS: 'long time simulation, /longsim',
   story: 'story mode, /story',
   horde: 'organized horde, /llmzombie',
-  Survival: 'the main game, index.html',
+  Survival: 'the main game, survival.html',
 };
 export function modeOf(name) {
   const mode = Object.keys(MODES).find((m) => m.toLowerCase() === name.toLowerCase());

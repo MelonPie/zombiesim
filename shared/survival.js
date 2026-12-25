@@ -1,4 +1,4 @@
-// The world of Survival (index.html), deterministic from the seed: a hamlet, a village and a town in a
+// The world of Survival (survival.html), deterministic from the seed: a hamlet, a village and a town in a
 // landscape of their own. survivalLand.js draws ground, roads and far places, survivalPlaces.js the
 // streets and lots; here the buildings go up (townBuildings.js, as in /longsim) and the streets
 // get what stands in them. Everything is dead and dark: no lamp burns, no water runs.

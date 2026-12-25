@@ -349,12 +349,12 @@ body {
 .set-row input[type=range] { flex: 1 1 auto; }
 .set-val { flex: 0 0 44px; text-align: right; color: #9aa4af; font-variant-numeric: tabular-nums; }
 .set-hint { color: #8a939c; font-size: 11.5px; margin: 8px 0 4px; }
-.set-buttons { display: flex; justify-content: flex-end; margin-top: 10px; }
-.set-buttons button {
+.set-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.set-buttons button, .set-buttons a {
   background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 4px;
-  padding: 7px 16px; cursor: pointer; font-family: inherit; font-size: 12px;
+  padding: 7px 16px; cursor: pointer; font-family: inherit; font-size: 12px; text-decoration: none;
 }
-.set-buttons button:hover { border-color: #f1c40f; }
+.set-buttons button:hover, .set-buttons a:hover { border-color: #f1c40f; }
 
 /* Login overlay */
 #login {

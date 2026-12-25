@@ -1,6 +1,6 @@
 // Shared tab bar for the DEBUG pages (asset viewer, pathfinding level, bug
 // tracker): tabs on the left, launch buttons for the game modes on the right.
-// Game-mode pages (index/llmzombie) never load this module. Self-contained:
+// The main menu and the game modes (survival/llmzombie/story) never load this module. Self-contained:
 // injects its own styles and a fixed 38 px bar; the #app flex pages get their
 // height trimmed to fit, pathdebug shifts its overlays in its own CSS.
 //
@@ -28,8 +28,9 @@ const TABS = [
   { href: 'credits.html', match: /\/credits(\.html)?$/, label: '🎨 Credits' },
 ];
 const GAMES = [
-  { href: '', label: '▶ Survival' },
-  { href: 'llmzombie.html', label: '▶ Horde' },
+  { href: '', label: 'Main menu' },
+  { href: 'survival.html', label: '▶ Survival' },
+  { href: 'llmzombie.html', label: '▶ Waves' },
   { href: 'story.html', label: '▶ Story' },
 ];
 

@@ -41,7 +41,7 @@ remarks since the last report, the agreement, the spec, the plan, the text of th
 
 The line `modes:` says which game modes it is about: `LTS` = long time simulation (`/longsim`), `story`
 = story mode (`/story`), `horde` = organized horde (`/llmzombie`), `Survival` = the main game
-(`index.html`). Read their sections in CLAUDE.md first, and check your work there. They tell you where
+(`survival.html`). Read their sections in CLAUDE.md first, and check your work there. They tell you where
 to look, not what to build: that is in the agreement. Code is shared between the modes, so the others
 must still work. `none set`: work it out from the agreement and set it,
 `node scripts/board.mjs label <n> <mode>...`; if it touches no mode, leave it.

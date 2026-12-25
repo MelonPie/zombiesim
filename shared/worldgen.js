@@ -11,7 +11,7 @@ import { generateTown } from './town.js';
 import { drawCountry } from './country.js';
 import { drawHill } from './hordeHill.js';
 import { settled } from './settle.js';
-export { generateWorld } from './survival.js'; // the world of the front page
+export { generateWorld } from './survival.js'; // the world of Survival
 
 const snap = (v) => Math.round(v / VOXEL) * VOXEL;
 
