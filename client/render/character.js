@@ -6,6 +6,7 @@ import { Ragdoll } from './ragdoll.js';
 import { makeFlame } from './flame.js';
 import { SitPose } from './sit.js';
 import { LiePose } from './lie.js';
+import { ClimbPose } from './climb.js';
 import { animOverride, animSpeed, moveSpeed, modelFor } from './assetConfig.js';
 import { PLAYER, ZOMBIE, SURVIVOR } from '@shared/constants.js';
 
@@ -160,7 +161,7 @@ export class Character {
     this.fallback = null;
     this.group.add(model);
     this.model = model;
-    if (this.kind !== 'zombie') { this._sit = SitPose.create(model, this.group); this._lie = LiePose.create(model, this.group); } // now, while it stands on its feet
+    if (this.kind !== 'zombie') { this._sit = SitPose.create(model, this.group); this._lie = LiePose.create(model, this.group); this._climb = ClimbPose.create(model, this.group); } // now, while it stands on its feet
   }
 
   _play(state, fade = 0.25) {
@@ -439,14 +440,15 @@ export class Character {
   // Drive the animation from server-derived movement (speed in m/s) + attack
   // and crawl flags. Crawl wins over the speed-based clips (a crawler is slow
   // by definition); missing crawl clip falls through to the walk branch. `back`: the
-  // body moves against its facing, so the legs run in reverse. `seat`: they sit (sit.js) or lie (lie.js).
-  update(dt, speed, attacking, crawling = false, aiming = false, down = false, back = false, seat = null) {
+  // body moves against its facing, so the legs run in reverse. `seat`: they sit (sit.js) or lie (lie.js). `climb`: { edge, k, floor },
+  // onto something with their hands (climb.js).
+  update(dt, speed, attacking, crawling = false, aiming = false, down = false, back = false, seat = null, climb = null) {
     if (!this.mixer) return;
     if (this._ragdoll) { this._ragdoll.update(dt); return; }
     if (this.dead) { this.mixer.update(dt); return; } // corpse: only run the death clip out
     if (this._tumble(down || (!!seat?.lie && !this._lie))) { if (this._from) this._riseStep(dt); else this.mixer.update(dt); return; }
     this._from = null;
-    this._lie?.restore(); this._sit?.restore(); // the other way round than they were put on
+    this._climb?.restore(); this._lie?.restore(); this._sit?.restore(); // the other way round than they were put on
     let want = 'idle';
     if (attacking && this.actions.attack) want = 'attack';
     else if (crawling && this.actions.crawl) want = 'crawl';
@@ -455,9 +457,10 @@ export class Character {
     this._play(want);
     this._syncStride(this.state, speed, dt, back);
     this.mixer.update(dt);
-    this._aim(aiming || this._reaching, dt);
+    this._aim((aiming && !climb) || this._reaching, dt);
     this._applyFlinch(dt);
     for (const [pose, on] of [[this._sit, seat && !seat.lie], [this._lie, seat?.lie]]) if (on || pose?.active) pose?.apply(dt, on ? seat : null);
+    if (climb || this._climb?.active) this._climb?.apply(dt, climb && { ...climb, high: 0, look: [0, 0] });
   }
 
   // Foot-speed sync: play a locomotion clip faster/slower in proportion to how

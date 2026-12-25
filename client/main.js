@@ -5,6 +5,7 @@ import { createScene, DAYNIGHT } from './render/scene.js';
 import { WorldView } from './render/world.js';
 import { EntityView } from './render/entities.js';
 import { ViewModel, VIEWMODEL_LAYER } from './render/viewmodel.js';
+import { ClimbHands } from './render/climbHands.js';
 import { MapView } from './ui/map.js';
 import { Chat } from './ui/chat.js';
 import { FpsControls } from './controls/fpsControls.js';
@@ -52,6 +53,7 @@ const net = new Net();
 const worldView = new WorldView(scene);
 const entityView = new EntityView(scene, worldView);
 const viewModel = new ViewModel(scene, camera);
+const climbHands = new ClimbHands(scene);
 const fps = new FpsControls(canvas, camera);
 fps.roofOver = (x, z, y, to) => worldView.vctx && roofOver(worldView.vctx, x, z, y, to);
 const buildCam = new BuildCamera(canvas, camera);
@@ -505,7 +507,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyG': if (!story) doStation(); break;
     case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
     case 'KeyR': if (!game.buildMode) net.reload(); break; // R rotates the ghost in build mode
-    case 'Space': game.pendingJump = true; e.preventDefault(); break;
+    case 'Space': game.pendingJump = true; inputAccum = 0.05; e.preventDefault(); break; // with the next frame
     case 'Escape': closePanels(); break;
     default:
       if (e.code.startsWith('Digit')) {
@@ -524,6 +526,7 @@ window.addEventListener('mousedown', (e) => {
   if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
   if (wheel.open || story?.panel) return;
   if (game.dead) return; // no body: no shooting, no building, no torch
+  if (entityView.getLocal()?.data.mantle) return; // nor with both hands on an edge
   if (game.buildMode) {
     if (buildMenu.selected) { placer.beginDrag(); return; } // armed -> place (drag to lay a line)
     // otherwise, clicking a tower/garden opens its assignment popup
@@ -971,6 +974,7 @@ function cancelSearch() {
 
 function doInteract() {
   logClient('interact');
+  if (entityView.getLocal()?.data.mantle) return; // both hands on an edge
   if (game.craftingOpen) { closeCrafting(); return; }
   const best = bestInteraction();
   if (best) best.run();
@@ -1197,9 +1201,13 @@ function frame(now) {
   worldView.update(game.buildMode || !me ? camera.position : me.group.position, dt, me && fps.thirdPerson ? undefined : camera.position);
   perfNow.world = performance.now() - t;
 
+  const climb = !game.dead && me ? entityView.climbOf(me) : null; // both hands on an edge
+  if (climb && hud.isReloading()) hud.setReloading(0);
+  viewModel.stow(!!climb);
   viewModel.update(dt);
   viewModel.setVisible(!game.buildMode && !fps.thirdPerson && !game.dead && !sits);
 
+  if (game.buildMode || !me) climbHands.update(null, dt);
   if (game.buildMode) {
     buildCam.update(dt);
     placer.update();
@@ -1207,6 +1215,7 @@ function frame(now) {
     fps.sit(sits && { eye: sits.high + (sits.lie ? PLAYER.LIE_EYE : PLAYER.SIT_EYE), yaw: me.data.yaw, back: sits.lie ? PLAYER.LIE_BACK : 0 });
     fps.stance(me.data);
     fps.updateCamera(me.group.position);
+    climbHands.update(fps.thirdPerson ? null : climb, dt, camera.position);
     entityView.setHideLocal(!fps.thirdPerson);
 
     // send input at ~20 Hz

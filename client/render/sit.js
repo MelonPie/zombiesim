@@ -106,15 +106,15 @@ export class RestPose {
     const foot = this.bones[`foot${s}`]; _q.copy(this.q); if (by) _q.multiply(by);
     this._turn(foot, _q.multiply(this.feet[s].turned).multiply(foot.getWorldQuaternion(_p).invert()));
   }
-  // The hand to `goal` in the world, the elbow out towards `pole`.
-  _reach(s, goal, pole) {
-    const from = this._at(`upper${s}`, new THREE.Vector3()), A = this._len(`upper${s}`, `fore${s}`), B = this._len(`fore${s}`, `hand${s}`);
+  // The hand to `goal` in the world, the elbow out towards `pole`; or another limb of three joints.
+  _reach(s, goal, pole, [one, two, end] = ['upper', 'fore', 'hand']) {
+    const from = this._at(one + s, new THREE.Vector3()), A = this._len(one + s, two + s), B = this._len(two + s, end + s);
     const line = goal.clone().sub(from), d = Math.min(line.length(), (A + B) * 0.995), way = line.normalize();
     const along = (A * A - B * B + d * d) / (2 * d), off = Math.sqrt(Math.max(0, A * A - along * along));
     pole.addScaledVector(way, -pole.dot(way)).normalize();
     const elbow = from.clone().addScaledVector(way, along).addScaledVector(pole, off);
-    this._swing(`upper${s}`, `fore${s}`, _c.copy(elbow).sub(from).normalize());
-    this._swing(`fore${s}`, `hand${s}`, _c.copy(goal).sub(this._at(`fore${s}`, _d)).normalize());
+    this._swing(one + s, two + s, _c.copy(elbow).sub(from).normalize());
+    this._swing(two + s, end + s, _c.copy(goal).sub(this._at(two + s, _d)).normalize());
   }
 }
 

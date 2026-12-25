@@ -159,6 +159,7 @@ export class ViewModel {
     this.kickT = 0;
     this.reloadT = 0;
     this.reloadDur = 0; // > 0 while the procedural reload dip runs
+    this.stowed = false; this.stowK = 0; // put away while the hands are needed (stow)
     this.holder = new THREE.Group();
     this.root.add(this.holder);
     this.mixer = null;   // only for weapon GLBs that ship clips
@@ -258,7 +259,15 @@ export class ViewModel {
     this.root.visible = v;
   }
 
+  // Climbing takes both hands: what one holds sinks out of view and comes back. It ends a reload, as on the server.
+  stow(on) {
+    if (on && !this.stowed && this.reloadDur) { this.reloadT = this.reloadDur; this.actions.reload?.stop(); }
+    this.stowed = on;
+  }
+
   update(dt) {
+    this.stowK = Math.max(0, Math.min(1, this.stowK + (this.stowed ? dt / 0.12 : -dt / 0.2)));
+    this.root.position.y = -0.6 * this.stowK * this.stowK;
     if (this.mixer) this.mixer.update(dt);
     const p = PLACEMENTS[this.current];
     if (!p) return;

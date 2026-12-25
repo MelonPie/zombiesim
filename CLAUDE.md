@@ -246,7 +246,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   building it stands nearest to, so searching, saving and every loot job work unchanged; the
   record carries its body (`car: { x, z, rot, y, look }`) and where its boot is opened
   (`wx/wz/wy`, which `_containerWorld` and `containerY` prefer). The body is one of
-  the solid boxes (below), cover but not a wall to see over. A jump lands on the skin of the car
+  the solid boxes (below), cover but not a wall to see over. Whoever climbs one stands on its skin
   (`carTop`, the boxes of `client/render/car.js` in numbers, leaning like the picture: `carLean`). `test/cars.test.js` tries every car of four worlds. Placed with random numbers of their own (`seed ^ 0xca75`):
   the rest of a world must not change because cars came. `CONTAINER_TYPES` is a fixed list
   now: what is in `LOOT_TABLES` besides it (car, shelf, cooler, desk) only stands where it
@@ -256,7 +256,7 @@ listed in `vite.config.js` `rollupOptions.input`).
 - **Everything is solid** — containers, cars, the things of story mode and beds are boxes of any size, place
   and angle (`shared/solids.js`: `SIZES`, `STORY_SIZES`, `World.solids` with `add`, `move`, `remove`). Something new
   gets a size there or a reason in `NOT_SOLID`, or `test/solids.test.js` fails. Ask `World.solidAt(x, z, pad, y)`; paths
-  keep off with `tooNear`. Players go by `_solidStops`: only a jump gets onto one, the dead reach them there. Everybody
+  keep off with `tooNear`. Players go by `_solidStops`: one gets onto one by climbing (see "Jumping and climbing"), the dead reach them there. Everybody
   else is pushed off (`_offSolid`). Bullets stop, sight does not, no blow or bite goes through one higher than 1.2 m (`reachBlocked`).
   Never send anybody to the place of a thing: `besideOf` is where one stands to use it, `goalCell` the nearest cell that takes
   a body; a goal inside a box floods the search. `shared/settle.js` moves containers that shut something off, as the last step
@@ -940,6 +940,19 @@ listed in `vite.config.js` `rollupOptions.input`).
     camera below a block above it, because one may walk upright into a low tunnel of earth.
   - *A keyup can get lost*: whatever swallows keys calls `fps.releaseKeys()`, as the chat and `blur` do. `blur` also
     sends the input at once, a hidden tab draws no more frames.
+
+- **Jumping and climbing** (#47) — the jump is low on purpose (`JUMP_SPEED` 3.5, half a metre, under the same gravity as
+  grenades) and pulls nobody up (`_foothold` in `World.js`): in the air the feet only find a hold on what one could have
+  walked onto from where it began. What is 0.4 to 1.7 m high (`MANTLE`) one climbs with Space: `server/mantle.js`.
+  - *`h.mantle` is not `h.climb`*, that is the ladder of the AI. The server moves the body and asks at every tick whether
+    the thing is still there and the way free; if not, one falls from where one is. Players only.
+  - *What can be climbed*: walls and sills, raised beds, and boxes in `solids` of at most 1.2 m (cars always). Something new
+    needs a box; placed walls, gates, bars and fences stay off limits. Before making anything climbable think of what it closes.
+  - *Both hands are busy*: a new action that needs them returns while `h.mantle`, in the browser too (`mousedown`, `doInteract`).
+  - *Heights in the air are drawn in straight lines* (`air` and `mantle` in the state, `client/render/straight.js`, `_fly` in
+    `entities.js`): gliding after them swallowed the push off the ground, and it looked like hovering.
+  - The hands in first person are `climbHands.js` and stay on their spot of the world, the pose of everybody else is `climb.js`, on
+    the base of sitting. To look at it stop the climb half way: hold `m.t` in a copy of the server.
 
   **A waypoint alone cannot express `breach`** — this was shipped broken once and caught
   in play-testing ("every leader said eat the walls, then they all used the door"). The
