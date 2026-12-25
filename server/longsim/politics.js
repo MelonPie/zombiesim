@@ -403,7 +403,7 @@ const fit = (h, plan) => -Math.abs(caution(plan) - (1 - h.persona.boldness)) + (
 // A plan as this person would draw it. `own`: their plan as leader (a little bigger).
 export const WALL_A_HEAD = 30;
 // `footprints`, `yard`: of a settlement with other houses than it has now (homes.js).
-export function planOf(h, sim, own = false, { yard = sim.plans?.yard || DEFAULT_YARD, footprints = sim.homes?.footprints() || footprintsOf(yard.garden) } = {}) {
+export function planOf(h, sim, own = false, { yard = sim.homes?.yard() || DEFAULT_YARD, footprints = sim.homes?.footprints() || footprintsOf(yard.garden) } = {}) {
   const p = h.persona || personaOf(h.name), seed = hash(`${h.name}${sim.seed}${own ? 'lead' : ''}`), r = (k) => hash(`${seed}:${k}`);
   const g = yard.garden === 'north' ? -1 : 1, more = takenOf(footprints).length ? coresOf(footprints).slice(1) : null, core = coreOf(footprintsOf(yard.garden)), deep = g > 0 ? core.z1 : -core.z0;
   // how careful, in this run: the same four found every village, and what they saw on the way

@@ -10,12 +10,12 @@ import { STRUCTURES } from '../../shared/constants.js';
 import { HOME, annexesOf, inRoom } from '../../shared/homeplan.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
 import { boundsOf } from '../../shared/poly.js';
-import { V } from '../../shared/voxel.js';
+import { V, buildingMaterialAt } from '../../shared/voxel.js';
 import { bedHalves } from '../../shared/solids.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
-import { shotStopped } from '../solids.js';
-import { Homes } from './homes.js';
+import { shotStopped, nearestOpen } from '../solids.js';
+import { Homes, clearAt, bedsAlong, doorless, NOT_FOR_BEDS } from './homes.js';
 import { perimeterOf, squarePlan, checkPlan, insidePoly, polyDist } from './defence.js';
 
 // The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
@@ -30,9 +30,12 @@ const DOORWAYS = Object.fromEntries(['north', 'south'].map((garden) => {
   for (const a of Object.values(annexesOf(garden))) if (a.door) out.push([(a.door.x0 + a.door.x1) / 2, a.door.side * HOME.d / 2]);
   return [garden, out];
 }));
-const byDoorway = (garden, x, z, pad = 1.4, padZ = pad) => DOORWAYS[garden].some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < padZ);
+const byDoorway = (P, x, z, pad = 1.4, padZ = pad) => [...DOORWAYS[P.yard.garden], ...P.homes.taken.flatMap((id) => P.homes.doorways(id))].some(([a, b]) => Math.abs(a - x) < pad && Math.abs(b - z) < padZ);
 // Half of what a thing covers: { hx, hz }. All are squares but beds.
 export const halvesOf = (type, rot, half = STRUCTURES[type]?.half ?? 0.49) => (type === 'bed' ? bedHalves(rot) : { hx: half, hz: half });
+// rooms nothing is stored or slept in: the hall, and in a house they took over the kitchen and bathroom as well
+const NO_STORE = new RegExp(`^hall$|house: (${NOT_FOR_BEDS.join('|')})\\d*$`);
+const bedOrder = (name) => (name === 'bedroom' ? 0 : !name.includes('house: ') ? 1 : name.includes('bedroom') ? 2 : 3);
 const both = (half) => (typeof half === 'number' ? { hx: half, hz: half } : half);
 
 const HX = HOME.w / 2, HZ = HOME.d / 2;
@@ -57,11 +60,13 @@ export class Plans {
   constructor(world, plan = null) {
     this.world = world; this._windows = null;
     // the world with every door open: a closed one shuts nobody out, and the flood below stopped at it
-    this._doorless = { isSolid: (x, z, crawl, _, y) => world.isSolid(x, z, crawl, true, y) };
+    this._doorless = doorless(world);
+    this.lived = new Set(); // houses they took over that are furnished and lived in (takeover.js)
     this.homes = new Homes(world, yardOfWorld(world)); this.yard = this.homes.yard(); this.annexes = annexesOf(this.yard.garden);
     this.setPlan(plan || squarePlan(15, undefined, this.yard) || emptyPlan(this.yard));
   }
   setPlan(plan) {
+    this.yard = this.homes.yard(); // with the ground of every house that is theirs
     const g = perimeterOf(plan), stands = (l) => l.filter((s) => !this._taken(s.x, s.z)); // the plan itself knows no neighbours
     Object.assign(this, { plan, g, slots: g.slots, front: stands(g.front), outer: stands(g.outer), Y: g.Y, gates: g.gates, box: g.box });
     this._spots = null; this._reach = null; this._wall = null; this._anchors = null;
@@ -122,16 +127,8 @@ export class Plans {
   }
   // `half`: half a side of it, or { hx, hz }.
   free(x, z, half = 0.5) {
-    const w = this.world, { hx, hz } = both(half);
-    for (const s of w.structures.values()) {
-      if (s.clear) continue; // a hedge or an old shed: cleared first (blockersOf)
-      if (s.type === 'bed') continue; // a box, below
-      const h = (STRUCTURES[s.type]?.half ?? 0.7) - 0.05;
-      if (Math.abs(s.x - x) < h + hx && Math.abs(s.z - z) < h + hz) return false;
-    }
-    if (w.solids.meeting(x, z, hx - 0.03, hz - 0.03)) return false;
-    if (hx !== hz) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (buildingBlockedAt(w.vctx, x + a * (hx - 0.1), z + b * (hz - 0.1))) return false; // a bed is long enough to end in the wall
-    const t = w.treeAt(x, z);
+    if (!clearAt(this.world, x, z, both(half))) return false;
+    const t = this.world.treeAt(x, z);
     return !t || this.onPlot(t.x, t.z);
   }
   // What has to be cleared before a thing of `half` can stand at p: hedges, old sheds, and trees on
@@ -230,9 +227,15 @@ export class Plans {
     return [...HOME.inner.map(([x, z]) => ({ type: 'partition', x, z, rot: Math.abs(x) === 2 ? Math.PI / 2 : 0, id: `inner:${x}:${z}` })),
       ...HOME.props.map(([look, x, z, rot], i) => ({ type: 'prop', look, x, z, rot, id: `prop:${i}` }))];
   }
-  rooms() { return { ...HOME.rooms, ...Object.fromEntries(Object.entries(this.annexes).filter(([k]) => this.annexDone(k)).map(([k, a]) => [k, a.room])) }; }
+  rooms() { return { ...HOME.rooms, ...Object.fromEntries(Object.entries(this.annexes).filter(([k]) => this.annexDone(k)).map(([k, a]) => [k, a.room])), ...Object.assign({}, ...[...this.lived].map((id) => this.roomsOf(id))) }; }
+  // The rooms of a house they took over, by the names they have for the settlement.
+  roomsOf(id) { return Object.fromEntries(Object.entries(this.homes.rooms(id)).map(([k, r]) => [`${this.homes.nth(id)} house: ${k}`, r])); }
+  // The houses they live in, the first one always.
+  livedIds() { return ['ls-home', ...this.homes.taken.filter((id) => this.lived.has(id))]; }
+  // In which of their houses is (x, z)? An id, or null. Lived in or not.
+  houseAt(x, z) { return this.homes.ids().find((id) => { const { pos, size } = this.homes.building(id); return Math.abs(x - pos.x) < size.w / 2 && Math.abs(z - pos.z) < size.d / 2; }) || null; }
   roomAt(x, z) { return Object.entries(this.rooms()).find(([, r]) => inRoom(r, x, z))?.[0] || null; }
-  indoors(x, z) { return !!this.roomAt(x, z); }
+  indoors(x, z) { return !!this.roomAt(x, z) || (this.homes.taken.length > 0 && ![null, 'ls-home'].includes(this.houseAt(x, z))); }
 
   // A room they can add to the house: boards in the yard, then a doorway knocked into the wall.
   annexWalls(k) { return this.annexes[k].walls.map(([x, z]) => ({ id: `annex:${k}:${x}:${z}`, type: 'partition', x, z, rot: Math.abs(x) === 8 || Math.abs(x) === 2 ? Math.PI / 2 : 0 })); }
@@ -256,17 +259,19 @@ export class Plans {
   // ---- where a new thing goes ----
 
   // { x, z, rot, why } or null. `effect` is what an invention does; plain things go by type.
-  place(type, effect = null, sim = null) {
+  // `house`: a bed or chest for that house they took over, nowhere else.
+  place(type, effect = null, sim = null, { house = null } = {}) {
     const of = (p) => halvesOf(type, p.rot, type === 'garden' ? 1.5 : 0.45);
-    const ok = (p) => { const h = of(p); return this.free(p.x, p.z, h) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this.yard.garden, p.x, p.z, h.hx + 0.95, h.hz + 0.95)); };
+    const ok = (p) => { const h = of(p); return this.free(p.x, p.z, h) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this, p.x, p.z, h.hx + 0.95, h.hz + 0.95)); };
     // the best few by their score, and of those the first that shuts nobody off from anything
-    const pick = (list) => list.find((p) => !this.cutsOff(p, of(p))) || null;
+    const pick = (list) => list.find((p) => !this.cutsOff(p, of(p)) && !(house && this._shutsUp(p, of(p), house))) || null;
     const first = (list, why) => { const p = pick(list.filter(ok)); return p && { ...p, why }; };
     const best = (list, score, why) => { const b = pick(list.filter(ok).map((p) => [p, score(p)]).sort((x, y) => y[1] - x[1]).map(([p]) => p)); return b && { ...b, why: typeof why === 'function' ? why(b) : why }; };
     // 30 m: nothing of the kind anywhere near (Infinity would make every spot equally bad)
     const near = (types, p) => { let d = 30; for (const s of this.world.structures.values()) if (types.includes(s.type) || types.includes(s.effect)) d = Math.min(d, dist(s.x, s.z, p.x, p.z)); return d; };
     const YARD = this.Y, yard = [...YARD.small, ...YARD.beside];
     const room = (name) => [...this._roomSpots()].filter((p) => !name || this.roomAt(p.x, p.z) === name);
+    if (house) return first(type === 'bed' ? this._bedSpots(this.roomsOf(house)) : this._roomSpots(this.roomsOf(house)), `in the ${this.homes.nth(house)} house`);
     switch (effect || type) {
       case 'garden': return first(YARD.garden, 'where the plan has the strawberry beds');
       case 'bed': return first([...ROOM.bed, ...this._bedSpots()], 'in the bedroom') || first(yard, 'in the yard, the house is full');
@@ -286,31 +291,29 @@ export class Plans {
     }
   }
   // Free floor in the rooms: on a half-metre grid, away from walls and doorways.
-  _roomSpots() {
-    if (this._spots) return this._spots;
+  _roomSpots(rooms = null) {
+    if (!rooms && this._spots) return this._spots;
     const out = [];
-    for (const [name, r] of Object.entries(this.rooms())) {
-      if (name === 'hall') continue;
+    for (const [name, r] of Object.entries(rooms || this.rooms())) {
+      if (NO_STORE.test(name)) continue;
       for (let x = r.x0 + 0.6; x <= r.x1 - 0.5; x += 1.1) for (let z = r.z0 + 0.6; z <= r.z1 - 0.5; z += 1.1) {
         const edge = x < r.x0 + 1.2 || x > r.x1 - 1.2 || z < r.z0 + 1.2 || z > r.z1 - 1.2; // along the walls only
-        if (edge && !byDoorway(this.yard.garden, x, z)) out.push(at(+x.toFixed(2), +z.toFixed(2)));
+        if (edge && !byDoorway(this, x, z)) out.push(at(+x.toFixed(2), +z.toFixed(2)));
       }
     }
-    return (this._spots = out);
+    if (!rooms) this._spots = out;
+    return out;
   }
-  // Where a bed would stand along the walls of a room, either way round, the bedroom first.
-  _bedSpots() {
+  // Where a bed would stand along the walls of a room, either way round, the bedroom first, the first house before the others.
+  _bedSpots(rooms = this.rooms()) {
     const out = [];
-    for (const [name, r] of Object.entries(this.rooms()).sort(([a], [b]) => (b === 'bedroom') - (a === 'bedroom'))) {
-      if (name === 'hall') continue;
-      for (const rot of [0, Math.PI / 2]) {
-        const { hx, hz } = bedHalves(rot), X = [r.x0 + hx, r.x1 - hx], Z = [r.z0 + hz, r.z1 - hz];
-        for (let x = X[0]; x <= X[1] + 0.01; x += 0.25) for (let z = Z[0]; z <= Z[1] + 0.01; z += 0.25) if (x < X[0] + 0.2 || x > X[1] - 0.2 || z < Z[0] + 0.2 || z > Z[1] - 0.2) out.push(at(+x.toFixed(2), +z.toFixed(2), rot));
-      }
+    for (const [name, r] of Object.entries(rooms).sort(([a], [b]) => bedOrder(a) - bedOrder(b))) {
+      if (NO_STORE.test(name)) continue;
+      out.push(...bedsAlong(r));
     }
     return out;
   }
-  forget() { this._spots = null; this._windows = null; this._wall = null; this._floor = null; this._reach = null; }
+  forget() { this._spots = null; this._shelters = null; this._windows = null; this._wall = null; this._floor = null; this._reach = null; }
 
   // Would a thing of `half` at p cut part of the house and the yard off? The floor within the
   // ring that can be walked to from the hallway, on the half-metre grid, before and with it:
@@ -324,8 +327,23 @@ export class Plans {
       const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
       if (Math.abs(x - p.x) < hx + 0.35 && Math.abs(z - p.z) < hz + 0.35 && this._reach.seen[key(a, b)] && open(a, b, x, z)) foot++;
     }
-    this._last = reach({ p, hx, hz }).n;
+    this._then = reach({ p, hx, hz }); this._last = this._then.n;
     return this._last < this._reach.n - foot - 2;
+  }
+  // After cutsOff: would it leave a bed or chest in that house, or itself, with nowhere to stand beside it?
+  _shutsUp(p, half, id) {
+    const { hx, hz } = both(half), { key, open, M, N, X, Z } = this._flood(), { seen } = this._then, { pos, size } = this.homes.building(id);
+    const things = [{ x: p.x, z: p.z, hx, hz }];
+    for (const s of this.world.structures.values()) if ((s.type === 'bed' || s.type === 'chest') && Math.abs(s.x - pos.x) < size.w / 2 && Math.abs(s.z - pos.z) < size.d / 2) things.push({ x: s.x, z: s.z, ...halvesOf(s.type, s.rot, 0.45) });
+    return things.some((t) => {
+      for (let a = Math.max(0, Math.floor((t.x - 2 - X) / V)); a < M && X + a * V < t.x + 2; a++) for (let b = Math.max(0, Math.floor((t.z - 2 - Z) / V)); b < N && Z + b * V < t.z + 2; b++) {
+        const x = X + (a + 0.5) * V, z = Z + (b + 0.5) * V;
+        if (!seen[key(a, b)] || !open(a, b, x, z) || Math.abs(x - t.x) > t.hx + 0.85 || Math.abs(z - t.z) > t.hz + 0.85 || dist(x, z, t.x, t.z) > 1.75 || (Math.abs(x - p.x) < hx + 0.45 && Math.abs(z - p.z) < hz + 0.45) || this.world.solids.tooNear(x, z, undefined, 0.45)) continue; // (as jobs.js standBy looks for it)
+        const y = this.world.baseOf(t) + 0.5;
+        if (!this.world.losBlocked(t.x, y, t.z, x, y, z)) return false; // (not from behind an inner wall)
+      }
+      return true;
+    });
   }
   // Can one walk from the hallway to (x, z), doors and gates aside? Outside the yard: yes, as far as
   // this knows. A few seconds old at most, it is asked often.
@@ -387,41 +405,65 @@ export class Plans {
   // as long as a shot still gets out. In the first days the windows are all the defence there is.
   _behind(p, v) {
     const w = this.world, y = w.baseOf(p), out = { x: p.x + v.x * 3, y: y + 1.1, z: p.z + v.z * 3 };
-    if (!w.isSolid(p.x, p.z)) return p;
+    const next = this.lived.size > 0 && this.lived.has(this.houseAt(p.x, p.z)); // in the small rooms next door the middle may be free and a body not: there has to be a cell close by that takes one (Sim._post goes there)
+    if (!next && !w.isSolid(p.x, p.z)) return p;
     if (!this._posts || this._posts.v !== w.structures.version) this._posts = { v: w.structures.version, at: new Map() };
     const key = `${p.x},${p.z}`;
-    if (!this._posts.at.has(key)) this._posts.at.set(key, this._aside(p, v, out, y));
+    if (!this._posts.at.has(key)) this._posts.at.set(key, next && this._cellBy(p) ? p : this._aside(p, v, out, y, next));
     return this._posts.at.get(key);
   }
-  _aside(p, v, out, y) {
-    const w = this.world;
+  _cellBy(p, near = 0.6) { const c = nearestOpen(this.world, p.x, p.z); return !!c && dist(c.x, c.z, p.x, p.z) < near && this.houseAt(c.x, c.z) === this.houseAt(p.x, p.z); }
+  _aside(p, v, out, y, cells = false) {
+    const w = this.world, at = (q) => (cells ? (Math.floor(q / CELL) + 0.5) * CELL : q);
     for (let back = 0; back <= 2.5; back += 0.25) for (const aside of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75]) {
-      const x = p.x - v.x * back + v.z * aside, z = p.z - v.z * back + v.x * aside;
-      if (bodyOpenAt(w, x, z) && !w.solids.tooNear(x, z, undefined, 0.45) && !w.losBlocked(x, y + 1.4, z, out.x, out.y, out.z) && !shotStopped(w, { x, y: y + 1.4, z }, out)) return { x, z };
+      const x = at(p.x - v.x * back + v.z * aside), z = at(p.z - v.z * back + v.x * aside);
+      if (bodyOpenAt(w, x, z) && (cells ? this._cellBy({ x, z }, 0.1) : !w.solids.tooNear(x, z, undefined, 0.45)) && !w.losBlocked(x, y + 1.4, z, out.x, out.y, out.z) && !shotStopped(w, { x, y: y + 1.4, z }, out)) return { x, z };
     }
     return null;
   }
-  // The windows of the house, read off its walls, and where to stand behind each.
+  // The windows of the houses they live in, read off the walls, and where to stand behind each. Of a
+  // house they took not those that look at the first one.
   windows(side) {
-    if (!this._windows) {
-      this._windows = {};
-      const b = this.world.buildings['ls-home'], v = b.vox, row = v.baseVy + 3, inside = 0.95;
-      const isOpen = (gx, gz) => !this.world.vctx.buildings.length || !solidAt(this.world, gx, row, gz);
+    this._windows ||= Object.assign({}, ...SIDES.map((s) => ({ [s]: [] })));
+    if (!this._windows.at) { this._windows.at = 1; for (const id of this.livedIds()) for (const [s, l] of Object.entries(this._windowsOf(id))) this._windows[s].push(...l); }
+    return this._windows[side];
+  }
+  _windowsOf(id) {
+      const b = this.world.buildings[id], v = b.vox, row = v.baseVy + 3, inside = 0.95, out = {}, own = id === 'ls-home', { x: cx, z: cz } = b.pos, D = own ? null : this.homes.backDoor(id);
+      const isOpen = (gx, gz) => !this.world.vctx.buildings.length || !solidAt(this.world, b, gx, row, gz);
       for (const s of SIDES) {
+        if (!own && s === (cx > 0 ? 'west' : 'east')) continue;
         const cells = [];
         if (s === 'north' || s === 'south') { const gz = s === 'north' ? v.gz0 : v.gz0 + v.nz - 1; for (let gx = v.gx0 + 1; gx < v.gx0 + v.nx - 1; gx++) if (isOpen(gx, gz)) cells.push((gx + 0.5) * V); }
         else { const gx = s === 'west' ? v.gx0 : v.gx0 + v.nx - 1; for (let gz = v.gz0 + 1; gz < v.gz0 + v.nz - 1; gz++) if (isOpen(gx, gz)) cells.push((gz + 0.5) * V); }
         const groups = [];
         for (const c of cells) { const g = groups.at(-1); if (g && c - g.at(-1) < 0.6) g.push(c); else groups.push([c]); }
         const vec = sideVec(s);
-        this._windows[s] = groups.filter((g) => g.length <= 3 && Math.abs((g[0] + g.at(-1)) / 2) > 1.2).map((g) => { const m = (g[0] + g.at(-1)) / 2; return vec.x ? { x: vec.x * (HX - inside), z: m } : { x: m, z: vec.z * (HZ - inside) }; });
+        const door = (m) => !own && !vec.x && D && vec.z === D.side && m > D.x0 && m < D.x1; // the back door is no window
+        out[s] = groups.filter((g) => { const m = (g[0] + g.at(-1)) / 2; return g.length <= 3 && Math.abs(m - (vec.x ? cz : cx)) > 1.2 && !door(m); })
+          .map((g) => { const m = (g[0] + g.at(-1)) / 2; return vec.x ? { x: cx + vec.x * (b.size.w / 2 - inside), z: m } : { x: m, z: cz + vec.z * (b.size.d / 2 - inside) }; });
       }
-    }
-    return this._windows[side];
+      return out;
   }
 
-  // Somewhere indoors, out of the line of fire: the hallway.
-  shelter(n = 0) { const [x, z] = HOME.shelter[n % HOME.shelter.length]; return { x, z }; }
+  // Somewhere indoors, out of the line of fire: the hallway; in a house they took over the free floor
+  // away from its windows.
+  shelter(n = 0, id = 'ls-home') {
+    if (id !== 'ls-home' && this.lived.has(id)) { const l = ((this._shelters ||= {})[id] ||= this._shelterOf(id)); if (l.length) return l[n % l.length]; }
+    const [x, z] = HOME.shelter[n % HOME.shelter.length]; return { x, z };
+  }
+  _shelterOf(id) {
+    const at = (windows, gap) => {
+      const out = [];
+      for (const [, r] of Object.entries(this.homes.rooms(id)).sort(([a], [b]) => (b === 'hall') - (a === 'hall'))) for (let x = Math.ceil(r.x0) + 0.25; x < r.x1; x += 0.5) for (let z = Math.ceil(r.z0) + 0.25; z < r.z1; z += 0.5) {
+        if (out.some((o) => dist(o.x, o.z, x, z) < gap) || windows.some((q) => dist(q.x, q.z, x, z) < 1.8) || !bodyOpenAt(this.world, x, z) || this.world.solids.tooNear(x, z, undefined, 0.45) || !this.reachable(x, z)) continue;
+        out.push({ x, z });
+      }
+      return out;
+    };
+    const away = at(Object.values(this._windowsOf(id)).flat(), 1);
+    return away.length >= 4 ? away : at([], 0.7);
+  }
 
   weakest(side) {
     let best = null, bh = Infinity;
@@ -434,8 +476,6 @@ export class Plans {
   }
 }
 // the voxel at a cell is wood or stone and not broken
-function solidAt(world, gx, gy, gz) {
-  const b = world.buildings['ls-home'];
-  return !!buildingMaterial(b, gx, gy, gz) && !world.destroyed.has(`${gx},${gy},${gz}`);
+function solidAt(world, b, gx, gy, gz) {
+  return !!buildingMaterialAt(b, gx, gy, gz) && !world.destroyed.has(`${gx},${gy},${gz}`);
 }
-import { buildingMaterialAt as buildingMaterial, buildingBlockedAt } from '../../shared/voxel.js';

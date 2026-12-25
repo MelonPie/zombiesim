@@ -171,18 +171,19 @@ const MAKE = {
 
   repair(sim, h, { where }) {
     const side = SIDES.includes(where) ? where : null;
-    const door = [...sim.world.doors.values()].find((d) => d.buildingId === 'ls-home' && (d.broken || d.hp < 90) && !claimedBy(sim, h, d.id));
+    const door = [...sim.world.doors.values()].find((d) => sim.plans.livedIds().includes(d.buildingId) && (d.broken || d.hp < 90) && !claimedBy(sim, h, d.id));
     if (door && (door.broken || !side)) {
       const needs = { wood: 3, nails: 2 }, short = shortOf(sim, h, needs);
       if (short) return no(short);
-      return { needs, claims: [door.id], label: 'fixing a house door', steps: [{ fetch: needs }, { go: [door.x, door.z - Math.sign(door.z) * 1], stop: 0.9 }, { work: sim.workTime(h, 7, 'builder'), face: [door.x, door.z] }, { do: 'door', id: door.id }] };
+      return { needs, claims: [door.id], label: 'fixing a house door', steps: [{ fetch: needs }, { go: [door.x, door.z - door.side], stop: 0.9 }, { work: sim.workTime(h, 7, 'builder'), face: [door.x, door.z] }, { do: 'door', id: door.id }] };
     }
     const holes = sim.holes.filter((k) => !claimedBy(sim, h, k));
     if (holes.length && !side) {
       const first = parseVkey(holes[0]), near = holes.filter((k) => { const p = parseVkey(k); return Math.hypot(p[0] - first[0], p[2] - first[2]) < 4; }).slice(0, 8);
       const needs = { wood: Math.ceil(near.length / 2) }, short = shortOf(sim, h, needs);
       if (short) return no(short);
-      const x = (first[0] + 0.5) * V, z = (first[2] + 0.5) * V, inX = Math.sign(x) * Math.min(Math.abs(x), 4.6), inZ = Math.sign(z) * Math.min(Math.abs(z), 3.6);
+      const x = (first[0] + 0.5) * V, z = (first[2] + 0.5) * V, id = sim.plans.houseAt(x, z) || 'ls-home', b = sim.homes.building(id), [mx, mz] = id === 'ls-home' ? [4.6, 3.6] : [b.size.w / 2 - 1.1, b.size.d / 2 - 1.1];
+      const into = (v, c, m) => c + Math.sign(v - c) * Math.min(Math.abs(v - c), m), inX = into(x, b.pos.x, mx), inZ = into(z, b.pos.z, mz);
       return { needs, claims: near, label: 'patching holes in the house wall', steps: [{ fetch: needs }, { go: [inX, inZ], stop: 0.7 }, { work: sim.workTime(h, 2 + near.length, 'builder'), face: [x, z] }, { do: 'patch', keys: near }] };
     }
     if (sim.lost.size) {
@@ -301,7 +302,7 @@ const MAKE = {
   loot(sim, h, { where }) {
     const left = (b) => b.containers.filter((c) => (!c.searched || sim.world.containerItems.get(c.id)?.length) && !claimedBy(sim, h, c.id));
     const houses = Object.values(sim.world.buildings);
-    let b = houseNo(sim, parseInt(String(where).match(/\d+/)?.[0] ?? '', 10)) || (/home|here/i.test(where || '') ? houseNo(sim, 0) : null);
+    let b = houseNo(sim, parseInt(String(where).match(/\d+/)?.[0] ?? '', 10)) || (/home|here/i.test(where || '') ? sim.plans.livedIds().map((id) => sim.homes.building(id)).find((x) => left(x).length) || houseNo(sim, 0) : null);
     // what they know: a house nobody has been to, one with things left in it, or one not seen
     // for a while (people pass through at night and leave things behind)
     const worth = (x) => { const k = sim.map.houses[x.number]; return !x.number ? left(x).length > 0 : !k || k.left > 0 || sim.t - k.at > SIM.DAY * 1.2; };
@@ -323,7 +324,7 @@ const MAKE = {
     let from = { x: h.x, z: h.z };
     const spotOf = (m) => { const box = !m.c.car && sim.world.solids.get(m.c.id), p = box && besideOf(sim.world, box, from); from = p || m.p; return p ? { go: [p.x, p.z], stop: 0.4 } : { go: [m.p.x, m.p.z], stop: 1.2 }; };
     const visit = (l) => l.flatMap((m) => [spotOf(m), { search: [b.id, m.c.id] }]), cars = mine.filter((m) => m.c.car), rooms = mine.filter((m) => !m.c.car);
-    return { out: b.number > 0, house: b.number, claims: mine.map((m) => m.c.id), label: b.number ? `searching ${sim.houseName(b)}` : 'searching our own house',
+    return { out: b.number > 0 && !sim.plans.lived.has(b.id), house: b.number, claims: mine.map((m) => m.c.id), label: b.number ? `searching ${sim.houseName(b)}` : 'searching our own house',
       steps: [...visit(cars), ...(rooms.length ? [...doorOf(sim, b), ...visit(rooms), ...doorOf(sim, b).reverse()] : []), { do: 'looted', n: b.number }, { store: 1 }] };
   },
 
@@ -471,7 +472,7 @@ const MAKE = {
 
   sleep(sim, h) {
     const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
-    const p = bed || sim.plans.shelter(sim.crew().indexOf(h)), box = bed && sim.world.solids.get(`bed:${bed.id}`), at = box && besideOf(sim.world, box, h); // beside it: Sim.sleep lays them down
+    const p = bed || sim.plans.shelter(sim.crew().indexOf(h)), box = bed && sim.world.solids.get(`bed:${bed.id}`), by = box && besideOf(sim.world, box, h), at = by && (sim.plans.reachable(by.x, by.z) ? by : (([x, z]) => ({ x, z }))(standBy(sim, bed, h) || [by.x, by.z])); // beside it: Sim.sleep lays them down
     return { claims: bed ? [bed.id] : [], label: bed ? 'sleeping' : 'sleeping on the floor', steps: [{ go: at ? [at.x, at.z] : [p.x, p.z], stop: 0.35 }, { sleep: bed ? bed.id : 'floor' }] };
   },
 

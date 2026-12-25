@@ -33,7 +33,7 @@ const stripLine = (raw, name) => stripName(clampWords(String(raw || '').replace(
 // still stands in the gardens.
 export function aroundText(sim) {
   const { garden } = sim.plans.yard, lane = garden === 'north' ? 'south' : 'north', count = (t) => [...sim.world.structures.values()].filter((s) => s.clear && s.type === t).length, hedges = count('hedge'), sheds = count('oldshed');
-  const next = Object.values(sim.world.buildings).filter((b) => b.area === 'next').map((b) => `${b.pos.x < 0 ? 'west' : 'east'} of you ${b.name} (x ${b.pos.x - b.size.w / 2} to ${b.pos.x + b.size.w / 2}, z ${b.pos.z - b.size.d / 2} to ${b.pos.z + b.size.d / 2})`);
+  const next = Object.values(sim.world.buildings).filter((b) => b.area === 'next' && !sim.homes.taken.includes(b.id)).map((b) => `${b.pos.x < 0 ? 'west' : 'east'} of you ${b.name} (x ${b.pos.x - b.size.w / 2} to ${b.pos.x + b.size.w / 2}, z ${b.pos.z - b.size.d / 2} to ${b.pos.z + b.size.d / 2})`);
   return `AROUND: the lane is on the ${lane} side, 6 m from your door, the village common across it; they can come along it or over the fields into the gardens.${next.length ? ` Your neighbours' houses stand empty: ${next.join(', ')}.` : ''} the gardens are on the ${garden} side. `.replace('. the gardens', '. Remember: the gardens')
     + (hedges || sheds ? `In them still stand ${hedges} metres of hedge and ${sheds} old shed${sheds === 1 ? '' : 's'}, cleared where something is built.` : 'The gardens have been cleared.');
 }

@@ -11,11 +11,11 @@ import { bedHalves } from '../../shared/solids.js';
 import { boundsOf, joinPolys } from '../../shared/poly.js';
 import { laneGap } from '../../shared/lanes.js';
 import { bodyOpenAt } from '../combat.js';
-import { footprintsOf } from './defence.js';
+import { footprintsOf, NTH } from './defence.js';
 
 export const TAKE = { BESIDE: 2, BEHIND: 3, BEDS: 3, DOOR: 1.5 }; // m of free ground beside and behind, beds that must fit, m the back door is wide
 const LANE = 12; // m from the middle of the home to the lane
-const NOT_FOR_BEDS = ['hall', 'kitchen', 'bathroom'];
+export const NOT_FOR_BEDS = ['hall', 'kitchen', 'bathroom'];
 
 // Does a thing of { hx, hz } stand clear of everything at (x, z)? `long`: long enough to end in a wall.
 export function clearAt(world, x, z, { hx, hz }) {
@@ -49,6 +49,7 @@ export class Homes {
   take(id, door = this.backDoor(id)) { if (!this.taken.includes(id) && id !== 'ls-home') { this.taken.push(id); this.doors[id] = door; } }
   save() { return { taken: this.taken, doors: this.doors }; }
   ids() { return ['ls-home', ...this.taken]; }
+  nth(id) { return NTH[this.ids().indexOf(id)] || 'next'; }
   building(id) { return this.world.buildings[id]; }
   get _g() { return this.base.garden === 'north' ? -1 : 1; } // the way into the gardens along z
   _with(extra) { return extra && !this.taken.includes(extra) ? [...this.taken, extra] : this.taken; }
@@ -84,7 +85,8 @@ export class Homes {
   }
   doorways(id) {
     const b = this.building(id), D = this.backDoor(id);
-    return [...b.doorways, [b.pos.x, b.pos.z - (this._g * b.size.d) / 2], ...(D ? [[(D.x0 + D.x1) / 2, D.z]] : [])];
+    // (and a step inside the back door: the way through the house to the gardens is not squeezed past a bed)
+    return [...b.doorways, ...(D ? [[(D.x0 + D.x1) / 2, D.z - D.side]] : []), [b.pos.x, b.pos.z - (this._g * b.size.d) / 2], ...(D ? [[(D.x0 + D.x1) / 2, D.z]] : [])];
   }
 
   // Worked out once, and again when something stood up or fell in that house.
@@ -134,7 +136,9 @@ export class Homes {
       while (q.length) { const [i, j] = q.pop(); n++; for (const [a, c] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && c >= 0 && a < M && c < N && !seen[a * N + c] && ok(a, c)) { seen[a * N + c] = 1; q.push([a, c]); } }
       return { n, seen: (x, z) => { const i = Math.floor((x - X) / V), j = Math.floor((z - Z) / V); return i >= 0 && j >= 0 && i < M && j < N && seen[i * N + j] === 1; }, at: seen };
     };
-    return { reach, foot: (t, seen) => { let n = 0; for (let i = 0; i < M; i++) for (let j = 0; j < N; j++) if (seen[i * N + j] && covers(t, i, j)) n++; return n; } };
+    // somewhere to stand beside it
+    const beside = (t, seen) => { for (let i = 0; i < M; i++) for (let j = 0; j < N; j++) if (seen[i * N + j]) { const x = X + (i + 0.5) * V, z = Z + (j + 0.5) * V; if (Math.abs(x - t.x) < t.hx + 0.85 && Math.abs(z - t.z) < t.hz + 0.85 && Math.hypot(x - t.x, z - t.z) < 1.7 && !buildingBlockedAt(this.world.vctx, (x + t.x) / 2, (z + t.z) / 2)) return true; } return false; };
+    return { reach, beside, foot: (t, seen) => { let n = 0; for (let i = 0; i < M; i++) for (let j = 0; j < N; j++) if (seen[i * N + j] && covers(t, i, j)) n++; return n; } };
   }
   // How many beds fit, one after the other: along the walls of the rooms one sleeps in, clear of
   // every doorway, with nothing cut off from the front door.
@@ -149,7 +153,7 @@ export class Homes {
           if (ways.some(([a, c]) => Math.abs(a - t.x) < t.hx + 0.95 && Math.abs(c - t.z) < t.hz + 0.95) || stand.some((o) => Math.abs(o.x - t.x) < o.hx + t.hx && Math.abs(o.z - t.z) < o.hz + t.hz)) continue;
           if (!clearAt(this.world, t.x, t.z, t)) continue;
           const then = F.reach([...stand, t]);
-          if (then.n < now.n - F.foot(t, now.at) - 2) continue;
+          if (then.n < now.n - F.foot(t, now.at) - 2 || [...stand, t].some((o) => !F.beside(o, then.at))) continue;
           stand.push(t); now = then;
         }
       }

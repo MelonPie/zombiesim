@@ -132,7 +132,7 @@ export class Panic {
   _wayHome(h, goal, zs) {
     if (!zs.length) return true;
     const sim = this.sim, inside = sim.plans.indoors(h.x, h.z);
-    const door = inside ? null : [...sim.world.doors.values()].filter((d) => d.buildingId === 'ls-home').sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+    const door = inside ? null : [...sim.world.doors.values()].filter((d) => sim.plans.livedIds().includes(d.buildingId)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
     if (door && zs.some((z) => dist(z.x, z.z, door.x, door.z) < dist(h.x, h.z, door.x, door.z))) return false;
     const way = [{ x: h.x, z: h.z }, ...(h.nav?.path?.length ? h.nav.path : [door || goal])];
     let left = 8;

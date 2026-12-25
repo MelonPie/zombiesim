@@ -86,7 +86,7 @@ export function propose(sim, h) {
   if (gear.length) add(gear.some(([id]) => WEAPONS[id] || id === 'bullet' || id === 'arrow') ? 81 : 56, { do: 'gear' }, 'I need equipment');
 
   // ---- damage ----
-  const broken = [...sim.world.doors.values()].some((d) => d.buildingId === 'ls-home' && d.broken);
+  const broken = [...sim.world.doors.values()].some((d) => d.broken && sim.plans.livedIds().includes(d.buildingId));
   if (broken || sim.holes.length) add(80, { do: 'repair' }, broken ? 'a house door is gone' : 'there are holes in the house');
   const lost = [...sim.lost].filter((id) => !sim.world.structures.has(id));
   if (lost.length) for (const side of new Set(lost.map((id) => id.split(':')[1]))) add(80 - doing('build') * 2, { do: 'repair', where: side }, `the ${side} wall has holes`);
@@ -211,7 +211,7 @@ export function propose(sim, h) {
     const spare = sim.tallies.cooked && perHead < 80 && days > (longAgo ? 6 : 1.5) ? 24 : 0;
     add(woodsEmpty(sim) && !known ? 5 : Math.min(URGENT - 2, 56 + (longAgo ? 10 : 0) + (days < 1.5 ? 14 : 0) + (known ? 6 : 0) - (closed < 0.85 ? 12 : 0) - (perHead < 25 ? 30 : perHead < 35 ? 10 : 0) - spare - away * 4), { do: 'hunt' }, known ? 'somebody saw animals out there' : 'there may be deer in the woods');
   }
-  if (Object.values(sim.world.buildings)[0].containers.some((c) => !c.searched)) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
+  if (sim.plans.livedIds().some((id) => sim.homes.building(id).containers.some((c) => !c.searched))) add(73, { do: 'loot', where: 'home' }, 'there are still unopened cupboards in our own house');
   const watch = doing('guard'), ruleWatch = sim.rules.has('watch');
   if (night && ruleWatch && watch < ruleWatch.n) add(URGENT - 1, { do: 'guard' }, `our rule: ${ruleWatch.text}`);
   else if (!watch) add(night ? 74 : ph > 0.7 ? 62 : 22, { do: 'guard' }, 'somebody has to keep watch');

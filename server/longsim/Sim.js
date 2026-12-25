@@ -8,6 +8,7 @@ import {
   SIM, FOOD, foodPoints, DRINK, CRAFT, BUILD, LOOT, DROPS, PEOPLE, ROLES, SIDES, CHEST_ROOM, STRENGTHS, pastOf, dayOf, phaseOf, clockOf, isNight,
 } from '../../shared/longsimDefs.js';
 import { STRUCTURES, WEAPONS, CROP, DOOR, ZOMBIE, ANIMAL } from '../../shared/constants.js';
+import { cutOut } from '../glass.js';
 import { clearGlass, saveGlass, loadGlass } from '../../shared/glass.js';
 import { ITEMS, getItem } from '../../shared/items.js';
 import { groundSupportY, parseVkey, BODY_K } from '../../shared/voxel.js';
@@ -1002,15 +1003,16 @@ export class LongSim {
       gone.set(k, (gone.get(k) || 0) + 1);
     }
     for (const [k, n] of gone) { const [name, side] = k.split('|'); this._note(`${side}:${name}`, n, (m) => `Zombies destroyed ${m} ${name}${m > 1 && !name.endsWith('s') ? 's' : ''} on the ${side} side`); }
+    const lived = this.plans.livedIds();
     for (const d of w.doors.values()) {
-      if (d.buildingId !== 'ls-home') continue;
-      if (d.broken && !this._doors.get(d.id)) { this.log('damage', `Zombies broke the ${d.side > 0 ? 'south' : 'north'} door of the house`); if (this.fight) this.fight.broke++; }
+      if (!lived.includes(d.buildingId)) continue;
+      if (d.broken && !this._doors.get(d.id)) { this.log('damage', `Zombies broke the ${d.side > 0 ? 'south' : 'north'} door of ${d.buildingId === 'ls-home' ? 'the house' : `our ${this.homes.nth(d.buildingId)} house`}`); if (this.fight) this.fight.broke++; }
       this._doors.set(d.id, d.broken);
     }
     if (w.destroyed.size !== this._destroyed) {
       this._destroyed = w.destroyed.size;
-      const v = w.buildings['ls-home'].vox, before = this.holes.length;
-      this.holes = [...w.destroyed].filter((k) => !this.openings.has(k)).filter((k) => { const [x, y, z] = parseVkey(k); return x >= v.gx0 && x < v.gx0 + v.nx && z >= v.gz0 && z < v.gz0 + v.nz && y > v.baseVy && y <= v.baseVy + BODY_K + 2; });
+      const boxes = lived.map((id) => w.buildings[id].vox), before = this.holes.length;
+      this.holes = [...w.destroyed].filter((k) => !this.openings.has(k)).filter((k) => { const [x, y, z] = parseVkey(k); return boxes.some((v) => x >= v.gx0 && x < v.gx0 + v.nx && z >= v.gz0 && z < v.gz0 + v.nz && y > v.baseVy && y <= v.baseVy + BODY_K + 2); });
       if (this.holes.length > before && !before) this.log('damage', 'Zombies chewed a hole into the house wall');
     }
     for (const [k, n] of this._lossNotes) if (this.t - n.t > 6) { this._lossNotes.delete(k); this.log('damage', n.text(n.n)); }
@@ -1074,7 +1076,7 @@ export class LongSim {
       this._shut = 0;
       const near = (d) => [...w.humans.values(), ...w.zombies.values()].some((e) => alive(e) && !e.spectator && dist(e.x, e.z, d.x, d.z) < 2.2);
       for (const g of w.structures.gates) if (g.open && !near(g)) w.toggleGate(g);
-      for (const d of w.doors.values()) if (d.buildingId === 'ls-home' && d.open && !d.broken && !near(d)) { d.open = false; w.dirty = true; }
+      for (const d of w.doors.values()) if (this.homes.ids().includes(d.buildingId) && d.open && !d.broken && !near(d)) { d.open = false; w.dirty = true; }
     }
   }
 
@@ -1096,10 +1098,22 @@ export class LongSim {
     const now = new Set(this.plans.slots.concat(this.plans.front, this.plans.outer).map((s) => s.id));
     for (const s of this.world.structures.values()) if (/^(ring|front|outer):/.test(s.id) && !now.has(s.id) && before.has(s.id)) this.obsolete.add(s.id);
     for (const id of this.obsolete) if (now.has(id) || !this.world.structures.has(id)) this.obsolete.delete(id);
-    this.streets.setGates(this.plans.gates);
+    this.streets.yard = this.plans.yard; this.streets.setGates(this.plans.gates);
     this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.ringDone = false;
     for (const h of this.crew()) h.gate = null;
     this.world.dirty = true;
+  }
+  // The back door of a house next door, knocked through to the gardens (takeover.js).
+  breakThrough(id) {
+    const { cells } = this.homes.backDoor(id);
+    for (const c of cells) { this.world.destroyed.add(c); this.world.voxHealth.delete(c); this.openings.add(c); }
+    cutOut(this.world, cells);
+    this.world.dirty = true; this.plans.forget();
+  }
+  // From now on it is lived in: things are put there, its windows are posts, its damage is repaired.
+  moveInto(id) {
+    this.plans.lived.add(id); this.plans.forget(); this._destroyed = -1;
+    for (const d of this.world.doors.values()) if (d.buildingId === id) this._doors.set(d.id, d.broken); // what was broken before is no news
   }
   // Sent away by the leader (politics.js): gone with what they carry, but not the camp's last gun
   // or its last medkit. They may come back later (backFromBanishment).
@@ -1161,7 +1175,7 @@ export class LongSim {
       for (const [k, n] of this.traffic) if (n < 2) this.traffic.delete(k); else this.traffic.set(k, n / 2); // old paths fade
       for (const [k, t] of this.avoid) if (t < this.t) this.avoid.delete(k);
       if (!first) {
-        const empty = Object.values(this.world.buildings).filter((b) => b.number).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
+        const empty = Object.values(this.world.buildings).filter((b) => b.number && !this.homes.taken.includes(b.id)).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
         const houses = new Set();
         for (let i = 0; i < SIM.REFILL + Math.floor(this.crew().length / 4) && empty.length; i++) { const [b, c] = empty.splice(Math.floor(Math.random() * empty.length), 1)[0]; c.searched = false; this.world.containerItems.delete(c.id); houses.add(b.number); }
         for (const n of houses) if (Math.random() < 0.7) for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) this._lurker(n);

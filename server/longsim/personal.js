@@ -24,6 +24,7 @@ export function graveSpot(sim) {
   const light = (x, z) => {
     if (!P.onPlot(x, z) || z * g < HOME.d / 2 + 4) return false;
     for (const d of [0, 1, 2]) { const gz = z - g * d * 0.8; if (!P.free(x, gz, HALF) || topMaterialAt(w.vctx, x, gz) !== 'earth' || w.waterAt(x, gz, 0.5) || w.treeAt(x, gz, 0.4)) return false; }
+    if (sim.homes.taken.some((id) => sim.homes.doorways(id).slice(-2).some(([a, b]) => Math.abs(a - x) < 1.8 && Math.abs(b - z) < 5)) || P.houseAt(x, z)) return false; // the doors of the other houses
     if (P.blockersOf({ x, z }, HALF + 0.2).length || sim.bodyAt(x, z, 0.8)) return false;
     return !planned.some((s) => Math.abs(s.x - x) < 1.6 && Math.abs(s.z - z) < 1.6) && !P.Y.garden.some((s) => Math.abs(s.x - x) < 2.6 && Math.abs(s.z - z) < 2.6)
       && !rooms.some((r) => x > r.x0 - 1.2 && x < r.x1 + 1.2 && z > r.z0 - 1.2 && z < r.z1 + 1.2) && !gates.some((q) => Math.hypot(q.x - x, q.z - z) < 4)

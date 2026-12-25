@@ -12,7 +12,11 @@ import { Homes } from '../server/longsim/homes.js';
 import { checkPlan, perimeterOf, describePlan, coresOf, maxWall } from '../server/longsim/defence.js';
 import { planOf } from '../server/longsim/politics.js';
 import { defenceSystem } from '../server/longsim/prompts.js';
-import { squareRaw } from './longsimHelpers.js';
+import { squareRaw, closeRing, clearTown } from './longsimHelpers.js';
+import { bodyOpenAt } from '../server/combat.js';
+import { makeJob, standBy, cellFor } from '../server/longsim/jobs.js';
+import { bedHalves } from '../shared/solids.js';
+import { SIDES } from '../shared/longsimDefs.js';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const sims = new Map();
@@ -149,5 +153,105 @@ test('one house: every plan, spot and prompt as before', () => {
     const sim = village(seed), yard = sim.world.layout.yard, v = [checkPlan(squareRaw(), { yard }), checkPlan({}, { yard }), defenceSystem(yard)];
     for (const h of sim.crew()) for (const own of [true, false]) { const p = planOf(h, sim, own); v.push(p, p && perimeterOf(p)); }
     assert.equal(createHash('sha1').update(JSON.stringify(v)).digest('hex'), before[i], `seed ${seed}`);
+  });
+});
+
+// ---- both houses in use ----
+
+// A fresh village in which the best house next door is theirs: walled in, and lived in unless said.
+function withSecond(seed, { lived = true, which = 0 } = {}) {
+  const sim = new LongSim({ seed }), c = sim.homes.candidates()[which];
+  clearTown(sim);
+  sim.homes.take(c.id);
+  sim.setPlan(planOf(sim.crew()[0], sim, true, { yard: sim.homes.yard(), footprints: sim.homes.footprints() }), 'test', 'voted');
+  closeRing(sim);
+  if (lived) { sim.breakThrough(c.id); sim.moveInto(c.id); }
+  sim.plans.forget();
+  return { sim, id: c.id, b: sim.homes.building(c.id) };
+}
+const within = (b, x, z, pad = 0) => Math.abs(x - b.pos.x) < b.size.w / 2 - pad && Math.abs(z - b.pos.z) < b.size.d / 2 - pad;
+
+for (const seed of [1, 4, 6, 7, 8, 12]) test(`every bed and chest of the second house can be walked to: seed ${seed}`, () => {
+  const { sim, id, b } = withSecond(seed), P = sim.plans, ways = [...sim.homes.doorways(id), [0, 6], [0, -6]];
+  let beds = 0, chests = 0;
+  for (const type of ['chest', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'chest']) {
+    const p = P.place(type, null, sim, { house: id });
+    if (!p) continue;
+    assert.ok(within(b, p.x, p.z), `${type} at ${p.x},${p.z}`);
+    const h = type === 'bed' ? bedHalves(p.rot) : { hx: 0.45, hz: 0.45 };
+    for (const [x, z] of ways) assert.ok(Math.abs(x - p.x) > h.hx + 0.7 || Math.abs(z - p.z) > h.hz + 0.7, `${type} in the doorway ${x},${z}`);
+    sim.add(type, p.x, p.z, { rot: p.rot || 0, ...(type === 'chest' ? { items: {} } : {}) });
+    P.forget();
+    if (type === 'bed') beds++; else chests++;
+  }
+  assert.ok(beds >= 3 && chests >= 1, `${beds} beds, ${chests} chests`);
+  for (const s of sim.world.structures.values()) if (['bed', 'chest'].includes(s.type) && within(b, s.x, s.z)) {
+    const at = standBy(sim, s, { x: 0, z: 0 });
+    assert.ok(at && P.reachable(...at) && within(b, ...at), `nobody gets to the ${s.type} at ${s.x},${s.z}`);
+  }
+  for (const [name, r] of Object.entries(sim.homes.rooms(id))) {
+    let ok = false;
+    for (let x = r.x0 + 0.5; x < r.x1; x += 0.5) for (let z = r.z0 + 0.5; z < r.z1; z += 0.5) ok ||= P.reachable(x, z);
+    assert.ok(ok, `the ${name} is shut off`);
+  }
+  const D = sim.homes.backDoor(id);
+  assert.ok(P.reachable((D.x0 + D.x1) / 2, D.z - D.side * 0.9) && bodyOpenAt(sim.world, (D.x0 + D.x1) / 2, D.z - D.side * 0.25), 'through the back door');
+});
+
+test('its windows are posts in the house stance, and a body fits there', () => {
+  for (const seed of [4, 7]) {
+    const { sim, id, b } = withSecond(seed), far = b.pos.x < 0 ? 'west' : 'east', near = far === 'west' ? 'east' : 'west';
+    const mine = (side) => sim.plans.posts(side, { house: true }).filter((p) => within(b, p.x, p.z));
+    assert.ok(mine(far).length + mine('north').length + mine('south').length >= 3, `seed ${seed}`); // (furniture stands in front of some)
+    assert.equal(mine(near).length, 0, 'not at the wall of the other house');
+    for (const s of SIDES) for (const p of mine(s)) { const at = cellFor(sim.world, p.x, p.z); assert.ok(bodyOpenAt(sim.world, ...at) && within(b, ...at) && Math.hypot(at[0] - p.x, at[1] - p.z) < 0.8, `${s} ${p.x},${p.z}`); } // (_post takes that cell)
+    assert.ok(sim.plans.posts('north', { house: true }).some((p) => !within(b, p.x, p.z)), 'the first house still has its own');
+    for (let n = 0; n < 6; n++) { const p = sim.plans.shelter(n, id); assert.ok(within(b, p.x, p.z) && bodyOpenAt(sim.world, p.x, p.z) && sim.plans.reachable(p.x, p.z), `shelter ${n}`); }
+  }
+});
+
+test('a broken front door and a hole next door are seen and repaired', () => {
+  const { sim, id, b } = withSecond(7), h = sim.crew()[0];
+  for (const o of sim.crew().slice(1)) sim.world.humans.delete(o.id);
+  sim.stock.put(sim.stock.chests()[0], 'wood', 40); sim.stock.put(sim.stock.chests()[0], 'nails', 20);
+  const door = [...sim.world.doors.values()].find((d) => d.buildingId === id);
+  door.broken = true; door.hp = 0;
+  sim._damage();
+  assert.match(sim.rows.at(-1).text, /door of our second house/);
+  const v = b.vox, gz = sim.plans.yard.garden === 'north' ? v.gz0 + v.nz - 1 : v.gz0, hole = [1, 2, 3].map((k) => `${v.gx0 + 5},${v.baseVy + k},${gz}`);
+  for (const k of hole) sim.world.destroyed.add(k);
+  sim._damage();
+  assert.equal(sim.holes.length, 3, 'and the back door is no hole');
+  for (let i = 0; i < 2; i++) {
+    const r = makeJob(sim, h, { do: 'repair', force: true });
+    assert.ok(r.job, r.no);
+    sim.give(h, r.job);
+    for (let t = 0; t < 1200 && h.job === r.job; t++) sim.step(1 / 15);
+  }
+  assert.ok(!door.broken); assert.equal(sim.holes.length, 0);
+});
+
+test('nothing is placed there while nobody lives in it, and its cupboards are looted from the gate as before', () => {
+  const { sim, id, b } = withSecond(7, { lived: false });
+  for (let i = 0; i < 12; i++) { const p = sim.plans.place('bed', null, sim); if (!p) break; assert.ok(!within(b, p.x, p.z)); sim.add('bed', p.x, p.z, { rot: p.rot || 0 }); sim.plans.forget(); }
+  assert.equal(sim.plans.roomAt(b.pos.x, b.pos.z), null);
+  assert.ok(!SIDES.some((s) => sim.plans.posts(s, { house: true }).some((p) => within(b, p.x, p.z))));
+  assert.equal(sim.plans.houseAt(b.pos.x, b.pos.z), id);
+  assert.equal(sim.plans.houseAt(0, 0), 'ls-home'); assert.equal(sim.plans.houseAt(0, 30), null);
+});
+
+test('nobody passes through a house of theirs at night and leaves the dead in it', () => {
+  const { sim, id, b } = withSecond(7);
+  for (const x of Object.values(sim.world.buildings)) for (const c of x.containers) c.searched = x.id === id;
+  sim._morning = -1; sim._dayTurns();
+  assert.ok(b.containers.every((c) => c.searched));
+  assert.equal(sim.world.zombies.size, 0);
+});
+
+test('one house: rooms, windows, spots and shelter as before', () => {
+  const before = ["4f0b79d2a8c043ba55b8a6d8b1a32e2e7459f1ae","eb0343b8e51061c1221a5b85331fb7bc92750c21","f22ca6eaf83bee692c45ff8766284dbeb28b8d5c","c6a7fe43e7e6acc4c65978b9a8ef5d93a8c433af"];
+  [1, 4, 5, 10].forEach((seed, i) => {
+    const sim = new LongSim({ seed }), P = sim.plans; clearTown(sim); closeRing(sim); P.forget();
+    assert.equal(createHash('sha1').update(JSON.stringify([P.rooms(), P._roomSpots(), P._bedSpots(), SIDES.map((s) => [P.windows(s), P.posts(s), P.posts(s, { house: true })]), [0, 1, 2, 9].map((n) => P.shelter(n)), ['bed', 'chest', 'garden', 'tower', 'rainbarrel', 'torch', 'campfire', 'bench'].map((t) => P.place(t, null, sim)), [[0, 0], [-5, -3], [5, 3], [0, 20], [-20, 0], [8, 0]].map(([x, z]) => [P.roomAt(x, z), P.indoors(x, z), P.reachable(x, z)])])).digest('hex'), before[i], `seed ${seed}`);
   });
 });
