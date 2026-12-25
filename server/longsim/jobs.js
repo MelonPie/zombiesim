@@ -496,8 +496,8 @@ const MAKE = {
   },
 
   sleep(sim, h) {
-    const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id) && !sim.takeover.shut(sim.plans.houseAt(s.x, s.z))).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
-    const p = bed || sim.plans.shelter(sim.crew().indexOf(h)), box = bed && sim.world.solids.get(`bed:${bed.id}`), by = box && besideOf(sim.world, box, h), at = by && (sim.plans.reachable(by.x, by.z) ? by : (([x, z]) => ({ x, z }))(standBy(sim, bed, h) || [by.x, by.z])); // beside it: Sim.sleep lays them down
+    const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id) && !sim.takeover.shut(sim.plans.houseAt(s.x, s.z))).sort((a, b) => (sim.takeover.houseOf(b) === h.house) - (sim.takeover.houseOf(a) === h.house) || dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0]; // their own house first
+    const p = bed || sim.plans.shelter(sim.crew().indexOf(h), h.house), box = bed && sim.world.solids.get(`bed:${bed.id}`), by = box && besideOf(sim.world, box, h), at = by && (sim.plans.reachable(by.x, by.z) ? by : (([x, z]) => ({ x, z }))(standBy(sim, bed, h) || [by.x, by.z])); // beside it: Sim.sleep lays them down
     return { claims: bed ? [bed.id] : [], label: bed ? 'sleeping' : 'sleeping on the floor', steps: [{ go: at ? [at.x, at.z] : [p.x, p.z], stop: 0.35 }, { sleep: bed ? bed.id : 'floor' }] };
   },
 
@@ -537,7 +537,7 @@ const MAKE = {
     return { label: 'practising to aim', steps: [{ go: [x, z], stop: 0.8 }, { work: 22, face: [x, z + s * 19] }, { do: 'drill' }] };
   },
 
-  rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
+  rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h), h.house); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
 const ALIAS = { 'clear the garden': 'clear', 'clear garden': 'clear', 'clear the gardens': 'clear', 'cut the hedge': 'clear', 'cut hedges': 'clear', cleargarden: 'clear', destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear', hunting: 'hunt', roast: 'cook', grill: 'cook', fry: 'cook', cooking: 'cook', continue: 'finish', complete: 'finish' };

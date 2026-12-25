@@ -557,3 +557,71 @@ test('beside a neighbour that leaves no room outside, a way in stays open until 
   sim.add(last.kind, last.x, last.z, { id: last.id, rot: last.rot });
   assert.equal(P.openSlots().length >= 3, true);
 });
+
+// ---- who lives where, and saving ----
+
+test('friends move together, enemies apart, and the leader stays', () => {
+  const { sim, id } = withSecond(7, { lived: false });
+  for (let i = 4; i < 8; i++) { const [name, role, trait] = PEOPLE[i]; sim.newPerson({ name, role, trait, x: (i % 3) - 1, z: -3 + i * 0.6 }); }
+  const c = sim.crew(), like = (a, b, v) => { a.bonds[b.name] = v; b.bonds[a.name] = v; };
+  for (const h of c) { h.bonds = {}; assert.equal(h.house, 'ls-home'); }
+  like(c[1], c[2], 0.8); like(c[3], c[4], 0.79); like(c[1], c[5], -0.8); like(c[0], c[1], 0.9); c[0].boss = true;
+  sim.takeover.begin(id, c[0].name); sim.breakThrough(id); sim.moveInto(id); sim.takeover.settle();
+  const there = c.filter((h) => h.house === id);
+  assert.equal(there.length, 4);
+  assert.ok(there.includes(c[1]) && there.includes(c[2])); assert.equal(c[3].house, c[4].house, 'the other pair is not torn apart'); assert.notEqual(c[1].house, c[5].house); assert.equal(c[0].house, 'ls-home');
+  assert.match(sim.rows.at(-1).text, / and \S+ move into the house next door\.$/); assert.equal(sim.rows.at(-1).kind, 'life');
+});
+test('each sleeps in their own house while there is a bed, and shelters there', () => {
+  const { sim, id, b } = withSecond(7), [a, c] = sim.crew();
+  a.house = id;
+  const put = (house) => { const p = sim.plans.place('bed', null, sim, house ? { house } : {}); return sim.add('bed', p.x, p.z, { rot: p.rot || 0 }).id; };
+  const near = put(), far = put(id); sim.plans.forget();
+  assert.deepEqual(makeJob(sim, a, { do: 'sleep' }).job.claims, [far]); // stands in the first house, beside the other bed
+  c.x = b.pos.x; c.z = b.pos.z;
+  assert.deepEqual(makeJob(sim, c, { do: 'sleep' }).job.claims, [near]);
+  sim.remove(far);
+  assert.deepEqual(makeJob(sim, a, { do: 'sleep' }).job.claims, [near], 'any free bed is better than none');
+  sim.remove(near);
+  const floor = makeJob(sim, a, { do: 'sleep' }).job.steps[0].go; assert.ok(within(b, ...floor));
+  assert.ok(within(b, ...makeJob(sim, a, { do: 'rest' }).job.steps[0].go));
+  a.hp = 5; a.maxHp = 100; sim._startWave(); sim._alarm(a, 'saw'); sim._defence();
+  if (a.order?.type === 'post') assert.ok(within(b, a.order.x, a.order.z), 'the badly hurt stay in their own house');
+});
+test('newcomers live where a bed is free', () => {
+  const { sim, id } = withSecond(7);
+  for (let i = 0; i < 4; i++) { const p = sim.plans.place('bed', null, sim); sim.add('bed', p.x, p.z, { rot: p.rot || 0 }); sim.plans.forget(); }
+  assert.equal(sim.takeover.roomFor(), 'ls-home');
+  for (let i = 0; i < 2; i++) { const p = sim.plans.place('bed', null, sim, { house: id }); sim.add('bed', p.x, p.z, { rot: p.rot || 0 }); sim.plans.forget(); }
+  assert.equal(sim.takeover.roomFor(), id);
+});
+for (const stage of ['search', 'plan', 'wall', 'door', 'furnish', null]) test(`save and load: ${stage || 'afterwards'}`, () => {
+  const sim = crowded(7, 8), T = sim.takeover, [c] = sim.homes.candidates(), P = sim.politics, vote = P.instinctPlanVote;
+  rich(sim); T.begin(c.id, sim.crew()[1].name);
+  const upTo = (st) => T.stage === st;
+  if (stage !== 'search') { for (const x of sim.homes.building(c.id).containers) x.searched = true; if (stage === 'plan') P.instinctPlanVote = (v) => ({ who: v.name, yes: false, why: 'no' }); T.tick(); T.tick(); P.instinctPlanVote = vote; }
+  if (['door', 'furnish', null].includes(stage)) { buildNew(sim); T.tick(); for (const id of [...sim.obsolete]) sim.remove(id); sim.plans.refresh(); }
+  if (['furnish', null].includes(stage)) { sim.breakThrough(c.id); T.tick(); }
+  if (stage === null) { for (const type of ['bed', 'bed', 'chest']) { const p = sim.plans.place(type, null, sim, { house: c.id }); sim.add(type, p.x, p.z, { rot: p.rot || 0, ...(type === 'chest' ? { items: { wood: 3 }, label: 'building' } : {}) }); sim.plans.forget(); } T.tick(); }
+  assert.ok(upTo(stage), `is ${T.stage}`);
+  const saved = JSON.parse(JSON.stringify(sim.snapshot())), again = new LongSim({ saved }), beds = (s) => [...s.world.structures.values()].filter((x) => x.type === 'bed').map((x) => `${x.id} ${x.x} ${x.z}`).sort();
+  assert.deepEqual(again.takeover.save(), T.save());
+  assert.deepEqual(again.homes.taken, sim.homes.taken); assert.deepEqual(again.homes.doors, sim.homes.doors);
+  assert.deepEqual([...again.plans.lived], [...sim.plans.lived]);
+  assert.deepEqual(JSON.parse(JSON.stringify(again.plans.plan)), JSON.parse(JSON.stringify(sim.plans.plan)));
+  assert.deepEqual(again.plans.yard, sim.plans.yard);
+  assert.deepEqual(again.crew().map((h) => [h.name, h.house]), sim.crew().map((h) => [h.name, h.house]));
+  assert.deepEqual(beds(again), beds(sim)); assert.deepEqual([...again.obsolete].sort(), [...sim.obsolete].sort());
+  again.next.t = Infinity;
+  for (let i = 0; i < 30 * 15; i++) again.step(1 / 15);
+  assert.equal(again.crew().length, 8);
+});
+test('a run saved before this goes on: one house, everybody in it', () => {
+  const sim = crowded(4, 5), old = JSON.parse(JSON.stringify(sim.snapshot()));
+  delete old.homes; delete old.takeover; delete old.politics.houseNo; delete old.politics.mayExpandSince; for (const p of old.people) delete p.house;
+  const again = new LongSim({ saved: old });
+  assert.deepEqual(again.homes.ids(), ['ls-home']); assert.ok(!again.takeover.on); assert.ok(again.crew().every((h) => h.house === 'ls-home'));
+  for (let i = 0; i < 30 * 15; i++) again.step(1 / 15);
+  assert.equal(again.homes.yard(), again.world.layout.yard);
+  assert.ok(again.politics._crowded() === null);
+});

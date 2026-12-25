@@ -153,7 +153,7 @@ export class LongSim {
     const h = makeHuman(this.world, { name, x, z, faction: true });
     Object.assign(h, {
       role, trait, hunger: 80 + Math.random() * 15, thirst: 80 + Math.random() * 15, rest: 78 + Math.random() * 18, bleeding: false, asleep: null, cargo: {}, worn: {},
-      job: null, todo: [], kills: 0, came: this.t, thought: '', skill: role, boss: false, next: null,
+      job: null, todo: [], kills: 0, came: this.t, thought: '', skill: role, boss: false, next: null, house: 'ls-home', // which of their houses they live in (takeover.js)
     });
     for (const [id, n] of Object.entries(kit)) addToBelt(h, id, n, getItem(id));
     this.world.groundEntity(h);
@@ -936,7 +936,7 @@ export class LongSim {
         const ammo = gun ? this.stock.count(WEAPONS[gun].ammo) : 0, r = ammo >= 4 || !gun ? makeJob(this, h, { do: 'gear' }) : {};
         if (r.job) { this.give(h, r.job); return; }
       }
-      if (h.hp < h.maxHp * 0.3) { this._post(h, this.plans.shelter(i), 'shelter'); return; }
+      if (h.hp < h.maxHp * 0.3) { this._post(h, this.plans.shelter(i, h.house), 'shelter'); return; }
       (loaded ? guns : rest).push(h);
     });
     const share = (side) => (count[side] + 0.01) / (load[side] + 1);
@@ -945,13 +945,13 @@ export class LongSim {
     for (const h of guns.sort((a, b) => (b.postSide ? 1 : 0) - (a.postSide ? 1 : 0))) {
       let side = SIDES.reduce((b, s) => (share(s) * (s === h.postSide ? 1.5 : 1) > share(b) * (b === h.postSide ? 1.5 : 1) ? s : b), busiest[0]);
       load[side]++;
-      const list = windows(side), spot = list.find((p) => !taken.has(`${p.x},${p.z}`)) || list[0] || this.plans.shelter(0);
+      const list = windows(side), spot = list.find((p) => !taken.has(`${p.x},${p.z}`)) || list[0] || this.plans.shelter(0, h.house);
       taken.add(`${spot.x},${spot.z}`);
       this._post(h, spot, side);
     }
     rest.forEach((h, i) => {
       const side = busiest[0], v = sideVec(side);
-      if (house || !walled) { const p = this.plans.shelter(i); this._post(h, { ...p, face: { x: v.x * 40, z: v.z * 40 } }, side); return; }
+      if (house || !walled) { const p = this.plans.shelter(i, h.house); this._post(h, { ...p, face: { x: v.x * 40, z: v.z * 40 } }, side); return; }
       // (while a new wall is built the old one is what holds: inside that)
       const E = this.plans.enclosed();
       let inset = 3;
@@ -991,7 +991,7 @@ export class LongSim {
     const a = Math.random() * Math.PI * 2;
     const { x, z } = freeGround(this.world, Math.sin(a) * 60, Math.cos(a) * 60, 20) || { x: 0, z: 0 };
     const h = this.newPerson({ name, role, trait, x, z, kit: pick([{ bat: 1 }, { knife: 1, bandage: 1 }, { pistol: 1, bullet: 12 }, { crossbow: 1, arrow: 12 }]) });
-    h.hunger = 40; h.thirst = 35; h.rest = 50;
+    h.hunger = 40; h.thirst = 35; h.rest = 50; h.house = null; h.house = this.takeover.roomFor();
     (this.names ||= []).push(name);
     this.lastNewcomer = this.wave;
     this.log('life', `${name} (${trait}) came out of the woods and joins the settlement.`, h);
@@ -1339,10 +1339,11 @@ export class LongSim {
     const w = this.world;
     const person = (h) => ({ name: h.name, x: h.x, z: h.z, y: h.y, hp: h.hp, maxHp: h.maxHp, belt: h.belt, inventory: h.inventory, mags: h.mags, role: h.role, trait: h.trait, skill: h.skill, hunger: h.hunger, thirst: h.thirst, rest: h.rest, bleeding: h.bleeding, cargo: h.cargo, worn: h.worn, kills: h.kills, came: h.came, thought: h.thought, boss: h.boss, todo: h.todo, drill: h.drill || 0, flask: h.flask || 0, model: h.model || null,
       ...inner(h), trust: h.trust ?? null, refused: h.refused || 0, punished: h.punished || null, done: h.done || 0,
-      sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null });
+      sulk: h.sulk || null, roll: h.roll || null, grievance: h.grievance || null, lastWork: h.lastWork || null, house: h.house });
     return {
       v: 1, town: TOWN_V, founding: this.founding, defence: this.defence, obsolete: [...this.obsolete], politics: this.politics.save(), rules: this.rules.save(), offences: this.offences.save(), groups: this.groups || [], graves: this.graves, vigil: this.vigil && { names: this.vigil.names, on: null, spoken: false }, banished: this.banished || [], id: this.id, seed: this.seed, t: this.t, time: w.time, wave: this.wave, waves: this.waves, state: this.state, next: this.next, fight: this.fight, over: this.over,
       focus: this.focus, goal: this.goal, plan: this.plan, lost: [...this.lost], tallies: this.tallies, history: this.history, ids: this.ids, dead: this.dead || [], names: this.names || [], lastNewcomer: this.lastNewcomer || 0, jarWater: this.jarWater || 0, turned: this.turned || [], openings: [...this.openings], map: { houses: this.map.houses, drops: [...this.map.drops], unseen: [...this.map.unseen], places: [...this.map.places], animals: this.map.animals, grounds: this.map.grounds, lastAnimal: this.map.lastAnimal }, grim: 1, grimFrom: this.grimFrom || 0,
+      homes: { ...this.homes.save(), lived: [...this.plans.lived] }, takeover: this.takeover.save(),
       ringDone: !!this.ringDone, dusk: this._dusk, morning: this._morning, rows: this.rows.slice(-300), seq: this.seq,
       people: this.crew().map(person),
       zombies: [...w.zombies.values()].filter(alive).map((z) => ({ x: z.x, z: z.z, hp: z.hp, maxHp: z.maxHp, type: z.type, pace: z.pace, jaws: z.jaws, hurt: z.hurt, relentless: z.relentless, wave: z.wave, zside: z.zside, buildingId: z.buildingId })),
@@ -1363,6 +1364,8 @@ export class LongSim {
     for (const k of s.destroyed) w.destroyed.add(k);
     w.voxHealth = new Map(s.voxHealth);
     if (s.glass) loadGlass(w.vctx, s.glass);
+    // the houses that are theirs, before the plan and the beds are looked at
+    this.homes.restore(s.homes); this.plans.lived = new Set(s.homes?.lived || []); this.takeover.restore(s.takeover);
     w.restoreWater(s.water);
     for (const id of s.trees) w.destroyedTrees.add(id);
     for (const t of s.planted) w.plantTree(t);

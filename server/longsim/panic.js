@@ -113,7 +113,7 @@ export class Panic {
     // hands still ward off what is at arm's length
     const close = zs.find((z) => dist(z.x, z.z, h.x, h.z) < 1.3), id = equippedWeaponId(h), W = WEAPONS[id]?.type === 'melee' ? WEAPONS[id] : WEAPONS.fists;
     if (close && h.attackCd <= 0) { h.yaw = Math.atan2(close.x - h.x, close.z - h.z); swing(w, h, close, W); }
-    const goal = sim.plans.shelter(Math.max(0, sim.crew().indexOf(h)));
+    const goal = sim.plans.shelter(Math.max(0, sim.crew().indexOf(h)), h.house);
     if (dist(h.x, h.z, goal.x, goal.z) < 0.8 && !close) { stopWalking(h); h.sneak = true; return; }
     h.sneak = false;
     if (N.home === null || sim.t - N.chosen > 0.3 || sim.t < N.chosen) {

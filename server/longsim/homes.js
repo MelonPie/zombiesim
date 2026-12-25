@@ -48,6 +48,7 @@ export class Homes {
   // From now on its back door stays where it is planned, whatever is put into the house.
   take(id, door = this.backDoor(id)) { if (!this.taken.includes(id) && id !== 'ls-home') { this.taken.push(id); this.doors[id] = door; } }
   save() { return { taken: this.taken, doors: this.doors }; }
+  restore(o) { this.taken = o?.taken || []; this.doors = o?.doors || {}; }
   ids() { return ['ls-home', ...this.taken]; }
   // Whose it was: "the Webers' house" -> Webers; null where the name says nothing about it.
   family(id) { return /^the (.+)' house$/.exec(this.building(id)?.name || '')?.[1] || null; }

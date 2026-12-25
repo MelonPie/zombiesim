@@ -41,7 +41,7 @@ export class Takeover {
       sim.log('milestone', `The new wall is closed: ${b.name} lies behind it.`);
       this._next('door');
     }
-    if (this.stage === 'door' && P.homes.backDoor(this.id).cells.every((c) => sim.world.destroyed.has(c)) && this.joined()) { sim.moveInto(this.id); this._next('furnish'); }
+    if (this.stage === 'door' && P.homes.backDoor(this.id).cells.every((c) => sim.world.destroyed.has(c)) && this.joined()) { sim.moveInto(this.id); this.settle(); this._next('furnish'); }
     if (this.stage === 'furnish' && this.stands('bed') && (this.stands('chest') || !P.place('chest', null, sim, { house: this.id }))) {
       sim.log('milestone', `They live in ${sim.homes.taken.length > 1 ? 'three' : 'two'} houses now.`);
       this.stop();
@@ -58,6 +58,26 @@ export class Takeover {
   joined() { const P = this.sim.plans, E = P.enclosed(); return E ? E.inside(this.house.pos.x, this.house.pos.z) : !P.wallCut(0, 0, this.house.pos.x, this.house.pos.z); }
   // Which piece of the old wall first: those between the houses.
   far(s) { const { x, z } = this.house.pos; return s.id.startsWith('ring:') ? Math.hypot(s.x - x, s.z - z) : 500; }
+  // Who moves in, settled once: friends together, those who cannot stand each other apart. The two who
+  // like each other most, then whoever belongs to them more than to those who stay. The leader stays.
+  settle() {
+    const sim = this.sim, like = (a, b) => sim.politics.likes(a, b) + sim.politics.likes(b, a), all = sim.crew().filter((h) => !h.boss), first = all.filter((h) => h.house === 'ls-home'), left = first.length > 1 ? first : all, go = [];
+    const n = Math.min(this.movers(), left.length), take = (h) => { go.push(h); left.splice(left.indexOf(h), 1); };
+    let best = null;
+    for (const a of left) for (const b of left) if (a !== b && (!best || like(a, b) > like(...best))) best = [a, b];
+    for (const h of best || left.slice(0, 1)) take(h);
+    while (go.length < n) { const pull = (h) => go.reduce((m, o) => m + like(h, o), 0) - left.reduce((m, o) => m + (o === h ? 0 : like(h, o)), 0); take(left.reduce((a, b) => (pull(b) > pull(a) ? b : a))); }
+    for (const h of go) h.house = this.id;
+    const names = go.map((h) => h.name);
+    if (names.length) sim.log('life', `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} move` : `${names[0]} moves`} into the house next door.`);
+  }
+  // Where somebody new lives: in the house with the most free beds, the first one when there is none.
+  roomFor() {
+    const sim = this.sim, P = sim.plans, crew = sim.crew(), free = (id) => { let n = 0; for (const s of sim.world.structures.values()) if (s.type === 'bed' && this.houseOf(s) === id) n++; return n - crew.filter((h) => h.house === id).length; };
+    return P.livedIds().map((id) => [id, free(id)]).reduce((a, b) => (b[1] > Math.max(0, a[1]) ? b : a))[0];
+  }
+  // Which house a bed belongs to: those in the added rooms and in the yard to the first.
+  houseOf(s) { return this.sim.plans.houseAt(s.x, s.z) || 'ls-home'; }
   // How many should move in: as many as there will be beds, at least two, at most half of them.
   movers() { return Math.max(2, Math.min(this.sim.homes.bedRoom(this.id), Math.floor(this.sim.crew().length / 2))); }
   // Does an old wall still stand whole between the houses? Once a second is enough (it is asked at every step somebody takes).
