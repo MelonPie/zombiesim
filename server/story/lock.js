@@ -6,7 +6,7 @@
 // horn calls them to the outer gate while that is up, the nearest first and one every few seconds,
 // so that a quick hand can let in exactly one. From there they follow a fixed way (`z.lane`):
 // chamber, cage, as far as the gates let them. Silence, and they wander off again. When everybody
-// flees (StoryRunner, `flight`), the bars of the cage open as well and all of this is over.
+// flees (`flight`, flight.js) they do so until the player raises the outer gate: from then on they hunt.
 
 import { dist2, moveToward, bodyOpenAt } from '../combat.js';
 import { chaseMove } from '../path.js';
@@ -19,7 +19,7 @@ export const CAVE = { N: 5, MIN: 4, STROLL: 6, PACE: 0.8 };
 
 export class Lock {
   // places: { ramp, wait, chamber, pen, cell, lab } as { x, y, z }
-  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, cell: false, lab: true, led: false, closing: new Set(), hornUntil: 0, nextAt: 0 }); this.apply(); }
+  constructor(world, places) { Object.assign(this, { world, places, outer: false, inner: false, cage: false, cell: false, lab: true, led: false, flight: false, closing: new Set(), hornUntil: 0, nextAt: 0 }); this.apply(); }
 
   get horn() { return this.hornUntil > this.world.time; }
 
@@ -33,8 +33,10 @@ export class Lock {
     this.world.structures.version = (this.world.structures.version || 0) + 1;
   }
 
-  // A gate does not come down on somebody. Returns why not, or null.
+  // A gate does not come down on somebody. Returns why not, or null. In the flight there is no horn, a raised
+  // gate stays up and the first one opens the bars of the cage as well (not by `open`: nobody is led anywhere).
   pull(what) {
+    if (this.flight) { if (what === 'horn' || this[what]) return null; if (what === 'outer' || what === 'inner') this.cage = true; }
     if (what === 'horn') { this.hornUntil = this.horn ? 0 : this.world.time + LOCK.HORN_TIME; return null; }
     if (what !== 'outer' && what !== 'inner') return null;
     if (this[what]) {
@@ -147,5 +149,5 @@ export class Lock {
     return horn ? 'Raise the outer gate' : 'Sound the horn and raise the outer gate';
   }
 
-  view() { return { outer: this.outer, inner: this.inner, horn: this.horn, ...this.count() }; }
+  view() { return { outer: this.outer, inner: this.inner, horn: this.horn, ...this.count(), ...(this.flight ? { flight: true } : {}) }; }
 }

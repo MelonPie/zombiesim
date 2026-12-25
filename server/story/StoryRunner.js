@@ -8,7 +8,8 @@
 //   find     the one object that matches       hold     waves survived
 // `if` leaves a goal out, `start` and `do` are effects at its beginning and end. Conditions are
 // flag names, `!flag` for not, `has_item` for the bag. `from` is where the player starts when
-// restored at that goal (otherwise the chapter's `start`), `sprint` tells the pilot to run.
+// restored at that goal (otherwise the chapter's `start`), `sprint` tells the pilot to run. `steps`: the
+// texts of the flight, one after the other, in place of `text`.
 // `gone: true`: no longer played. A saved goal is a number, so its place in the list stays taken.
 // `shut` on a goal: the shutter of the laboratory is down meanwhile, `by` stands guard in front of it
 // and does not stroll, `in` is behind it and stays there (_shutter).
@@ -317,7 +318,7 @@ export class StoryRunner {
       taken.push(at); stopWalking(p);
       Object.assign(p, { x: at.x, y: c.y, z: at.z, climb: null, knocked: false, outUntil: 0 });
     }
-    this.lock.cage = false; this.lock.apply();
+    this.lock.cage = this.lock.flight = false; this.lock.apply();
   }
 
   spend(item) { const b = this.state.bag; if (b[item] > 1) b[item]--; else delete b[item]; }
@@ -392,7 +393,7 @@ export class StoryRunner {
       const wanted = g?.object === id;
       if (o.supply && g?.kind !== 'carry') continue;
       if (o.trial && (g?.kind !== 'trial' || this.waiting)) { out.push({ id, name: o.name, look: o.off, hold: 0, ...this.at(o.at), on: false }); continue; }
-      if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' }); continue; }
+      if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: this.levers }); continue; }
       if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'generator', 'panel', 'fan', 'pump'].includes(o.look)) continue;
       out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...this._stance(o), ...(o.take ? { item: this.story.items[o.take].name } : {}) });
     }
@@ -411,7 +412,9 @@ export class StoryRunner {
     const other = { up: 'down', down: 'up' }, no = this.lift.call(end && this.lift.to !== end ? end : other[this.lift.to]);
     if (no) this.say(no);
   }
-  get atLevers() { return !!this.player && this.goal?.kind === 'lock' && this.near(this.player, this.at('levers'), STORY.REACH); }
+  // Is there something to do for the levers: one to catch, or gates to raise in the flight.
+  get levers() { return this.goal?.kind === 'lock' || (!!this.flight && !this.flight.gates); }
+  get atLevers() { return !!this.player && this.levers && this.near(this.player, this.at('levers'), STORY.REACH); }
   get supplies() { return Object.entries(this.story.objects).filter(([id, o]) => o.supply && this.state.got[id]).length; }
 
   startUse(id) {
@@ -590,10 +593,7 @@ export class StoryRunner {
     if (this.lead) return this.subject;
     if (g.kind === 'talk') { const p = this.people[g.who]; return { x: p.x, y: p.y, z: p.z }; }
     if (g.kind === 'use') return this.at(this.story.objects[g.object].at);
-    if (g.kind === 'go') { // in the flight one stretch after the other: down the stairs, into the caves, up the shaft
-      const f = this.flight, h = this.player;
-      return this.at(g.sprint && f && !f.through && h ? (h.y > this.lift.up - 2 ? 'hatch' : 'ramp') : g.to);
-    }
+    if (g.kind === 'go') return this.at((this.player && this.flight?.place) || g.to); // in the flight one stretch after the other
     if (g.kind === 'trial') return this.at('desk');
     if (g.kind === 'hold') return this.at('yard');
     if (g.kind === 'lock') return this.at('levers');
@@ -603,6 +603,7 @@ export class StoryRunner {
 
   _text() {
     if (this.lead) return this.trial?.broke && this.lead.phase === 'go' ? 'Emre and Henning are fetching another one from the cage' : 'Emre and Henning are bringing it to the laboratory';
+    if (this.flight && this.player) return this.goal.steps[this.flight.step];
     return this.goal.kind === 'lock' ? this.lock.hint(this.brokenOut) : this.goal.text;
   }
 

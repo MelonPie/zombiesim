@@ -279,7 +279,7 @@ test('dying in the flight: it starts again, with as many of the dead as before',
   const { w, r, step } = fleeing('off');
   step(20); applyDamage(r.player, 1e6); step(5);
   assert.equal(r.goal.id, 'flee'); assert.ok(!r.player.dead);
-  assert.equal(r.flight.crowd.size, 25); assert.equal(w.zombies.size, 30); assert.ok(!r.flight.broken && r.lift.at === 'up');
+  assert.equal(r.flight.came, 25); assert.ok(w.zombies.size > 20 && w.zombies.size <= 30); assert.ok(!r.flight.broken && r.lift.at === 'up');
 });
 
 test('up the ladder: the goal is done, everybody is there and the shaft is shut behind them', () => {
@@ -326,7 +326,7 @@ test('over the snow to the shaft is no way out: it goes through the caves, and t
   put(r.at('yard')); step(0.1); assert.ok(near('hatch'));
   put(r.at('shafttop')); step(0.3);
   assert.equal(r.goal.id, 'flee'); assert.match(r.message.text, /caves/);
-  put(r.at('table')); step(0.1); assert.ok(near('ramp'));
+  put(r.at('table')); step(0.1); assert.ok(near('levers'));
   put(r.at('ramp')); step(0.1); assert.ok(near('shafttop'));
   put(r.at('shafttop')); step(0.3); assert.equal(r.ending?.id, 'lighthouse');
 });

@@ -22,14 +22,16 @@ export class Flight {
     const gate = w.structures.get('st-gate');
     if (gate.open) { gate.open = false; w.dirty = true; }
     this.come(n);
-    Object.assign(lock, { outer: true, inner: true, cage: true, hornUntil: 0 }); lock.closing.clear(); lock.led = false; lock.apply();
-    for (const z of w.zombies.values()) if (z.cave) Object.assign(z, { cave: false, lane: false, path: null, relentless: true });
+    Object.assign(lock, { flight: true, outer: false, inner: false, cage: false, led: false, hornUntil: 0 }); lock.closing.clear(); lock.apply();
     r.lift.jump('up'); r.lift.locked = true;
   }
 
   come(n) { for (const z of this.runner.spawn(n, 'north', { hunting: true })) this.crowd.add(z); this.came += n; }
   get below() { return this.runner.player.y < this.runner.lift.down + 1.5; }
   get gates() { const l = this.runner.lock; return l.outer && l.inner; }
+  // What has to be done next: down the stairs, raise the gates, run. (The upper floor counts as below.)
+  get step() { return this.through ? 'run' : this.runner.player.y > this.runner.lift.up - 2 ? 'up' : this.gates ? 'run' : 'gates'; }
+  get place() { return this.through ? null : { up: 'hatch', gates: 'levers', run: 'ramp' }[this.step]; }
   _above(z) { return z.y > this.runner.lift.up - 1; }
 
   tick(dt) {
@@ -39,6 +41,10 @@ export class Flight {
     if (!this.broken) {
       if ((this.below && (near({ x: 0, z: -14 }) || near(r.at('levers')))) || this.t >= FLIGHT.UP || this.low >= FLIGHT.BELOW) this._break();
       else r.mendFence();
+    }
+    if (r.lock.outer && !this.awake) { // what lives in the caves hunts from now on
+      this.awake = true;
+      for (const z of w.zombies.values()) if (z.cave) Object.assign(z, { cave: false, lane: false, path: null, relentless: true });
     }
     if (!this.through && this.below && h.x > r.lock.places.gateOut && h.z > 2) this._through();
     if (this.broken && !this.through) {

@@ -158,7 +158,9 @@ export const quietHours = {
         { id: 'council', kind: 'talk', who: 'miriam', node: 'quiet1', text: 'Sit down with the others', do: [{ set: 'decided' }, { kit: { bullet: 120, medkit: 3, grenade: 3 } }, { tool: 'lure', n: 3 }] },
         { id: 'switch', kind: 'use', object: 'fanswitch', text: 'Go to the fans, off the cavern, and do it', do: [{ set: 'switched' }] },
         { id: 'siege', kind: 'hold', if: '!off', text: 'Hold the yard until it is done', waves: [{ n: 10, every: 1.2, from: ['north', 'west'] }, { n: 12, every: 1.1, from: ['east', 'south'], pause: 12 }, { n: 14, every: 1, from: ['north', 'east', 'west'], pause: 12 }] },
-        { id: 'flee', kind: 'go', to: 'shafttop', r: 2.5, if: '!stay', sprint: true, text: 'The fence is down and the lift is coming. Get everybody through the caves and up the old shaft', start: [{ follow: 'all' }, { flight: { n: 25, total: 60, lift: 8 } }], do: [{ gather: 'shafttop' }, { note: 'We went out through the caves. Nobody has to know how close it was.' }] },
+        { id: 'flee', kind: 'go', to: 'shafttop', r: 2.5, if: '!stay', sprint: true, text: 'Get out through the caves and up the old shaft',
+          steps: { up: 'They are through the fence. Down the stairs, to the cave gates', gates: 'Raise both cave gates', run: 'Run! Through the caves and up the old shaft' },
+          start: [{ follow: 'all' }, { flight: { n: 25, total: 60, lift: 8 } }], do: [{ gather: 'shafttop' }, { note: 'We went out through the caves. Nobody has to know how close it was.' }] },
         // the ways over the ridge and along the road, once goals of their own: a saved goal is a number, so theirs
         // stay taken, and a save that stands there goes straight to its ending
         { id: 'walk', gone: true },

@@ -36,6 +36,7 @@ export function check(s) {
       if (!KINDS.includes(g.kind)) bad.push(`${at}: kind "${g.kind}"`);
       if (g.kind === 'go') place(g.to, at);
       if (g.from) place(g.from, at);
+      if (g.steps) for (const k of ['up', 'gates', 'run']) if (!g.steps[k]) bad.push(`${at}: no text for the step "${k}"`);
       if (g.shut) for (const who of [g.shut.by, g.shut.in]) if (!s.cast[who]) bad.push(`${at}: unknown "${who}"`);
       if (g.kind === 'talk') { node(g.node, at); reached.add(g.node); if (!s.cast[g.who]) bad.push(`${at}: unknown "${g.who}"`); }
       if ((g.kind === 'use' || g.kind === 'find') && !s.objects[g.object]) bad.push(`${at}: no object "${g.object}"`);

@@ -146,7 +146,7 @@ export class StoryUI {
     if (this.journal) { if (code === 'Escape') { this.journal = false; this._journal(); this.hooks.release(); } return true; }
     if (this.desk && v.trial) { if (code === 'Escape' || code === 'KeyE') this._leaveDesk(); else if (code === 'Enter') this._play(); return true; }
     if (this.levers && v.lock) {
-      const what = { Digit1: 'horn', Digit2: 'outer', Digit3: 'inner' }[code];
+      const what = (v.lock.flight ? { Digit1: 'outer', Digit2: 'inner' } : { Digit1: 'horn', Digit2: 'outer', Digit3: 'inner' })[code];
       if (what) this.send('lock', { what }); else if (code === 'Escape' || code === 'KeyE') this._leaveLock();
       return true;
     }
@@ -287,12 +287,17 @@ export class StoryUI {
     const sig = JSON.stringify(l);
     if (sig === this._lockSig) return; // do not swap a button while it is being pressed
     this._lockSig = sig;
-    const part = (name, n) => { const e = el('div', 'st-cell'); e.append(el('small', '', name), el('b', n ? 'some' : '', String(n))); return e; };
+    const part = (name, n) => { const e = el('div', 'st-cell'); e.append(el('small', '', name)); if (!l.flight) e.append(el('b', n ? 'some' : '', String(n))); return e; };
     const gate = (up) => el('i', up ? 'st-gate up' : 'st-gate');
     const map = el('div', 'st-lockmap'); map.append(part('Cage', l.pen), gate(l.inner), part('Chamber', l.chamber), gate(l.outer), part('Caves', l.tunnel));
     const lever = (n, what, text, on) => { const b = el('button', on ? 'on' : ''); b.append(el('b', '', String(n)), document.createTextNode(text)); b.addEventListener('click', () => this.send('lock', { what })); return b; };
-    const row = el('div', 'st-levers'), leave = el('button', '', 'Step back');
+    const row = el('div', l.flight ? 'st-levers two' : 'st-levers'), leave = el('button', '', 'Step back');
     leave.addEventListener('click', () => this._leaveLock());
+    if (l.flight) { // the way out: no horn, and what is up stays up
+      row.append(lever(1, 'outer', l.outer ? 'Outer is up' : 'Outer up', l.outer), lever(2, 'inner', l.inner ? 'Inner is up' : 'Inner up', l.inner), leave);
+      this.lock.replaceChildren(map, row, el('p', 'st-dim', 'Raise both, then run.'));
+      return;
+    }
     row.append(lever(1, 'horn', l.horn ? 'Stop horn' : 'Horn', l.horn), lever(2, 'outer', l.outer ? 'Outer down' : 'Outer up', l.outer), lever(3, 'inner', l.inner ? 'Inner down' : 'Inner up', l.inner), leave);
     this.lock.replaceChildren(map, row, el('p', 'st-dim', l.outer && l.inner ? 'Both gates are up. Whatever comes from the caves can walk through.' : 'The cage holds one. More than that, and the bars give.'));
   }

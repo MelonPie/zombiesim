@@ -69,6 +69,7 @@ body[data-mode='story'] #help { left: auto; right: 18px; top: 12px; transform: n
 .st-gate { width: 7px; background: #a9b3b8; transform-origin: top; transition: transform 0.5s; }
 .st-gate.up { transform: scaleY(0.12); background: #e0a84a; }
 .st-levers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 4px; }
+.st-levers.two { grid-template-columns: repeat(3, 1fr); }
 .story-panel.story-lock button { text-align: left; padding: 7px 10px; font-size: 13px; }
 .story-lock button b { color: #e0a84a; margin-right: 10px; }
 .story-lock button.on { border-color: #e0a84a; background: #3a2f17; }

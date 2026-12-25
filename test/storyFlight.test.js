@@ -99,3 +99,58 @@ test('in the caves nobody follows from above and the shaft opens', () => {
   assert.ok(f.through && r.lift.open); assert.equal(above(), 0);
   const came = f.came; step(20); assert.equal(f.came, came);
 });
+
+// ---- the gates ----
+import { findHumanPath } from '../server/path.js';
+import { check } from '../shared/stories/index.js';
+const pull = (r, what) => r.handle(r.player, { action: 'lock', what });
+
+test('both gates are the player\'s to raise', () => {
+  for (const order of [['inner', 'outer'], ['outer', 'inner']]) {
+    const { r, step, put } = fleeing('loud', 'yard'), l = r.lock;
+    assert.ok(!l.outer && !l.inner && !l.cage);
+    put('levers'); step(0.1);
+    assert.equal(r.view().lock.flight, true);
+    assert.equal(r.view().objects.find((o) => o.id === 'levers').on, true);
+    pull(r, 'horn'); assert.ok(!l.horn);
+    pull(r, order[0]); assert.ok(l[order[0]] && l.cage && !l.led && !r.flight.gates);
+    pull(r, order[0]); assert.ok(l[order[0]], 'it stays up');
+    pull(r, order[1]); assert.ok(r.flight.gates);
+    assert.equal(r.view().lock, null); assert.equal(r.view().objects.find((o) => o.id === 'levers').on, false);
+  }
+});
+
+test('the caves wake with the outer gate', () => {
+  const { w, r, step } = fleeing('loud', 'levers'), caves = [...w.zombies.values()].filter((z) => z.cave);
+  assert.equal(caves.length, 5);
+  step(5); pull(r, 'inner'); step(0.2); assert.ok(caves.every((z) => z.cave && !z.relentless));
+  pull(r, 'outer'); step(0.1); assert.ok(caves.every((z) => !z.cave && !z.lane && z.relentless));
+});
+
+test('text and marker follow what has to be done', () => {
+  const { r, step, put } = fleeing('loud', 'yard');
+  const now = (text, place) => { step(0.1); const g = r.view().goal, p = r.at(place); assert.equal(g.text, text); assert.ok(Math.hypot(g.at.x - p.x, g.at.y - p.y, g.at.z - p.z) < 0.2, `${text}: not at ${place}`); };
+  now('They are through the fence. Down the stairs, to the cave gates', 'hatch');
+  put('table'); now('Raise both cave gates', 'levers');
+  put('levers'); pull(r, 'outer'); now('Raise both cave gates', 'levers');
+  pull(r, 'inner'); now('Run! Through the caves and up the old shaft', 'ramp');
+  put('ramp'); now('Run! Through the caves and up the old shaft', 'shafttop');
+});
+
+test('dying between the levers: everything is shut again, and one crowd', () => {
+  const { w, r, step } = fleeing('loud', 'levers');
+  step(3); pull(r, 'outer'); step(1);
+  r.player.god = false; applyDamage(r.player, 1e6); step(5);
+  assert.equal(r.goal.id, 'flee'); assert.ok(!r.player.dead && !r.lock.outer && !r.lock.inner && !r.lock.cage && !r.lift.open);
+  assert.equal(r.flight.came, 25); assert.equal([...w.zombies.values()].filter((z) => z.cave).length, 5); assert.ok(w.zombies.size > 20 && w.zombies.size <= 30, 'some are shot already');
+});
+
+test('there is a way out once both are up', () => {
+  const { w, r, step } = fleeing('loud', 'levers'), to = r.at('caves3'), way = () => findHumanPath(w, { kind: 'human', ...r.at('levers') }, to.x, to.z, to.y).done;
+  assert.ok(!way()); pull(r, 'outer'); assert.ok(!way()); pull(r, 'inner'); step(0.1); assert.ok(way());
+});
+
+test('a goal with steps needs a text for each', () => {
+  const bad = structuredClone(story); delete bad.chapters[quiet].goals[numberOf('flee')].steps.run;
+  assert.deepEqual(check(story), []); assert.equal(check(bad).length, 1);
+});

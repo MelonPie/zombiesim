@@ -216,3 +216,17 @@ test('the trial desk goes dark in its place, without a prompt (#37)', () => {
   assert.deepEqual([on.glow, ui.things().length], [1, 1]);
   assert.deepEqual(on.parts, off.parts, 'the same desk');
 });
+
+test('in the flight the panel has the two gates and nothing else, and closes when both are up (#52)', () => {
+  let grabbed = 0; const sent = [], hooks = { grab() { grabbed++; }, release() { grabbed = 0; }, setDay() {}, me: () => null };
+  const ui = new StoryUI({ send: (_, m) => sent.push(m) }, { add() {}, remove() {} }, null, hooks);
+  const gates = (more) => view({ objects: [{ id: 'levers', name: 'Levers', look: 'none', x: 0, y: 0, z: 0, on: true }], lock: { outer: false, inner: false, horn: false, tunnel: 0, chamber: 0, pen: 0, flight: true, ...more } });
+  const text = (e) => (typeof e === 'string' ? e : (e.textContent || '') + e.children.map(text).join(' '));
+  ui.apply(gates()); ui.things()[0].run();
+  assert.ok(ui.panel && grabbed);
+  assert.match(text(ui.lock), /1 Outer up.*2 Inner up/); assert.doesNotMatch(text(ui.lock), /horn|down|0/i); assert.match(text(ui.lock), /Raise both, then run\./);
+  ui.key('Digit1'); ui.key('Digit2'); ui.key('Digit3');
+  assert.deepEqual(sent.map((m) => m.what), ['outer', 'inner']);
+  ui.apply(gates({ outer: true })); assert.match(text(ui.lock), /Outer is up/);
+  ui.apply(view()); assert.ok(!ui.panel && !grabbed && ui.lock.classList.contains('hidden'));
+});
