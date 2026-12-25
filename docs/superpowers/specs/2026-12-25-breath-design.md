@@ -24,7 +24,8 @@ upgrade; slower diving; deeper lakes; sounds other players hear.
 - At 0 health falls evenly and `lastDamage` is set, so nothing heals meanwhile. At 0 health `diedOf = 'drown'`; the
   rest is an ordinary death. Coming up in time stops the loss at once.
 - `h.god`: air stays full. A new body, or one a player leaves, starts with full air. Air is not saved.
-- `air` goes out in the state of a player only while it is not full.
+- It goes out in the state of a player as `lungs`, only while it is not full. Not as `air`: that field exists and
+  means "in the air" (jumping).
 
 ## What one sees and hears (client, own player only)
 
@@ -32,8 +33,9 @@ upgrade; slower diving; deeper lakes; sounds other players hear.
   below `LOW` and reads `NO AIR` at 0. On all three game pages.
 - Below `LOW` the edges of the screen darken, more the less is left, and a heartbeat gets faster. Both end on
   coming up. At 0 a choking sound once a second.
+- While drowning the choking replaces the usual `hurt` sound, which would play at every state message.
 - A gasp on coming up with less than `LOW` left.
-- All of it is worked out from `air` in the state, no new events. Nothing of it while dead or watching.
+- All of it is worked out from `lungs` in the state, no new events. Nothing of it while dead or watching.
 - Death says `YOU DROWNED`.
 
 ## How to tell it works
