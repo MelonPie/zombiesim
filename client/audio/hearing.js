@@ -16,6 +16,7 @@ export const WORLD_SOUNDS = { // event: the sound in sfx.js, and how many metres
   arrowHit: { sound: 'arrowHit', reach: 30 },
   doorToggle: { sound: 'place', reach: 20 },
   place: { sound: 'place', reach: 20 },
+  hammer: { sound: 'place', reach: 15 },
 };
 const NEAR = 3; // metres: full volume up to here, and the sound moves to the middle
 const SIDE = 0.7; // furthest to one side, 1 would be one ear only
