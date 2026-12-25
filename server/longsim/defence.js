@@ -261,7 +261,7 @@ export function perimeterOf(plan) {
   if (!tower.length) tower = edges.map((E) => [E.a[0] - (E.n.x + edges[(E.e - 1 + edges.length) % edges.length].n.x) * 2.2, E.a[1] - (E.n.z + edges[(E.e - 1 + edges.length) % edges.length].n.z) * 2.2]).filter(towerOk);
   const barrels = plan.barrels.filter(([x, z]) => smallOk(x, z));
   p = {
-    poly, edges, slots, front, outer, outerPoly, gates, inside, lane, ringAt,
+    poly, edges, slots, ids: new Set(slots.map((s) => s.id)), front, outer, outerPoly, gates, inside, lane, ringAt,
     Y: { garden: garden.map((g) => at(g)), beside, small, torch, tower: tower.map((t) => at(t)), barrels: barrels.map((b) => at(b)) },
     box,
   };

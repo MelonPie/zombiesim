@@ -15,6 +15,9 @@ import { wishes } from '../server/longsim/personal.js';
 import { defenceSystem } from '../server/longsim/prompts.js';
 import { squareRaw, closeRing, clearTown } from './longsimHelpers.js';
 import { bodyOpenAt } from '../server/combat.js';
+import { gateAt } from '../server/longsim/plans.js';
+import { propose } from '../server/longsim/autopilot.js';
+import { freeGround } from '../server/longsim/trips.js';
 import { makeJob, standBy, cellFor } from '../server/longsim/jobs.js';
 import { bedHalves } from '../shared/solids.js';
 import { SIDES, SIM, PEOPLE, dayOf } from '../shared/longsimDefs.js';
@@ -360,4 +363,197 @@ test('with models it is one of the things somebody may choose', () => {
   sim.give(h, r.job);
   for (let i = 0; i < 200 && h.job === r.job; i++) sim.step(1 / 15);
   assert.ok(sim.rows.some((x) => /proposes to take over/.test(x.text) && x.who === h.name));
+});
+
+// ---- from the vote to moving in ----
+
+const mid = (b) => [b.pos.x, b.pos.z];
+const rich = (sim) => { const c = sim.stock.chests()[0]; for (const [id, n] of Object.entries({ wood: 400, nails: 150, cloth: 60, food: 200, metal: 40, bandage: 10, bullet: 200 })) sim.stock.put(c, id, n); };
+// the vote is won, the house is searched and the plan round both accepted
+function walling(seed = 7, people = 8) {
+  const sim = crowded(seed, people), [c] = sim.homes.candidates();
+  sim.takeover.begin(c.id, sim.crew()[0].name);
+  for (const x of sim.homes.building(c.id).containers) x.searched = true;
+  for (let i = 0; i < 5 && sim.takeover.stage !== 'wall'; i++) sim.takeover.tick();
+  assert.equal(sim.takeover.stage, 'wall');
+  return { sim, id: c.id, b: sim.homes.building(c.id) };
+}
+const buildNew = (sim, share = 1) => { const S = sim.world.structures, open = sim.plans.slots.filter((s) => !S.has(s.id) || (s.kind === 'gate' && S.get(s.id).type !== 'gate')); for (const s of open.slice(0, Math.floor(open.length * share))) { sim.remove(s.id); sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot, ...(s.kind === 'gate' ? { slim: true } : {}) }); } sim.plans.forget(); };
+
+test('the stages: searched, a plan round both that is voted on, and it is theirs', () => {
+  const sim = crowded(7, 8), T = sim.takeover, [c] = sim.homes.candidates(), b = sim.homes.building(c.id);
+  T.begin(c.id, sim.crew()[0].name); T.tick();
+  assert.equal(T.stage, 'search');
+  assert.ok(propose(sim, sim.crew()[1]).some((o) => o.spec.do === 'loot' && o.spec.where === String(c.number) && o.score >= 72));
+  for (const x of b.containers) x.searched = true;
+  T.tick(); T.tick();
+  assert.ok(sim.rows.some((r) => /new defence plan: .* round two houses/.test(r.text)));
+  assert.deepEqual([T.stage, sim.homes.taken.join()], ['wall', c.id]);
+  assert.deepEqual(sim.plans.plan.taken.map((f) => f.id), [c.id]);
+  assert.ok(sim.plans.inside(...mid(b)) && sim.plans.onPlot(...mid(b)));
+  // a day later at the latest the search is over
+  const two = crowded(7, 8); two.takeover.begin(c.id, 'x'); two.t += SIM.DAY * 1.1; two.takeover.tick();
+  assert.notEqual(two.takeover.stage, 'search');
+});
+
+test('the old ring stands until the new one is closed', () => {
+  const { sim, b } = walling(), P = sim.plans, old = [...sim.obsolete].filter((id) => id.startsWith('ring:'));
+  assert.ok(old.length > 5);
+  const c = sim.stock.chests()[0]; for (const x of sim.stock.chests()) delete x.items.wood;
+  sim.stock.put(c, 'wood', 4);
+  buildNew(sim, 0.5);
+  for (const h of sim.crew()) for (const o of propose(sim, h)) if (o.spec.do === 'demolish') assert.ok(!String(o.spec.what).startsWith('ring:'), o.why);
+  assert.match(makeJob(sim, sim.crew()[1], { do: 'demolish', what: old[0] }).no, /until the new one is closed/);
+  assert.ok(P.enclosed().inside(0, 0) && !P.enclosed().inside(...mid(b)));
+  // the gates of the old wall are the way out: nothing takes their place yet
+  const gates = [...sim.world.structures.values()].filter((s) => s.type === 'gate' && s.id.startsWith('ring:'));
+  assert.ok(gates.every((g) => !P.openSlots().some((s) => s.id === g.id)));
+  // posts and places are inside what stands
+  for (const s of SIDES) for (const p of P.posts(s)) assert.ok(P.enclosed().inside(p.x, p.z), `${s} post ${p.x},${p.z}`);
+  for (const t of ['bed', 'chest', 'garden', 'rainbarrel']) { const p = P.place(t, null, sim); if (p) assert.ok(P.enclosed().inside(p.x, p.z), t); }
+  // wood is what they go for then
+  assert.ok(propose(sim, sim.crew()[2]).some((o) => ['chop', 'clear'].includes(o.spec.do) && o.score >= 74));
+  sim.takeover.tick(); assert.equal(sim.takeover.stage, 'wall');
+  buildNew(sim);
+  sim.takeover.tick(); assert.equal(sim.takeover.stage, 'door');
+  assert.ok(propose(sim, sim.crew()[1]).some((o) => o.spec.do === 'demolish' && String(o.spec.what).startsWith('ring:')), 'now it comes down');
+});
+
+test('an attack in the middle of it: behind the old wall, and the work goes on afterwards', () => {
+  const { sim } = walling(4), P = sim.plans;
+  rich(sim); buildNew(sim, 0.5);
+  sim._startWave(); sim._alarm(sim.crew()[0], 'saw');
+  for (let i = 0; i < 60 * 15; i++) { sim.step(1 / 15); sim.world.events.length = 0; }
+  if (sim.state === 'fight' && P.enclosed()) for (const h of sim.crew()) if (h.order?.type === 'post') assert.ok(P.enclosed().inside(h.order.x, h.order.z), `${h.name} at ${h.order.x},${h.order.z}`);
+  assert.equal(sim.takeover.stage, 'wall');
+  sim.world.zombies.clear(); if (sim.fight) { sim.fight.left = 0; sim._endWave(); }
+  sim.takeover.tick();
+  assert.equal(sim.takeover.stage, 'wall');
+});
+
+test('nobody sleeps there or goes there to work before the wall is closed', () => {
+  const { sim, b } = walling(), h = sim.crew()[3];
+  sim.add('bed', b.pos.x, b.pos.z, {}); h.x = b.pos.x + 1; h.z = b.pos.z + 1;
+  const j = makeJob(sim, h, { do: 'sleep' }).job;
+  assert.ok(!j || !within(b, ...j.steps[0].go));
+  assert.ok(makeJob(sim, h, { do: 'backdoor' }).no);
+  buildNew(sim); sim.takeover.tick();
+  assert.ok(makeJob(sim, h, { do: 'backdoor' }).no, 'the old wall is still between them');
+  for (const id of [...sim.obsolete]) if (id.startsWith('ring:')) sim.remove(id);
+  sim.plans.refresh();
+  const r = makeJob(sim, h, { do: 'backdoor' }); assert.ok(r.job, r.no);
+});
+
+test('the wall they have is led round the second house, not a second one beside it', () => {
+  for (const seed of [4, 7, 12]) {
+    const { sim } = walling(seed), kept = [...sim.world.structures.values()].filter((s) => s.id.startsWith('ring:') && !sim.obsolete.has(s.id)).length, open = sim.plans.slots.filter((s) => !sim.world.structures.has(s.id)).length;
+    assert.ok(kept > 60 && open < 70, `seed ${seed}: ${kept} stay, ${open} to build`);
+  }
+});
+test('pieces that would shut an old gate come last', () => {
+  const { sim, id } = walling(12), g = sim.plans.yard.garden === 'north' ? -1 : 1, old = sim.plans.enclosed().gates[0], v = old.n;
+  // a plan as a model may draw it: a wall two metres in front of the gate that is in use
+  const line = sim.plans.plan.wall.corners.map(([x, z]) => [x + (v.x && Math.abs(x - old.x) < 0.1 ? v.x * 2 : 0), z + (v.z && Math.abs(z - old.z) < 0.1 ? v.z * 2 : 0)]);
+  const r = checkPlan({ wall: { corners: line, gates: [[3, -11 * g]] } }, { yard: sim.homes.yard(), footprints: sim.homes.footprints() });
+  assert.ok(r.plan, String(r.errors)); assert.ok(id);
+  sim.setPlan(r.plan, 'test', 'voted');
+  const at = gateAt(old, 1.5), near = (s) => Math.hypot(s.x - at.x, s.z - at.z) < 2, last = sim.plans.slots.filter(near);
+  assert.ok(last.length > 0);
+  for (const s of sim.plans.slots) if (s.kind !== 'gate' && sim.world.structures.get(s.id)?.type === 'gate') sim.obsolete.add(s.id);
+  assert.ok(!sim.plans.openSlots().some(near));
+  assert.ok(sim.plans.openSlots().length > 0);
+  for (const s of sim.plans.openSlots()) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot });
+  sim.plans.forget();
+  assert.ok(sim.plans.openSlots().some(near), 'nothing else is left');
+});
+test('an outvoted plan comes again next dusk, drawn by somebody else in the end', () => {
+  const sim = crowded(7, 8), T = sim.takeover, [c] = sim.homes.candidates(), P = sim.politics, real = P.instinctPlanVote, drew = [];
+  P.instinctPlanVote = (v, plan, by) => ({ who: v.name, yes: v === by, why: 'no' });
+  T.begin(c.id, sim.crew()[2].name); for (const x of sim.homes.building(c.id).containers) x.searched = true;
+  for (let i = 0; i < 4; i++) T.tick();
+  const asked = () => sim.rows.filter((r) => /new defence plan/.test(r.text));
+  assert.equal(asked().length, 1); assert.equal(asked()[0].who, sim.crew()[2].name, 'nobody leads: whoever proposed the house');
+  assert.equal(T.stage, 'plan'); assert.equal(sim.homes.taken.length, 0);
+  for (let d = 0; d < 3; d++) { sim.t += SIM.DAY; while ((sim.t / SIM.DAY + SIM.START) % 1 < SIM.DUSK + 0.02) sim.t += 5; T.tick(); T.tick(); drew.push(asked().at(-1).who); }
+  assert.equal(asked().length, 4, 'once a dusk'); assert.ok(new Set(drew).size > 1);
+  P.instinctPlanVote = real; P.instinctPlanVote = (v) => ({ who: v.name, yes: true, why: 'yes' });
+  sim.t += SIM.DAY; T.tick(); T.tick();
+  assert.equal(T.stage, 'wall');
+});
+
+for (const seed of [4, 7, 12]) test(`the whole way in a real village: seed ${seed}`, () => {
+  const sim = crowded(seed, 8), [c] = sim.homes.candidates(), b = sim.homes.building(c.id);
+  rich(sim); sim.takeover.begin(c.id, sim.crew()[0].name);
+  const end = sim.t + SIM.DAY * 6; let shut = true;
+  while (sim.takeover.on && sim.t < end) { sim.step(1 / 15); sim.world.events.length = 0; if (Math.floor(sim.t) % 20 === 0) { shut &&= !!sim.plans.enclosed(); if (sim.world.zombies.size) sim.world.zombies.clear(); } }
+  assert.equal(sim.takeover.stage, null, `after 6 days still: ${sim.takeover.stage}, wall ${sim.plans.share().toFixed(2)}, wood ${sim.stock.count('wood')}`);
+  assert.ok(shut, 'never a moment without a closed wall');
+  assert.ok(sim.plans.lived.has(c.id));
+  for (const type of ['bed', 'chest']) {
+    const s = [...sim.world.structures.values()].find((x) => x.type === type && !x.town && within(b, x.x, x.z));
+    assert.ok(s, `a ${type} stands there`);
+    const at = standBy(sim, s, { x: 0, z: 0 }); assert.ok(at && sim.plans.reachable(...at));
+  }
+  assert.equal(sim.crew().length, 8);
+  assert.ok(sim.rows.some((r) => /back door/.test(r.text) && r.kind === 'milestone'));
+});
+
+for (const seed of [4, 6, 7, 12]) test(`home and out again with both walls standing: seed ${seed}`, () => {
+  const { sim, b } = walling(seed), h = sim.crew()[1], E = () => sim.plans.enclosed();
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  // everything of the new wall but three pieces on its far side, and its gates
+  const far = (s) => Math.abs(s.x), open = sim.plans.slots.filter((s) => !sim.world.structures.has(s.id) && s.kind !== 'gate').sort((a, c) => far(c) - far(a)), hole = open.filter((s) => Math.hypot(s.x - open[4].x, s.z - open[4].z) < 1.6);
+  for (const s of open) if (!hole.includes(s)) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot });
+  sim.plans.forget();
+  const g = sim.plans.yard.garden === 'north' ? -1 : 1, go = (x, z) => {
+    const job = { do: 'rest', label: 'a walk', steps: [{ go: [x, z], stop: 0.6 }], i: 0, t: 0, stuck: 0, needs: {}, claims: [] }, n = h.done || 0;
+    sim.give(h, job);
+    for (let t = 0; t < 150 * 15 && h.job === job; t++) { h.hunger = h.thirst = h.rest = 90; sim.step(1 / 15); }
+    const there = (h.done || 0) > n && h.last === 'a walk';
+    h.job = null; h.next = null; h.todo = [];
+    return there;
+  };
+  assert.ok(sim.takeover.between());
+  h.x = 0; h.z = 0;
+  for (const [name, x, z] of [['the lane', 0, -16 * g], ['home', 0, 0], ['the gardens', 0, 48 * g], ['home', 0, 0], ['the ground of the second house', b.pos.x + Math.sign(b.pos.x) * (b.size.w / 2 + 1), b.pos.z], ['home', 0, 0]]) {
+    const p = freeGround(sim.world, x, z, 6) || { x, z };
+    assert.ok(go(name === 'home' ? 0.25 : p.x, name === 'home' ? 0.25 : p.z), `to ${name}: stands at ${h.x.toFixed(1)},${h.z.toFixed(1)}`);
+    if (name === 'home') assert.ok(E().inside(h.x, h.z));
+  }
+});
+
+test('no other plan is voted on while they take a house over, and a new leader draws theirs afterwards', () => {
+  const { sim } = walling(), plan = sim.plans.plan, by = sim.crew()[1];
+  sim.politics.instinctPlanVote = (v) => ({ who: v.name, yes: true, why: 'yes' });
+  sim.politics.crown(by, new Map([[by, [{ voter: by.name, vote: by.name, why: 'x' }]]]));
+  sim._leadByInstinct();
+  sim.politics.propose(planOf(by, sim), by);
+  assert.equal(sim.plans.plan, plan); assert.ok(sim.politics.wantPlan, 'not forgotten');
+});
+
+test('the new wall is built from outside, and nobody is shut in between the two', () => {
+  const { sim } = walling(4), h = sim.crew()[1], S = sim.world.structures;
+  rich(sim);
+  for (const o of sim.crew()) if (o !== h) sim.world.humans.delete(o.id);
+  const open = sim.plans.openSlots().sort((a, b) => a.x - b.x); // all but the two furthest out
+  for (const s of open.slice(2)) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot });
+  sim.plans.forget();
+  for (let i = 0; i < 3 && open.slice(0, 2).some((s) => !S.has(s.id)); i++) {
+    const r = makeJob(sim, h, { do: 'build', what: 'palisade', count: 2, force: true }); assert.ok(r.job, r.no); assert.ok(r.job.out);
+    sim.give(h, r.job);
+    for (let t = 0; t < 200 * 15 && h.job === r.job; t++) { h.hunger = h.thirst = h.rest = 90; if (sim.takeover.stage === 'wall') sim.step(1 / 15); else break; }
+  }
+  assert.ok(open.slice(0, 2).every((s) => S.has(s.id)), 'built');
+  assert.ok(!sim.plans.inside(h.x, h.z) || sim.plans.enclosed().inside(h.x, h.z), `not in between: ${h.x.toFixed(1)},${h.z.toFixed(1)}`);
+});
+
+test('beside a neighbour that leaves no room outside, a way in stays open until those pieces stand', () => {
+  const { sim } = walling(10), P = sim.plans, tight = P.slots.filter((s) => !P.at(s) && !P.standsOutside(s));
+  assert.ok(tight.length > 3, `${tight.length} pieces beside the neighbour`);
+  assert.ok(!P.standsOutside(P.openSlots()[0]), 'those first');
+  const last = tight.pop();
+  while (P.openSlots().some((s) => s.id !== last.id)) for (const s of P.openSlots()) if (s.id !== last.id) sim.add(s.kind, s.x, s.z, { id: s.id, rot: s.rot });
+  assert.equal(P.slots.filter((s) => !P.at(s) && s.id !== last.id && s.kind !== 'gate').length, 3);
+  sim.add(last.kind, last.x, last.z, { id: last.id, rot: last.rot });
+  assert.equal(P.openSlots().length >= 3, true);
 });

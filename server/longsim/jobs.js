@@ -2,7 +2,7 @@
 // for a while, do it) and plain data, so it survives a save. makeJob checks whether
 // something can be done at all and says why not; the reason goes back to whoever asked.
 
-import { SIM, FOOD, DRINK, SIDES, sizeOf, CHEST_ROOM, isNight } from '../../shared/longsimDefs.js';
+import { SIM, FOOD, DRINK, SIDES, sizeOf, groupOf, CHEST_ROOM, isNight } from '../../shared/longsimDefs.js';
 import { BARREL } from '../../shared/yard.js';
 import { ITEMS } from '../../shared/items.js';
 import { STRUCTURES, WEAPONS, SEARCH, COOK } from '../../shared/constants.js';
@@ -124,7 +124,8 @@ function clearing(sim, h, list) {
   });
 }
 const MAKE = {
-  build(sim, h, { what, where, count = 1 }) {
+  // `house`: a bed or a chest for a house they took over (takeover.js), however many there are
+  build(sim, h, { what, where, count = 1, house = null }) {
     const r = sim.buildRecipe(what);
     if (!r) return no(`nobody knows how to build "${what}"`);
     what = r.key;
@@ -137,12 +138,12 @@ const MAKE = {
       if (!sites.length) return no(side ? `no place for a ${r.name.toLowerCase()} is open on the ${side} side` : `no place for a ${r.name.toLowerCase()} is open`);
     } else {
       const have = sim.countOf(what);
-      if (have >= (r.max ?? 99)) return no(`there are ${have} already, that is enough`);
-      n = Math.min(n, (r.max ?? 99) - have);
+      if (house ? !sim.plans.lived.has(house) : have >= (r.max ?? 99)) return no(`there are ${have} already, that is enough`);
+      n = Math.min(n, Math.max(1, (r.max ?? 99) - have));
       if (beyond) {
         sites = stretch((r.on === 'outer' ? sim.plans.openOuter(side) : sim.plans.openFront(side || sim.worstSide())).filter((s) => !claimedBy(sim, h, s.id)), n, h).map((s) => ({ ...s, type: r.on === 'outer' ? s.kind : what }));
       } else {
-        const p = sim.plans.place(what, r.effect, sim);
+        const p = sim.plans.place(what, r.effect, sim, { house });
         sites = p && !claimedBy(sim, h, `spot:${p.x}:${p.z}`) ? [{ ...p, id: null, claim: `spot:${p.x}:${p.z}`, type: what }] : [];
       }
       if (!sites.length) return no('there is no room for it');
@@ -154,6 +155,8 @@ const MAKE = {
     const needs = sum(sites), short = shortOf(sim, h, needs);
     if (short) return no(short);
     const steps = [{ fetch: needs }], gone = new Set();
+    // a new wall outside the old one that still holds (takeover.js) is built from outside: the strip between the two has no way out once it is closed
+    const E = r.on === 'ring' && sim.takeover.between() && sim.plans.enclosed(), apart = (s) => { const v = sideVec(s.side); return !!E && !E.inside(s.x - v.x * 1.25, s.z - v.z * 1.25); };
     for (const s of sites) {
       const way = sim.plans.blockersOf(s, STRUCTURES[s.type]?.half ?? 0.5).filter((b) => !gone.has(b.id));
       for (const b of way) gone.add(b.id);
@@ -162,11 +165,11 @@ const MAKE = {
       // at the corners that spot would be inside the next wall
       // behind the piece, inside; at a corner that spot is inside the next wall: then beside it
       const x = s.x - inner.x * back, z = s.z - inner.z * back, open = r.on !== 'ring' || (bodyOpenAt(sim.world, x, z) && sim.plans.inside(x, z));
-      const free = (beyond || !open) && standBy(sim, s);
+      const v = s.side && sideVec(s.side), free = apart(s) ? sim.plans.standsOutside(s) || standBy(sim, s, { x: s.x - v.x * 3, z: s.z - v.z * 3 }) : (beyond || !open) && standBy(sim, s);
       steps.push(free ? { go: free, stop: 0.5 } : { go: [x, z], stop: s.side ? 0.7 : 1.5 }, { work: sim.workTime(h, sim.buildRecipe(s.type).time, 'builder'), face: [s.x, s.z] }, { do: 'place', site: s });
     }
     const at = side || sites[0].side;
-    return { out: beyond, steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : `a ${r.name.toLowerCase()}`}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : r.on === 'outer' ? 'barricades' : `× ${r.name.toLowerCase()}`) };
+    return { out: beyond || sites.some(apart), steps, needs, claims: sites.map((s) => s.id || s.claim), label: `building ${sites.length > 1 ? `${sites.length} pieces of wall` : `a ${r.name.toLowerCase()}`}${at ? ` on the ${at} side` : ''}`.replace('pieces of wall', r.on === 'ring' ? 'pieces of wall' : r.on === 'outer' ? 'barricades' : `× ${r.name.toLowerCase()}`) };
   },
 
   repair(sim, h, { where }) {
@@ -419,11 +422,12 @@ const MAKE = {
     if (!s) return no(`there is no ${what} to tear down`);
     if (s.type === 'grave') return no('nobody touches a grave');
     if (claimedBy(sim, h, s.id)) return no('somebody is at it already');
+    if (sim.takeover.keepsOld && sim.obsolete.has(s.id) && s.id.startsWith('ring:')) return no('the old wall stands until the new one is closed');
     if (s.type === 'garden' && s.sown && (s.crop || 0) > 0) return no('there are strawberries growing in it');
     const at = standBy(sim, s, h);
     if (!at) return no('nobody can get at it');
     // what is left of an older plan comes down a stretch at a time: the pieces beside it on the same side, one trip to the stores
-    const more = sim.obsolete.has(s.id) ? [...sim.obsolete].map((id) => w.structures.get(id)).filter((o) => o && o !== s && dist(o.x, o.z, s.x, s.z) < 3.5 && outside(o, sim) === outside(s, sim) && !claimedBy(sim, h, o.id)).sort((a, b) => dist(a.x, a.z, s.x, s.z) - dist(b.x, b.z, s.x, s.z)).slice(0, 3).map((o) => ({ o, at: standBy(sim, o, h) })).filter((m) => m.at) : [];
+    const more = sim.obsolete.has(s.id) ? [...sim.obsolete].map((id) => w.structures.get(id)).filter((o) => o && o !== s && dist(o.x, o.z, s.x, s.z) < 3.5 && !(sim.takeover.keepsOld && o.id.startsWith('ring:')) && outside(o, sim) === outside(s, sim) && !claimedBy(sim, h, o.id)).sort((a, b) => dist(a.x, a.z, s.x, s.z) - dist(b.x, b.z, s.x, s.z)).slice(0, 3).map((o) => ({ o, at: standBy(sim, o, h) })).filter((m) => m.at) : [];
     const steps = [{ go: at, stop: 0.45 }, { work: sim.workTime(h, 6, 'builder'), face: [s.x, s.z] }, { do: 'demolish', id: s.id, why }];
     for (const { o, at: a2 } of more) steps.push({ go: a2, stop: 0.45, soft: `tear:${o.id}`, skip: 2 }, { work: sim.workTime(h, 6, 'builder'), face: [o.x, o.z] }, { do: 'demolish', id: o.id, why });
     return { out: outside(s, sim), claims: [s.id, ...more.map((m) => m.o.id)], label: `tearing down the ${more.length ? `${sim.labelOf(s)} and ${more.length} beside it` : sim.labelOf(s)}${why ? ` (${why})` : ''}`, steps: [...steps, { store: 1 }] };
@@ -454,6 +458,27 @@ const MAKE = {
     return { annex: k, claims: [`knock:${k}`], label: `knocking a doorway into the house for the new room (${k})`, steps: [{ go: [inside.x, inside.z], stop: 0.6 }, { work: sim.workTime(h, 12, 'builder'), face: [inside.x, a.door.side * 9] }, { do: 'knock', k }] };
   },
 
+  // The way from a house they take over to the gardens (takeover.js): once nothing of the old wall is in between.
+  backdoor(sim, h) {
+    const T = sim.takeover;
+    if (T.stage !== 'door') return no(T.on ? 'the wall round it has to be closed first' : 'there is no house to be joined');
+    if (!T.joined()) return no('the old wall is still between the houses');
+    if (sim.crew().some((o) => o !== h && o.job?.claims?.includes('backdoor'))) return no('somebody is at it already');
+    const D = sim.homes.backDoor(T.id), x = (D.x0 + D.x1) / 2, way = sim.plans.blockersOf({ x, z: D.z + D.side * 1.2 }, 1).filter((b) => !claimedBy(sim, h, b.id));
+    if (D.cells.every((c) => sim.world.destroyed.has(c))) return no('it is open already');
+    return { claims: ['backdoor', ...way.map((b) => b.id)], label: 'knocking a back door into the new house', steps: [...clearing(sim, h, way), { go: [x, D.z - D.side * 1.25], stop: 0.6 }, { work: sim.workTime(h, 12, 'builder'), face: [x, D.z + D.side * 3] }, { do: 'backdoor', id: T.id }] };
+  },
+  // Out of a chest that is too full into one in a house they took over, what belongs there by its label.
+  movechest(sim, h) {
+    const fill = (c) => sizeOfAll(c.items) / (c.room || CHEST_ROOM), next = (c) => sim.plans.lived.has(sim.plans.houseAt(c.x, c.z)), all = sim.stock.chests();
+    for (const to of all.filter((c) => next(c) && c.label && fill(c) < 0.6)) for (const from of all.filter((c) => !next(c) && fill(c) > 0.8).sort((a, b) => fill(b) - fill(a))) {
+      const id = Object.keys(from.items).filter((k) => groupOf(k) === to.label).sort((a, b) => from.items[b] * sizeOf(b) - from.items[a] * sizeOf(a))[0];
+      if (!id || claimedBy(sim, h, `${from.id}:${id}`)) continue;
+      return { claims: [`${from.id}:${id}`], label: 'carrying stores over to the new house', steps: [{ go: standBy(sim, from, h) || [from.x, from.z], stop: 0.5 }, { do: 'takeout', id: from.id, item: id }, { go: standBy(sim, to, h) || [to.x, to.z], stop: 0.5 }, { do: 'putin', id: to.id }, { store: 1 }] };
+    }
+    return no('nothing has to be carried over');
+  },
+
   // A full barrel catches nothing more: what is in it goes into jars, for dry days.
   filljars(sim, h) {
     const room = sim.jarRoom() - (sim.jarWater || 0), b = sim.barrels().filter((x) => x.water >= BARREL.MAX * 0.8).sort((p, q) => q.water - p.water)[0];
@@ -471,7 +496,7 @@ const MAKE = {
   },
 
   sleep(sim, h) {
-    const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id)).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+    const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id) && !sim.takeover.shut(sim.plans.houseAt(s.x, s.z))).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
     const p = bed || sim.plans.shelter(sim.crew().indexOf(h)), box = bed && sim.world.solids.get(`bed:${bed.id}`), by = box && besideOf(sim.world, box, h), at = by && (sim.plans.reachable(by.x, by.z) ? by : (([x, z]) => ({ x, z }))(standBy(sim, bed, h) || [by.x, by.z])); // beside it: Sim.sleep lays them down
     return { claims: bed ? [bed.id] : [], label: bed ? 'sleeping' : 'sleeping on the floor', steps: [{ go: at ? [at.x, at.z] : [p.x, p.z], stop: 0.35 }, { sleep: bed ? bed.id : 'floor' }] };
   },
@@ -529,6 +554,8 @@ export function makeJob(sim, h, spec) {
   let r;
   h.rush = !!spec.force; // what cannot wait is done at full pace, whatever the mood (Sim.workTime)
   try { r = (MAKE[kind] || PERSONAL[kind])(sim, h, spec); } finally { h.rush = false; }
+  // nothing is done in a house next door before it is lived in, but to search it, join it, and pick up what lies there
+  if (!r.no && sim.homes.taken.some((id) => sim.takeover.shut(id)) && !['loot', 'seek', 'backdoor', 'build', 'collect', 'repair', 'demolish'].includes(kind) && r.steps.some((s) => s.go && sim.takeover.shut(sim.plans.houseAt(s.go[0], s.go[1])))) return no('nobody lives in that house yet');
   if (!r.no && r.out && !spec.force && !backInTime(sim, h, r)) return no('too far to be back before dark');
   return r.no ? r : { job: finish(r, kind, spec) };
 }
@@ -659,6 +686,16 @@ const DO = {
     cutOut(sim.world, cells);
     sim.world.dirty = true; sim.plans.forget();
     sim.log('milestone', `${h.name} knocked a doorway through the house wall: there is a new room (${k})`, h);
+    return true;
+  },
+  backdoor(sim, h, { id }) {
+    sim.breakThrough(id);
+    sim.log('milestone', `${h.name} knocked a back door into ${sim.homes.building(id).name}: it opens on the gardens now`, h);
+    return true;
+  },
+  putin(sim, h, { id }) {
+    const c = sim.world.structures.get(id);
+    if (c?.items) for (const [k, n] of Object.entries(h.cargo)) if (groupOf(k) === c.label) { sim.stock.put(c, k, n); delete h.cargo[k]; }
     return true;
   },
   drink(sim, h, { id }) {

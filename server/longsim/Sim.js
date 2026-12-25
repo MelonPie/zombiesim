@@ -253,9 +253,52 @@ export class LongSim {
     return (this._ringShut = E || (P.g.edges.every((e) => e.walled) && P.share() > 0.85 ? { inside: (x, z) => P.inside(x, z), gates: P.openGates() } : null));
   }
   gateOnTheWay(h, tx, tz) {
-    const P = this.plans, R = this.ring() || this._openRing(h, tx, tz);
+    const P = this.plans;
+    if (this.takeover.between()) return this._twoRings(h, tx, tz);
+    return this._gateWay(h, tx, tz, this.ring() || this._openRing(h, tx, tz), this._outerShut ??= P.outer.length > 0 && P.outerShare() > 0.97); // while there are gaps the path search finds them
+  }
+  // While a new wall goes up round a second house the old one stands inside it, whole. So there are two
+  // rings on the way: the old one with its gates, and the new one with its gates and everything that is
+  // not built yet. One after the other, or nobody finds home from the far side of the new wall.
+  _twoRings(h, tx, tz) {
+    const P = this.plans, E = P.enclosed(), old = (x, z) => E.inside(x, z), next = (x, z) => P.inside(x, z);
+    if (old(h.x, h.z)) { if (old(tx, tz)) { h.gate = null; return null; } return this._gateWay(h, tx, tz, E); }
+    let x = tx, z = tz;
+    const home = old(tx, tz);
+    // in an old gate already, a cell that is on neither side: on through it
+    for (const g of E.gates) {
+      const dx = h.x - g.x, dz = h.z - g.z, r = dx * g.n.x + dz * g.n.z;
+      if (Math.abs(dx * g.al.x + dz * g.al.z) < 0.7 && r > -1.3 && r < (home ? 1.7 : 1)) return gateAt(g, home ? -1.5 : 1.5);
+    }
+    if (home) { // to the front of the old gate first
+      if (!E.gates.length) { h.gate = null; return null; }
+      const d = (g) => { const p = gateAt(g, 1.5); return dist(h.x, h.z, p.x, p.z) + wayLength(this, p.x, p.z, tx, tz); }, g = E.gates.reduce((a, b) => (d(b) < d(a) ? b : a));
+      ({ x, z } = gateAt(g, 1.5));
+    }
+    // the same in the opening of the new wall they chose
+    const G0 = h.gate?.g;
+    if (G0 && !E.gates.some((q) => q.x === G0.x && q.z === G0.z)) {
+      const dx = h.x - G0.x, dz = h.z - G0.z, r = dx * G0.n.x + dz * G0.n.z, side = dx * G0.al.x + dz * G0.al.z, to = next(x, z) ? -1 : 1;
+      if (Math.abs(side) < 0.9 && Math.abs(r) < 1.7 && r * to < 0.75) {
+        // squarely in front of it first (see _gateWay), unless something stands there
+        const p = gateAt(G0, r), s = -Math.sign(side) * 0.6, q = { x: p.x + G0.al.x * s, z: p.z + G0.al.z * s };
+        return Math.abs(r) > 0.6 && Math.abs(side) > 0.12 && bodyOpenAt(this.world, q.x, q.z) ? q : gateAt(G0, 1.5 * to);
+      }
+    }
+    if (next(h.x, h.z) !== next(x, z)) {
+      const R = this._openRing(h, x, z);
+      if (R) {
+        const p = this._gateWay(h, x, z, R), G = h.gate?.g, front = G && !next(h.x, h.z) && gateAt(G, 1.5);
+        return (front && dist(front.x, front.z, h.x, h.z) > 3 && this._aroundTheWall(h, front.x, front.z, { inside: next })) || p; // the opening may be round the corner
+      }
+    } else if (!next(x, z)) { const p = this._aroundTheWall(h, x, z, { inside: next }); if (p) return p; }
+    if (home) return this._gateWay(h, tx, tz, E);
+    h.gate = null;
+    return null;
+  }
+  _gateWay(h, tx, tz, R, outer = false) {
+    const P = this.plans;
     if (!R || !R.gates.length) { h.gate = null; return null; } // no ring: the path search finds the way
-    const outer = this._outerShut ??= P.outer.length > 0 && P.outerShare() > 0.97; // while there are gaps the path search finds them
     const zone = (x, z) => (R.inside(x, z) ? 0 : outer && P.g.outerPoly && insidePoly(P.g.outerPoly, x, z) ? 1 : outer ? 2 : 1);
     const from = zone(h.x, h.z), to = zone(tx, tz);
     if (from === to) { h.gate = null; return from ? this._aroundTheWall(h, tx, tz, R) : null; }
@@ -282,8 +325,10 @@ export class LongSim {
     const P = this.plans;
     if (!P.slots.length || P.inside(h.x, h.z) === P.inside(tx, tz) || (!h.gate && !P.wallCut(h.x, h.z, tx, tz))) return null;
     if (!this._openings) {
-      const way = (x, z, n, slot = null) => ({ x, z, n, al: { x: -n.z, z: n.x }, slot }), out = P.openGates().filter((g) => this.world.structures.has(g.slot.id));
-      for (const s of P.slots) if (!s.corner && !this.world.structures.has(s.id)) out.push(way(s.x, s.z, sideVec(s.side), s));
+      const way = (x, z, n, slot = null) => ({ x, z, n, al: { x: -n.z, z: n.x }, slot }), out = P.openGates().filter((g) => this.world.structures.has(g.slot.id) && !(this.takeover.between() && (!P.g.ids.has(g.slot.id) || P.enclosed().gates.some((q) => q.slot.id === g.slot.id)))); // (between two walls: a gate of the old one leads into the old one)
+      // (between two walls only where a body can stand on both sides of it: old barricades and hedges lie about there)
+      const two = this.takeover.between(), stands = (g) => !two || [1.5, -1.25].every((d) => { const p = gateAt(g, d); return bodyOpenAt(this.world, p.x, p.z); });
+      for (const s of P.slots) if (!s.corner && !this.world.structures.has(s.id)) { const g = way(s.x, s.z, sideVec(s.side), s); if (stands(g)) out.push(g); }
       for (const e of P.g.edges) if (!e.walled) for (let k = 2; k < e.L - 1; k += 4) out.push(way(e.a[0] + e.d.x * k, e.a[1] + e.d.z * k, e.n));
       this._openings = out;
     }
@@ -907,7 +952,11 @@ export class LongSim {
     rest.forEach((h, i) => {
       const side = busiest[0], v = sideVec(side);
       if (house || !walled) { const p = this.plans.shelter(i); this._post(h, { ...p, face: { x: v.x * 40, z: v.z * 40 } }, side); return; }
-      const a = this.plans.sideAnchor(side, 3), o = i * 2 - rest.length + 1;
+      // (while a new wall is built the old one is what holds: inside that)
+      const E = this.plans.enclosed();
+      let inset = 3;
+      while (E && inset < 40) { const q = this.plans.sideAnchor(side, inset); if (E.inside(q.x, q.z)) break; inset++; }
+      const a = this.plans.sideAnchor(side, inset < 40 ? inset : 3), o = i * 2 - rest.length + 1;
       this._post(h, { x: a.x + a.along.x * o, z: a.z + a.along.z * o, face: { x: a.x + v.x * 40, z: a.z + v.z * 40 } }, side);
     });
     this.inside = inside;
@@ -1095,6 +1144,7 @@ export class LongSim {
   // this one is torn down once the new wall is closed (autopilot).
   setPlan(plan, by = '', how = '') {
     const before = new Set(this.plans.slots.concat(this.plans.front, this.plans.outer).map((s) => s.id));
+    for (const f of plan.taken || []) this.homes.take(f.id); // a plan round a house next door: with it the house is theirs
     this.plans.setPlan(plan);
     this.defence = { plan, by, how, day: dayOf(this.t), t: this.t };
     const now = new Set(this.plans.slots.concat(this.plans.front, this.plans.outer).map((s) => s.id));
@@ -1209,7 +1259,7 @@ export class LongSim {
     const b = this.boss(), P = this.politics;
     if (!b || (this.minds && !this.minds.offline)) return;
     // a new leader keeps the plan unless it really is not theirs: half-built walls are not thrown away for a whim
-    if (P.wantPlan) { P.wantPlan = false; const plan = P.instinctPlan(b); if (plan && P.wouldChange(b, this.plans.plan, this.plans.share())) P.propose(plan, b, 'how I would do it'); }
+    if (P.wantPlan && !this.takeover.on) { P.wantPlan = false; const plan = P.instinctPlan(b); if (plan && P.wouldChange(b, this.plans.plan, this.plans.share())) P.propose(plan, b, 'how I would do it'); }
     for (const g of [...(this.groups || [])]) if (g.demand && b.persona.strictness < 0.4) P.concede(g); // a lenient leader gives in
     for (const h of P.others()) {
       const o = this.offences.open(h);
@@ -1235,7 +1285,7 @@ export class LongSim {
     for (const e of w.events) if (e.kind === 'zombieDie' && !e.counted) { e.counted = true; const k = this._killer(e); if (k) k.kills++; }
     this._buryDead();
     if (this.over) return;
-    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); this.feelings.tick(s); this.talks.tick(); this.offences.tick(); for (const h of this.crew()) spend(this, h, s); }
+    if ((this._slow += dt) >= 1) { const s = this._slow; this._slow = 0; this._ringShut = this._outerShut = this._openings = this._corners = undefined; this.plans.refresh(); this._needs(s); this._things(s); this._damage(); this._look(); this._giveUp(); this._dayTurns(); this.politics.tick(s); this.rules.tick(); this.feelings.tick(s); this.talks.tick(); this.offences.tick(); this.takeover.tick(); for (const h of this.crew()) spend(this, h, s); }
     if (!this.next.asked && this.t > this.next.t - 50) {
       this.next.asked = true; this.next.size = this.sizeOf(this.wave + 1);
       this.minds?.warlord(this.next);

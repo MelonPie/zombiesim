@@ -98,6 +98,16 @@ export function propose(sim, h) {
   const safeOut = eta > 45 && !sim.danger();
   if (drops && safeOut) add((night ? 48 : 70) + Math.min(6, drops) - doing('collect') * 9, { do: 'collect' }, 'the dead left things behind');
 
+  // ---- the house next door ---- (takeover.js)
+  const T = sim.takeover, walling = T.stage === 'wall' && !sim.plans.enclosed()?.inside(T.house.pos.x, T.house.pos.z); // the new wall lies outside the one that holds
+  if (T.stage === 'search' && !night && safeOut && T.house.containers.some((c) => !c.searched)) add(72 - doing('loot') * 9, { do: 'loot', where: String(T.house.number) }, 'it is going to be ours');
+  if (T.stage === 'door') add(76 - doing('backdoor') * 60, { do: 'backdoor' }, 'the new house needs a way to the gardens');
+  if (T.stage === 'furnish') {
+    if (T.stands('bed') + doing('build', 'bed') < Math.max(2, T.movers())) add(74 - doing('build', 'bed') * 10, { do: 'build', what: 'bed', house: T.id }, 'somebody has to sleep there');
+    if (!T.stands('chest')) add(73 - doing('build', 'chest') * 40, { do: 'build', what: 'chest', house: T.id }, 'the new house needs a chest');
+  }
+  if (sim.plans.lived.size && doing('movechest') < 1) add(45, { do: 'movechest' }, 'the old chests are full, the new house has room');
+
   // ---- supplies ----
   if (!sim.benchFor(h)) add(77, { do: 'build', what: 'bench' }, 'we need a workbench');
   const days = foodPoints(t) / (people * 67); // how long the food lasts
@@ -119,8 +129,9 @@ export function propose(sim, h) {
   const closed = sim.plans.share(), want = closed < 1 || sim.plans.outerShare() < 1 ? 45 : 30;
   // what stands in the gardens is nearer than any forest, and the ground is wanted
   const wild = [...sim.world.structures.values()].some((s) => s.clear);
-  if (wild && !night && safeOut) add((n('wood') < 8 ? 72 : n('wood') < 20 ? 61 : n('wood') < want ? 48 : 16) - doing('clear') * 12, { do: 'clear' }, 'the old hedges give wood, and we need the ground');
-  if (!night && safeOut && standing > 5) add((n('wood') < 8 ? 69 : n('wood') < 20 ? 58 : n('wood') < want ? 46 : n('wood') < want * 1.8 ? 22 : 0) - doing('chop') * 9, { do: 'chop', count: 3 }, 'we are short of wood');
+  const dear = walling && n('wood') < 16 ? 8 : 0; // the old wall is not to be had for it
+  if (wild && !night && safeOut) add(dear + (n('wood') < 8 ? 72 : n('wood') < 20 ? 61 : n('wood') < want ? 48 : 16) - doing('clear') * 12, { do: 'clear' }, 'the old hedges give wood, and we need the ground');
+  if (!night && safeOut && standing > 5) add(dear + (n('wood') < 8 ? 69 : n('wood') < 20 ? 58 : n('wood') < want ? 46 : n('wood') < want * 1.8 ? 22 : 0) - doing('chop') * 9, { do: 'chop', count: 3 }, 'we are short of wood');
   if (!night && safeOut && n('sapling')) add(standing < 50 ? 60 : 47, { do: 'planttree', count: 3 }, 'the forest has to grow back');
 
   // what somebody was called away from, and a second pair of hands where there is much left
@@ -153,7 +164,7 @@ export function propose(sim, h) {
   if (st.misplaced().length > 2 || st.chests().some((c) => !c.label)) add(30, { do: 'organize' }, 'the stores are a mess');
   // the wall: gates first, then the sides they expect to be attacked from
   const gaps = sim.plans.openSlots(null, sim.lost);
-  if (gaps.length) {
+  if (gaps.length && !(walling && (night || !safeOut))) {
     const rank = [...SIDES].sort((a, b) => sim.threatOf(b) - sim.threatOf(a)), busy = doing('build');
     rank.forEach((side, i) => {
       const s = sim.plans.side(side);
@@ -177,13 +188,14 @@ export function propose(sim, h) {
   // what is left of an older plan comes down once the wall of this one is closed, or before
   // that when the wood for the new wall is missing: the side the last attack came from last
   const short = closed < 0.97 && n('wood') < 10;
-  if (sim.obsolete.size && (closed >= 0.97 || short) && !night) {
+  const obsolete = [...sim.obsolete].filter((id) => !(T.keepsOld && id.startsWith('ring:'))), between = T.stage === 'door'; // the old wall stands until the new one is closed
+  if (obsolete.length && (closed >= 0.97 || short || between) && !night) {
     const last = sim.waves.at(-1)?.sides?.[0], far = (s) => (last ? -Math.hypot(s.x - sideVec(last).x * 30, s.z - sideVec(last).z * 30) : 0);
     const taken = (s) => crew.some((o) => o !== h && o.job?.claims?.includes(s.id)); // several can tear down, one piece each
-    const old = [...sim.obsolete].map((id) => sim.world.structures.get(id)).filter((s) => s && !taken(s)).sort((a, b) => far(a) - far(b) || Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))[0];
+    const old = obsolete.map((id) => sim.world.structures.get(id)).filter((s) => s && !taken(s)).sort((a, b) => (between ? T.far(a) - T.far(b) : far(a) - far(b)) || Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))[0];
     // a side the plan has no wall on any more: nothing new to wait for, they decided to take it away
     const gone = old && /^(ring|front|outer):/.test(old.id) && !sim.plans.side(old.id.split(':')[1]).walled && !(old.id.startsWith('front:') && sim.plans.plan.traps.sides.includes(old.id.split(':')[1])) && !(old.id.startsWith('outer:') && sim.plans.plan.outer?.sides.includes(old.id.split(':')[1]));
-    if (old) add((short ? 60 : gone ? 56 : 44) - doing('demolish') * (gone ? 3 : 10), { do: 'demolish', what: old.id, why: short ? 'wood for the new wall' : gone ? 'the plan has nothing there any more' : 'it is not part of the plan any more' }, short ? 'the new wall needs the wood of the old' : gone ? 'we decided to take it down' : 'the old wall is in the way of the new plan');
+    if (old) add(between ? 75 - doing('demolish') * 5 : (short ? 60 : gone ? 56 : 44) - doing('demolish') * (gone ? 3 : 10), { do: 'demolish', what: old.id, why: short ? 'wood for the new wall' : gone ? 'the plan has nothing there any more' : 'it is not part of the plan any more' }, short ? 'the new wall needs the wood of the old' : gone ? 'we decided to take it down' : 'the old wall is in the way of the new plan');
     else if (![...sim.obsolete].some((id) => sim.world.structures.has(id))) sim.obsolete.clear();
   }
   if (closed >= 1 && n('metal') > (sim.wave >= SIM.BRUTES - 2 ? 5 : 14) && n('nails') > 10) add(sim.wave >= SIM.BRUTES - 2 ? 56 : 36, { do: 'reinforce' }, 'metal makes the wall twice as strong');

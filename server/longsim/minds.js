@@ -159,7 +159,7 @@ export class Minds {
     this.lead -= dt;
     if (sim.crew().some((h) => !h.model) && !((this.handT = (this.handT || 0) - dt) > 0)) { this.handT = 10; this._handOut().catch(oops); }
     // a new leader draws the defence plan first (politics.js wants it)
-    if (sim.politics.wantPlan && sim.boss() && sim.state === 'calm' && !this.planning && !this.offline) { sim.politics.wantPlan = false; this.designDefence('they just made you their leader: the wall, the traps, the yard, the order, as you think right').catch(oops); }
+    if (sim.politics.wantPlan && !sim.takeover.on && sim.boss() && sim.state === 'calm' && !this.planning && !this.offline) { sim.politics.wantPlan = false; this.designDefence('they just made you their leader: the wall, the traps, the yard, the order, as you think right').catch(oops); }
     if (sim.state === 'calm' && this.lead <= 0 && !this.busy && sim.boss()) {
       if (sim.boss().asleep && this.why === '') { this.lead = 20; return; }
       this.lead = MIND.LEADER_EVERY * (this.watched ? 1 : MIND.ALONE * 0.75); this.busy = true;
@@ -242,7 +242,8 @@ export class Minds {
       else done.push(`${j.who}: ${j.do} ${j.what || ''} ${j.where || ''}${j.count > 1 ? ` ×${j.count}` : ''}`.replace(/\s+/g, ' ').trim());
     }
     for (const p of o.punish) { const no = sim.politics.punish(b, sim.byName(p.who), p.how, p.why); if (no) sim.refusals.push(`punishing ${p.who}: ${no}`); else done.push(`${p.who} punished: ${PUNISH[p.how].text}`); }
-    if (o.replan && sim.t - sim.politics.lastPlan > POLITICS.REPLAN && !this.planning) { done.push(`a new defence plan: ${o.replan}`); this.designDefence(o.replan).catch(oops); }
+    if (o.replan && sim.takeover.on) sim.refusals.push('a new defence plan: first the house next door is taken over');
+    else if (o.replan && sim.t - sim.politics.lastPlan > POLITICS.REPLAN && !this.planning) { done.push(`a new defence plan: ${o.replan}`); this.designDefence(o.replan).catch(oops); }
     if (o.concede) { const g = sim.politics.groupOf(sim.byName(o.concede)); if (g) { sim.politics.concede(g); done.push(`gave in to ${g.members.join(', ')}`); } }
     if (o.rule) { const no = sim.rules.proposeToday(b, o.rule); if (no) sim.refusals.push(`your rule: ${no}`); else done.push(`proposed a rule: ${sim.rules.talk?.text}`); }
     sim.log('decision', o.say || o.goal, b, { thinking: o.thinking, goal: o.goal, focus: o.focus, jobs: done, refused: sim.refusals.slice(-6) });
@@ -383,12 +384,13 @@ export class Minds {
     const sim = this.sim, b = sim.boss();
     if (!b || this.planning) return;
     this.planning = true;
+    const extra = sim.takeover.extra, yard = sim.homes.yard(extra), footprints = sim.homes.footprints(extra); // with the house they are about to take
     let errors = [], plan = null;
     try {
       for (let i = 0; i < 2 && !plan && sim.boss() === b; i++) {
-        const raw = await this._call('defence', defenceSystem(sim.plans.yard, sim.homes.footprints()), this.defencePrompt(b, why, errors), { big: true, tokens: 1300, timeoutMs: 60000, as: b });
+        const raw = await this._call('defence', defenceSystem(yard, footprints), this.defencePrompt(b, why, errors), { big: true, tokens: 1300, timeoutMs: 60000, as: b });
         if (!raw) break;
-        const r = checkPlan(readJson(raw), { yard: sim.plans.yard, footprints: sim.homes.footprints() });
+        const r = checkPlan(readJson(raw), { yard, footprints });
         if (r.plan) plan = r.plan; else errors = r.errors || ['the answer was not a plan'];
         this._came(b, 'defence', r.plan ? `a plan: ${describePlan(r.plan)}${r.notes?.length ? `\nchanged on the way: ${r.notes.join('; ')}` : ''}` : `could not be built: ${errors.join('; ')}`);
       }
@@ -398,7 +400,7 @@ export class Minds {
       // no plan from the model: their instinct, if it would change anything at all
       const own = sim.politics.instinctPlan(b);
       if (errors.length) sim.log('trouble', `${b.name}'s plan could not be built (${errors[0]}). They go by what their instinct says.`, b);
-      if (own && (errors.length || sim.politics.wouldChange(b, sim.plans.plan, sim.plans.share()))) plan = own;
+      if (own && (extra || errors.length || sim.politics.wouldChange(b, sim.plans.plan, sim.plans.share()))) plan = own;
     }
     if (plan) sim.politics.propose(plan, b, plan.why || why);
   }

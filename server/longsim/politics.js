@@ -14,7 +14,7 @@ import { SIM, SIDES, dayOf, phaseOf, foodPoints, pastOf } from '../../shared/lon
 import { DEFAULT_YARD } from '../../shared/gardens.js';
 import { makeMemory, remember, tidy, holdConviction } from './memories.js';
 import { insidePoly, unionOutline, clipToPlot } from '../../shared/poly.js';
-import { checkPlan, describePlan, footprintsOf, coreOf, coresOf, takenOf, MAX_WALL } from './defence.js';
+import { checkPlan, describePlan, footprintsOf, coreOf, coresOf, takenOf, perimeterOf, MAX_WALL } from './defence.js';
 
 export const POLITICS = {
   ELECT_DAY: 2, // the first election, at dusk of this day
@@ -307,7 +307,7 @@ export class Politics {
       this.elect(`no confidence, ${text}`);
       return;
     }
-    if (act === 'counter' && sim.t - this.lastPlan >= POLITICS.REPLAN) {
+    if (act === 'counter' && !sim.takeover.on && sim.t - this.lastPlan >= POLITICS.REPLAN) {
       const plan = planOf(speaker, sim, true);
       if (plan) { sim.log('politics', `${speaker.name} speaks for ${g.members.join(', ')}: they want a plan of their own. "${text}"`, speaker); this.lastPlan = sim.t; this.propose(plan, speaker, text || plan.why); return; }
     }
@@ -357,8 +357,10 @@ export class Politics {
   }
 
   // ---- a plan of the leader, voted on ----
+  // (while they take a house over nothing else is drawn but the plan round it: a new leader once threw a wall away that was nearly closed)
   propose(plan, by, why = '') {
-    const sim = this.sim, voters = sim.crew();
+    const sim = this.sim, voters = sim.crew(), T = sim.takeover;
+    if (T.on && !(T.stage === 'plan' && plan.taken?.some((f) => f.id === T.id))) return;
     const done = (all) => {
       if (sim.over) return;
       const alive = new Set(sim.crew().map((h) => h.name)), votes = all.filter((v) => alive.has(v.who)); // the banished meanwhile have no say
@@ -449,7 +451,7 @@ function dueAt(sim, d) { return Math.max(sim.t, (d - 1 + SIM.DUSK - SIM.START) *
 // How careful a plan is, 0 (a small ring and nothing else) to about 1.
 function caution(plan) {
   const xs = plan.wall.corners.map((c) => c[0]), zs = plan.wall.corners.map((c) => c[1]);
-  const half = (Math.max(...xs) - Math.min(...xs) + Math.max(...zs) - Math.min(...zs)) / 4;
+  const half = (Math.max(...xs) - Math.min(...xs) + Math.max(...zs) - Math.min(...zs)) / 4 - 4 * (plan.taken?.length || 0); // (a second house makes nobody more careful)
   return Math.max(0, Math.min(1, (half - 13) / 8)) * 0.4 + (plan.traps.rows * plan.traps.sides.length / 8) * 0.3 + (plan.outer ? 0.3 * plan.outer.sides.length / 4 : 0);
 }
 // How well a plan suits somebody: the careful want much wall, the bold little.
@@ -458,8 +460,12 @@ const fit = (h, plan) => -Math.abs(caution(plan) - (1 - h.persona.boldness)) + (
 // A plan as this person would draw it. `own`: their plan as leader (a little bigger).
 export const WALL_A_HEAD = 30;
 // `footprints`, `yard`: of a settlement with other houses than it has now (homes.js).
-export function planOf(h, sim, own = false, { yard = sim.homes?.yard() || DEFAULT_YARD, footprints = sim.homes?.footprints() || footprintsOf(yard.garden) } = {}) {
+export function planOf(h, sim, own = false, { yard = sim.homes?.yard(sim.takeover?.extra) || sim.plans?.yard || DEFAULT_YARD, footprints = sim.homes?.footprints(sim.takeover?.extra) || footprintsOf(yard.garden) } = {}) {
   const p = h.persona || personaOf(h.name), seed = hash(`${h.name}${sim.seed}${own ? 'lead' : ''}`), r = (k) => hash(`${seed}:${k}`);
+  // A house next door on its way to being theirs: the wall that stands, led round it as well. Drawn anew it
+  // ran a metre beside the old one, across its gate, and cost twice the wood. (Voted down twice: anew after all.)
+  const now = sim.plans?.plan, fresh = own && now && takenOf(footprints).filter((f) => !(now.taken || []).some((q) => q.id === f.id));
+  if (fresh?.length && !(sim.takeover?.tries > 2)) { const p = extended(now, footprints, yard); if (p) return p; }
   const g = yard.garden === 'north' ? -1 : 1, more = takenOf(footprints).length ? coresOf(footprints).slice(1) : null, core = coreOf(footprintsOf(yard.garden)), deep = g > 0 ? core.z1 : -core.z0;
   // how careful, in this run: the same four found every village, and what they saw on the way
   // there (the seed) moves them a little, or every run would build the same
@@ -504,6 +510,14 @@ export function planOf(h, sim, own = false, { yard = sim.homes?.yard() || DEFAUL
   // round more than one house whatever holds them
   if (more) return checkPlan({ wall: { sides: ['all'], gates: [[0, -10 * g], [0, (deep + 3) * g]], loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, order, why }, { yard, footprints }).plan || null;
   return null;
+}
+// The plan there is with its wall led round every house as well, or null where that does not work out.
+function extended(now, footprints, yard) {
+  if (now.wall.sides && now.wall.sides.length < 4) return null;
+  const line = unionOutline([now.wall.corners, ...coresOf(footprints).slice(1)], yard.plot);
+  if (!line) return null;
+  const gates = perimeterOf(now).gates.map((q) => ontoLine(line, [q.x, q.z], q.side));
+  return checkPlan({ ...now, wall: { ...now.wall, corners: line, sides: ['all'], gates }, order: now.order.map((o) => `${o.step}${o.side ? ` ${o.side}` : ''}`), why: 'the wall we have, led round the house next door as well' }, { yard, footprints }).plan || null;
 }
 // A gate drawn on one side of a smaller outline, where the bigger one runs on that side.
 function ontoLine(poly, [x, z], side) {

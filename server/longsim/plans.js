@@ -201,10 +201,22 @@ export class Plans {
       }).filter((g) => inside(g.x - g.n.x * 1.2, g.z - g.n.z * 1.2));
       enclosed = { inside, gates };
     }
-    return (this._wall = { pieces, grid, cell, toEnd, enclosed });
+    return (this._wall = { pieces, grid, N, cell, toEnd, enclosed });
   }
   // Does what stands close a ring round the house? Then { inside(x, z), gates }, else null.
   enclosed() { return this._standing().enclosed; }
+  // Do the pieces of this plan, without what is left of an older one, close a ring round these points?
+  closedRound(points) {
+    const W = this._standing(), M = Math.round(W.grid.length / W.N), N = W.N, mine = (k) => k >= 0 && this.g.ids.has(W.pieces[k].id), seen = new Uint8Array(M * N), stack = points.map(([x, z]) => W.cell(x, z));
+    if (stack.some((c) => c < 0)) return false;
+    for (const c of stack) seen[c] = 1;
+    while (stack.length) {
+      const c = stack.pop(), i = Math.floor(c / N), j = c % N;
+      if (i === 0 || j === 0 || i === M - 1 || j === N - 1) return false;
+      for (const d of [N, -N, 1, -1]) { const q = c + d; if (!seen[q] && !mine(W.grid[q])) { seen[q] = 1; stack.push(q); } }
+    }
+    return true;
+  }
   // Does a standing stretch of wall cross the line from a to b, with its ends at least `reach` m
   // from the crossing, so that one cannot just step round it?
   wallCut(ax, az, bx, bz, reach = 4) {
@@ -213,7 +225,35 @@ export class Plans {
     return false;
   }
   openSlots(side, lost = new Set()) {
-    return this.slots.filter((s) => (!side || s.side === side) && !this.at(s)).sort((a, b) => lost.has(b.id) - lost.has(a.id) || Math.abs(a.i) - Math.abs(b.i));
+    const kept = this.world.sim?.takeover?.keepsOld ? (s) => s.kind !== 'gate' && this.world.structures.get(s.id)?.type === 'gate' : () => false; // the old gates are the way out until the new wall closes
+    const all = this.slots.filter((s) => (!side || s.side === side) && !this.at(s) && !kept(s)), late = this._acrossOldGates();
+    const open = late.size && this.slots.some((s) => !late.has(s.id) && !this.at(s) && !kept(s)) ? all.filter((s) => !late.has(s.id)) : all;
+    // built from outside (jobs.js build): where a neighbour's wall leaves no room for that, first, while one still gets in between the two walls
+    const first = this.world.sim?.takeover?.keepsOld ? (s) => (this.standsOutside(s) ? 0 : 1) : () => 0;
+    // (and three pieces beside each other are left open for that until those stand)
+    const inner = this.world.sim?.takeover?.keepsOld && this.slots.some((s) => !this.at(s) && first(s)) ? this._wayIn(first) : [];
+    return open.filter((s) => !inner.includes(s.id)).sort((a, b) => first(b) - first(a) || lost.has(b.id) - lost.has(a.id) || Math.abs(a.i) - Math.abs(b.i));
+  }
+  // Three pieces in a row of the new wall, not built yet, with room on both sides, nearest to those that have to be built from inside.
+  _wayIn(tight) {
+    if (this._inlet && this._inlet.plan === this.plan) return this._inlet.ids;
+    const late = this._acrossOldGates(), E = this.enclosed(), free = (s) => s && !s.corner && s.kind !== 'gate' && !this.at(s) && !late.has(s.id) && !tight(s) && !E?.inside(s.x - sideVec(s.side).x * 1.25, s.z - sideVec(s.side).z * 1.25) && bodyOpenAt(this._doorless, s.x - sideVec(s.side).x * 1.25, s.z - sideVec(s.side).z * 1.25);
+    const at = this.slots.filter((s) => !this.at(s) && tight(s)), far = (s) => Math.min(...at.map((t) => dist(t.x, t.z, s.x, s.z)));
+    let best = null;
+    for (let i = 1; i + 1 < this.slots.length; i++) { const l = [this.slots[i - 1], this.slots[i], this.slots[i + 1]]; if (l.every(free) && l[0].edge === l[2].edge && (!best || far(l[1]) < far(best[1]))) best = l; }
+    this._inlet = { plan: this.plan, ids: (best || []).map((s) => s.id) };
+    return this._inlet.ids;
+  }
+  // Where a body stands just outside a piece of the wall: [x, z], or null.
+  standsOutside(s) {
+    const v = sideVec(s.side), x = s.x + v.x * 1.25, z = s.z + v.z * 1.25;
+    return bodyOpenAt(this._doorless, x, z) && !this.world.solids.tooNear(x, z, undefined, 0.45) && !Object.values(this.world.buildings).some((b) => Math.abs(x - b.pos.x) < b.size.w / 2 && Math.abs(z - b.pos.z) < b.size.d / 2) ? [x, z] : null;
+  }
+  // While the old wall has to hold (takeover.js): pieces of the new one that would shut one of its gates. They come last.
+  _acrossOldGates() {
+    if (!this.world.sim?.takeover?.keepsOld) return new Set();
+    const old = (this.enclosed()?.gates || []).filter((g) => !this.g.ids.has(g.slot.id)).map((g) => gateAt(g, 1.5));
+    return new Set(old.length ? this.slots.filter((s) => old.some((p) => dist(p.x, p.z, s.x, s.z) < 2.6)).map((s) => s.id) : []);
   }
   openFront(side) {
     return this.front.filter((s) => s.side === side && !this.at(s) && this._felled(s.x, s.z))
@@ -262,7 +302,8 @@ export class Plans {
   // `house`: a bed or chest for that house they took over, nowhere else.
   place(type, effect = null, sim = null, { house = null } = {}) {
     const of = (p) => halvesOf(type, p.rot, type === 'garden' ? 1.5 : 0.45);
-    const ok = (p) => { const h = of(p); return this.free(p.x, p.z, h) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this, p.x, p.z, h.hx + 0.95, h.hz + 0.95)); };
+    const E = this.enclosed(); // where an old wall still holds, inside that one
+    const ok = (p) => { const h = of(p); return (!E || E.inside(p.x, p.z)) && this.free(p.x, p.z, h) && !this._inAnnexToBe(p, type) && (type === 'garden' || !byDoorway(this, p.x, p.z, h.hx + 0.95, h.hz + 0.95)); };
     // the best few by their score, and of those the first that shuts nobody off from anything
     const pick = (list) => list.find((p) => !this.cutsOff(p, of(p)) && !(house && this._shutsUp(p, of(p), house))) || null;
     const first = (list, why) => { const p = pick(list.filter(ok)); return p && { ...p, why }; };
@@ -392,12 +433,12 @@ export class Plans {
   posts(side, { house = false } = {}) {
     const v = sideVec(side), face = { x: v.x * 60, z: v.z * 60 }, d = this.side(side);
     // the loopholes that stand on this side, of this plan or an older one, once the wall there holds
-    const holes = this._standing().pieces.filter((p) => p.type === 'loophole' && p.id.split(':')[1] === side); // ring:side:x_z
+    const E = this.enclosed(), holes = this._standing().pieces.filter((p) => p.type === 'loophole' && p.id.split(':')[1] === side); // ring:side:x_z
     if (!house && holes.length && (this.enclosed() || (d.walled && d.share > 0.9))) {
       const mid = this.sideAnchor(side), along = (p) => Math.abs((p.x - mid.x) * mid.along.x + (p.z - mid.z) * mid.along.z);
       return holes.sort((a, b) => along(a) - along(b))
         .map((s) => ({ x: s.x - v.x * 0.95, z: s.z - v.z * 0.95, face: { x: s.x + v.x * 40, z: s.z + v.z * 40 }, at: 'wall' }))
-        .filter((p) => !this.world.isSolid(p.x, p.z));
+        .filter((p) => !this.world.isSolid(p.x, p.z) && (!E || E.inside(p.x, p.z))); // (not at a piece of a new wall outside the one that holds)
     }
     return this.windows(side).map((p) => this._behind(p, v)).filter(Boolean).map((p) => ({ ...p, face, at: 'house' }));
   }
