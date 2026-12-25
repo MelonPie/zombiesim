@@ -10,6 +10,7 @@ import { makeHuman, addToBelt } from './Survivor.js';
 import { spawnZombie } from './Zombie.js';
 import { gearList } from './survivorGear.js';
 import { setOrder } from './survivorAI.js';
+import { put } from './bench.js';
 import { getItem } from '../shared/items.js';
 import { dist } from './combat.js';
 
@@ -155,6 +156,30 @@ export const SCENES = {
       if (c.hans.order?.type === 'loot') return null;
       if (!all.every((x) => w.containerState(x).empty)) return 'fail: he left something behind';
       return gearList(c.hans).length ? 'pass' : 'fail: his bag is empty';
+    },
+  },
+  craft: {
+    label: 'Work at the bench',
+    about: 'Two lots of bullets wait on the bench. Anna has nothing to do and works; a zombie calls her away, then she goes on. Otto was told to stay.',
+    limit: 60,
+    setup(w, c) {
+      c.bench = { id: 'bench', type: 'bench', x: 0, z: 0, rot: 0, hp: 150, buildingId: null };
+      w.structures.set('bench', c.bench);
+      put(w, c.bench, { what: 'bullets', name: 'Bullets (x12)', gives: ['bullet', 12], cost: { metal: 2 }, count: 2, work: 10, by: 'scene', paid: { own: {}, stash: { metal: 4 } } });
+      c.anna = person(w, 'Anna', 7, 3, { bat: 1 });
+      c.otto = person(w, 'Otto', -4, 2, { bat: 1 });
+      c.otto.order = { type: 'stay', x: -4, z: 2 };
+    },
+    step(w, c, dt) {
+      c.t = (c.t || 0) + dt;
+      if (c.t > 5 && !c.came) { c.came = true; zombie(w, 9, -9).relentless = true; }
+      if (c.otto.mind === 'bench') c.wrong = true;
+    },
+    judge(w, c) {
+      if (c.wrong) return 'fail: Otto left his place';
+      for (const h of [c.anna, c.otto]) if (h.hp <= 0) return `fail: ${h.name} died`;
+      if (!c.bench.work || c.bench.work.jobs.length || w.zombies.size) return null;
+      return c.bench.work.out.bullet !== 24 ? 'fail: bullets are missing' : 'pass';
     },
   },
 };

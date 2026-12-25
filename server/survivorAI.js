@@ -25,6 +25,7 @@ import { smash, handOf } from './glass.js';
 import { besideOf, shotStopped } from './solids.js';
 import { getUp } from './seats.js';
 import { goToBed, staysInBed } from './bedtime.js';
+import { goToBench } from './benchwork.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard'];
 
@@ -309,6 +310,7 @@ export function tickHuman(world, h, dt) {
   if (talk(world, h)) { h.mind = 'talk'; return; }
   if (h.stationedStructure || h.stationedBuilding) { if (post(world, h, dt)) return; }
   if (h.order) { h.mind = h.order.type; ACTIONS[h.order.type](world, h, dt); return; }
+  if (goToBench(world, h, dt)) return;
   if (goToBed(world, h, dt)) return;
   h.mind = 'idle';
   stroll(world, h, { x: h.x, y: h.y, z: h.z }, 10, 3 + Math.random() * 4, dt);

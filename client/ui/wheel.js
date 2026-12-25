@@ -12,7 +12,7 @@ const CREW = [
 const STRANGER = [{ id: 'join', label: 'Join us', icon: '🤝' }];
 const DOING = {
   follow: 'following', stay: 'holding here', patrol: 'patrolling', loot: 'looting', guard: 'guarding a building',
-  tower: 'manning a tower', idle: 'no orders', talk: 'listening', fight: 'fighting', help: 'helping', angry: 'defending against a player', down: 'knocked over', flee: 'falling back',
+  tower: 'manning a tower', idle: 'no orders', talk: 'listening', fight: 'fighting', help: 'helping', angry: 'defending against a player', down: 'knocked over', flee: 'falling back', bench: 'working at the bench',
 };
 const R = 170, INNER = 66, C = 190; // svg units
 
@@ -53,7 +53,7 @@ export class OrderWheel {
       + '<div class="hub-text"><b></b><span></span><span></span></div>';
     const [name, doing, hp] = this.el.querySelectorAll('.hub-text > *');
     name.textContent = data.name || 'Survivor';
-    doing.textContent = data.faction ? DOING[data.order || (data.tower ? 'tower' : data.stationed ? 'guard' : 'idle')] : 'a stranger';
+    doing.textContent = data.faction ? DOING[data.order || (data.tower ? 'tower' : data.stationed ? 'guard' : data.mind === 'bench' ? 'bench' : 'idle')] : 'a stranger';
     hp.textContent = `${data.hp} / ${data.maxHp} HP`;
     this.el.classList.remove('hidden');
   }

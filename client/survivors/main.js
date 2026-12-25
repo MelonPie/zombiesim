@@ -13,7 +13,7 @@ import { bugReport } from '../ui/devbar.js';
 import { captureCanvas } from '../ui/bugreport.js';
 
 const TABS = {
-  approach: 'Approach', alone: 'Alone', help: 'Help!', horde: 'Horde', follow: 'Follow', loot: 'Loot',
+  approach: 'Approach', alone: 'Alone', help: 'Help!', horde: 'Horde', follow: 'Follow', loot: 'Loot', craft: 'Workbench',
 };
 const wanted = new URLSearchParams(location.search).get('scene');
 const scene_ = TABS[wanted] ? wanted : 'approach';
@@ -47,7 +47,7 @@ function thought(p, all) {
   const doing = {
     idle: 'nothing to do', talk: 'listening to you', fight: 'fighting a zombie', angry: 'defending against a player', down: 'knocked over', flee: 'badly hurt, falling back',
     help: p.helping ? `helping ${name(p.helping)}` : 'helping', follow: 'following you', stay: 'holding position',
-    patrol: 'patrolling', loot: 'looking for loot', guard: 'guarding the building', tower: 'manning the tower',
+    patrol: 'patrolling', loot: 'looking for loot', guard: 'guarding the building', tower: 'manning the tower', bench: 'working at the bench',
   }[p.mind] || p.mind;
   return (p.call ? 'calling for help, ' : '') + doing + (p.reload ? ', reloading' : '');
 }
@@ -70,7 +70,7 @@ function line(kind, pts) {
 const up = (x, z, y = 0.35) => new THREE.Vector3(x, worldView.groundY(x, z) + y, z);
 
 const labels = new Map(); // id -> element
-let people = [];
+let people = [], benches = [];
 net_();
 
 function show(m) {
@@ -129,6 +129,7 @@ function net_() {
   net.on(S2C.STATE, (m) => {
     m.players = m.players.filter((p) => p.name !== 'Beobachter' && Math.abs(p.hp) < 1e8); // the observers themselves
     entityView.applyState(m);
+    benches = m.benches || [];
     for (const e of m.events || []) {
       if (e.kind === 'say') entityView.say(e.id, e.text);
       if (e.kind === 'zombieDie') entityView.spawnCorpse(e.x, e.z, e.y, 'zombie', e.id, e.push);
@@ -160,6 +161,18 @@ function placeLabels() {
     const text = `${p.name}: ${thought(p, people)}`;
     if (d.textContent !== text) d.textContent = text;
     v.copy(e.group.position).project(camera);
+    d.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
+    d.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+  }
+  for (const b of benches) { // what is being made, over the bench
+    const m = worldView.structures[b.id];
+    if (!m) continue;
+    seen.add(b.id);
+    let d = labels.get(b.id);
+    if (!d) { d = document.createElement('div'); el('labels').append(d); labels.set(b.id, d); }
+    const text = b.name ? `${b.name}: ${b.n} of ${b.count}, ${Math.floor(b.points)} / ${b.work}` : `finished: ${b.out.map(([id, n]) => `${n} ${id}`).join(', ')}`;
+    if (d.textContent !== text) d.textContent = text;
+    v.copy(m.position).project(camera);
     d.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
     d.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
   }
