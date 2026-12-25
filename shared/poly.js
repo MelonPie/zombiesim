@@ -85,12 +85,13 @@ export function joinPolys(polys) {
   for (let i = 0; i < G.W; i++) for (let j = 0; j < G.D; j++) if (polys.some((p) => insidePoly(p, G.x(i) + 0.5, G.z(j) + 0.5))) G.cells[i * G.D + j] = 1;
   return whole(G) ? trace(G.has, G.W, G.D).map(([i, j]) => [G.x(i), G.z(j)]) : null;
 }
-// The outline round rectangles { x0, x1, z0, z1 } that overlap: clockwise, whole metres (rounded
+// The outline round rectangles { x0, x1, z0, z1 } (or polygons on whole metres) that overlap: clockwise, whole metres (rounded
 // outwards), no run shorter than 3 m. A shorter one is filled up on the outside, as far as the plot
 // goes. Null where that is not possible, where they are apart or not on the plot.
 export function unionOutline(rects, plot) {
   const G = gridOver(boundsOf(plot)), { W, D, cells, has } = G, own = (i, j) => i >= 0 && j >= 0 && i < W && j < D && insidePoly(plot, G.x(i) + 0.5, G.z(j) + 0.5);
-  for (const r of rects) for (let x = Math.floor(r.x0); x < Math.ceil(r.x1); x++) for (let z = Math.floor(r.z0); z < Math.ceil(r.z1); z++) { const i = x - G.x(0), j = z - G.z(0); if (!own(i, j)) return null; cells[i * D + j] = 1; }
+  for (const p of rects.filter(Array.isArray)) for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) if (own(i, j) && insidePoly(p, G.x(i) + 0.5, G.z(j) + 0.5)) cells[i * D + j] = 1; // (what of a polygon is off the plot is left out)
+  for (const r of rects) if (!Array.isArray(r)) for (let x = Math.floor(r.x0); x < Math.ceil(r.x1); x++) for (let z = Math.floor(r.z0); z < Math.ceil(r.z1); z++) { const i = x - G.x(0), j = z - G.z(0); if (!own(i, j)) return null; cells[i * D + j] = 1; }
   if (!whole(G)) return null;
   // the cells of a strip `s` wide beside the run u-v, those not marked yet; null if one is off the plot
   const strip = (u, v, s) => {

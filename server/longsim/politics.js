@@ -13,7 +13,8 @@
 import { SIM, SIDES, dayOf, phaseOf, foodPoints, pastOf } from '../../shared/longsimDefs.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
 import { makeMemory, remember, tidy, holdConviction } from './memories.js';
-import { checkPlan, describePlan, footprintsOf, coreOf, MAX_WALL } from './defence.js';
+import { insidePoly, unionOutline, clipToPlot } from '../../shared/poly.js';
+import { checkPlan, describePlan, footprintsOf, coreOf, coresOf, takenOf, MAX_WALL } from './defence.js';
 
 export const POLITICS = {
   ELECT_DAY: 2, // the first election, at dusk of this day
@@ -401,9 +402,10 @@ const fit = (h, plan) => -Math.abs(caution(plan) - (1 - h.persona.boldness)) + (
 
 // A plan as this person would draw it. `own`: their plan as leader (a little bigger).
 export const WALL_A_HEAD = 30;
-export function planOf(h, sim, own = false) {
+// `footprints`, `yard`: of a settlement with other houses than it has now (homes.js).
+export function planOf(h, sim, own = false, { yard = sim.plans?.yard || DEFAULT_YARD, footprints = sim.homes?.footprints() || footprintsOf(yard.garden) } = {}) {
   const p = h.persona || personaOf(h.name), seed = hash(`${h.name}${sim.seed}${own ? 'lead' : ''}`), r = (k) => hash(`${seed}:${k}`);
-  const yard = sim.plans?.yard || DEFAULT_YARD, g = yard.garden === 'north' ? -1 : 1, core = coreOf(footprintsOf(yard.garden)), deep = g > 0 ? core.z1 : -core.z0;
+  const g = yard.garden === 'north' ? -1 : 1, more = takenOf(footprints).length ? coresOf(footprints).slice(1) : null, core = coreOf(footprintsOf(yard.garden)), deep = g > 0 ? core.z1 : -core.z0;
   // how careful, in this run: the same four found every village, and what they saw on the way
   // there (the seed) moves them a little, or every run would build the same
   const careful = Math.max(0, Math.min(1, 1 - p.boldness + (r(0) - 0.5) * 0.5));
@@ -433,8 +435,26 @@ export function planOf(h, sim, own = false) {
     const gardens = r(8) < 0.4 || back < 21 ? [] : beds; // none of their own: where defence.js finds room
     const towers = p.boldness > 0.6 ? [[x1 - 3, back - 3], [x0 + 3, back - 3]] : [];
     const turn = (l) => l.map(([x, z]) => [Math.round(x), Math.round(z) * g]);
-    const out = checkPlan({ wall: { corners: turn(corners), sides: ['all'], gates: turn(gates), loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens: turn(gardens), towers: turn(towers), order, why }, { yard });
+    // the same rectangle, and round the houses they took; the gates move out onto that line
+    let line = turn(corners), ways = turn(gates);
+    if (more) {
+      const own0 = clipToPlot(yard.plot, line);
+      line = own0 && unionOutline([own0, ...more], yard.plot);
+      if (!line) continue;
+      ways = ways.map((q, i) => ontoLine(line, q, doors[i]));
+    }
+    const out = checkPlan({ wall: { corners: line, sides: ['all'], gates: ways, loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, gardens: turn(gardens), towers: turn(towers), order, why }, { yard, footprints });
     if (out.plan) return out.plan;
   }
+  // round more than one house whatever holds them
+  if (more) return checkPlan({ wall: { sides: ['all'], gates: [[0, -10 * g], [0, (deep + 3) * g]], loopholes: careful > 0.5 ? 3 : 2 }, traps: { sides: trapSides, rows }, outer, order, why }, { yard, footprints }).plan || null;
   return null;
+}
+// A gate drawn on one side of a smaller outline, where the bigger one runs on that side.
+function ontoLine(poly, [x, z], side) {
+  const v = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[side], at = (d) => insidePoly(poly, x + v[0] * d + v[1] * 0.01, z + v[1] * d + v[0] * 0.01);
+  let d = -0.5;
+  while (!at(d) && d > -12) d--; // (it was cut back there)
+  while (at(d) && d < 80) d++;
+  return [x + v[0] * (d - 0.5), z + v[1] * (d - 0.5)];
 }

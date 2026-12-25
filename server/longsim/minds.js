@@ -374,9 +374,9 @@ export class Minds {
     let errors = [], plan = null;
     try {
       for (let i = 0; i < 2 && !plan && sim.boss() === b; i++) {
-        const raw = await this._call('defence', defenceSystem(sim.plans.yard), this.defencePrompt(b, why, errors), { big: true, tokens: 1300, timeoutMs: 60000, as: b });
+        const raw = await this._call('defence', defenceSystem(sim.plans.yard, sim.homes.footprints()), this.defencePrompt(b, why, errors), { big: true, tokens: 1300, timeoutMs: 60000, as: b });
         if (!raw) break;
-        const r = checkPlan(readJson(raw), { yard: sim.plans.yard });
+        const r = checkPlan(readJson(raw), { yard: sim.plans.yard, footprints: sim.homes.footprints() });
         if (r.plan) plan = r.plan; else errors = r.errors || ['the answer was not a plan'];
         this._came(b, 'defence', r.plan ? `a plan: ${describePlan(r.plan)}${r.notes?.length ? `\nchanged on the way: ${r.notes.join('; ')}` : ''}` : `could not be built: ${errors.join('; ')}`);
       }
@@ -403,9 +403,9 @@ export class Minds {
     const drawn = await Promise.all(crew.map(async (h) => {
       let errors = [];
       for (let i = 0; i < 2; i++) {
-        const raw = await this._call('defence', defenceSystem(sim.plans.yard), this.defencePrompt(h, why, errors, { founding: true }), { tokens: 1300, timeoutMs: 60000, who: h }).catch(() => null);
+        const raw = await this._call('defence', defenceSystem(sim.plans.yard, sim.homes.footprints()), this.defencePrompt(h, why, errors, { founding: true }), { tokens: 1300, timeoutMs: 60000, who: h }).catch(() => null);
         if (!raw) return null;
-        const r = checkPlan(readJson(raw), { yard: sim.plans.yard });
+        const r = checkPlan(readJson(raw), { yard: sim.plans.yard, footprints: sim.homes.footprints() });
         this._came(h, 'defence', r.plan ? `a plan: ${describePlan(r.plan)}` : `could not be built: ${(r.errors || ['no plan']).join('; ')}`);
         if (r.plan) return { by: h, plan: r.plan };
         errors = r.errors || ['the answer was not a plan'];

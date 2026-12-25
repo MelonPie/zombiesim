@@ -76,6 +76,7 @@ export class LongSim {
     if (!this.glazed) { for (const b of Object.values(this.world.buildings)) delete b.glass; clearGlass(this.world.vctx); }
     this.stock = new Stock(this.world);
     this.plans = new Plans(this.world);
+    this.homes = this.plans.homes; // the houses that are theirs (homes.js)
     this.streets = new Streets(this.world.layout);
     this.politics = new Politics(this);
     this.feelings = new Feelings(this); // moods, grief, cravings (feelings.js)

@@ -9,6 +9,10 @@ import { laneGap } from '../shared/lanes.js';
 import { parseVkey, V } from '../shared/voxel.js';
 import { LongSim } from '../server/longsim/Sim.js';
 import { Homes } from '../server/longsim/homes.js';
+import { checkPlan, perimeterOf, describePlan, coresOf, maxWall } from '../server/longsim/defence.js';
+import { planOf } from '../server/longsim/politics.js';
+import { defenceSystem } from '../server/longsim/prompts.js';
+import { squareRaw } from './longsimHelpers.js';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const sims = new Map();
@@ -52,10 +56,8 @@ test('unionOutline: round overlapping rectangles, short steps filled outwards, n
   assert.equal(unionOutline([{ x0: 0, x1: 10, z0: 0, z1: 10 }, { x0: 9, x1: 20, z0: 1, z1: 10 }], [[0, 0], [10, 0], [10, 1], [20, 1], [20, 10], [0, 10]]), null);
 });
 
-let have = 0;
 for (const seed of SEEDS) test(`who can be taken has ground, a back door and three beds: seed ${seed}`, () => {
   const sim = village(seed), homes = homesOf(seed), g = sim.world.layout.yard.garden === 'north' ? -1 : 1, list = homes.candidates();
-  if (list.length) have++;
   for (const [i, c] of list.entries()) {
     const b = homes.building(c.id), e = Math.sign(b.pos.x), wall = b.pos.x + (e * b.size.w) / 2;
     assert.equal(c.side, e < 0 ? 'west' : 'east');
@@ -79,7 +81,7 @@ for (const seed of SEEDS) test(`who can be taken has ground, a back door and thr
     assert.equal(homes.taken.length, 0, 'asking takes nothing');
   }
 });
-test('most villages have one', () => assert.ok(have >= 9, `${have} of 12`));
+test('most villages have one', () => { const have = SEEDS.filter((s) => homesOf(s).candidates().length).length; assert.ok(have >= 9, `${have} of 12`); });
 
 test('a house taken is one of theirs, and no candidate any more', () => {
   const homes = homesOf(7), [c] = homes.candidates();
@@ -90,4 +92,62 @@ test('a house taken is one of theirs, and no candidate any more', () => {
   const names = Object.keys(homes.rooms(c.id));
   assert.equal(names.length, homes.building(c.id).rooms.length, 'two of a kind have different names');
   assert.ok(homes.doorways(c.id).length > homes.building(c.id).doorways.length, 'the back door is one of them');
+});
+
+// ---- a plan round two houses ----
+
+const gatesOf = (seed) => [[0, village(seed).world.layout.yard.garden === 'north' ? 10 : -10]];
+for (const seed of SEEDS) test(`a plan round two houses: seed ${seed}`, () => {
+  const sim = village(seed), homes = homesOf(seed);
+  for (const c of homes.candidates()) {
+    const o = { yard: homes.yard(c.id), footprints: homes.footprints(c.id) }, cores = coresOf(o.footprints), b = homes.building(c.id);
+    assert.equal(cores.length, 2); assert.equal(maxWall(o.footprints), 180);
+    const made = checkPlan({ wall: { gates: gatesOf(seed) } }, o);
+    assert.ok(made.plan, `${c.id}: ${made.errors}`);
+    assert.deepEqual(made.plan.taken.map((f) => f.id), [c.id]);
+    const forgot = checkPlan(squareRaw(), o);
+    assert.match(forgot.errors[0], /the second house and the room round it \(x .* to .*, z .* to .*\) must be inside the outline/);
+    for (const h of sim.crew()) {
+      const plan = planOf(h, sim, true, o);
+      assert.ok(plan, `${h.name} draws one round ${c.id}`);
+      assert.deepEqual(checkPlan(plan, o).errors, undefined);
+      const P = perimeterOf(plan);
+      assert.ok(P.slots.length <= 180, `${P.slots.length} m`);
+      for (const k of cores) for (const [x, z] of [[k.x0 + 0.6, k.z0 + 0.6], [k.x1 - 0.6, k.z1 - 0.6]]) assert.ok(P.inside(x, z));
+      assert.ok(P.gates.length > 0 && P.gates.every((g) => P.inside(g.x - g.n.x, g.z - g.n.z) && !P.inside(g.x + g.n.x, g.z + g.n.z)));
+      for (const [k, l] of Object.entries(P.Y)) for (const q of l) {
+        const pad = k === 'garden' ? 1.5 : 0.5, D = homes.backDoor(c.id), g = homes._g;
+        assert.ok(Math.abs(q.x - b.pos.x) >= b.size.w / 2 + pad || Math.abs(q.z - b.pos.z) >= b.size.d / 2 + pad, `${k} ${q.x},${q.z} in ${c.id}`);
+        const back = (q.z - D.z) * g; // the way out of its back door
+        if (back > 0 && back < 3) assert.ok(Math.abs(q.x - (D.x0 + D.x1) / 2) >= 1.2, `${k} ${q.x},${q.z} in front of the back door`);
+      }
+    }
+    assert.match(describePlan(planOf(sim.crew()[0], sim, true, o)), /two houses/);
+    const words = defenceSystem(o.yard, o.footprints), eg = JSON.parse(words.split('(draw your own): ')[1]);
+    assert.match(words, /second house/); assert.match(words, /at most 180 m of wall/);
+    assert.ok(checkPlan(eg, o).plan, `the example can be built: ${checkPlan(eg, o).errors}`);
+  }
+});
+test('both neighbours at once: three houses in one wall of at most 220 m', () => {
+  let n = 0;
+  for (const seed of SEEDS) {
+    const sim = village(seed), homes = homesOf(seed), l = homes.candidates();
+    if (l.length < 2) continue;
+    n++; homes.take(l[0].id);
+    const o = { yard: homes.yard(l[1].id), footprints: homes.footprints(l[1].id) };
+    assert.equal(maxWall(o.footprints), 220);
+    for (const h of sim.crew()) { const p = planOf(h, sim, true, o); assert.ok(p, `seed ${seed} ${h.name}`); assert.ok(perimeterOf(p).slots.length <= 220); assert.equal(p.taken.length, 2); }
+    // whoever forgets the third is told so
+    const two = checkPlan({ wall: { gates: gatesOf(seed) } }, { yard: homes.yard(), footprints: homes.footprints() }).plan;
+    assert.match(checkPlan(two, o).errors[0], /the third house/);
+  }
+  assert.ok(n > 0);
+});
+test('one house: every plan, spot and prompt as before', () => {
+  const before = ["a7dec39be916087430467de19cb6918fda19ea61","f1a9c98ee0f4851c947b2b24d30b3254ed251ab7","e54e7b50e467e82f94cef28c99b407a0a786522e","caa649571d3eccc99436bea96b7fbc1797224f08"];
+  [1, 4, 5, 10].forEach((seed, i) => {
+    const sim = village(seed), yard = sim.world.layout.yard, v = [checkPlan(squareRaw(), { yard }), checkPlan({}, { yard }), defenceSystem(yard)];
+    for (const h of sim.crew()) for (const own of [true, false]) { const p = planOf(h, sim, own); v.push(p, p && perimeterOf(p)); }
+    assert.equal(createHash('sha1').update(JSON.stringify(v)).digest('hex'), before[i], `seed ${seed}`);
+  });
 });

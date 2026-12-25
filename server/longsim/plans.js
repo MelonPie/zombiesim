@@ -15,6 +15,7 @@ import { bedHalves } from '../../shared/solids.js';
 import { sideOfPoint, sideVec } from '../hordePlans.js';
 import { bodyOpenAt } from '../combat.js';
 import { shotStopped } from '../solids.js';
+import { Homes } from './homes.js';
 import { perimeterOf, squarePlan, checkPlan, insidePoly, polyDist } from './defence.js';
 
 // The doorways of the house: the gaps in the plank walls, its two doors, and where the rooms
@@ -57,7 +58,7 @@ export class Plans {
     this.world = world; this._windows = null;
     // the world with every door open: a closed one shuts nobody out, and the flood below stopped at it
     this._doorless = { isSolid: (x, z, crawl, _, y) => world.isSolid(x, z, crawl, true, y) };
-    this.yard = yardOfWorld(world); this.annexes = annexesOf(this.yard.garden);
+    this.homes = new Homes(world, yardOfWorld(world)); this.yard = this.homes.yard(); this.annexes = annexesOf(this.yard.garden);
     this.setPlan(plan || squarePlan(15, undefined, this.yard) || emptyPlan(this.yard));
   }
   setPlan(plan) {

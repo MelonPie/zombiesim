@@ -14,20 +14,41 @@
 import { SIDES, BUILD } from '../../shared/longsimDefs.js';
 import { HOME, annexesOf } from '../../shared/homeplan.js';
 import { DEFAULT_YARD } from '../../shared/gardens.js';
-import { insidePoly, segDist, polyDist, edgesOf, areaOf, boundsOf, clipToPlot } from '../../shared/poly.js';
+import { insidePoly, segDist, polyDist, edgesOf, areaOf, boundsOf, clipToPlot, unionOutline } from '../../shared/poly.js';
 export { insidePoly, segDist, polyDist };
 
 export const MAX_WALL = 140; // m of wall at most (the old square had 120): more than a few hands can close
+export const WALL_A_HOUSE = 40; // m more for each house they took over
+export const maxWall = (fp) => MAX_WALL + WALL_A_HOUSE * takenOf(fp).length;
 // What the yard has to hold and keep free: the buildings of the settlement, each a rectangle with
-// its doors. Today the house and the two rooms that can be added against it on the garden side (those
-// behind them only where there is space: jobs.js annex); more houses later are more entries here, and
-// the checker, the yard and the prompt follow.
+// its doors. The house and the two rooms that can be added against it on the garden side (those
+// behind them only where there is space: jobs.js annex); houses they took over are more entries of the
+// kind `taken` (homes.js), and the checker, the yard and the prompt follow.
 export function footprintsOf(garden = 'south') {
   return [{ kind: 'house', x0: -HOME.w / 2, x1: HOME.w / 2, z0: -HOME.d / 2, z1: HOME.d / 2, doors: [[0, -HOME.d / 2], [0, HOME.d / 2]] },
     ...Object.entries(annexesOf(garden)).filter(([, a]) => !a.after).map(([k, a]) => ({ kind: `annex:${k}`, x0: a.room.x0, x1: a.room.x1, z0: a.room.z0, z1: a.room.z1, doors: [] }))];
 }
 export function coreOf(fp = footprintsOf()) {
   return { x0: Math.min(...fp.map((f) => f.x0)) - 3, x1: Math.max(...fp.map((f) => f.x1)) + 3, z0: Math.min(...fp.map((f) => f.z0)) - 3.5, z1: Math.max(...fp.map((f) => f.z1)) + 3.5 };
+}
+export const takenOf = (fp) => fp.filter((f) => f.kind === 'taken');
+export const NTH = ['first', 'second', 'third'];
+// What has to lie inside the outline: the home with the rooms it can get and the way round them, then
+// every house they took: 2 m on its far side, as in front and behind there, joined to the home's.
+export function coresOf(fp = footprintsOf()) {
+  const home = coreOf(fp.filter((f) => f.kind !== 'taken'));
+  return [home, ...takenOf(fp).map((f) => ({ x0: f.outer < 0 ? f.x0 - 2 : Math.min(home.x1, f.x0), x1: f.outer < 0 ? Math.max(home.x0, f.x1) : f.x1 + 2, z0: f.z0 - (f.doors[0][1] === f.z0 ? 3.5 : 3), z1: f.z1 + (f.doors[0][1] === f.z1 ? 3.5 : 3) }))];
+}
+// The outline round all of them: a metre wider, and four into the gardens at the home, where the plot allows it.
+export function outlineRound(fp, yard) {
+  const cores = coresOf(fp).map((c) => ({ x0: Math.floor(c.x0), x1: Math.ceil(c.x1), z0: Math.floor(c.z0), z1: Math.ceil(c.z1) }));
+  const on = (r) => { for (let x = r.x0 + 0.5; x < r.x1; x++) for (let z = r.z0 + 0.5; z < r.z1; z++) if (!insidePoly(yard.plot, x, z)) return false; return true; };
+  const wide = cores.map((c, i) => {
+    const r = { ...c }, back = yard.garden === 'north' ? 'z0' : 'z1';
+    for (const k of ['x0', 'x1', 'z0', 'z1']) for (let n = !i && k === back ? 4 : 1; n > 0; n--) { const q = { ...r, [k]: r[k] + (k.endsWith('0') ? -1 : 1) }; if (on(q)) Object.assign(r, q); }
+    return r;
+  });
+  return unionOutline(wide, yard.plot) || unionOutline(cores, yard.plot);
 }
 export const STEPS = ['wall', 'gates', 'traps', 'outer', 'gardens', 'barrels', 'towers', 'torches', 'beds'];
 export const STEP_TEXT = { wall: 'the wall', gates: 'the gates', traps: 'the traps in front of the wall', outer: 'the outer ring of barricades', gardens: 'the strawberry beds', barrels: 'the rain barrels', towers: 'the towers', torches: 'light along the wall', beds: 'a bed for everybody' };
@@ -62,11 +83,12 @@ export function checkPlan(raw, { yard = DEFAULT_YARD, footprints = footprintsOf(
   const errors = [], notes = [];
   let trimmed = false;
   if (!raw || typeof raw !== 'object') return { errors: ['there is no plan in the answer'] };
-  const w = raw.wall && typeof raw.wall === 'object' ? raw.wall : {}, core0 = coreOf(footprints);
+  const w = raw.wall && typeof raw.wall === 'object' ? raw.wall : {}, cores = coresOf(footprints), core0 = cores[0], taken = takenOf(footprints);
   const sides = (v) => (v === 'all' || (Array.isArray(v) && v.includes('all')) ? [...SIDES] : (Array.isArray(v) ? v : [v]).map((s) => String(s || '').toLowerCase()).filter((s) => SIDES.includes(s)));
   const walled = raw.wall === null ? [] : w.sides === undefined ? [...SIDES] : [...new Set(sides(w.sides))];
   let poly = (Array.isArray(w.corners) ? w.corners : []).map(pt).filter(Boolean);
   // no outline drawn: the yard round the buildings, a metre past the room to walk round them, and room for beds in the garden
+  if (!poly.length && taken.length) poly = outlineRound(footprints, yard) || [];
   if (!poly.length) { const [x0, z0, x1, z1] = [Math.floor(core0.x0 - 1), Math.floor(core0.z0 - (yard.garden === 'north' ? 4 : 1)), Math.ceil(core0.x1 + 1), Math.ceil(core0.z1 + (yard.garden === 'north' ? 1 : 4))]; poly = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]; }
   poly = poly.filter((p, i) => i === 0 || p[0] !== poly[i - 1][0] || p[1] !== poly[i - 1][1]);
   if (poly.length > 1 && poly[0][0] === poly.at(-1)[0] && poly[0][1] === poly.at(-1)[1]) poly.pop();
@@ -90,14 +112,15 @@ export function checkPlan(raw, { yard = DEFAULT_YARD, footprints = footprintsOf(
     }
     if (!errors.length) {
       // the outline may run along that line (the room to walk round stays): tested half a metre in
-      const core = [[core0.x0 + 0.5, core0.z0 + 0.5], [core0.x1 - 0.5, core0.z0 + 0.5], [core0.x1 - 0.5, core0.z1 - 0.5], [core0.x0 + 0.5, core0.z1 - 0.5]];
-      if (!core.every(([x, z]) => insidePoly(poly, x, z)) || es.some(([a, b]) => core.some((c, i) => crosses([a, b], [c, core[(i + 1) % 4]])))) {
-        errors.push(`the house and the room round it (x ${core0.x0} to ${core0.x1}, z ${core0.z0} to ${core0.z1}) must be inside the outline; your ground is the plot with the corners ${JSON.stringify(yard.plot)}`);
+      for (const [i, k] of cores.entries()) {
+        const core = [[k.x0 + 0.5, k.z0 + 0.5], [k.x1 - 0.5, k.z0 + 0.5], [k.x1 - 0.5, k.z1 - 0.5], [k.x0 + 0.5, k.z1 - 0.5]];
+        if (core.every(([x, z]) => insidePoly(poly, x, z)) && !es.some(([a, b]) => core.some((c, n) => crosses([a, b], [c, core[(n + 1) % 4]])))) continue;
+        errors.push(`the ${i ? `${NTH[i]} ` : ''}house and the room round it (x ${k.x0} to ${k.x1}, z ${k.z0} to ${k.z1}) must be inside the outline; your ground is the plot with the corners ${JSON.stringify(yard.plot)}`);
       }
     }
   }
   const reach = trimmed ? 10 : 4; // how far a gate is moved onto the wall: further when the wall itself was
-  const plan = { garden: yard.garden, wall: { corners: poly, sides: walled, gates: [], loopholes: Math.max(2, Math.min(4, Math.round(num(w.loopholes) ?? 3))) } };
+  const plan = { garden: yard.garden, ...(taken.length ? { taken } : {}), wall: { corners: poly, sides: walled, gates: [], loopholes: Math.max(2, Math.min(4, Math.round(num(w.loopholes) ?? 3))) } };
   const isWalled = (e) => walled.includes(facing(poly, e).side);
   if (!errors.length) {
     // gates on the wall, not at a corner, not two side by side; a gate where there is no wall is no gate
@@ -131,7 +154,7 @@ export function checkPlan(raw, { yard = DEFAULT_YARD, footprints = footprintsOf(
   plan.why = String(raw.why || raw.thinking || '').replace(/[<>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (errors.length) return { errors, notes };
   const len = edgesOf(poly).filter(isWalled).reduce((n, [a, b]) => n + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
-  if (len > MAX_WALL) return { errors: [`the wall is ${Math.round(len)} m long, longer than ${MAX_WALL}: too much for so few hands`], notes };
+  if (len > maxWall(footprints)) return { errors: [`the wall is ${Math.round(len)} m long, longer than ${maxWall(footprints)}: too much for so few hands`], notes };
   return { plan, notes, cost: costOf(plan) };
 }
 
@@ -206,7 +229,7 @@ export function perimeterOf(plan) {
   }
   // ---- the yard ----
   // the house, and the way out of its two doors (north and south, in the middle)
-  const fp = footprintsOf(plan.garden), back = plan.garden === 'north' ? -1 : 1, box = boundsOf(poly), inRect = (f, x, z, pad) => x > f.x0 - pad && x < f.x1 + pad && z > f.z0 - pad && z < f.z1 + pad;
+  const fp = [...footprintsOf(plan.garden), ...(plan.taken || [])], back = plan.garden === 'north' ? -1 : 1, box = boundsOf(poly), inRect = (f, x, z, pad) => x > f.x0 - pad && x < f.x1 + pad && z > f.z0 - pad && z < f.z1 + pad;
   // a building and the way out of its doors, free all the way (a door on a wall along x leads along z)
   const doorLane = (f, x, z) => f.doors.some(([dx, dz]) => (dz === f.z0 || dz === f.z1 ? Math.abs(x - dx) < 1.8 && (dz - (f.z0 + f.z1) / 2) * (z - dz) > -1 : Math.abs(z - dz) < 1.8 && (dx - (f.x0 + f.x1) / 2) * (x - dx) > -1));
   const house = (x, z, pad) => fp.some((f) => !f.kind.startsWith('annex') && (inRect(f, x, z, pad) || doorLane(f, x, z)));
@@ -260,8 +283,8 @@ export function describePlan(plan) {
   const ws = wallSides(plan), all = ws.length === 4, round = plan.wall.corners.length === 4 ? `${w} by ${d} m` : `with ${plan.wall.corners.length} corners, ${w} by ${d} m across`;
   const p = perimeterOf(plan), len = p.slots.length;
   const shape = all ? `a wall ${plan.wall.corners.length === 4 ? 'of ' : ''}${round}` : ws.length ? `a yard ${plan.wall.corners.length === 4 ? 'of ' : ''}${round} with a wall on the ${ws.join(', ')} side (${len} m)` : `a yard ${plan.wall.corners.length === 4 ? 'of ' : ''}${round} with no wall`;
-  const gates = p.gates.map((g) => g.side);
-  return `${shape}${ws.length ? `, ${plan.wall.gates.length ? `${plan.wall.gates.length === 1 ? 'one gate' : `${plan.wall.gates.length} gates`} (${gates.join(', ')})` : 'no gate'}, loopholes every ${plan.wall.loopholes} m` : ''}; `
+  const gates = p.gates.map((g) => g.side), houses = plan.taken?.length ? ` round ${plan.taken.length > 1 ? 'three' : 'two'} houses` : '';
+  return `${shape}${houses}${ws.length ? `, ${plan.wall.gates.length ? `${plan.wall.gates.length === 1 ? 'one gate' : `${plan.wall.gates.length} gates`} (${gates.join(', ')})` : 'no gate'}, loopholes every ${plan.wall.loopholes} m` : ''}; `
     + `${plan.traps.rows && plan.traps.sides.length ? `${plan.traps.rows === 2 ? 'two rows' : 'a row'} of traps on the ${plan.traps.sides.join(', ')} side` : 'no traps'}; `
     + `${plan.outer ? `barricades ${plan.outer.distance} m further out on the ${plan.outer.sides.join(', ')} side` : 'no outer ring'}; `
     + `${plan.gardens.length || 'the usual'} strawberry beds, ${plan.towers.length || 'no planned'} tower spots; first ${plan.order.slice(0, 4).map((o) => `${o.step}${o.side ? ` ${o.side}` : ''}`).join(', then ')}.`;
