@@ -705,8 +705,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   barricades per side or none (the ring always leaves a way open at each gate and in the middle
   of a gateless side), spots for beds, barrels and towers, and the ORDER in which it is built
   (`autopilot.js` `planStep`: the current step scores higher, later ones lower unless needed).
-  What the yard must hold comes from `footprintsOf` (today the house and its four rooms; more
-  houses later are more entries, and checker, yard and prompt follow). An outline that runs into the
+  What the yard must hold comes from `homes.footprints()` (the house with its four rooms, and every house they
+  took over; checker, yard and prompt follow), at most 40 m of wall more for each of those. An outline that runs into the
   neighbours' ground is trimmed to the plot (`clipToPlot` in `shared/poly.js`), because models draw plain
   rectangles; the outer ring may leave it, pieces that would stand in a house or a car are left out
   (`Plans._taken`). Sides count from `centre`, not from the house (`plans.sideAt`). `checkPlan` turns whatever
@@ -847,6 +847,22 @@ listed in `vite.config.js` `rollupOptions.input`).
   person on the page shows what the models were asked for them and what they answered
   (`minds.talks`, kept in memory only, `mindOf` in the manager). Speeds go up to 16x;
   `TICK_BUDGET` lets the settlement fall behind rather than make the other rooms lag.
+
+  *The house next door* (#5): from 7 people on, or with full stores and no room left to add, somebody proposes to take over a
+  neighbour's house, more than half decide (`politics.proposeHouse`), and `takeover.js` leads from there to moving in: `search`,
+  `plan`, `wall`, `door`, `furnish`. A stranger comes every `NEWCOMER` = 4 attacks, if there is food and a free bed.
+  - *"Our house" is a list*: `homes.js`, `sim.homes`. The first one answers as `homeplan.js` draws it, a taken one from its own plan
+    (`b.areas`, `b.doorways`). `homes.ids()` are all that are theirs, `plans.livedIds()` those that are lived in: posts, repairs, beds,
+    stores and shelter go by the second, or people are sent out of the wall. The yard is `homes.yard()`, never `layout.yard`.
+    Whatever is drawn while they decide has to hold the house as well (`takeover.extra`).
+  - *The old wall stands until the new one is closed* (`takeover.keepsOld`), whatever is short, and none of its gates is replaced.
+    For that long there are two rings on every way (`Sim._twoRings`): without it people starved between them. The new one is built
+    from outside; where a neighbour leaves no room there (`Plans.standsOutside`) from inside, those first, with three pieces left open.
+  - *The wall they have is led round the new house* (`extended` in `politics.js`). Drawn anew by character it ran a metre beside the
+    old one and across its gate.
+  - `test/longsimExpand.test.js` plays the whole way in real villages. When one hangs, draw the map of the pieces and of where a body
+    fits: every trap so far was a strip too narrow, or a gate on one ring that leads into the other.
+  - Moving away is #53 and starts from `homes.js`.
 
   *Hunting* (`server/longsim/hunt.js`): the job walks to where somebody last saw an animal, else to a forest or
   meadow nobody hunted in that day, and the step `{ hunt }` decides there from second to second. It never fails,
