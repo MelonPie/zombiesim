@@ -19,6 +19,7 @@ export class BuildPlacer {
     this.sfx = sfx;
     this.ghost = null;
     this.ghostFor = null;
+    this.own = new Set(); // materials that belong to the ghost alone
     this.valid = false;
     this.rot = 0;
     this.body = () => null; // where the player stands: upstairs one builds upstairs
@@ -53,13 +54,6 @@ export class BuildPlacer {
     if (this.ghostFor !== this.menu.selected) {
       this._clearGhost();
       this.ghost = makeStructure(recipe.structure, recipe.def ? { look: recipe.def.look, name: recipe.def.name, fx: gameFx(recipe.def) } : null);
-      this.ghost.traverse((o) => {
-        if (o.material) {
-          o.material = o.material.clone();
-          o.material.transparent = true;
-          o.material.opacity = 0.6;
-        }
-      });
       this.scene.add(this.ghost);
       this.ghostFor = this.menu.selected;
     }
@@ -105,10 +99,23 @@ export class BuildPlacer {
     }
   }
 
+  // A model arrives after the ghost was made and shares its materials with every copy in the world,
+  // so whatever is not the ghost's own yet is replaced by a see-through copy before it is coloured.
   _tint(color) {
     this.ghost.traverse((o) => {
-      if (o.material && o.material.emissive) o.material.emissive.setHex(color);
+      if (!o.material || o.userData.sharedMaterial) return; // a flame
+      o.material = Array.isArray(o.material) ? o.material.map((m) => this._own(m)) : this._own(o.material);
+      for (const m of [o.material].flat()) m.emissive?.setHex(color);
     });
+  }
+
+  _own(m) {
+    if (this.own.has(m)) return m;
+    const c = m.clone();
+    c.transparent = true;
+    c.opacity = 0.6;
+    this.own.add(c);
+    return c;
   }
 
   // Public: remove the placement ghost (e.g. when leaving build mode).
@@ -119,6 +126,8 @@ export class BuildPlacer {
   _clearGhost() {
     if (this.ghost) {
       this.scene.remove(this.ghost);
+      for (const m of this.own) m.dispose(); // textures and geometry are shared, they stay
+      this.own.clear();
       this.ghost = null;
       this.ghostFor = null;
     }
