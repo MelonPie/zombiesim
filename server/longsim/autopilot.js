@@ -159,6 +159,7 @@ export function propose(sim, h) {
   // ---- the place ----
   const beds = sim.countOf('bed');
   if (beds < people) add((ph > 0.5 ? 64 : 54) - doing('build', 'bed') * 14, { do: 'build', what: 'bed' }, 'not everybody has a bed');
+  else if (beds === people && people < SIM.CREW_MAX && foodDays > 2 && closed >= 0.9) add(43 - doing('build', 'bed') * 40, { do: 'build', what: 'bed' }, 'somebody may come and need a bed');
   const full = st.fullness();
   if (full > 0.8) add(full > 1 ? 71 : 60, { do: 'build', what: 'chest' }, 'the chests are full');
   if (st.misplaced().length > 2 || st.chests().some((c) => !c.label)) add(30, { do: 'organize' }, 'the stores are a mess');

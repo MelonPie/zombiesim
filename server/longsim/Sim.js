@@ -984,7 +984,8 @@ export class LongSim {
     const crew = this.crew(), since = this.wave - (this.lastNewcomer || 0);
     if (crew.length >= SIM.CREW_MAX || since < (crew.length < SIM.CREW ? SIM.NEWCOMER_SHORT : SIM.NEWCOMER)) return;
     const t = this.stock.total(), meals = foodPoints(t) / FOOD.food;
-    if (crew.length >= SIM.CREW && meals < crew.length * 1.5) { this.log('life', 'A stranger came by, but there is not enough food for another mouth.'); this.lastNewcomer = this.wave - 3; return; }
+    const lack = crew.length < SIM.CREW ? null : meals < crew.length * 1.5 ? 'there is not enough food for another mouth' : this.countOf('bed') <= crew.length ? 'there is no bed left for anybody' : null;
+    if (lack) { this.log('life', `A stranger came by, but ${lack}.`); this.lastNewcomer = this.wave - SIM.NEWCOMER + 1; return; } // the next one after the next attack
     if (Math.random() < 0.5 && this.backFromBanishment()) { this.lastNewcomer = this.wave; return; }
     const used = new Set([...crew.map((h) => h.name), ...(this.names || [])]), who = PEOPLE.filter((p) => !used.has(p[0]));
     const [name, role, trait] = who.length ? pick(who) : [`Stranger ${this.wave}`, pick(ROLES), 'came from far away'];

@@ -156,7 +156,7 @@ test('one house: every plan, spot and prompt as before', () => {
   [1, 4, 5, 10].forEach((seed, i) => {
     const sim = village(seed), yard = sim.world.layout.yard, v = [checkPlan(squareRaw(), { yard }), checkPlan({}, { yard }), defenceSystem(yard)];
     for (const h of sim.crew()) for (const own of [true, false]) { const p = planOf(h, sim, own); v.push(p, p && perimeterOf(p)); }
-    assert.equal(createHash('sha1').update(JSON.stringify(v)).digest('hex'), before[i], `seed ${seed}`);
+    assert.equal(createHash('sha1').update(JSON.stringify(v, (k, x) => (k === 'ids' ? undefined : x))).digest('hex'), before[i], `seed ${seed}`); // (`ids` came with #5)
   });
 });
 
@@ -624,4 +624,38 @@ test('a run saved before this goes on: one house, everybody in it', () => {
   for (let i = 0; i < 30 * 15; i++) again.step(1 / 15);
   assert.equal(again.homes.yard(), again.world.layout.yard);
   assert.ok(again.politics._crowded() === null);
+});
+
+// ---- growing ----
+
+const beds = (sim, n) => { for (let i = sim.countOf('bed'); i < n; i++) sim.add('bed', 300 + i * 3, 300, {}); };
+const attacks = (sim, n) => { for (let i = 0; i < n; i++) { sim.wave++; sim._newcomer(); } };
+test('after four attacks a stranger comes, if there is food and a free bed', () => {
+  const sim = crowded(7, 4); rich(sim); beds(sim, 5);
+  attacks(sim, 3); assert.equal(sim.crew().length, 4);
+  attacks(sim, 1); assert.equal(sim.crew().length, 5);
+  attacks(sim, 4); assert.equal(sim.crew().length, 5, 'no bed left');
+  assert.match(sim.rows.at(-1).text, /no bed left for anybody/);
+  beds(sim, 6); attacks(sim, 1); assert.equal(sim.crew().length, 6, 'the next one comes an attack later');
+  beds(sim, 9); for (const c of sim.stock.chests()) for (const id of ['food', 'meat', 'strawberry', 'rawmeat']) delete c.items[id];
+  attacks(sim, 4); assert.equal(sim.crew().length, 6); assert.match(sim.rows.at(-1).text, /not enough food/);
+});
+test('fewer than four of them: after three attacks, whatever there is', () => {
+  const sim = crowded(7, 4); sim.world.humans.delete(sim.crew()[3].id);
+  attacks(sim, 2); assert.equal(sim.crew().length, 3);
+  attacks(sim, 1); assert.equal(sim.crew().length, 4);
+});
+test('a bed more than there are people, once everybody has one; not for the fifteenth', () => {
+  const sim = crowded(7, 5), h = sim.crew()[0], bed = () => propose(sim, h).find((o) => o.key === 'build:bed');
+  sim.plans.plan.order.sort((a, b) => (a.step === 'beds') - (b.step === 'beds'));
+  rich(sim); beds(sim, 4); assert.match(bed().spec.why, /not everybody/);
+  const lacks = bed().score;
+  beds(sim, 5); assert.match(bed().spec.why, /somebody may come/); assert.ok(bed().score < lacks);
+  beds(sim, 6); assert.equal(bed(), undefined);
+  sim.remove([...sim.world.structures.values()].find((s) => s.type === 'bed').id);
+  for (const c of sim.stock.chests()) for (const id of ['food', 'meat', 'strawberry', 'rawmeat']) delete c.items[id];
+  assert.equal(bed(), undefined, 'not while food is short');
+  const full = crowded(7, 14); rich(full); beds(full, 14);
+  assert.ok(!propose(full, full.crew()[0]).some((o) => o.key === 'build:bed'));
+  attacks(full, 9); assert.equal(full.crew().length, 14);
 });
