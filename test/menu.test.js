@@ -9,6 +9,7 @@ import { join } from 'node:path';
 process.env.PLAYERS_FILE = join(mkdtempSync(join(tmpdir(), 'menu-')), 'players.json');
 const { answerProfile, claim } = await import('../server/accounts.js');
 const { pageOf } = await import('../server/pages.js');
+const { enter } = await import('../client/menu/enter.js');
 
 const viteConfig = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
 
@@ -35,4 +36,15 @@ test('the menu makes the profile the games use', () => {
 
 test('rubbish is answered, not thrown', () => {
   for (const b of ['', '{', 'null', '5', '[]', '{"token":null}']) assert.ok(answerProfile(b).error, b);
+});
+
+test('who sees the menu and who is asked for a name', async () => {
+  const says = (a) => async () => a, dead = async () => { throw new Error('offline'); };
+  assert.deepEqual(await enter(says({ name: 'Mara' }), null), { view: 'menu', name: 'Mara' });
+  assert.deepEqual(await enter(says({ name: 'Mara' }), 'Old'), { view: 'menu', name: 'Mara' });
+  assert.deepEqual(await enter(says({ error: 'no-name' }), null), { view: 'name' });
+  assert.deepEqual(await enter(says({ error: 'name-taken' }), 'Mara'), { view: 'name', say: 'That username is already taken on another device.' });
+  assert.deepEqual(await enter(says({ error: 'bad-request' }), 'Mara'), { view: 'name', say: 'Could not log in — pick a username.' });
+  assert.deepEqual(await enter(dead, 'Mara'), { view: 'menu', name: 'Mara' });
+  assert.deepEqual(await enter(dead, null), { view: 'name', say: 'The server does not answer. Try again in a moment.' });
 });

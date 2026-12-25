@@ -4,13 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ZombieSim</title>
+    <link rel="stylesheet" href="./menu/menu.css" />
   </head>
   <body>
-    <nav>
-      <a href="./survival">Survival</a>
-      <a href="./llmzombie">Waves</a>
-      <a href="./story">Story</a>
-      <a href="./debug">Debug</a>
-    </nav>
+    <!-- The main menu. Its entries and backgrounds are made in menu/main.js -->
+    <div id="backs"></div>
+    <div id="veil"></div>
+    <main>
+      <h1>ZombieSim</h1>
+      <nav id="entries" aria-label="Main menu" hidden></nav>
+      <form id="naming" hidden>
+        <label for="name">Pick a username. Survival, Waves and Story share it.</label>
+        <input id="name" type="text" maxlength="20" placeholder="Username" autocomplete="off" spellcheck="false" />
+        <button id="go">Enter</button>
+        <p id="say" role="alert"></p>
+      </form>
+      <p id="who" hidden>Playing as <b id="whoname"></b></p>
+    </main>
+    <script type="module" src="./menu/main.js"></script>
   </body>
 </html>

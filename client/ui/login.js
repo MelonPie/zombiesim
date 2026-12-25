@@ -2,9 +2,9 @@
 // the player picks a username; the token quietly identifies them across restarts.
 
 const TOKEN_KEY = 'zs_token';
-const NAME_KEY = 'zs_name';
+export const NAME_KEY = 'zs_name';
 
-function getToken() {
+export function getToken() {
   let t = localStorage.getItem(TOKEN_KEY);
   if (!t) {
     t = (crypto.randomUUID && crypto.randomUUID()) || (Date.now() + '-' + Math.random().toString(36).slice(2));

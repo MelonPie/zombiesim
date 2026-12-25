@@ -1,0 +1,43 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: #0a0c0a; color: #cfd2c4; font-family: 'Courier New', Courier, monospace; }
+[hidden] { display: none !important; }
+
+#backs, #backs div, #veil { position: fixed; inset: 0; }
+#backs div { background: center / cover no-repeat; opacity: 0; transition: opacity 0.35s; }
+#backs .on { opacity: 1; }
+#veil { background: linear-gradient(90deg, rgba(10,12,10,.93) 0, rgba(10,12,10,.75) 34%, transparent 62%); }
+
+/* scrolls by itself when the window is too low for it */
+main {
+  position: absolute; inset: 0; overflow-y: auto;
+  display: flex; flex-direction: column; align-items: flex-start;
+  padding: clamp(20px, 11vh, 130px) 24px clamp(18px, 8vh, 90px) clamp(18px, 6vw, 120px);
+}
+main > * { flex: none; }
+h1 { margin: 0 0 clamp(20px, 11vh, 110px); color: #9be29b; font-size: clamp(32px, 3.4vw, 60px); letter-spacing: 0.12em; }
+
+#entries a {
+  display: block; width: min(460px, calc(100vw - 48px)); padding: 6px 0 6px 14px; margin-bottom: 18px;
+  border-left: 4px solid transparent; color: #b9bcb0; text-decoration: none; outline: none;
+}
+#entries b { display: block; font-size: clamp(24px, 2.4vw, 36px); }
+#entries .small b { font-size: clamp(16px, 1.5vw, 21px); color: #94978c; }
+#entries .on { border-left-color: #e0a84a; }
+#entries .on b { color: #fff; }
+/* always two lines high, so that nothing moves away from under the mouse */
+#entries span { display: none; margin-top: 6px; min-height: 2.9em; font-size: 15px; line-height: 1.45; color: #cfd2b8; }
+#entries .told span { display: block; }
+
+#naming { width: min(400px, calc(100vw - 48px)); }
+#naming label { display: block; margin-bottom: 16px; font-size: 16px; line-height: 1.45; }
+#naming input, #naming button { font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 3px; }
+#naming input { width: 100%; background: rgba(10,12,10,.8); color: #f3e6c8; border: 1px solid #6d7365; }
+#naming input:focus { outline: none; border-color: #e0a84a; }
+#naming button { margin-top: 12px; background: #e0a84a; color: #14160f; border: 0; font-weight: bold; cursor: pointer; }
+#naming button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#naming button:disabled { opacity: 0.5; cursor: default; }
+#say { min-height: 1.5em; margin: 12px 0 0; color: #ff9d85; font-size: 15px; }
+
+#who { margin: auto 0 0; padding-top: 24px; font-size: 15px; }
+#who b { color: #f3e6c8; }
