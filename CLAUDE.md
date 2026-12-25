@@ -439,6 +439,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Looking for the hum* (#42, kind `find`): `goal.marks`, a named marker per machine, instead of `goal.at`. What was listened to
     is read from the notes (`_hums`), there is no list of it. Nothing in there may differ for the right one.
     `client/story/markers.js` keeps markers apart, and stacks those held at the same edge.
+  - *Fan and pumps are there all the time* (#51), what has `listen` is only `on` during the search. The fan (`fan` in `props.js`) is the
+    solid box that closes the duct behind it, up to the ceiling: its size in `STORY_SIZES` and the opening in `siloPlan()` go together.
+    The glow in the duct is a picture, no light. The blades follow `turns` and `stops` of the object; the flag `switched` is
+    set by the switch, `off` already by the decision. No sound for the fan, it would give the search away.
   - *The trial desk plays* (#41) one burst per Play (`StoryUI._deskSound`, `sfx.desk`). Low pitches carry overtones, small
     loudspeakers play nothing below 100 Hz (`partsOf`). The speakers are heard `HEARD` metres from the middle of the cell, or
     left and right could not be told apart. The second trial's pitch comes from the server; nothing in the view may give away

@@ -304,7 +304,7 @@ test('every look of the story has a size like its picture, or a reason not to', 
     if (look === 'generator') { assert.deepEqual(STORY_SIZES[look].slice(0, 2), [2 * structHalf('generator'), 2 * structHalf('generator')]); continue; } // as the mended one
     const [w, d, h, ox = 0] = STORY_SIZES[look], g = makeProp(look), all = new THREE.Box3();
     g.updateMatrixWorld(true);
-    g.traverse((o) => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o, true); o.geometry.computeBoundingBox(); const s = o.geometry.boundingBox.getSize(new THREE.Vector3()); if (b.min.y < 1.8 && [s.x, s.y, s.z].sort((p, q) => p - q)[1] > 0.25) all.union(b); }); // handles, lights, pipes aside
+    g.traverse((o) => { if (!o.isMesh || o.userData.glow) return; const b = new THREE.Box3().setFromObject(o, true); o.geometry.computeBoundingBox(); const s = o.geometry.boundingBox.getSize(new THREE.Vector3()); if (b.min.y < 1.8 && [s.x, s.y, s.z].sort((p, q) => p - q)[1] > 0.25) all.union(b); }); // handles, lights, pipes aside
     const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 0.1, `${look} ${what}: box ${a.toFixed(2)}, picture ${b.toFixed(2)}`);
     near(ox - w / 2, all.min.x, 'left'); near(ox + w / 2, all.max.x, 'right'); near(-d / 2, all.min.z, 'back'); near(d / 2, all.max.z, 'front'); near(h, all.max.y, 'top');
   }

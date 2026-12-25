@@ -657,7 +657,7 @@ export function siloPlan() {
     [9, -12, 13, -10], [9, -7, 32, -5], // to the stairs, the hallway to the laboratory
     [24, -20, 39, -9], [30, -9, 32, -7], [18, -20, 23, -11], [23, -13, 24, -11], [34, -7, 39, -1], [32, -6, 34, -4], // laboratory, cold room, medbay
     [-26, -5, -16, 1], [-16, -3, -3, -1], [-26, 3, -16, 7], [-22, 1, -20, 3], [-14, 1, -6, 6], [-11, -1, -9, 1], // generator, pumps, workshop
-    [-38, 9, -33, 17], [-33, 12, -31, 14]); // fans
+    [-36, 9, -33, 17], [-33, 12, -31, 14], [-39, 12, -36, 14]); // fans, and the duct behind them: the fan closes it (STORY_SIZES)
   rect(low, 'c', [-3, -5, 3, 8]); // tunnel
   // a cave: an ellipse with a wavy rim, only where there is nothing yet
   const blob = (cx, cz, rx, rz, s) => {
@@ -676,7 +676,7 @@ export function siloPlan() {
     [11, -19, 13, -13], [14, -19, 16, -8]); // wells of the two stairs
   rect(high, 'w', [-5, -23, 5, -22]);
   for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) if (low[j][i] === 'c') high[j][i] = 'O';
-  rect(high, 'O', [-9, -22, 9, -5], [-28, -22, -11, -8]);
+  rect(high, 'O', [-9, -22, 9, -5], [-28, -22, -11, -8], [-39, 12, -38, 14]); // the last: the duct bends up, and ends under the roof
   // what is solid is rock round the caves, concrete round the rooms and everywhere else
   const around = (m, i, j, r, c) => { for (let b = j - r; b <= j + r; b++) for (let a = i - r; a <= i + r; a++) if (m[b]?.[a] === c) return true; return false; };
   return [low, high].map((m) => m.map((row, j) => row.map((c, i) => (c === '#' && around(low, i, j, 2, 'c') && !around(m, i, j, 1, '.') ? 'r' : c)).join('')));

@@ -21,6 +21,7 @@ test('every place can be stood on, and reached from the yard and back', () => {
     let worst = [0];
     for (const [id, p] of Object.entries(s.places)) {
       const at = placeXYZ(layout, p);
+      if (p.wall) Object.assign(at, [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].map(([x, z]) => ({ x: at.x + x, z: at.z + z })).find((q) => bodyOpenAt(w, q.x, q.z, false, at.y))); // in front of it
       if (!bodyOpenAt(w, at.x, at.z, false, at.y)) { bad.push(`${id} is blocked`); continue; }
       for (const [from, to, how] of [[hub, at, 'to'], [at, hub, 'from']]) {
         const n = pathStats.expansions;

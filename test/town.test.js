@@ -118,7 +118,7 @@ for (const part of [0, 1, 2, 3]) test(`village: every container and every place 
 test('the village left the worlds of all other modes alone', async () => {
   const W = await import('../shared/worldgen.js'), { createHash } = await import('node:crypto');
   // hashes from before it was drawn. When one of these worlds is changed on purpose, change its hash
-  for (const [make, args, hash] of [["generateWorld",[7],"c5dad672c6"],["generateVillageWorld",[7],"a5a54621d1"],["generateHordeWorld",[7],"e153724f0b"],["generateBattleWorld",[],"deaa23bf43"],["generateStoryWorld",[],"bf76b12662"],["generatePathDebugWorld",["maze"],"aeab68ed91"],["generateSurvivorWorld",["help"],"4474453b26"]]) {
+  for (const [make, args, hash] of [["generateWorld",[7],"c5dad672c6"],["generateVillageWorld",[7],"a5a54621d1"],["generateHordeWorld",[7],"e153724f0b"],["generateBattleWorld",[],"deaa23bf43"],["generateStoryWorld",[],"db788cc0d1"],["generatePathDebugWorld",["maze"],"aeab68ed91"],["generateSurvivorWorld",["help"],"4474453b26"]]) {
     const L = W[make](...args);
     if (L.terrain?.basins) { delete L.terrain.basins; delete L.terrain.table; } // the ponds came later (#30) and moved nothing else
     for (const b of Object.values(L.buildings)) delete b.glass; // so did the glass in the windows (#33)

@@ -33,7 +33,7 @@ test('Tilo gets from anywhere below to the yard without hanging on the way', () 
   const bad = [];
   for (const from of ['camp', 'table', 'kitchen', 'corner', 'hallwest', 'halleast', 'ringeast', 'medbay', 'fans']) {
     const { w, r } = start(), tilo = r.people.tilo, to = r.at('yard');
-    Object.assign(tilo, r.at(from), { nav: null });
+    Object.assign(tilo, r.spot(from), { nav: null });
     const hung = walk(tilo, to, () => { tilo.order = { type: 'post', ...to }; w.tick(DT); });
     if (hung) bad.push(`${from}: ${hung}`);
   }

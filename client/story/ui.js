@@ -23,6 +23,7 @@ const HUM = { REACH: 14, NEAR: 1, FAR: 2.5, UNDER: 0.4 };
 const HORN = { REACH: 60, UP: 3, UNDER: 0.4 };
 // The speakers of the trial desk: REACH in metres, BACK is what is left of the one behind the cell.
 const DESK = { REACH: 30, BACK: 0.7, UNDER: 0.4, AGAIN: 100 }; // AGAIN: ms between two presses of Play
+const FAN = { SPEED: 4, UP: 4, DOWN: 9 }; // radians a second, and the seconds to get there and to a stop
 const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 
 export class StoryUI {
@@ -101,7 +102,7 @@ export class StoryUI {
     for (const [id, o] of want) {
       let g = this.props.get(id);
       if (!g) { g = makeProp(o.look); g.userData.look = o.look; this.scene.add(g); this.props.set(id, g); if (STORY_SIZES[o.look]) this.hooks.solids?.().add(storyBox(o, o.y > -1)); }
-      g.position.set(o.x, o.y, o.z);
+      g.position.set(o.x, o.y, o.z); g.rotation.y = o.rot || 0; g.userData.turns = o.turns;
     }
   }
 
@@ -337,8 +338,15 @@ export class StoryUI {
   _frame(t) {
     const dt = Math.min(0.1, (t - (this._t || t)) / 1000); this._t = t;
     this._lift(dt); this._hum(); this._horn(); this._deskSound();
-    const rotor = this.props.get('listenfans')?.userData.rotor; if (rotor) rotor.rotation.z = t * 0.004;
+    for (const g of this.props.values()) if (g.userData.rotor) this._blades(g.userData, dt);
     this._markers();
+  }
+
+  // Heavy blades: they take their time to run up, and longer to run down.
+  _blades(u, dt) {
+    const v = u.speed ??= u.turns ? FAN.SPEED : 0; // it was turning before one came
+    u.speed = u.turns ? Math.min(FAN.SPEED, v + (dt * FAN.SPEED) / FAN.UP) : Math.max(0, v - (dt * FAN.SPEED) / FAN.DOWN);
+    u.rotor.rotation.z += u.speed * dt;
   }
 
   // One over the goal, or a named one over each place there is to look at (goal.marks).

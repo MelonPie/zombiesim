@@ -33,11 +33,12 @@ export const quietHours = {
     mila: ['families', 'table', 'ringnorth', 'museum'], oskar: ['museum', 'table', 'halleast', 'control'], lena: ['medbay', 'families', 'bunk'], emre: ['camp', 'hallbelow', 'table', 'tooldesk'],
   },
 
+  // `wall`: a thing hangs there, one stands in front of it.
   places: {
     camp: p(-21.75, 20.25, 0), table: p(-19.75, -12.75, 0), kitchen: p(-33.75, -16.25, 0), corner: p(-26.25, -9.25, 0), medbay: p(36.25, -3.75, 0), store: p(-33.75, -6.25, 0),
     ringeast: p(6.75, -7.25, 0), hallwest: p(-7.25, -9.75, 0), hallbelow: p(0.25, -1.75, 0), halleast: p(20.25, -5.75, 0),
     lab: p(27.75, -14.25, 0), desk: p(32.75, -14.75, 0), cell: p(37.25, -17.75, 0), labdoor: p(30.75, -6.75, 0),
-    engine: p(-21.25, -2.75, 0), engineside: p(-18.25, -1.75, 0), pumps: p(-20.75, 5.25, 0), tooldesk: p(-9.75, 4.25, 0), fans: p(-35.75, 13.25, 0), fanside: p(-34.25, 15.25, 0),
+    engine: p(-21.25, -2.75, 0), engineside: p(-18.25, -1.75, 0), pumps: p(-20.75, 5.25, 0), pumpset: p(-18.25, 6.5, 0), tooldesk: p(-9.75, 4.25, 0), fans: p(-36.25, 13, 0), fanside: p(-34.25, 15.25, 0), fanpanel: { ...p(-35.85, 15.25, 0), wall: true },
     levers: p(3.75, 10.25, 0), pen: p(9.25, 13.25, 0), ramp: p(20.75, 10.25, 0), fieldedge: p(24.25, 23.75, 0), caves1: p(30.25, 7.25, 0), caves2: p(24.25, 23.75, 0), caves3: p(32.25, 18.25, 0),
     cagefront: p(4.75, 12.75, 0), cageside: p(4.75, 14.25, 0), celldoor: p(34, -18, 0), cellside: p(33.25, -19.25, 0), cellback: p(33.25, -17, 0), // where the caught one is fetched and brought (server/story/lead.js)
     bunk: p(20.25, -14.25, 1), museum: p(36.25, -14.25, 1), families: p(28.75, -14.25, 1), ringnorth: p(24.25, -21.75, 1), control: p(-1.25, -25.25, 1), hatch: p(12.75, -20.25, 1),
@@ -59,7 +60,8 @@ export const quietHours = {
   carry: 3, // how much of it fits on one supply run
 
   // A thing to walk up to and use. `if`: only there with these flags. `take`: goes into the bag.
-  // `leaves`: the look of what stays there afterwards; without it nothing does.
+  // `leaves`: the look of what stays there afterwards; without it nothing does. `listen`: always there, but
+  // only of use (with `if`) while one looks for the hum. `turns`, `stops`: when its blades do.
   objects: {
     deadengine: { name: 'Generator', look: 'generator', at: 'engine', hold: 2, text: 'The belt is gone and the cover is cold.' },
     beltbox: { name: 'Tool bench', look: 'bench', at: 'tooldesk', hold: 1.5, take: 'belt', leaves: 'benchbare', text: 'A drive belt, under a stack of museum leaflets.' },
@@ -73,9 +75,9 @@ export const quietHours = {
     trialdesk: { name: 'Trial desk', look: 'desk', at: 'desk', trial: true, off: 'deskoff' },
     booth: { name: 'Hearing booth', look: 'panel', at: 'clinicroom', hold: 2, take: 'amplifier', if: 'clinicrun', text: 'Four screws and it is yours.' },
     listengenerator: { name: 'Generator (listen)', look: 'mark', at: 'engineside', hold: 1, listen: 'generator', if: 'has_recorder' },
-    listenpumps: { name: 'Water pumps (listen)', look: 'pump', at: 'pumps', hold: 1, listen: 'pumps', if: 'has_recorder' },
-    listenfans: { name: 'Air fans (listen)', look: 'fan', at: 'fans', hold: 1, listen: 'fans', if: 'has_recorder' },
-    fanswitch: { name: 'Fan switch', look: 'panel', at: 'fanside', hold: 3, if: 'decided', text: 'Your hand stays on the lever a moment longer than it has to.' },
+    listenpumps: { name: 'Water pumps (listen)', look: 'pump', at: 'pumpset', hold: 1, listen: 'pumps', if: 'has_recorder' },
+    listenfans: { name: 'Air fans (listen)', look: 'fan', at: 'fans', rot: Math.PI / 2, hold: 1, listen: 'fans', if: 'has_recorder', turns: 'power', stops: ['off', 'switched'] },
+    fanswitch: { name: 'Fan switch', look: 'panel', at: 'fanpanel', rot: Math.PI / 2, hold: 3, if: 'decided', text: 'Your hand stays on the lever a moment longer than it has to.' },
   },
 
   chapters: [
@@ -154,7 +156,7 @@ export const quietHours = {
       intro: 'Tilo counts them until he stops counting. There is one night left to do something about it.',
       goals: [
         { id: 'council', kind: 'talk', who: 'miriam', node: 'quiet1', text: 'Sit down with the others', do: [{ set: 'decided' }, { kit: { bullet: 120, medkit: 3, grenade: 3 } }, { tool: 'lure', n: 3 }] },
-        { id: 'switch', kind: 'use', object: 'fanswitch', text: 'Go to the fans, off the cavern, and do it' },
+        { id: 'switch', kind: 'use', object: 'fanswitch', text: 'Go to the fans, off the cavern, and do it', do: [{ set: 'switched' }] },
         { id: 'siege', kind: 'hold', if: '!off', text: 'Hold the yard until it is done', waves: [{ n: 10, every: 1.2, from: ['north', 'west'] }, { n: 12, every: 1.1, from: ['east', 'south'], pause: 12 }, { n: 14, every: 1, from: ['north', 'east', 'west'], pause: 12 }] },
         // before `walk`, not after: a saved goal is a number (saves of the old map stand at 3, 4 or 5)
         { id: 'flee', kind: 'go', to: 'shafttop', r: 2.5, if: '!stay', sprint: true, text: 'The fence is down and the lift is coming. Get everybody through the caves and up the old shaft', start: [{ follow: 'all' }, { flight: 8 }], do: [{ note: 'We went out through the caves. Nobody has to know how close it was.' }] },

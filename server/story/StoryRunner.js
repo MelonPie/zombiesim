@@ -95,6 +95,8 @@ export class StoryRunner {
     // saves from before the walk (#38): past the first trial it stands in the cell already
     const ch = this.story.chapters.findIndex((c) => c.goals.some((g) => g.kind === 'trial')), first = this.story.chapters[ch]?.goals.findIndex((g) => g.kind === 'trial');
     if (ch >= 0 && (this.state.ch > ch || (this.state.ch === ch && this.state.goal > first))) this.state.flags.delivered = true;
+    // and from before the blades (#51): what was used in this chapter has set its flags
+    for (const g of this.chapter?.goals.slice(0, this.state.goal) || []) if (g.kind === 'use') for (const e of g.do || []) if (e.set) this.state.flags[e.set] = true;
     w.globalInventory = { ...this.state.wood };
     this.dress();
     this.lift = new Lift(w, { power: () => !!this.state.flags.power });
@@ -391,16 +393,19 @@ export class StoryRunner {
   objects() {
     const g = this.goal, out = [];
     for (const [id, o] of Object.entries(this.story.objects)) {
+      if (o.listen && (g?.kind !== 'find' || !this.cond(o.if))) { // a machine is there all the time, a mere place to listen at is not
+        if (o.look !== 'mark') out.push({ id, name: machine(o), look: o.look, hold: 0, ...this.at(o.at), on: false, ...this._stance(o) });
+        continue;
+      }
       if (o.if && !this.cond(o.if)) continue;
       if (this.state.got[id] && o.leaves) { out.push({ id, name: o.name, look: o.leaves, hold: 0, ...this.at(o.at), on: false }); continue; }
       if (this.state.got[id] || (id === 'deadengine' && this.state.flags.power)) continue;
       const wanted = g?.object === id;
       if (o.supply && g?.kind !== 'carry') continue;
-      if (o.listen && g?.kind !== 'find') continue;
       if (o.trial && (g?.kind !== 'trial' || this.waiting)) { out.push({ id, name: o.name, look: o.off, hold: 0, ...this.at(o.at), on: false }); continue; }
       if (o.lock) { out.push({ id, name: o.name, look: o.look, hold: 0, ...this.at(o.at), on: g?.kind === 'lock' }); continue; }
       if (!wanted && !o.supply && !o.listen && !o.trial && !['bench', 'generator', 'panel', 'fan', 'pump'].includes(o.look)) continue;
-      out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...(o.take ? { item: this.story.items[o.take].name } : {}) });
+      out.push({ id, name: o.name, look: o.look, hold: o.hold || 0, ...this.at(o.at), on: wanted || !!o.supply || !!o.listen || !!o.trial, ...this._stance(o), ...(o.take ? { item: this.story.items[o.take].name } : {}) });
     }
     // the buttons of the lift: one in the hall, one in the yard, one on the platform itself
     const h = this.player, l = this.lift, posts = [{ x: 4, y: l.down, z: -14, end: 'down' }, { x: 4, y: l.up, z: -14, end: 'up' }, { x: -2.5, y: l.y, z: -16.5 }];
@@ -408,6 +413,8 @@ export class StoryRunner {
     out.push({ id: 'lift', name: 'Lift', look: 'button', hold: 0, on: true, ...posts.sort((a, b) => far(a) - far(b))[0] });
     return out;
   }
+  // How it is turned, and whether its blades go round.
+  _stance(o) { return { ...(o.rot ? { rot: o.rot } : {}), ...(o.turns ? { turns: this.cond(o.turns) && !this.cond(o.stops) } : {}) }; }
   // The first one is still on its way: no trial yet. (Those after a breakout leave the desk lit.)
   get waiting() { return !!this.lead && !this.trial?.broke; }
   // Called to where one stands, or sent off from there; from the platform always the other way.
