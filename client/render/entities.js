@@ -17,7 +17,7 @@ const SHADOW_DISTANCE = 30; // only nearby characters cast shadows (perf)
 const BAR_DISTANCE = 32; // hp bars are unreadable beyond this anyway
 
 // Dropped-item world models (survival pack / gun packs); others use a color box.
-const ITEM_MODELS = {
+export const ITEM_MODELS = {
   wood: 'item_wood', metal: 'item_metal', nails: 'item_nails',
   cloth: 'item_cloth', electronics: 'item_electronics', plastic: 'item_plastic',
   pistol: 'pistol', rifle: 'rifle', grenade: 'grenade', pickaxe: 'pickaxe',

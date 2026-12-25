@@ -1,6 +1,8 @@
 // The job on a workbench: what it costs, who works on it, who gets what comes of it, what comes back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, statSync } from 'node:fs';
+import { getItem } from '../shared/items.js';
 import { World } from '../server/World.js';
 import { generateBattleWorld } from '../shared/worldgen.js';
 import { CRAFT_RECIPES } from '../shared/recipes.js';
@@ -203,4 +205,12 @@ test('a third player waits for a place', () => {
   start(w, hs[0], 'rifle'); for (const h of hs) hold(w, h);
   go(w, 5); assert.equal(points(s), 10); assert.equal(said(w, 'holdEnd').length, 0); assert.equal(w.holds.size, 3);
   w.handleHoldStop(hs[0]); go(w, 5); assert.equal(points(s), 20);
+});
+
+test('every item one can craft has a picture or a colour', () => {
+  const items = Object.values(CRAFT_RECIPES).map((r) => r.output.item), file = (id) => new URL(`../client/public/icons/${id}.webp`, import.meta.url);
+  for (const id of items) assert.ok(existsSync(file(id)) || getItem(id).color !== undefined, id);
+  const with_ = items.filter((id) => existsSync(file(id)));
+  assert.ok(with_.length >= 12, `${with_.length} pictures`);
+  for (const id of with_) assert.ok(statSync(file(id)).size <= 12288, id);
 });
