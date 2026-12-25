@@ -43,6 +43,10 @@ export default defineConfig({
       '/story-data': {
         target: 'http://localhost:8080',
       },
+      // The main menu makes the profile
+      '/profile': {
+        target: 'http://localhost:8080',
+      },
       // Log and state of the long time simulation; not /longsim, that is the page
       '/longsim-data': {
         target: 'http://localhost:8080',
@@ -58,11 +62,12 @@ export default defineConfig({
     outDir: '../dist',
     emptyOutDir: true,
     rollupOptions: {
-      // Multi-page: the game (index.html) + the standalone asset/debug viewer
+      // Multi-page: the main menu (index.html), Survival (survival.html) + the standalone asset/debug viewer
       // + the bug tracker + the horde wave-survival mode. All must be listed
       // or the unlisted one is dropped from the build.
       input: {
         main: new URL('./client/index.html', import.meta.url).pathname,
+        survival: new URL('./client/survival.html', import.meta.url).pathname,
         debug: new URL('./client/debug.html', import.meta.url).pathname,
         bugs: new URL('./client/bugs.html', import.meta.url).pathname,
         credits: new URL('./client/credits.html', import.meta.url).pathname,

@@ -31,7 +31,8 @@ import { DEBUG } from '../shared/constants.js';
 import { modeOf } from './modes.js';
 import { loadSnapshot, saveSnapshot } from './persistence.js';
 import { logAction, recentFor } from './log.js';
-import { loadAccounts, claim, saveBelt, saveAccounts } from './accounts.js';
+import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts } from './accounts.js';
+import { pageOf } from './pages.js';
 import { readConfig, writeConfig, validateConfig, listModels, applyMoveSpeeds } from './assetConfig.js';
 import {
   readConfig as readLlmConfig,
@@ -182,6 +183,16 @@ const httpServer = createServer(async (req, res) => {
     });
     return;
   }
+  // The main menu: makes the profile, or says whose it is. The token comes in the body here too.
+  if (req.method === 'POST' && urlNoQuery === '/profile') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; if (body.length > 1000) req.destroy(); });
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(answerProfile(body)));
+    });
+    return;
+  }
   // The long time simulation: its state and the full log of a run, as JSON
   if (req.method === 'GET' && urlNoQuery.startsWith('/longsim-data/')) {
     const q = new URL(req.url, 'http://x').searchParams;
@@ -197,21 +208,8 @@ const httpServer = createServer(async (req, res) => {
     res.end('client not built (run `npm run build`)');
     return;
   }
-  // strip query, prevent path traversal, default to index.html (SPA)
-  let urlPath = decodeURIComponent(urlNoQuery);
-  if (urlPath === '/') urlPath = '/index.html';
-  // pretty URL for the standalone asset/debug viewer (Traefik already stripped
-  // the /zombiesim prefix, so we see /debug here)
-  if (urlPath === '/debug' || urlPath === '/debug/') urlPath = '/debug.html';
-  if (urlPath === '/bugs' || urlPath === '/bugs/') urlPath = '/bugs.html';
-  if (urlPath === '/credits' || urlPath === '/credits/') urlPath = '/credits.html';
-  if (urlPath === '/story' || urlPath === '/story/') urlPath = '/story.html';
-  if (urlPath === '/llmzombie' || urlPath === '/llmzombie/') urlPath = '/llmzombie.html';
-  if (urlPath === '/battle' || urlPath === '/battle/') urlPath = '/battle.html';
-  if (urlPath === '/longsim' || urlPath === '/longsim/') urlPath = '/longsim.html';
-  if (urlPath === '/survivors' || urlPath === '/survivors/') urlPath = '/survivors.html';
-  if (urlPath === '/pathdebug' || urlPath === '/pathdebug/') urlPath = '/pathdebug.html';
-  if (urlPath === '/llm' || urlPath === '/llm/') urlPath = '/llm.html';
+  // strip query, prevent path traversal; an unknown address leads to the main menu (index.html)
+  const urlPath = pageOf(decodeURIComponent(urlNoQuery));
   let filePath = normalize(join(DIST, urlPath));
   if (!filePath.startsWith(DIST)) filePath = join(DIST, 'index.html');
   if (!existsSync(filePath)) filePath = join(DIST, 'index.html');

@@ -70,6 +70,16 @@ export function claim(token, requestedName) {
   return { profile };
 }
 
+// What the main menu asks before any game is connected (POST /profile, { token, name }):
+// the profile's name, which counts more than the one asked for, or why there is none.
+export function answerProfile(body) {
+  let asked;
+  try { asked = JSON.parse(body); } catch { /* answered below */ }
+  if (!asked || typeof asked.token !== 'string') return { error: 'bad-request' };
+  const { profile, error } = claim(asked.token.slice(0, 64), typeof asked.name === 'string' ? asked.name : '');
+  return error ? { error } : { name: profile.username };
+}
+
 // Persist a token's current belt, private inventory and hunger (periodically + on disconnect).
 export function saveBelt(token, belt, inventory, hunger) {
   const p = profiles.get(token);
