@@ -922,6 +922,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   the only one shared as a structure with the settlement of `/longsim`, where people get
   thirsty; there the other sixteen are still ideas that can be taken back.
 
+- **Every copy of a model shares its materials**, and the model arrives after `makeStructure` has returned (`modelGroup`).
+  Whoever colours or fades one copy makes its own materials first, at the moment of colouring and not of making:
+  `_tint` in `client/game/building.js` (#57, the ghost of build mode turned finished benches green).
+
 - **Powered lighting** — three buildables beyond the hand-planted torch: a `lamp`
   (hangs from a ceiling), a `floodlight` (mast + aimed beam) and the `generator`
   that feeds them. A lamp/floodlight is lit exactly when a generator stands
