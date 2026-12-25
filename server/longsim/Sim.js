@@ -1207,7 +1207,7 @@ export class LongSim {
     if (h.punished) h.punished.guns = [];
   }
   // How they call a building: house 4, the supermarket, the school.
-  houseName(b) { return b.kind === 'house' ? `house ${b.number}` : `${b.name} (${b.number})`; }
+  houseName(b) { return this.homes.taken.includes(b.id) ? `our ${this.homes.nth(b.id)} house` : b.kind === 'house' ? `house ${b.number}` : `${b.name} (${b.number})`; }
   hoursTo(x, z) { return hoursTo(this, x, z); }
   // Far through the town: the next street corner on the way (streets.js).
   // Work outside the wall but on their own ground, and they are close already: round the wall
@@ -1228,7 +1228,7 @@ export class LongSim {
       for (const [k, n] of this.traffic) if (n < 2) this.traffic.delete(k); else this.traffic.set(k, n / 2); // old paths fade
       for (const [k, t] of this.avoid) if (t < this.t) this.avoid.delete(k);
       if (!first) {
-        const empty = Object.values(this.world.buildings).filter((b) => b.number && !this.homes.taken.includes(b.id)).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
+        const empty = Object.values(this.world.buildings).filter((b) => b.number && !this.homes.taken.includes(b.id) && b.id !== this.takeover.id).flatMap((b) => b.containers.filter((c) => c.searched).map((c) => [b, c]));
         const houses = new Set();
         for (let i = 0; i < SIM.REFILL + Math.floor(this.crew().length / 4) && empty.length; i++) { const [b, c] = empty.splice(Math.floor(Math.random() * empty.length), 1)[0]; c.searched = false; this.world.containerItems.delete(c.id); houses.add(b.number); }
         for (const n of houses) if (Math.random() < 0.7) for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) this._lurker(n);
@@ -1260,7 +1260,7 @@ export class LongSim {
     const b = this.boss(), P = this.politics;
     if (!b || (this.minds && !this.minds.offline)) return;
     // a new leader keeps the plan unless it really is not theirs: half-built walls are not thrown away for a whim
-    if (P.wantPlan && !this.takeover.on) { P.wantPlan = false; const plan = P.instinctPlan(b); if (plan && P.wouldChange(b, this.plans.plan, this.plans.share())) P.propose(plan, b, 'how I would do it'); }
+    if (P.wantPlan && !this.takeover.plansWait) { P.wantPlan = false; const plan = P.instinctPlan(b); if (plan && P.wouldChange(b, this.plans.plan, this.plans.share())) P.propose(plan, b, 'how I would do it'); }
     for (const g of [...(this.groups || [])]) if (g.demand && b.persona.strictness < 0.4) P.concede(g); // a lenient leader gives in
     for (const h of P.others()) {
       const o = this.offences.open(h);

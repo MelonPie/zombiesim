@@ -174,10 +174,10 @@ export class SimManager {
         id: s.id, over: s.over, speed: this.speed, t: Math.round(s.t), day: dayOf(s.t), clock: clockOf(s.t), phase: +phaseOf(s.t).toFixed(4), night: isNight(s.t), state: s.fight && s.state === 'calm' ? 'unseen' : s.state, wave: s.wave,
         next: Math.max(0, Math.round(s.next.t - s.t)), left: s.fight ? s.fight.left + [...s.world.zombies.values()].filter((z) => z.relentless && z.hp > 0).length : 0, sides: s.fight?.sides || null,
         goal: s.goal, plan: s.plan, focus: s.focus, kills: s.tallies.kills || 0, shot: { deer: s.tallies['shot:deer'] || 0, rabbit: s.tallies['shot:rabbit'] || 0 }, calls: s.minds?.perHour || 0, cap: MIND.PER_HOUR, offline: !!s.minds?.offline, thinking: !!s.minds?.busy, warlord: s.waves.at(-1)?.text || '',
-        leader: s.boss()?.name || null, election: s.politics.nextElection === null ? null : { in: Math.max(0, Math.round(s.politics.nextElection - s.t)) }, step: planStep(s).step,
+        leader: s.boss()?.name || null, election: s.politics.nextElection === null ? null : { in: Math.max(0, Math.round(s.politics.nextElection - s.t)) }, step: planStep(s).step, takeover: s.takeover.words(),
       },
       people: s.crew().map((h) => ({
-        id: h.id, name: h.name, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), thirst: Math.round(h.thirst), rest: Math.round(h.rest), mood: Math.round(h.mood ?? 50), weighs: s.feelings.weighs(h), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
+        id: h.id, name: h.name, house: s.plans.lived.size ? `the ${s.homes.nth(h.house)} house` : null, role: h.role, trait: h.trait, boss: h.boss, hp: Math.round(h.hp), maxHp: h.maxHp, hunger: Math.round(h.hunger), thirst: Math.round(h.thirst), rest: Math.round(h.rest), mood: Math.round(h.mood ?? 50), weighs: s.feelings.weighs(h), bleeding: h.bleeding, asleep: !!h.asleep, kills: h.kills,
         doing: h.mind === 'panic' ? 'running away' : s.state !== 'calm' && h.order?.type === 'post' ? (h.order.post === 'shelter' ? 'sheltering' : `defending the ${h.order.post} side`) : h.job?.label || (h.mind === 'fight' ? 'fighting' : 'looking around'), why: h.job?.why || '', by: h.job?.by || '',
         todo: h.todo.map((j) => `${j.do} ${j.what || ''} ${j.where || ''}`.replace(/\s+/g, ' ').trim()), thought: h.thought, gun: s.gunOf(h), rounds: s.gunOf(h) ? (h.belt || []).reduce((n, b) => n + (b && (b.id === 'bullet' || b.id === 'arrow') ? b.qty : 0), 0) : 0,
         load: r(sizeOfAll(h.cargo)), carry: s.carryOf(h), days: r((s.t - h.came) / SIM.DAY), model: h.model || '', flask: h.flask || 0, worn: Object.keys(h.worn || {}).map((id) => s.nameOf(id)), at: h.order ? [r(h.order.x), r(h.order.z)] : null,
@@ -205,7 +205,8 @@ export class SimManager {
         done: R.done.slice(-8).reverse().map((r) => ({ text: r.text, how: r.how, day: r.day, ended: r.ended })), failed: R.failed.slice(-5).reverse().map((f) => ({ text: f.text, day: dayOf(f.t) })),
       }; })(),
       relations: relationsOf(s),
-      houses: Object.values(s.world.buildings).filter((b) => b.number).map((b) => ({ n: b.number, name: b.name, kind: b.kind, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
+      // `ours`: which of their houses it is, once there is more than one
+      houses: Object.values(s.world.buildings).filter((b) => b.number || s.homes.taken.length).map((b) => ({ n: b.number, ours: s.homes.taken.length && s.homes.ids().includes(b.id) ? `${s.homes.nth(b.id)} house` : null, family: s.homes.family(b.id), name: b.name, kind: b.kind, left: b.containers.filter((c) => !c.searched).length, all: b.containers.length, x: b.pos.x, z: b.pos.z, top: b.baseY + b.height })),
     };
   }
   rows(after = 0) { return this.sim ? this.sim.rows.filter((r) => r.i > after) : []; }

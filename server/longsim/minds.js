@@ -66,6 +66,13 @@ function animalsText(s) {
 }
 const words = (n, few, some, lots) => (n <= few ? 'very few' : n <= some ? 'some' : n <= lots ? 'plenty' : 'a lot');
 
+// The rooms of their house, or of each of their houses.
+function housesText(s) {
+  const all = Object.keys(s.plans.rooms()), lived = [...s.plans.lived];
+  if (!lived.length) return `HOUSE: ${all.join(', ')}`;
+  return `HOUSES OF YOURS: ${lived.length > 1 ? 'three' : 'two'}. The first: ${all.filter((k) => !k.includes(' house: ')).join(', ')}. ${lived.map((id) => `The ${s.homes.nth(id)}, to the ${s.homes.building(id).pos.x < 0 ? 'west' : 'east'}: ${Object.keys(s.homes.rooms(id)).map((k) => k.replace(/\d+$/, '')).join(', ')}`).join('. ')}`;
+}
+
 // How much of the planned wall stands, in words (a plan may have none).
 const wallNow = (P) => (P.g.edges.some((e) => e.walled) ? `${Math.round(P.share() * 100)}% of that wall stands` : 'it has no wall');
 
@@ -159,7 +166,7 @@ export class Minds {
     this.lead -= dt;
     if (sim.crew().some((h) => !h.model) && !((this.handT = (this.handT || 0) - dt) > 0)) { this.handT = 10; this._handOut().catch(oops); }
     // a new leader draws the defence plan first (politics.js wants it)
-    if (sim.politics.wantPlan && !sim.takeover.on && sim.boss() && sim.state === 'calm' && !this.planning && !this.offline) { sim.politics.wantPlan = false; this.designDefence('they just made you their leader: the wall, the traps, the yard, the order, as you think right').catch(oops); }
+    if (sim.politics.wantPlan && !sim.takeover.plansWait && sim.boss() && sim.state === 'calm' && !this.planning && !this.offline) { sim.politics.wantPlan = false; this.designDefence('they just made you their leader: the wall, the traps, the yard, the order, as you think right').catch(oops); }
     if (sim.state === 'calm' && this.lead <= 0 && !this.busy && sim.boss()) {
       if (sim.boss().asleep && this.why === '') { this.lead = 20; return; }
       this.lead = MIND.LEADER_EVERY * (this.watched ? 1 : MIND.ALONE * 0.75); this.busy = true;
@@ -196,7 +203,7 @@ export class Minds {
     const s = this.sim, t = s.stock.total(), g = s.gardens(), P = s.plans;
     // only what they know: houses as they found them the last time, things somebody saw
     let told;
-    const houses = Object.values(s.world.buildings).filter((b) => b.number && !b.place).map(told = (b) => { const k = s.map.houses[b.number]; return `${b.number}${b.kind !== 'house' ? ` (${b.name}${b.kind === 'supermarket' || b.kind === 'school' || b.kind === 'police' ? ': full of the dead, full of things' : ''})` : ''} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}${k?.dead ? `, ${k.dead} of the dead seen in it` : ''}`; });
+    const houses = Object.values(s.world.buildings).filter((b) => b.number && !b.place && !s.homes.taken.includes(b.id)).map(told = (b) => { const k = s.map.houses[b.number]; return `${b.number}${b.kind !== 'house' ? ` (${b.name}${b.kind === 'supermarket' || b.kind === 'school' || b.kind === 'police' ? ': full of the dead, full of things' : ''})` : ''} ${!k ? 'nobody has been inside' : k.left ? `${k.left} things not yet opened, ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago` : `empty ${Math.round((s.t - k.at) / SIM.DAY * 10) / 10} days ago`}${k?.dead ? `, ${k.dead} of the dead seen in it` : ''}`; });
     // the farm, the lodge...: once somebody has been in sight of them, with how far it is
     const far = Object.values(s.world.buildings).filter((b) => b.place && s.map.places?.has(b.number)).map((b) => `${told(b)}, ${s.hoursTo(b.pos.x, b.pos.z)} hours away on foot`);
     const last = s.waves.slice(-3).map((w) => `attack ${w.n} from ${w.sides.join('+')} (${w.tactic}, ${w.size} zombies): ${w.result || 'going on'}`);
@@ -210,7 +217,8 @@ export class Minds {
       `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${PER_BARREL.toFixed(1)} people; it waters the strawberries as well.`,
       `HOUSES IN THE VILLAGE: ${houses.join(', ')}.${far.length ? ` OUTSIDE: ${far.join('; ')}.` : ''}${s.map.drops.size ? ` Somebody saw ${words(s.map.drops.size, 3, 8, 20)} things lying around outside.` : ''}`,
       `ANIMALS: ${animalsText(s)}${t.rawmeat ? ` ${t.rawmeat} raw meat in the stores ${s.countOf('campfire') ? 'should be cooked' : 'needs a campfire to be cooked'} before anybody can eat it.` : ''}`,
-      `HOUSE: ${Object.keys(s.plans.rooms()).join(', ')}; ${s.countOf('bed')} beds.${Object.keys(s.plans.annexes).some((k) => !s.plans.annexDone(k)) ? ' It can get new rooms (do annex): plank walls in the yard, a doorway knocked through.' : ''} Anything can be torn down (do demolish, what) for half its material.`,
+      s.takeover.on ? `YOU ARE ${s.takeover.words().replace(/^taking over/, 'TAKING OVER')}.` : '',
+      `${housesText(s)}; ${s.countOf('bed')} beds.${Object.keys(s.plans.annexes).some((k) => !s.plans.annexDone(k)) ? ` ${s.plans.lived.size ? 'The first' : 'It'} can get new rooms (do annex): plank walls in the yard, a doorway knocked through.` : ''} Anything can be torn down (do demolish, what) for half its material.`,
       `LIGHT AT NIGHT: ${s.countOf('torch')} torches${s.darkSides().length ? `; DARK at the ${s.darkSides().join(', ')} wall: at night they are only seen when they are already there.` : '.'}`,
       s.wave >= SIM.RUNNERS ? `They get worse with every attack: ${s.wave >= SIM.BRUTES ? 'runners, and brutes that tear a wooden wall down in seconds. Plates (reinforce), traps and towers stop them.' : 'some of them run now.'}` : '',
       last.length ? `LAST ATTACKS: ${last.join(' | ')}` : 'There has been no attack yet. The first one will come tonight.',
@@ -242,7 +250,7 @@ export class Minds {
       else done.push(`${j.who}: ${j.do} ${j.what || ''} ${j.where || ''}${j.count > 1 ? ` ×${j.count}` : ''}`.replace(/\s+/g, ' ').trim());
     }
     for (const p of o.punish) { const no = sim.politics.punish(b, sim.byName(p.who), p.how, p.why); if (no) sim.refusals.push(`punishing ${p.who}: ${no}`); else done.push(`${p.who} punished: ${PUNISH[p.how].text}`); }
-    if (o.replan && sim.takeover.on) sim.refusals.push('a new defence plan: first the house next door is taken over');
+    if (o.replan && sim.takeover.plansWait) sim.refusals.push('a new defence plan: first the house next door is taken over');
     else if (o.replan && sim.t - sim.politics.lastPlan > POLITICS.REPLAN && !this.planning) { done.push(`a new defence plan: ${o.replan}`); this.designDefence(o.replan).catch(oops); }
     if (o.concede) { const g = sim.politics.groupOf(sim.byName(o.concede)); if (g) { sim.politics.concede(g); done.push(`gave in to ${g.members.join(', ')}`); } }
     if (o.rule) { const no = sim.rules.proposeToday(b, o.rule); if (no) sim.refusals.push(`your rule: ${no}`); else done.push(`proposed a rule: ${sim.rules.talk?.text}`); }
@@ -263,7 +271,12 @@ export class Minds {
     const likes = Object.entries(h.bonds || {}).filter(([n, v]) => Math.abs(v) > 0.2 && sim.byName(n)).map(([n, v]) => `${v > 0 ? 'you like' : 'you resent'} ${n}`);
     return [`You are ${h.name}, ${h.trait}. Your trade: ${h.role}. Your character: ${personaWords(h.persona)}.${feel ? ` You feel: ${feel}.` : ''}`,
       `YOUR PAST: ${p.past} ${cap(STRENGTHS[p.strength].text)}; ${BURDENS[p.burden].text}.`,
-      beliefs.length ? `YOU BELIEVE: ${beliefs.join('; ')}.` : '', mem.length ? `WHAT YOU REMEMBER: ${mem.map(tell).join('; ')}.` : '', likes.length ? `${cap(likes.join(', '))}.` : ''].filter(Boolean).join('\n');
+      beliefs.length ? `YOU BELIEVE: ${beliefs.join('; ')}.` : '', mem.length ? `WHAT YOU REMEMBER: ${mem.map(tell).join('; ')}.` : '', likes.length ? `${cap(likes.join(', '))}.` : '', this.lives(h)].filter(Boolean).join('\n');
+  }
+  // With whom somebody lives, once there is more than one house.
+  lives(h) {
+    const s = this.sim, mates = s.crew().filter((o) => o !== h && o.house === h.house).map((o) => o.name);
+    return s.plans.lived.size ? `You live in the ${s.homes.nth(h.house)} house${mates.length ? ` with ${mates.length > 1 ? `${mates.slice(0, -1).join(', ')} and ${mates.at(-1)}` : mates[0]}.` : ', by yourself.'}` : '';
   }
   // h's next line in a talk (talks.js), or null.
   async talkLine(h, other, talk) {

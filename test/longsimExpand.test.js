@@ -13,7 +13,8 @@ import { checkPlan, perimeterOf, describePlan, coresOf, maxWall } from '../serve
 import { planOf } from '../server/longsim/politics.js';
 import { wishes } from '../server/longsim/personal.js';
 import { defenceSystem } from '../server/longsim/prompts.js';
-import { squareRaw, closeRing, clearTown } from './longsimHelpers.js';
+import { squareRaw, closeRing, clearTown, pageManager } from './longsimHelpers.js';
+import { Minds } from '../server/longsim/minds.js';
 import { bodyOpenAt } from '../server/combat.js';
 import { gateAt } from '../server/longsim/plans.js';
 import { propose } from '../server/longsim/autopilot.js';
@@ -250,6 +251,10 @@ test('nobody passes through a house of theirs at night and leaves the dead in it
   sim._morning = -1; sim._dayTurns();
   assert.ok(b.containers.every((c) => c.searched));
   assert.equal(sim.world.zombies.size, 0);
+  const two = new LongSim({ seed: 7 }); two.takeover.begin(id, 'x'); // nor the one they are searching
+  for (const x of Object.values(two.world.buildings)) for (const c of x.containers) c.searched = x.id === id;
+  two._morning = -1; two._dayTurns();
+  assert.ok(two.homes.building(id).containers.every((c) => c.searched));
 });
 
 test('one house: rooms, windows, spots and shelter as before', () => {
@@ -529,6 +534,10 @@ test('no other plan is voted on while they take a house over, and a new leader d
   sim._leadByInstinct();
   sim.politics.propose(planOf(by, sim), by);
   assert.equal(sim.plans.plan, plan); assert.ok(sim.politics.wantPlan, 'not forgotten');
+  // stuck for days: then a leader may draw it anew, round both houses
+  sim.t += SIM.DAY * 4.1;
+  sim.politics.propose(planOf(by, sim, true), by);
+  assert.notEqual(sim.plans.plan, plan); assert.equal(sim.plans.plan.taken.length, 1); assert.equal(sim.takeover.stage, 'wall');
 });
 
 test('the new wall is built from outside, and nobody is shut in between the two', () => {
@@ -658,4 +667,33 @@ test('a bed more than there are people, once everybody has one; not for the fift
   const full = crowded(7, 14); rich(full); beds(full, 14);
   assert.ok(!propose(full, full.crew()[0]).some((o) => o.key === 'build:bed'));
   attacks(full, 9); assert.equal(full.crew().length, 14);
+});
+
+// ---- what one sees, and what the models know ----
+
+test('the page: both houses by name, who lives where, how far the takeover is; nothing of it with one house', async () => {
+  const m = await pageManager(), one = m.sim;
+  assert.ok(m.live().people.every((p) => !p.house)); assert.equal(m.live().run.takeover, null);
+  assert.ok(m.slow().houses.every((h) => h.ours === null && h.n > 0));
+  const { sim, id, b } = withSecond(7); m.sim = sim; assert.ok(one !== sim);
+  sim.crew()[1].house = id;
+  const h = m.slow().houses, second = h.find((x) => x.n === b.number), first = h.find((x) => x.n === 0);
+  assert.deepEqual([second.ours, second.family], ['second house', sim.homes.family(id)]); assert.equal(first.ours, 'first house');
+  assert.deepEqual(m.live().people.map((p) => p.house), ['the first house', 'the second house', 'the first house', 'the first house']);
+  const { sim: busy } = walling(); m.sim = busy;
+  assert.match(m.live().run.takeover, /^taking over .* next door: building the wall round both/);
+  assert.ok(m.live().people.every((p) => !p.house), 'nobody lives there yet');
+});
+test('what the models are told: where they live, both houses, how far it is', () => {
+  const minds = (sim) => new Minds(sim, { readCfg: async () => ({ enabled: false }) }), plain = crowded(7, 4), P0 = minds(plain);
+  assert.doesNotMatch(P0.person(plain.crew()[0]), /You live in/); assert.doesNotMatch(P0.report(), /second house|TAKING OVER/);
+  const { sim, id, b } = withSecond(7), [a, c, d, e] = sim.crew(), M = minds(sim);
+  a.house = c.house = d.house = id;
+  assert.ok(M.person(a).includes(`You live in the second house with ${c.name} and ${d.name}.`));
+  assert.ok(M.person(e).includes('You live in the first house, by yourself.'));
+  const r = M.report();
+  assert.match(r, /HOUSES OF YOURS: two\. The first: hall, kitchen/); assert.match(r, /The second/); assert.match(r, /The first can get new rooms/);
+  assert.doesNotMatch(r.match(/HOUSES IN THE VILLAGE: .*/)[0], new RegExp(`(: |, )${b.number} `), 'theirs is no house to loot');
+  assert.equal(sim.houseName(b), 'our second house');
+  const w = walling().sim; assert.match(minds(w).report(), /TAKING OVER .* next door: building the wall round both/);
 });

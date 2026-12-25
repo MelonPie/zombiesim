@@ -307,7 +307,7 @@ export class Politics {
       this.elect(`no confidence, ${text}`);
       return;
     }
-    if (act === 'counter' && !sim.takeover.on && sim.t - this.lastPlan >= POLITICS.REPLAN) {
+    if (act === 'counter' && !sim.takeover.plansWait && sim.t - this.lastPlan >= POLITICS.REPLAN) {
       const plan = planOf(speaker, sim, true);
       if (plan) { sim.log('politics', `${speaker.name} speaks for ${g.members.join(', ')}: they want a plan of their own. "${text}"`, speaker); this.lastPlan = sim.t; this.propose(plan, speaker, text || plan.why); return; }
     }
@@ -360,7 +360,7 @@ export class Politics {
   // (while they take a house over nothing else is drawn but the plan round it: a new leader once threw a wall away that was nearly closed)
   propose(plan, by, why = '') {
     const sim = this.sim, voters = sim.crew(), T = sim.takeover;
-    if (T.on && !(T.stage === 'plan' && plan.taken?.some((f) => f.id === T.id))) return;
+    if (T.plansWait && !(T.stage === 'plan' && plan.taken?.some((f) => f.id === T.id))) return;
     const done = (all) => {
       if (sim.over) return;
       const alive = new Set(sim.crew().map((h) => h.name)), votes = all.filter((v) => alive.has(v.who)); // the banished meanwhile have no say

@@ -24,10 +24,19 @@ export class Takeover {
   get house() { return this.sim.homes.building(this.id); }
   // The house every plan drawn now has to hold as well, before it is theirs.
   get extra() { return this.stage === 'plan' ? this.id : null; }
+  // Nobody draws another plan meanwhile, unless it has been stuck for days: then one round all the houses.
+  get plansWait() { return this.on && (this.stage === 'search' || this.stage === 'plan' || this.sim.t - this.t < SIM.DAY * 4); }
   // Does the old wall have to stay? (autopilot.js, jobs.js, Plans.openSlots)
   get keepsOld() { return this.stage === 'plan' || this.stage === 'wall'; }
   // May a thing be done in that house already?
   shut(id) { return this.sim.homes.ids().includes(id) && id !== 'ls-home' && !this.sim.plans.lived.has(id); }
+
+  // How far it is, in words: for the page and for the models. Null when nothing is on.
+  words() {
+    if (!this.on) return null;
+    const how = { search: 'searching it', plan: 'agreeing on a wall round both', wall: `building the wall round both (${Math.round(this.sim.plans.share() * 100)}%), the old one stands until it is closed`, door: 'taking down what is left of the old wall between them and knocking a back door', furnish: 'furnishing it' }[this.stage];
+    return `taking over ${this.house.name} next door: ${how}`;
+  }
 
   _next(stage) { this.stage = stage; this.t = this.sim.t; }
 

@@ -78,7 +78,8 @@ function drawLabels() {
     if (g) label(p.id, g.position.x, g.position.y + (p.asleep ? 0.9 : -0.35), // at the feet: speech bubbles are above
       g.position.z, `${p.boss ? '★ ' : ''}${p.name}${p.bleeding ? ' 🩸' : ''}${p.asleep ? ' 💤' : ''}${near && !p.asleep ? ` · ${p.doing}` : ''}`, p.hp < p.maxHp * 0.4 ? 'hurt' : p.boss ? 'boss' : '', seen);
   }
-  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, `${h.kind && h.kind !== 'house' ? h.name.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase()) : 'House'} ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
+  const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
+  for (const h of slow.houses || []) label(`h${h.n}`, h.x, h.top + 0.5, h.z, h.ours ? `${cap(h.ours)}${h.family ? ` (${h.family})` : h.n ? ` (${h.n})` : ''}` : `${h.kind && h.kind !== 'house' ? h.name.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase()) : 'House'} ${h.n} · ${h.left ? `${h.left} unopened` : 'empty'}`, 'place', seen);
   if (near) {
     for (const c of slow.chests || []) label(c.id, c.x, 4.4, c.z, `${c.label || c.name} ${c.fill}%`, 'place', seen);
     for (const s of Object.values(worldView.structures)) if (s.userData.type === 'idea') label(s.userData.id, s.position.x, s.position.y + 1.9, s.position.z, ideaName(s.userData.id), 'place', seen);
@@ -105,6 +106,7 @@ function showStatus() {
     node('div', r.state === 'calm' ? 'dim' : r.state === 'unseen' ? 'mid' : 'bad', r.over ? 'over' : r.state === 'unseen' ? `zombies are coming from the ${r.sides.join(' + ')} · nobody has noticed yet` : r.state === 'fight' ? `ATTACK ${r.wave} from the ${r.sides.join(' + ')} · ${r.left} zombies left` : r.state === 'alarm' ? 'ALARM: they are coming' : `quiet · attack ${r.wave + 1} in about ${span(r.next / r.speed)}`),
     node('div', 'dim', `${now.people.length} people · ${r.kills} zombies killed · ${r.shot?.deer || r.shot?.rabbit ? `${r.shot.deer} deer and ${r.shot.rabbit} rabbits shot · ` : ''}running for ${span(r.t)}`),
     node('div', r.leader ? 'k-decision' : 'mid', r.leader ? `★ ${r.leader} leads${r.election ? ` · they vote again in ${span(r.election.in / r.speed)}` : ''}` : r.election ? `nobody leads yet · election in ${span(r.election.in / r.speed)}` : 'nobody leads'),
+    ...(r.takeover ? [node('div', 'k-decision', r.takeover)] : []),
     node('div', r.offline ? 'mid' : 'dim', r.offline ? 'models offline: they go by instinct' : `${r.thinking ? 'the leader is thinking… · ' : ''}${r.calls}/${r.cap} model calls in the last hour`),
   );
   el('goal').replaceChildren(...(r.goal ? [node('div', 'k-decision', `Goal: ${r.goal}`)] : []));
@@ -113,7 +115,7 @@ const color = (p) => (p < 25 ? '#ff5a4d' : p < 50 ? '#d29922' : '#3fb950');
 const bar = (name, p) => { const i = node('i'); i.style.width = `${Math.max(0, Math.min(100, p))}%`; i.style.background = color(p); return [node('span', '', name), node('div', 'bar', null, i)]; };
 let peopleKey = '';
 function showPeople() {
-  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.mood, p.weighs, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo, p.trust, p.sulk, p.punished, p.refused, p.group]), followed, slow.dead?.length]);
+  const list = now.people || [], key = JSON.stringify([list.map((p) => [p.name, p.hp, p.hunger, p.thirst, p.rest, p.mood, p.weighs, p.bleeding, p.asleep, p.doing, p.thought, p.role, p.boss, p.rounds, p.todo, p.trust, p.sulk, p.punished, p.refused, p.group, p.house]), followed, slow.dead?.length]);
   if (key === peopleKey) return;
   peopleKey = key;
   el('people').replaceChildren(...list.map((p) => {
@@ -124,6 +126,7 @@ function showPeople() {
       ...(p.model ? [node('div', 'dim model', `🧠 ${p.model}`)] : []),
       node('div', p.asleep ? 'dim' : '', p.asleep ? 'asleep 💤' : p.doing), ...(p.todo.length ? [node('div', 'dim', `next: ${p.todo.join(', ')}`)] : []),
       node('div', 'bars', null, ...bar('health', (100 * p.hp) / 100), ...bar('food', p.hunger), ...bar('water', p.thirst), ...bar('sleep', p.rest), ...bar('mood', p.mood ?? 50), ...(p.trust != null ? bar('trust', p.trust) : [])),
+      ...(p.house ? [node('div', 'dim', `lives in ${p.house}`)] : []),
       ...(p.weighs ? [node('div', 'k-feeling', p.weighs)] : []),
       ...(p.group ? [node('div', '', null, node('span', 'tag group', `stands with others against: ${p.group}`))] : []),
       ...(p.sulk ? [node('div', 'mid', `sulks: refused to ${p.sulk}`)] : []),
@@ -180,7 +183,7 @@ const voteRows = (list) => list.map((v) => node('div', v.yes ? 'good' : v.silent
 // Names of places in a line of the log can be clicked: the camera goes there.
 function goTo(x, z, dist = 45) { follow(null); cam.at.set(x, 3, z); cam.dist = Math.min(cam.dist, dist); }
 function placesIn(text) {
-  const known = new Map((slow.houses || []).flatMap((h) => [[`house ${h.n}`, h], ...(h.kind !== 'house' ? [[h.name, h]] : [])]));
+  const known = new Map((slow.houses || []).flatMap((h) => [...(h.ours ? [[h.ours, h]] : []), [`house ${h.n}`, h], ...(h.kind !== 'house' ? [[h.name, h]] : [])]));
   for (const a of worldView.areas || []) known.set(a.name, a);
   if (!known.size) return [text];
   const names = [...known.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
