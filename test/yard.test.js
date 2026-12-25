@@ -9,7 +9,7 @@ import { makeHuman, addToBelt, ammoCount } from '../server/Survivor.js';
 import { getItem } from '../shared/items.js';
 import { spawnZombie } from '../server/Zombie.js';
 
-const make = () => new World(7, { layout: generateBattleWorld(7), wanderers: false, migration: false, water: false, populate: false });
+const make = (more = {}) => new World(7, { layout: generateBattleWorld(7), wanderers: false, migration: false, water: false, populate: false, ...more });
 const player = (w, x = 20, z = 20) => { const h = makeHuman(w, { x, z, faction: true }); h.controller = 'c1'; w.groundEntity(h); return h; };
 const build = (w, h, id, x, z) => { for (const [m, n] of Object.entries(BUILD_RECIPES[id].cost)) w.globalInventory[m] = (w.globalInventory[m] || 0) + n; const had = new Set(w.structures.keys()); w.handlePlace(h, { recipeId: id, x, z }); return [...w.structures.values()].find((s) => !had.has(s.id)); };
 const go = (w, s) => { for (let i = 0; i < s * 15; i++) w.tick(1 / 15); };
@@ -55,7 +55,8 @@ test('a tool shed is a workbench and saves material', () => {
   const w = make(), h = player(w);
   build(w, h, 'toolshed', 21.5, 20);
   w.globalInventory = { metal: 6, plastic: 2 };
-  w.handleCraft(h, { recipeId: 'pistol' });
+  w.handleCraft(h, { recipeId: 'pistol', count: 1, benchId: [...w.structures.keys()].at(-1) });
+  w.handleHold(h, { what: 'bench', id: [...w.structures.keys()].at(-1) }); go(w, 41);
   assert.ok(h.belt.some((b) => b?.id === 'pistol'));
   assert.equal(w.globalInventory.metal, 1);
 });
@@ -107,7 +108,7 @@ const cost = { wood: 3 };
 test('every kind of invention can be made in the normal game and does something', () => {
   const defs = Object.keys(FX).map((effect) => shapeIdea({ name: `Test ${effect}`, effect, amount: 1e9, cost }));
   install(defs);
-  const w = make(), h = player(w);
+  const w = make({ instantCraft: true }), h = player(w);
   assert.equal(installedDefs().length, defs.length);
   defs.filter((d) => d.kind === 'structure').forEach((d, i) => {
     const s = build(w, h, d.id, 24 + (i % 4) * 3, 20 + Math.floor(i / 4) * 3);
@@ -115,11 +116,11 @@ test('every kind of invention can be made in the normal game and does something'
     if (!['trap', 'barrier'].includes(d.effect)) assert.ok(Object.keys(s.fx).length, d.effect);
   });
   go(w, 2);
-  build(w, h, 'toolshed', 20, 22);
+  const shed = build(w, h, 'toolshed', 20, 22);
   for (const d of defs.filter((x) => x.kind === 'item')) {
     for (const [m, n] of Object.entries(CRAFT_RECIPES[d.id].cost)) w.globalInventory[m] = (w.globalInventory[m] || 0) + n;
     h.belt.fill(null);
-    w.handleCraft(h, { recipeId: d.id });
+    w.handleCraft(h, { recipeId: d.id, count: 1, benchId: shed.id });
     const at = h.belt.findIndex((b) => b?.id === d.id), def = getItem(d.id);
     assert.ok(at >= 0, d.effect);
     if (def.category === 'consumable') { h.equipped = at; h.hp = 50; h.attackCd = 0; h.cups = { [d.id]: 1 }; w.handleConsume(h); assert.ok(h.hp > 50, `${d.effect} heals`); }

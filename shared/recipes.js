@@ -2,104 +2,120 @@
 // cost is a map of materialId -> qty pulled from the GLOBAL inventory.
 // `output` is the item id produced (for craftables) or structure type (for buildables).
 
-// Craftables require being near a crafting bench. They yield items into the player's
-// tool belt (falling back to global inventory if the belt is full).
+// Craftables are made at a workbench. `work` is how many seconds one person works on a piece there
+// (server/bench.js); a new recipe needs it, and a picture: node scripts/item-icons.mjs <item>.
 export const CRAFT_RECIPES = {
   knuckles: {
     label: 'Knuckles',
     cost: { metal: 4, cloth: 2 },
     output: { item: 'knuckles', qty: 1 },
     requiresBench: true,
+    work: 15,
   },
   knife: {
     label: 'Combat Knife',
     cost: { metal: 3, cloth: 1 },
     output: { item: 'knife', qty: 1 },
     requiresBench: true,
+    work: 15,
   },
   bat: {
     label: 'Baseball Bat',
     cost: { wood: 5, metal: 2, nails: 4 },
     output: { item: 'bat', qty: 1 },
     requiresBench: true,
+    work: 20,
   },
   crossbow: {
     label: 'Crossbow',
     cost: { wood: 6, metal: 4, electronics: 2 },
     output: { item: 'crossbow', qty: 1 },
     requiresBench: true,
+    work: 40,
   },
   arrows: {
     label: 'Arrows (x5)',
     cost: { wood: 2, metal: 1 },
     output: { item: 'arrow', qty: 5 },
     requiresBench: true,
+    work: 10,
   },
   pickaxe: {
     label: 'Pickaxe',
     cost: { wood: 3, metal: 4 },
     output: { item: 'pickaxe', qty: 1 },
     requiresBench: true,
+    work: 20,
   },
   flashlight: {
     label: 'Flashlight',
     cost: { metal: 2, electronics: 1, plastic: 1 },
     output: { item: 'flashlight', qty: 1 },
     requiresBench: true,
+    work: 20,
   },
   rpg: {
     label: 'RPG Launcher',
     cost: { metal: 12, electronics: 6, plastic: 4 },
     output: { item: 'rpg', qty: 1 },
     requiresBench: true,
+    work: 120,
   },
   rockets: {
     label: 'Rockets (x3)',
     cost: { metal: 4, electronics: 2 },
     output: { item: 'rocket', qty: 3 },
     requiresBench: true,
+    work: 40,
   },
   pistol: {
     label: 'Pistol',
     cost: { metal: 6, plastic: 2 },
     output: { item: 'pistol', qty: 1 },
     requiresBench: true,
+    work: 40,
   },
   rifle: {
     label: 'Rifle',
     cost: { metal: 9, wood: 4, nails: 4 },
     output: { item: 'rifle', qty: 1 },
     requiresBench: true,
+    work: 60,
   },
   bullets: {
     label: 'Bullets (x12)',
     cost: { metal: 2 },
     output: { item: 'bullet', qty: 12 },
     requiresBench: true,
+    work: 10,
   },
   grenades: {
     label: 'Grenades (x2)',
     cost: { metal: 3, electronics: 1 },
     output: { item: 'grenade', qty: 2 },
     requiresBench: true,
+    work: 25,
   },
   medkit: {
     label: 'Medkit',
     cost: { cloth: 4, plastic: 2, food: 2 },
     output: { item: 'medkit', qty: 1 },
     requiresBench: true,
+    work: 20,
   },
   torch: {
     label: 'Torch (x3)',
     cost: { wood: 2, cloth: 1 },
     output: { item: 'torch', qty: 3 },
     requiresBench: true,
+    work: 8,
   },
   handcart: {
     label: 'Hand Cart',
     cost: { wood: 6, nails: 4, plastic: 3 },
     output: { item: 'handcart', qty: 1 },
     requiresBench: true,
+    work: 45,
     about: 'you bring home 25% more material while you own one',
   },
   vest: {
@@ -107,6 +123,7 @@ export const CRAFT_RECIPES = {
     cost: { hide: 3, cloth: 2 },
     output: { item: 'vest', qty: 1 },
     requiresBench: true,
+    work: 30,
     about: 'bites hurt 20% less while you own one',
   },
 };

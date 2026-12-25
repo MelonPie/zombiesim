@@ -14,7 +14,9 @@ export const C2S = {
   CREW_BAG: 'crewBag', // { survivorId } look into their bag (closed by crewTalk open:false)
   STATION: 'station', // { survivorId, buildingId }
   GARRISON: 'garrison', // { structureId, action:'assign'|'remove' } assign a survivor to a tower
-  CRAFT: 'craft', // { recipeId }
+  CRAFT: 'craft', // { recipeId, count, benchId } put a job on that bench (the horde: the item at once)
+  BENCH_CANCEL: 'benchCancel', // { id } the job on that bench ends, material comes back
+  BENCH_TAKE: 'benchTake', // { id } take what lies finished on it
   PLACE: 'place', // { recipeId, x, z, rot }
   PLACE_TORCH: 'placeTorch', // { } plant the equipped torch in front of the player
   // zone 'crew' = the bag of the survivor you have open
@@ -29,7 +31,7 @@ export const C2S = {
   CHEAT: 'cheat', // { action } gear|heal|god|clear|day|night, once unlocked (server/cheats.js)
   USE_DOOR: 'useDoor', // { doorId } toggle a door (or a placed gate, by its structure id)
   HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
-  HOLD: 'hold', // { what: 'cut'|'cook', id } start (hold) cutting up a carcass / cooking at a campfire
+  HOLD: 'hold', // { what: 'cut'|'cook'|'bench', id } start (hold) cutting up a carcass / cooking at a campfire / working at a bench
   HOLD_STOP: 'holdStop', // { } let go of E before it was done
   USE: 'use', // { structureId } drink from a rain barrel, take from an ammo crate or weapon rack
   SIT: 'sit', // { structureId } sit down on a bench, a sofa...; without one: get up

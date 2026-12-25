@@ -73,7 +73,8 @@ function actionDetail(msg) {
     case C2S.TAKE: return { containerId: msg.containerId, itemId: msg.itemId, all: !!msg.all };
     case C2S.CREW_ORDER: return { survivorId: msg.survivorId, order: msg.order };
     case C2S.BELT_MOVE: return { from: msg.from, to: msg.to, qty: msg.qty };
-    case C2S.CRAFT: return { recipeId: msg.recipeId };
+    case C2S.CRAFT: return { recipeId: msg.recipeId, count: msg.count, benchId: msg.benchId };
+    case C2S.BENCH_CANCEL: case C2S.BENCH_TAKE: return { id: msg.id };
     case C2S.PLACE: return { recipeId: msg.recipeId, x: msg.x, z: msg.z };
     case C2S.EQUIP: return { slot: msg.slot };
     case C2S.GARRISON: return { structureId: msg.structureId, action: msg.action };
@@ -567,6 +568,7 @@ function makeHordeRoom() {
     migration: false,
     water: false,
     populate: false, // the wave controller owns all zombie spawning
+    instantCraft: true, // nobody waits for ammunition between two waves
   });
   const room = makeRoom('horde', w, false);
   // Organized horde: the leaders/factions brain. readCfg is a live read, so a
@@ -768,6 +770,7 @@ function sendWelcome(room, ws, human) {
     belt: human.belt,
     playerInv: human.inventory || {},
     mags: human.mags || {},
+    ...(w.opts.instantCraft ? { instantCraft: true } : {}),
     inventions: installedDefs(), // recipes somebody applied to every mode on /longsim
   });
   // Current leader plans + the lobby chat so far, so a joining (or reloading)
@@ -869,6 +872,8 @@ wss.on('connection', async (ws, req) => {
         case C2S.CREW_ORDER: w.handleCrewOrder(h, msg); break;
         case C2S.CREW_BAG: w.handleCrewBag(h, msg); break;
         case C2S.CRAFT: w.handleCraft(h, msg); break;
+        case C2S.BENCH_CANCEL: w.handleBenchCancel(h, msg); break;
+        case C2S.BENCH_TAKE: w.handleBenchTake(h, msg); break;
         case C2S.PLACE: w.handlePlace(h, msg); break;
         case C2S.PLACE_TORCH: w.handlePlaceTorch(h); break;
         case C2S.BELT_MOVE: w.handleBeltMove(h, msg); break;

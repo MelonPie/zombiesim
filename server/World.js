@@ -58,7 +58,7 @@ import { depthAt, slowed, tickSwim, bankStops } from './swim.js';
 import { canStand, riseTo, mustDuck } from './headroom.js';
 import { startMantle, tickMantle, netMantle } from './mantle.js';
 import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
-import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
+import { BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
 import { dist, dist2, applyDamage, pushFrom, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
 import { spawnZombie, populateZombies, tickZombie } from './Zombie.js';
@@ -86,8 +86,9 @@ import { glassBlocks, glassSolid, intactOn, saveGlass, loadGlass } from '../shar
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
+import * as bench from './bench.js';
 import * as yard from './yard.js';
-import { help, cheaper, BARREL } from '../shared/yard.js';
+import { help, BARREL } from '../shared/yard.js';
 import { SLAB, offSlab, slabKey, slabIn, slabTop } from '../shared/slabs.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
@@ -137,6 +138,7 @@ export class World {
   //   animals   — { deer, rabbit }: how many live here (none without it)
   //   hunger    — true: players get hungry (hunger.js)
   //   nights    — true: all players in bed skip the night, crew go to bed (night.js, bedtime.js)
+  //   instantCraft — true: no work at the bench, the item is there at once (the horde)
   //   day       — s a carcass lies there
   constructor(seed = WORLD.SEED_DEFAULT, opts = {}) {
     this.opts = opts;
@@ -158,6 +160,7 @@ export class World {
     this.openContainers = new Map();
     this.containerItems = new Map();
     this.containerUpdates = new Map();
+    this.benchHands = new Map(); // who works at which bench (bench.js)
     this.holds = new Map(); // cutting up, cooking (hunting.js documents it)
     // players talking to survivors (crew.js documents these)
     this.crewViewers = new Map();
@@ -1830,16 +1833,21 @@ export class World {
     return null;
   }
 
+  // Something that was on a structure lies on the ground there.
+  dropFrom(s, itemId, qty) {
+    const at = this.dropSpot(s.x, s.z, s.y), y = (s.y !== undefined ? this.supportHeight(at.x, at.z, s.y) : groundSupportY(this.vctx, at.x, at.z)) + 0.3;
+    const id = `d${dropSeq++}`;
+    this.droppedItems.set(id, {
+      id, itemId, qty, x: +at.x.toFixed(2), y: +y.toFixed(2), z: +at.z.toFixed(2),
+    });
+  }
+
   // Knock a placed torch loose: the structure goes away and its item drops
   // where it stood, ready to be picked up and planted again.
   _reclaimStructure(s) {
     this.structures.delete(s.id);
     const itemId = RECLAIMABLE_STRUCT[s.type];
-    const at = this.dropSpot(s.x, s.z, s.y), y = (s.y !== undefined ? this.supportHeight(at.x, at.z, s.y) : groundSupportY(this.vctx, at.x, at.z)) + 0.3;
-    const id = `d${dropSeq++}`;
-    this.droppedItems.set(id, {
-      id, itemId, qty: 1, x: +at.x.toFixed(2), y: +y.toFixed(2), z: +at.z.toFixed(2),
-    });
+    this.dropFrom(s, itemId, 1);
     this.events.push({ kind: 'drop', item: itemId, x: s.x, z: s.z });
     this.dirty = true;
   }
@@ -1900,27 +1908,11 @@ export class World {
   handleCrewBag(h, msg) { crew.openBag(this, h, msg); }
   leaveCrew(h) { crew.leaveCrew(this, h); }
 
-  handleCraft(h, msg) {
-    if (h.dead) return;
-    const recipe = CRAFT_RECIPES[msg.recipeId];
-    if (!recipe) return;
-    if (recipe.requiresBench && !this._nearBench(h)) {
-      this.events.push({ kind: 'needBench', target: h.id });
-      return;
-    }
-    const cost = cheaper(recipe.cost, help(this.structures.values(), h.x, h.z, 'cheaper'));
-    if (!this.canAffordCombined(h, cost)) {
-      this.events.push({ kind: 'cantAfford', recipe: msg.recipeId, target: h.id });
-      return;
-    }
-    this.payCostCombined(h, cost);
-    const def = getItem(recipe.output.item);
-    const leftover = addToBelt(h, recipe.output.item, recipe.output.qty, def);
-    if (leftover > 0) this.addPlayerMaterial(h, recipe.output.item, leftover); // belt full -> your inventory
-    this.events.push({ kind: 'craft', item: recipe.output.item, target: h.id });
-    this.dirty = true;
-    this.pushBeltUpdate(h);
-  }
+  // ---- working at a bench (see bench.js) ----
+  handleCraft(h, msg) { bench.startCraft(this, h, msg); }
+  handleBenchCancel(h, msg) { const s = !h.dead && !h.mantle && bench.benchAt(this, h, msg.id); if (s) bench.cancel(this, h, s); }
+  handleBenchTake(h, msg) { const s = !h.dead && !h.mantle && bench.benchAt(this, h, msg.id); if (s) bench.take(this, h, s); }
+  benchGone(s) { if (s.work) bench.spillBench(this, s); }
 
   handlePlace(h, msg) {
     if (h.mantle) return; // both hands are on the edge
@@ -2264,15 +2256,6 @@ export class World {
     };
   }
 
-  _nearBench(h) {
-    for (const s of this.structures.values()) {
-      if ((s.type === 'bench' || s.type === 'toolshed') && dist2(h.x, h.z, s.x, s.z) <= STRUCTURES.bench.craftRange ** 2 && this.atHand(h, this.baseOf(s))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   // Sometimes drop materials where a zombie died (pickup via E, same world-item
   // flow as player drops). Capped so mass deaths can't flood the state broadcast.
   _dropZombieLoot(z) {
@@ -2373,6 +2356,8 @@ export class World {
     }
     const state = { players, zombies, projectiles, droppedItems: [...this.droppedItems.values()], events: this.events };
     if (this.opts.animals) Object.assign(state, netAnimals(this));
+    const benches = bench.netBenches(this);
+    if (benches.length) state.benches = benches;
     if (this.waveInfo) state.wave = this.waveInfo; // horde mode only
     return state;
   }

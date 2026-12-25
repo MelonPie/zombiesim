@@ -19,7 +19,8 @@ export class StructMap extends Map {
   }
   // `version` changes with every structure that comes or goes (the ladder links of floors.js)
   set(id, s) { this._lay(id, s); if (this.get(id) !== s) this.version = (this.version || 0) + 1; if (this._cells && this.get(id) !== s) this._cells = null; return super.set(id, s); }
-  delete(id) { this._lay(id, null); this._cells = null; this.version = (this.version || 0) + 1; return super.delete(id); }
+  // The only way a structure goes: what lies on a workbench falls to the ground (`clear` is for loading).
+  delete(id) { const s = this.get(id); if (s) this.world?.benchGone?.(s); this._lay(id, null); this._cells = null; this.version = (this.version || 0) + 1; return super.delete(id); }
   clear() { for (const id of this.keys()) this._lay(id, null); this._cells = null; this.version = (this.version || 0) + 1; super.clear(); }
 
   _index() {

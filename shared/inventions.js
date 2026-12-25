@@ -82,6 +82,9 @@ export function itemOf(d) {
 const INSTEAD = { glass: 'plastic', seed: 'food', sapling: 'wood', strawberry: 'food' };
 const priceOf = (cost) => { const c = {}; for (const [id, n] of Object.entries(cost)) { const k = INSTEAD[id] || id; c[k] = (c[k] || 0) + n; } return c; };
 
+// How long one works on it: by how much material goes into it.
+export const workOf = (cost) => Math.min(60, Math.max(20, 5 * Object.values(cost).reduce((n, q) => n + q, 0)));
+
 const installed = new Map();
 export const installedDefs = () => [...installed.values()];
 export function install(defs) {
@@ -90,7 +93,7 @@ export function install(defs) {
     installed.set(d.id, d);
     const base = { label: d.name, cost: priceOf(d.cost), about: FX[d.effect].game, def: d };
     if (d.kind === 'structure') BUILD_RECIPES[d.id] = { ...base, structure: 'idea', footprint: { w: 1, d: 1 } };
-    else { itemOf(d); CRAFT_RECIPES[d.id] = { ...base, output: { item: d.id, qty: 1 }, requiresBench: true }; }
+    else { itemOf(d); CRAFT_RECIPES[d.id] = { ...base, output: { item: d.id, qty: 1 }, requiresBench: true, work: workOf(base.cost) }; }
   }
 }
 // Not to be made any more. What exists keeps working.

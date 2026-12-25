@@ -53,15 +53,15 @@ test('crafting deducts materials and yields the item; requires a bench', () => {
   w.globalInventory = { wood: 10, metal: 5, nails: 10 };
 
   // without a bench -> blocked
-  w.handleCraft(h, { recipeId: 'bat' });
+  w.handleCraft(h, { recipeId: 'bat', count: 1, benchId: 's0' });
   assert.equal(equippedWeaponId(h), null);
   assert.ok(w.globalInventory.wood === 10, 'no materials spent without bench');
 
   // place a bench next to the player
   w.structures.set('s0', { id: 's0', type: 'bench', x: b.pos.x, z: b.pos.z, buildingId: b.id });
-  w.handleCraft(h, { recipeId: 'bat' });
+  w.handleCraft(h, { recipeId: 'bat', count: 1, benchId: 's0' });
   assert.ok(w.globalInventory.wood < 10, 'materials were spent');
-  assert.ok(h.belt.some((s) => s && s.id === 'bat'), 'bat added to belt');
+  assert.deepEqual(w.structures.get('s0').work.jobs[0].gives, ['bat', 1]);
 });
 
 test('canAfford / payCost behave correctly', () => {
@@ -274,21 +274,21 @@ test('guns fire from a magazine that R refills from carried ammo', () => {
 });
 
 test('crafting pays from the player inventory first, then global', () => {
-  const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
+  const w = new World(999, { layout: oldTown(999), instantCraft: true });
   const b = Object.values(w.buildings).find((x) => x.safety === 'safe');
   const h = makeHuman(w, { x: b.pos.x, z: b.pos.z, faction: true });
   w.structures.set('s0', { id: 's0', type: 'bench', x: b.pos.x, z: b.pos.z, buildingId: b.id });
   // bat costs wood 5, metal 2, nails 4 — split across player and global
   h.inventory = { wood: 3, nails: 4 };
   w.globalInventory = { wood: 2, metal: 2 };
-  w.handleCraft(h, { recipeId: 'bat' });
+  w.handleCraft(h, { recipeId: 'bat', count: 1, benchId: 's0' });
   assert.ok(h.belt.some((s) => s && s.id === 'bat'), 'bat crafted from combined funds');
   assert.equal(h.inventory.wood, undefined, 'player wood fully consumed first');
   assert.equal(h.inventory.nails, undefined, 'player nails consumed');
   assert.equal(w.globalInventory.wood, undefined, 'global covered the remainder');
   assert.equal(w.globalInventory.metal, undefined);
   // insufficient combined funds -> rejected
-  w.handleCraft(h, { recipeId: 'bat' });
+  w.handleCraft(h, { recipeId: 'bat', count: 1, benchId: 's0' });
   assert.equal(h.belt.filter((s) => s && s.id === 'bat').length, 1, 'second craft rejected');
 });
 
