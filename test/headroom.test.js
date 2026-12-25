@@ -37,7 +37,7 @@ for (const [name, make] of Object.entries(WORLDS)) test(`no jump puts the eyes i
   const w = make(), h = player(w, 0, 0, 0);
   let jumps = 0;
   for (const b of Object.values(w.buildings)) for (const at of places(w, b, 1.1)) for (const [x, z] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    Object.assign(h, at, { vy: 0, grounded: true, leapt: false, crouch: false, stamina: 100 });
+    Object.assign(h, at, { vy: 0, grounded: true, leapt: false, mantle: null, crouch: false, stamina: 100, yaw: Math.atan2(x, z) });
     jumps++;
     run(w, h, 1.2, { move: { x, z }, jump: true }, () => assert.ok(!eyesIn(w, h), `${b.id}: from ${JSON.stringify(at)} towards ${x}, ${z}: eyes in a block at ${h.x.toFixed(2)}, ${h.y.toFixed(2)}, ${h.z.toFixed(2)}`));
   }
@@ -54,7 +54,7 @@ test('a jump ends at the ceiling, and outside it is as high as ever', () => {
   assert.ok(out > 0.45 && out < 0.55, `outside ${out}`);
 });
 
-test('who gets up onto the sill of a window ducks there, and stands up on the other side', () => {
+test('who climbs onto the sill of a window ducks there, and stands up on the other side', () => {
   const w = WORLDS.Survival(), h = player(w, 151.9, 199, 1.5);
   let low = 0; // its window is at z = 199.5 to 200
   run(w, h, 3, { move: { x: 0, z: 1 }, jump: true }, () => { if (h.crouch) low++; });

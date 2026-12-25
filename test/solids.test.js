@@ -194,7 +194,7 @@ test('a jump ends on top of it or beside it, never inside', () => {
   for (const type of Object.keys(SIZES)) for (const rot of [0, Math.PI / 6]) {
     const b = put(w, type, 0.1, 0.1, rot);
     for (let k = 0; k < 8; k++) for (const sprint of [false, true]) for (const wait of [0, 4, 8, 14]) {
-      const a = (k * Math.PI) / 4, h = player(w, Math.sin(a) * 2, Math.cos(a) * 2, { sprint });
+      const a = (k * Math.PI) / 4, h = player(w, Math.sin(a) * 2, Math.cos(a) * 2, { sprint , yaw: a + Math.PI });
       for (let i = 0; i < 60; i++) {
         if (Math.hypot(h.x - 0.1, h.z - 0.1) < 0.15) h.input = null; else head(h, 0.1, 0.1);
         if (i === wait || i === 30) h.jump = true;

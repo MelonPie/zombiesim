@@ -35,7 +35,7 @@ test('a jump does not pull anybody up onto things', () => {
     const box = w.solids.add({ ...thing, x: 0.1, y, z: 0.1, rot: 0, ground: true });
     for (let k = 0; k < 8; k++) for (const wait of [0, 4, 8, 14]) {
       const s = (k * Math.PI) / 4, r = thing.id === 'car' ? 4.2 : 2, h = player(w, Math.sin(s) * r, Math.cos(s) * r, { sprint: true });
-      h.yaw = s + Math.PI / 2; // looks along it, there is nothing to climb
+      h.yaw = s; // looks away from it, there is nothing to climb
       for (let i = 0; i < 45; i++) {
         h.input = { x: 0.1 - h.x, z: 0.1 - h.z };
         if (i === wait || i === 30) h.jump = true;

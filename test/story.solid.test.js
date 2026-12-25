@@ -23,13 +23,13 @@ const below = r.at('pen').y;
 const WAYS = { walk: {}, sprint: { sprint: true }, jump: { sprint: true, jump: true }, crouch: { crouch: true } };
 function gets(x, z, y, dx, dz, how, beyond) {
   const h = r.player;
-  Object.assign(h, { x, z, y, vy: 0, grounded: true, leapt: false, crouch: !!how.crouch, sprint: !!how.sprint, stamina: 100, input: { x: dx, z: dz } });
+  Object.assign(h, { x, z, y, vy: 0, grounded: true, leapt: false, crouch: !!how.crouch, sprint: !!how.sprint, stamina: 100, yaw: Math.atan2(dx, dz), mantle: null, input: { x: dx, z: dz } });
   for (let t = 0; t < 1.6; t += DT) {
     h.jump = !!how.jump;
     const { x: px, y: py, z: pz } = h;
     w.applyControlledInput(h, DT);
     if (beyond(h)) return true;
-    if (h.x === px && h.y === py && h.z === pz && h.grounded) return false; // pinned: the next tick is the same one
+    if (h.x === px && h.y === py && h.z === pz && h.grounded && !h.mantle) return false; // pinned: the next tick is the same one
   }
   return false;
 }

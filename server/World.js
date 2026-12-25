@@ -56,6 +56,7 @@ import { EXPLOSION, WATER, POWER, ANIMAL, HUNGER } from '../shared/constants.js'
 import { initWater, tickWater, activateAround } from './water.js';
 import { depthAt, slowed, tickSwim, bankStops } from './swim.js';
 import { canStand, riseTo, mustDuck } from './headroom.js';
+import { startMantle, tickMantle, netMantle } from './mantle.js';
 import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
 import { CRAFT_RECIPES, BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
@@ -441,6 +442,7 @@ export class World {
 
     // humans: player-controlled bodies run the 3D controller; AI snaps to ground.
     for (const h of this.humans.values()) {
+      if (h.mantle && (!h.controller || h.hp <= 0)) h.mantle = null;
       if (h.seat && (h.controller || !h.seat.crew) && tickSeat(this, h)) { /* nothing moves them */ }
       else if (h.controller) this.applyControlledInput(h, dt);
       else { tickHuman(this, h, dt); if (!h.seat) this.groundEntity(h); }
@@ -950,6 +952,7 @@ export class World {
   }
 
   handleUseDoor(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const gate = this.structures.get(msg.doorId);
     if (gate?.type === 'gate') {
@@ -1149,7 +1152,7 @@ export class World {
   separateEntities() {
     const ents = [];
     for (const z of this.zombies.values()) if (!z.dead && !z.climb) ents.push(z);
-    for (const h of this.humans.values()) if (!h.dead && !h.climb && !h.seat) ents.push(h);
+    for (const h of this.humans.values()) if (!h.dead && !h.climb && !h.mantle && !h.seat) ents.push(h);
     const minDist = PLAYER.RADIUS * 2; // ~0.8 m
     const min2 = minDist * minDist;
     ents.sort((p, q) => p.x - q.x); // then only neighbours along x can touch
@@ -1351,7 +1354,7 @@ export class World {
     // again with every input, so they stand up by themselves once there is room.
     const wantCrouch = !!msg.crouch, letGo = h.down && !wantCrouch;
     h.down = wantCrouch; h.up = !!msg.up; // both held, for swimming
-    if (h.swim) { /* there it is a way to go and no stance: tickSwim */ }
+    if (h.swim || h.mantle) { /* there it is a way to go and no stance: tickSwim; climbing it stays as it is */ }
     else if (!wantCrouch && h.crouch && !canStand(this, h)) {
       if (letGo) this.events.push({ kind: 'noHeadroom', target: h.id });
     } else {
@@ -1368,6 +1371,7 @@ export class World {
   applyControlledInput(h, dt) {
     // spawn on the FLOOR, not the roof: support at ~ground level, not the highest top
     if (h.y === undefined) h.y = groundSupportY(this.vctx, h.x, h.z);
+    if (h.mantle ? tickMantle(this, h, dt) : h.jump && startMantle(this, h) && tickMantle(this, h, dt)) return;
     const mv = h.input || { x: 0, z: 0 };
     const mlen = Math.hypot(mv.x, mv.z);
     if (mlen >= 0.01) {
@@ -1538,6 +1542,7 @@ export class World {
   }
 
   handleAttack(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead || h.attackCd > 0) return;
     if (h.seat) { getUp(this, h); return; } // first on one's feet
     const wId = equippedWeaponId(h);
@@ -1635,6 +1640,7 @@ export class World {
 
   // Player pressed R.
   handleReload(h) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     this.startReload(h);
   }
@@ -1878,13 +1884,13 @@ export class World {
   }
 
   // ---- searching containers (see search.js) ----
-  handleSearch(h, msg) { startSearch(this, h, msg); }
+  handleSearch(h, msg) { if (!h.mantle) startSearch(this, h, msg); }
   handleSearchStop(h) { this.searches.delete(h.id); }
-  handleTake(h, msg) { takeFromContainer(this, h, msg); }
+  handleTake(h, msg) { if (!h.mantle) takeFromContainer(this, h, msg); }
   handleCloseContainer(h) { closeContainer(this, h.id); }
   tickSearches(dt) { tickSearches(this, dt); }
   leaveContainers(h) { leaveContainers(this, h); stopHold(this, h); }
-  handleHold(h, msg) { startHold(this, h, msg); }
+  handleHold(h, msg) { if (!h.mantle) startHold(this, h, msg); }
   handleHoldStop(h) { stopHold(this, h); }
   containerState(c) { return containerState(this, c); }
 
@@ -1917,6 +1923,7 @@ export class World {
   }
 
   handlePlace(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const recipe = BUILD_RECIPES[msg.recipeId];
     if (!recipe) return;
@@ -1999,6 +2006,7 @@ export class World {
   // Plant the equipped torch on the ground just in front of the player (first-
   // person placement, no build mode). Consumes one torch from the belt.
   handlePlaceTorch(h) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead || h.attackCd > 0) return;
     if (h.seat) { getUp(this, h); return; }
     const slot = h.belt[h.equipped];
@@ -2041,6 +2049,7 @@ export class World {
   // Pick the ripe strawberries off a garden plot (E). The plot goes back to
   // bare soil and starts growing again.
   handleHarvest(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const s = this.structures.get(msg.structureId);
     if (!s || s.type !== 'garden') return;
@@ -2056,9 +2065,9 @@ export class World {
     this.events.push({ kind: 'harvest', item: 'strawberry', qty, target: h.id, x: s.x, z: s.z });
   }
 
-  handleEat(h, msg) { eat(this, h, msg.id); }
-  handleUse(h, msg) { yard.use(this, h, msg); }
-  handleSit(h, msg) { handleSit(this, h, msg); }
+  handleEat(h, msg) { if (!h.mantle) eat(this, h, msg.id); }
+  handleUse(h, msg) { if (!h.mantle) yard.use(this, h, msg); }
+  handleSit(h, msg) { if (!h.mantle) handleSit(this, h, msg); }
   blocks(s) { return blocks(s); }
 
   // Use the equipped consumable (left-click, like planting the torch). A plain
@@ -2066,6 +2075,7 @@ export class World {
   // medkit) is applied to the hurt ally you are looking at, and falls back to
   // your own wounds when nobody is in front of you.
   handleConsume(h) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead || h.attackCd > 0) return;
     const slot = h.belt[h.equipped];
     if (!slot || slot.qty <= 0) return;
@@ -2175,6 +2185,7 @@ export class World {
   }
 
   handlePickupArrow(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     const p = this.projectiles.get(msg.projectileId);
     if (!p || !p.grounded || p.kind !== 'arrow') return; // a resting grenade is not loot
     if (dist2(h.x, h.z, p.x, p.z) > PROJECTILE.PICKUP_RANGE * PROJECTILE.PICKUP_RANGE || !this.atHand(h, p.y)) return;
@@ -2187,6 +2198,7 @@ export class World {
   // Drop an item from the belt or the global inventory into the world in front
   // of the player, where anyone can pick it up.
   handleDropItem(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const from = msg.from || {};
     let itemId = null, qty = 0;
@@ -2222,6 +2234,7 @@ export class World {
 
   // Pick up a dropped world item (range-checked) into the belt (overflow → global).
   handlePickupItem(h, msg) {
+    if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const it = this.droppedItems.get(msg.id);
     if (!it) return;
@@ -2309,8 +2322,8 @@ export class World {
         x: +h.x.toFixed(2),
         y: +((h.y || 0) + (h.asleep ? h.bedTop || 0 : 0)).toFixed(2),
         z: +h.z.toFixed(2),
-        yaw: +(h.seat ? h.seat.yaw : h.yaw).toFixed(2),
-        ...(h.seat ? { sit: netSeat(h) } : {}),
+        yaw: +(h.seat ? h.seat.yaw : h.mantle ? h.mantle.yaw : h.yaw).toFixed(2),
+        ...(h.seat ? { sit: netSeat(h) } : h.mantle ? { mantle: netMantle(h) } : h.controller && !h.grounded ? { air: 1 } : {}),
         hp: Math.round(h.hp),
         maxHp: h.maxHp,
         faction: h.faction,
@@ -2319,7 +2332,7 @@ export class World {
         stationed: h.stationedBuilding || null,
         tower: h.stationedStructure || null,
         ...(h.look ? { look: h.look } : {}), // story mode: people with a face of their own
-        weapon: h.seat ? 'fists' : WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
+        weapon: h.seat || h.mantle ? 'fists' : WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
         ...(h.swim ? { swim: 1 } : {}),

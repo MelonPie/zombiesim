@@ -130,10 +130,10 @@ export class Solids {
     return null;
   }
 
-  // The box whose heights reach between `lo` and `hi` there (half a metre more for a car on a slope).
-  within(x, z, lo, hi) {
+  // The box whose heights reach between `lo` and `hi` there (half a metre more for a car on a slope). `skip`: the id of one that does not count.
+  within(x, z, lo, hi, skip = null) {
     const near = this.buckets.get(key(x, z));
-    if (near !== undefined) for (let i = 0; i < near.length; i++) { const b = near[i]; if (close(b, x, z, 0) && b.y - (b.top ? 0.5 : 0) < hi && b.y + b.h + (b.top ? 0.5 : 0.01) > lo && solidHit(b, x, z)) return b; }
+    if (near !== undefined) for (let i = 0; i < near.length; i++) { const b = near[i]; if (close(b, x, z, 0) && b.y - (b.top ? 0.5 : 0) < hi && b.y + b.h + (b.top ? 0.5 : 0.01) > lo && b.id !== skip && solidHit(b, x, z)) return b; }
     return null;
   }
 

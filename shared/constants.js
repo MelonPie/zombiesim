@@ -28,6 +28,15 @@ export const PLAYER = {
   BELT_SLOTS: 8,
 };
 
+// Climbing onto things with the hands, on Space (server/mantle.js)
+export const MANTLE = {
+  REACH: 0.6, // m ahead the edge may be
+  MIN: 0.4, MAX: 1.7, // m above the feet: lowest and highest top
+  BOX: 1.2, // m: containers and furniture higher than that stay off limits
+  TIME: [0.4, 0.9], LOW: 0.6, // s up to LOW m, and at MAX m
+  UP: 0.6, // share of the time that goes up before it goes over the edge
+};
+
 export const ZOMBIE = {
   MAX_HEALTH: 60,
   MOVE_SPEED: 2.2,
