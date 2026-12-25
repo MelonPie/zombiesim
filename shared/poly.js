@@ -65,6 +65,58 @@ export function clipToPlot(plot, corners) {
   return null;
 }
 
+// A grid of square metres over `b`, and which of them are marked.
+function gridOver(b) {
+  const W = b.x1 - b.x0, D = b.z1 - b.z0, cells = new Uint8Array(W * D);
+  return { W, D, cells, has: (i, j) => i >= 0 && j >= 0 && i < W && j < D && cells[i * D + j] === 1, x: (i) => b.x0 + i, z: (j) => b.z0 + j };
+}
+// Do the marked cells hang together, edge to edge?
+function whole({ W, D, cells, has }) {
+  const first = cells.indexOf(1), seen = new Uint8Array(W * D), q = [first];
+  if (first < 0) return false;
+  seen[first] = 1;
+  let n = 0;
+  while (q.length) { const c = q.pop(), i = Math.floor(c / D), j = c % D; n++; for (const [a, d] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (has(a, d) && !seen[a * D + d]) { seen[a * D + d] = 1; q.push(a * D + d); } }
+  return n === cells.reduce((m, c) => m + c, 0);
+}
+// Polygons on whole metres that overlap or share an edge, as one: its outline, or null when they are apart.
+export function joinPolys(polys) {
+  const b = boundsOf(polys.flat()), G = gridOver(b);
+  for (let i = 0; i < G.W; i++) for (let j = 0; j < G.D; j++) if (polys.some((p) => insidePoly(p, G.x(i) + 0.5, G.z(j) + 0.5))) G.cells[i * G.D + j] = 1;
+  return whole(G) ? trace(G.has, G.W, G.D).map(([i, j]) => [G.x(i), G.z(j)]) : null;
+}
+// The outline round rectangles { x0, x1, z0, z1 } that overlap: clockwise, whole metres (rounded
+// outwards), no run shorter than 3 m. A shorter one is filled up on the outside, as far as the plot
+// goes. Null where that is not possible, where they are apart or not on the plot.
+export function unionOutline(rects, plot) {
+  const G = gridOver(boundsOf(plot)), { W, D, cells, has } = G, own = (i, j) => i >= 0 && j >= 0 && i < W && j < D && insidePoly(plot, G.x(i) + 0.5, G.z(j) + 0.5);
+  for (const r of rects) for (let x = Math.floor(r.x0); x < Math.ceil(r.x1); x++) for (let z = Math.floor(r.z0); z < Math.ceil(r.z1); z++) { const i = x - G.x(0), j = z - G.z(0); if (!own(i, j)) return null; cells[i * D + j] = 1; }
+  if (!whole(G)) return null;
+  // the cells of a strip `s` wide beside the run u-v, those not marked yet; null if one is off the plot
+  const strip = (u, v, s) => {
+    const out = [], [i0, i1] = [Math.min(u[0], v[0], u[0] + s[0], v[0] + s[0]), Math.max(u[0], v[0], u[0] + s[0], v[0] + s[0])], [j0, j1] = [Math.min(u[1], v[1], u[1] + s[1], v[1] + s[1]), Math.max(u[1], v[1], u[1] + s[1], v[1] + s[1])];
+    for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) { if (has(i, j)) continue; if (!own(i, j)) return null; out.push(i * D + j); }
+    return out;
+  };
+  for (let round = 0; round < 200; round++) {
+    const poly = trace(has, W, D), n = poly.length, len = (k) => Math.hypot(poly[(k + 1) % n][0] - poly[k][0], poly[(k + 1) % n][1] - poly[k][1]);
+    let e = -1;
+    for (let k = 0; k < n; k++) if (len(k) < SHORT && (e < 0 || len(k) < len(e))) e = k;
+    if (e < 0) return Math.abs(areaOf(poly) - cells.reduce((m, c) => m + c, 0)) < 0.5 ? poly.map(([i, j]) => [G.x(i), G.z(j)]) : null; // (a hole in the middle: no)
+    const P = poly[(e - 1 + n) % n], A = poly[e], B = poly[(e + 1) % n], N = poly[(e + 2) % n], L = len(e);
+    const dir = (u, v) => [Math.sign(v[0] - u[0]), Math.sign(v[1] - u[1])], before = dir(P, A), after = dir(B, N), along = dir(A, B);
+    const out = (d, l) => [d[1] * l, -d[0] * l], turnsIn = along[0] === -before[1] && along[1] === before[0]; // clockwise on the map: the inside is on the right
+    let ways;
+    if (before[0] === after[0] && before[1] === after[1]) ways = turnsIn ? [strip(B, N, out(after, L)), strip(P, A, out(before, SHORT - L))] : [strip(P, A, out(before, L)), strip(B, N, out(after, SHORT - L))]; // a step: filled, or made higher
+    else if (turnsIn) ways = [strip(P, A, out(before, SHORT - L)), strip(B, N, out(after, SHORT - L))]; // a thin tongue: widened
+    else ways = [strip(A, B, out(along, Math.min(len((e - 1 + n) % n), len((e + 1) % n))))]; // a thin notch: filled
+    const best = ways.filter((w) => w?.length).sort((a, b) => a.length - b.length)[0];
+    if (!best) return null;
+    for (const c of best) cells[c] = 1;
+  }
+  return null;
+}
+
 // The edge of the marked cells, clockwise on the map, corners only.
 function trace(has, W, D) {
   const next = new Map(), key = (i, j) => `${i},${j}`;
