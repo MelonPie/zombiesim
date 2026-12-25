@@ -1,14 +1,14 @@
 // The job on a workbench: what it costs, who works on it, who gets what comes of it, what comes back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { getItem } from '../shared/items.js';
 import { World } from '../server/World.js';
 import { generateBattleWorld } from '../shared/worldgen.js';
 import { CRAFT_RECIPES } from '../shared/recipes.js';
 import { install, uninstall } from '../shared/inventions.js';
 import { shapeIdea } from '../server/longsim/ideas.js';
-import { BENCH, splitCost, mostOf, categoryOf } from '../shared/bench.js';
+import { BENCH, ICONS, splitCost, mostOf, categoryOf } from '../shared/bench.js';
 import { work, take, netBenches } from '../server/bench.js';
 import { makeHuman, ammoCount } from '../server/Survivor.js';
 import { spawnZombie } from '../server/Zombie.js';
@@ -212,5 +212,6 @@ test('every item one can craft has a picture or a colour', () => {
   for (const id of items) assert.ok(existsSync(file(id)) || getItem(id).color !== undefined, id);
   const with_ = items.filter((id) => existsSync(file(id)));
   assert.ok(with_.length >= 12, `${with_.length} pictures`);
+  assert.deepEqual(readdirSync(new URL('../client/public/icons', import.meta.url)).map((f) => f.replace('.webp', '')).sort(), [...ICONS].sort());
   for (const id of with_) assert.ok(statSync(file(id)).size <= 12288, id);
 });

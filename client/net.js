@@ -67,7 +67,9 @@ export class Net {
   take(containerId, itemId) { this.send(C2S.TAKE, { containerId, itemId }); }
   takeAll(containerId) { this.send(C2S.TAKE, { containerId, all: true }); }
   closeContainer() { this.send(C2S.CLOSE_CONTAINER, {}); }
-  craft(recipeId) { this.send(C2S.CRAFT, { recipeId }); }
+  craft(recipeId, count, benchId) { this.send(C2S.CRAFT, { recipeId, count, benchId }); }
+  benchCancel(id) { this.send(C2S.BENCH_CANCEL, { id }); }
+  benchTake(id) { this.send(C2S.BENCH_TAKE, { id }); }
   place(recipeId, x, z, rot) { this.send(C2S.PLACE, { recipeId, x, z, rot }); }
   placeTorch() { this.send(C2S.PLACE_TORCH, {}); }
   beltMove(from, to, qty) { this.send(C2S.BELT_MOVE, { from, to, qty }); }

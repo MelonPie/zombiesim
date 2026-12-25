@@ -122,7 +122,7 @@ const DIST = join(__dirname, '../dist');
 const SERVE_STATIC = existsSync(DIST);
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.mp3': 'audio/mpeg', // the recorded voices: Safari refuses audio of an unknown type
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json',
 };

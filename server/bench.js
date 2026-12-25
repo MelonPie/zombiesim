@@ -113,11 +113,11 @@ function finished(world, s, job, hands) {
   if (h) hand(world, h, item, qty); else s.work.out[item] = (s.work.out[item] || 0) + qty;
 }
 
-function hand(world, h, item, n) {
+function hand(world, h, item, n, more = {}) {
   const left = addToBelt(h, item, n, getItem(item));
   if (left > 0) world.addPlayerMaterial(h, item, left); // belt full -> your inventory
   world.pushBeltUpdate(h);
-  tell(world, h, 'craft', { item, n });
+  tell(world, h, 'craft', { item, n, ...more });
 }
 
 // ---- ending ----
@@ -126,7 +126,7 @@ export function take(world, h, s) {
   if (!s?.work) return;
   const out = Object.entries(s.work.out);
   s.work.out = {};
-  for (const [item, n] of out) hand(world, h, item, n);
+  for (const [item, n] of out) hand(world, h, item, n, { taken: 1 });
   tidy(world, s);
 }
 

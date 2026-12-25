@@ -36,3 +36,6 @@ export function categoryOf(itemId) {
   if (d?.category === 'ammo') return 'ammo';
   return d?.heal ? 'medicine' : 'tools';
 }
+
+// Which items have a picture, client/public/icons/<item>.webp (scripts/item-icons.mjs). The others show their colour.
+export const ICONS = new Set(['arrow', 'bat', 'bullet', 'crossbow', 'flashlight', 'grenade', 'knife', 'knuckles', 'medkit', 'pickaxe', 'pistol', 'rifle', 'rocket', 'rpg', 'torch']);

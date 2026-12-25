@@ -25,6 +25,8 @@ import { LootWindow } from './ui/loot.js';
 import { OrderWheel } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
 import { BuildMenu } from './ui/buildMenu.js';
+import { CraftMenu, BenchLabel, itemName } from './ui/craftMenu.js';
+import { isBench } from '@shared/bench.js';
 import { TowerPanel } from './ui/towerPopup.js';
 import { BuildPlacer } from './game/building.js';
 import { nearestStationable, nearestHealable } from './game/survivors.js';
@@ -76,7 +78,10 @@ const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, c
   engine: () => worldView.structures['st-generator']?.position, // stands there from the moment it is mended
 }) : null;
 const buildMenu = new BuildMenu(net, inventory);
-buildMenu.saving = () => { const p = entityView.getLocal()?.group.position; return p ? help(Object.values(worldView.structureData), p.x, p.z, 'cheaper') : 0; };
+const craftMenu = new CraftMenu(net, inventory, { onClose: () => closeCrafting() });
+const benchLabel = new BenchLabel();
+let benches = new Map(); // id -> what lies on a workbench (S2C.STATE), see server/bench.js
+craftMenu.saving = () => { const p = entityView.getLocal()?.group.position; return p ? help(Object.values(worldView.structureData), p.x, p.z, 'cheaper') : 0; };
 const shards = splinters(scene);
 const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
 placer.body = () => entityView.getLocal()?.group.position;
@@ -237,6 +242,7 @@ net.on(S2C.WELCOME, (m) => {
   inventory.setPlayer(m.playerInv);
   inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
+  craftMenu.instant = !!m.instantCraft; // the horde: no work at the bench
   setDead(false); // a welcome always comes with a fresh, living body
   if (!story) hud.toast('You are alive. Survive.', '#2ecc71');
 });
@@ -250,6 +256,7 @@ net.on(S2C.STORY, (m) => story?.apply(m));
 
 net.on(S2C.STATE, (m) => {
   entityView.applyState(m);
+  benches = new Map((m.benches || []).map((b) => [b.id, b]));
   updateLocalHud(m.players);
   hud.setSurvivors(surveySurvivors());
   if (m.wave) hud.setWave(m.wave); // horde mode wave counter
@@ -268,6 +275,7 @@ net.on(S2C.INVENTORY, (m) => {
   if (m.mags) inventory.setMags(m.mags);
   if (m.belt) inventory.setBelt(m.belt);
   if (buildMenu.open) buildMenu.render();
+  craftMenu.render();
 });
 
 // Your loot window: contents when it opens or changes, null when you walked off.
@@ -372,7 +380,9 @@ function handleEvents(events) {
           sfx.scavenge();
         }
         break;
-      case 'craft': if (e.target === game.localId) { hud.toast(`Crafted ${e.item}`, '#2ecc71'); sfx.craft(); } break;
+      case 'craft': if (e.target === game.localId) { hud.toast(`${e.taken ? 'Took' : 'Crafted'} ${e.n > 1 ? `${e.n} ` : ''}${itemName(e.item)}`, '#2ecc71'); if (e.taken) sfx.pickup(); else sfx.craft(); } break;
+      case 'craftCancel': if (e.target === game.localId) { hud.toast('Stopped. The material is back.', '#f1c40f'); sfx.pickup(); } break;
+      case 'benchBusy': if (e.target === game.localId) { hud.toast('Somebody is already making something here', '#e74c3c'); sfx.error(); } break;
       case 'recruit': if (e.by === game.localId) hud.toast('Survivor recruited!', '#2ecc71'); break;
       case 'station': hud.toast('Survivor stationed.', '#3498db'); break;
       case 'garrison': if (e.by === game.localId) hud.toast('Survivor manning the tower.', '#3498db'); break;
@@ -496,6 +506,7 @@ window.addEventListener('keydown', (e) => {
   // of ours left to act on, so these would be silent no-ops
   if (game.dead && e.code !== 'Escape') return;
   if (wheel.key(e.code)) return;
+  if (e.code === 'KeyX' && cancelBench()) return; // before the story, where X is the repeller
   if (story?.key(e.code)) return;
   switch (e.code) {
     case 'KeyI': toggleInventory(); break;
@@ -523,7 +534,7 @@ window.addEventListener('blur', () => { cancelSearch(); fps.releaseKeys(); sendI
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   // ignore clicks that land on a UI panel/button (let the DOM handle them)
-  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
+  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #craftmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
   if (wheel.open || story?.panel) return;
   if (game.dead) return; // no body: no shooting, no building, no torch
   if (entityView.getLocal()?.data.mantle) return; // nor with both hands on an edge
@@ -668,7 +679,7 @@ function toggleBuildMode() {
   if (game.buildMode) {
     const me = entityView.getLocal();
     buildCam.enter(me ? me.group.position : { x: 0, z: 0 });
-    buildMenu.openFor('build');
+    buildMenu.show();
   } else {
     buildCam.exit();
     buildMenu.close();
@@ -678,15 +689,14 @@ function toggleBuildMode() {
 }
 
 // Open the crafting menu while standing at a workbench (stays in first person).
-function useWorkbench() {
+function useWorkbench(id) {
   map.close();
-  buildMenu.openFor('craft');
+  craftMenu.openAt(id);
   game.craftingOpen = true;
   fps.setEnabled(false); // release pointer lock so recipes can be clicked
-  hud.toast('Workbench — pick a recipe to craft', '#3498db');
 }
 function closeCrafting() {
-  buildMenu.close();
+  craftMenu.close();
   game.craftingOpen = false;
   fps.setEnabled(true);
 }
@@ -857,6 +867,19 @@ function bestInteraction() {
     if (worldView.lineBlocked(eye.x, eye.y, eye.z, x, y + 0.2, z)) return; // no reaching through walls
     out.push({ d, label, run });
   };
+  const looksAt = (p) => { const dx = p.x - pos.x, dz = p.z - pos.z; return (dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / (Math.hypot(dx, dz) || 1); };
+  // Take what is finished, go on with what is begun, or begin something. Whoever works there stands right beside
+  // it: of the two the one counts that is looked at more squarely.
+  const squarely = (straight) => 0.35 * (0.5 + (1 - straight) * 8);
+  const considerBench = ({ position: p, userData: { id, type } }) => {
+    const b = benches.get(id), had = out.length, what = type === 'bench' ? 'workbench' : 'tool shed';
+    if (b?.out) consider(p.x, p.y + 0.9, p.z, `<b>E</b> Take ${b.out.map(([i, n]) => `${n} ${itemName(i)}`).join(', ')}${b.item ? ' · <b>X</b> cancel the rest' : ''}`, () => net.benchTake(id), STRUCTURES.bench.craftRange);
+    else if (b?.item) consider(p.x, p.y + 0.9, p.z, 'Hold <b>E</b> to work · <b>X</b> cancel, material back', () => { startHold('bench', id, p, 0, 'Working… · <b>X</b> cancel', STRUCTURES.bench.craftRange); }, STRUCTURES.bench.craftRange);
+    else consider(p.x, p.y + 0.9, p.z, `<b>E</b> Use ${what}`, () => useWorkbench(id), STRUCTURES.bench.craftRange);
+    if (out.length === had) return;
+    out[had].bench = id;
+    if (b && looksAt(p) > 0.85) out[had].d *= squarely(looksAt(p));
+  };
   for (const o of story?.things() || []) consider(o.x, o.y + 0.9, o.z, o.label, o.run, 2.8);
   for (const cp of worldView.containerList) {
     const bv = worldView.buildings[cp.buildingId];
@@ -886,12 +909,12 @@ function bestInteraction() {
       consider(p.x, p.y + 0.5, p.z, raw ? `Hold <b>E</b> to cook (${raw} raw meat)` : 'Campfire: bring raw meat',
         () => { if (raw) startHold('cook', id, p, COOK.TIME, 'Cooking…'); });
     } else if (mesh.userData.type === 'bench') {
-      consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use workbench', () => useWorkbench(), STRUCTURES.bench.craftRange);
+      considerBench(mesh);
     } else if (mesh.userData.type === 'gate') {
       const id = mesh.userData.id, open = worldView.structureData[id]?.open;
       consider(mesh.position.x, mesh.position.y + 1, mesh.position.z, open ? '<b>E</b> Close gate' : '<b>E</b> Open gate', () => net.useDoor(id));
     } else if (mesh.userData.type === 'toolshed') {
-      consider(mesh.position.x, mesh.position.y + 0.9, mesh.position.z, '<b>E</b> Use tool shed', () => useWorkbench(), STRUCTURES.toolshed.craftRange);
+      considerBench(mesh);
     } else if (USABLE[mesh.userData.type] || worldView.structureData[mesh.userData.id]?.fx?.refill) {
       const id = mesh.userData.id, kind = USABLE[mesh.userData.type] ? mesh.userData.type : 'ammocrate', fill = worldView.structureData[id]?.fill || 0;
       consider(mesh.position.x, mesh.position.y + 0.8, mesh.position.z, USABLE[kind](fill), () => net.use(id));
@@ -920,7 +943,7 @@ function bestInteraction() {
     if ((dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / d < 0.85) continue;
     const n = out.length;
     consider(p.x, p.y + 1, p.z, `<b>E</b> Talk to ${e.data.name || 'survivor'}`, () => (story ? story.talkTo(id) : openWheel(id)), R * 1.8);
-    if (out.length > n) out[n].d *= 0.35; // looked at: goes before things that are merely near
+    if (out.length > n) out[n].d *= e.data.mind === 'bench' ? squarely(looksAt(p)) : 0.35; // looked at: goes before things that are merely near
   }
   for (const [id, d] of Object.entries(worldView.doorData)) {
     if (d.broken) continue;
@@ -951,10 +974,37 @@ function startSearch(cp, hold) {
   loot.startRing();
 }
 // Cutting up a carcass, cooking at a fire: the same ring, for as long as that takes.
-function startHold(what, id, { x, z }, time, label) {
+// Work at a bench has no ring: the label over the crosshair shows how far it is.
+function startHold(what, id, { x, z }, time, label, reach = PLAYER.INTERACT_RANGE * 1.2) {
   net.hold(what, id);
-  game.holding = { x, z, label };
-  loot.startRing(time);
+  game.holding = { what, id, x, z, label, reach };
+  if (time) loot.startRing(time);
+}
+// X at a bench with a job on it. True if it was for us.
+function cancelBench() {
+  if (game.craftingOpen || game.buildMode || inventory.open || loot.open || story?.panel) return false;
+  const id = game.holding ? game.holding.what === 'bench' && game.holding.id : bestInteraction()?.bench;
+  if (!id || !benches.get(id)?.item) return false;
+  cancelSearch();
+  net.benchCancel(id);
+  return true;
+}
+// The bench whose label is shown: the one being worked at, or one looked at close by.
+function benchInView() {
+  if (!benches.size || game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || story?.panel) return null;
+  if (game.holding?.what === 'bench') return benches.get(game.holding.id) || null;
+  const pos = entityView.getLocal()?.group.position, eye = camera.position;
+  if (!pos) return null;
+  let best = null, least = 8; // m
+  for (const [id, b] of benches) {
+    const p = worldView.structures[id]?.position;
+    if (!p || !isBench(worldView.structureData[id])) continue;
+    const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
+    if (d > least || Math.abs(p.y - pos.y) > 2 || (dx * Math.sin(fps.yaw) + dz * Math.cos(fps.yaw)) / (d || 1) < 0.8) continue;
+    if (worldView.lineBlocked(eye.x, eye.y, eye.z, p.x, p.y + 1.1, p.z)) continue;
+    least = d; best = b;
+  }
+  return best;
 }
 // How many of an item one has with one: belt and own inventory.
 const carried = (id) => (inventory.player?.[id] || 0) + (inventory.belt || []).reduce((n, s) => n + (s?.id === id ? s.qty : 0), 0);
@@ -1010,10 +1060,15 @@ function updatePromptThrottled(dt) {
 }
 
 function updatePrompt() {
+  benchLabel.show(benchInView(), net.name);
   if (game.holding) {
     const me = entityView.getLocal()?.group.position, o = game.holding;
-    if (!me || Math.hypot(me.x - o.x, me.z - o.z) > PLAYER.INTERACT_RANGE * 1.2) cancelSearch(); // the server's reach
-    else { hud.setPrompt(o.label); return; }
+    if (!me || Math.hypot(me.x - o.x, me.z - o.z) > o.reach) cancelSearch(); // the server's reach
+    else {
+      const by = o.what === 'bench' && benches.get(o.id)?.by;
+      hud.setPrompt(by?.length >= 2 && !by.includes(net.name) ? 'Two are at it already, you wait for a place' : o.label);
+      return;
+    }
   }
   if (game.searching) {
     const me = entityView.getLocal()?.group.position, c = game.searching;
