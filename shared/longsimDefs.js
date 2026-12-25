@@ -23,7 +23,7 @@ export const SIM = {
   RUNNERS: 8, BRUTES: 14, TOUGHER: 18, // attack from which they come, and from which all get tougher
   WARN: 14, WARN_WATCH: 34, // s of warning without and with somebody on watch
   LIMIT: 300, // s after which the last stragglers lose interest (the town is wide)
-  NEWCOMER: 4, NEWCOMER_SHORT: 3, // waves between newcomers; the second when people died. From CREW people on only with food and a free bed
+  NEWCOMER: 3, NEWCOMER_SHORT: 2, // waves between newcomers; the second when people died. From CREW people on only with food, water and a free bed
   // --- people ---
   HUNGER: 100 / 1350, // points a second: a day and a half from full to empty
   THIRST: 100 / 1000, // a good day without water

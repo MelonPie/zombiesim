@@ -24,7 +24,9 @@ export const POLITICS = {
   REPLAN: SIM.DAY * 1.5, // s between two plans of a leader
   HONEYMOON: SIM.DAY * 0.5, // s after an election in which nobody refuses
   ROLL: SIM.DAY / 12, // s (two game hours) for which one decision to obey or not holds
-  HOUSE: 7, HOUSE_FULL: 0.9, HOUSE_WALL: 0.9, HOUSE_NO: SIM.DAY * 2, // people, or how full the stores, before somebody proposes the house next door; how much of the wall has to stand; s a lost vote rests
+  // people, or how full the stores, before somebody proposes the house next door; how much of the wall has to
+  // stand; s a lost vote rests; s after which it is said at dusk if nobody did
+  HOUSE: 6, HOUSE_FULL: 0.9, HOUSE_WALL: 0.9, HOUSE_NO: SIM.DAY * 2, HOUSE_SAID: SIM.DAY * 0.5,
   TRUST_FLOOR: 45, // nobody starts below this with a new leader: losing a vote is not yet being against
 };
 // What a leader can do to whoever refuses. Severity 1-5; nothing of it kills.
@@ -141,8 +143,8 @@ export class Politics {
     for (let i = 0; i < awake.length; i++) for (let j = i + 1; j < awake.length; j++) this.relate(awake[i], awake[j], 'fire');
     if (awake.length > 1 && sim.state === 'calm' && !sim.vigil) for (const h of awake) sim.feelings.feel(h, 'quietEvening');
     sim.offences.fire();
-    // nobody said it for a day: the most ambitious does
-    if (this.mayExpandSince !== null && sim.t - this.mayExpandSince >= SIM.DAY && awake.length) this.proposeHouse(awake.slice().sort((a, c) => c.persona.ambition - a.persona.ambition)[0]);
+    // nobody said it so far: the most ambitious does
+    if (this.mayExpandSince !== null && sim.t - this.mayExpandSince >= POLITICS.HOUSE_SAID && awake.length) this.proposeHouse(awake.slice().sort((a, c) => c.persona.ambition - a.persona.ambition)[0]);
     if (this.electing) return;
     if (!b && this.nextElection !== null && sim.t >= this.nextElection) { this.elect('they know each other now'); return; }
     if (!b && this.nextElection === null) this.nextElection = sim.t + SIM.DAY * 0.5; // the leader died

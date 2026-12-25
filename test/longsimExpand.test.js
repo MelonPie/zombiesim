@@ -10,7 +10,7 @@ import { parseVkey, V } from '../shared/voxel.js';
 import { LongSim } from '../server/longsim/Sim.js';
 import { Homes } from '../server/longsim/homes.js';
 import { checkPlan, perimeterOf, describePlan, coresOf, maxWall } from '../server/longsim/defence.js';
-import { planOf } from '../server/longsim/politics.js';
+import { planOf, POLITICS } from '../server/longsim/politics.js';
 import { wishes } from '../server/longsim/personal.js';
 import { defenceSystem } from '../server/longsim/prompts.js';
 import { squareRaw, closeRing, clearTown, pageManager } from './longsimHelpers.js';
@@ -277,8 +277,8 @@ function crowded(seed = 7, people = 7) {
 }
 const everybody = (sim, v) => { for (const h of sim.crew()) Object.assign(h.persona, v); };
 
-test('nobody proposes with six people, an open wall, a fresh grave or during an attack', () => {
-  const sim = crowded(), P = sim.politics, [c] = sim.homes.candidates();
+test('nobody proposes with too few people, an open wall, a fresh grave or during an attack', () => {
+  const sim = crowded(7, POLITICS.HOUSE), P = sim.politics, [c] = sim.homes.candidates();
   assert.equal(P.mayExpand().house.id, c.id); assert.equal(P.mayExpand().why, 'crowded');
   sim.dead = [{ name: 'Paul', day: 1, t: sim.t - SIM.DAY * 0.5 }];
   assert.equal(P.mayExpand(), null, 'a fresh grave');
@@ -290,7 +290,7 @@ test('nobody proposes with six people, an open wall, a fresh grave or during an 
   for (const s of gone) sim.world.structures.set(s.id, s);
   assert.ok(P.mayExpand());
   sim.world.humans.delete(sim.crew().at(-1).id);
-  assert.equal(P.mayExpand(), null, 'six people');
+  assert.equal(P.mayExpand(), null, 'one too few');
 });
 test('full stores are a reason only when no room can be added', () => {
   const sim = crowded(7, 4), P = sim.politics, c = sim.stock.chests()[0];
@@ -351,7 +351,7 @@ test('the proposer or a voter dies while the models vote', async () => {
     else { assert.ok(!sim.takeover.on); assert.ok(P.mayExpand() === null || P.mayExpand().house, 'somebody else can later'); assert.ok(!P.housing); }
   }
 });
-test('without a model the most ambitious proposes at dusk after a day', () => {
+test('without a model the most ambitious proposes at dusk, when nobody said it for a while', () => {
   const sim = crowded(), P = sim.politics, most = [...sim.crew()].sort((a, b) => b.persona.ambition - a.persona.ambition)[0];
   P.tick(1); P.council();
   assert.ok(!sim.rows.some((r) => /take over/.test(r.text)), 'not at once');
@@ -638,20 +638,25 @@ test('a run saved before this goes on: one house, everybody in it', () => {
 // ---- growing ----
 
 const beds = (sim, n) => { for (let i = sim.countOf('bed'); i < n; i++) sim.add('bed', 300 + i * 3, 300, {}); };
+const water = (sim, n) => { for (let i = sim.barrels().length; i < n; i++) sim.add('rainbarrel', 340 + i * 3, 300, { water: 100 }); };
 const attacks = (sim, n) => { for (let i = 0; i < n; i++) { sim.wave++; sim._newcomer(); } };
-test('after four attacks a stranger comes, if there is food and a free bed', () => {
-  const sim = crowded(7, 4); rich(sim); beds(sim, 5);
-  attacks(sim, 3); assert.equal(sim.crew().length, 4);
+test('every few attacks a stranger comes, if there is food and a free bed', () => {
+  const sim = crowded(7, 4); rich(sim); beds(sim, 5); water(sim, 8);
+  attacks(sim, SIM.NEWCOMER - 1); assert.equal(sim.crew().length, 4);
   attacks(sim, 1); assert.equal(sim.crew().length, 5);
-  attacks(sim, 4); assert.equal(sim.crew().length, 5, 'no bed left');
+  attacks(sim, SIM.NEWCOMER); assert.equal(sim.crew().length, 5, 'no bed left');
   assert.match(sim.rows.at(-1).text, /no bed left for anybody/);
   beds(sim, 6); attacks(sim, 1); assert.equal(sim.crew().length, 6, 'the next one comes an attack later');
   beds(sim, 9); for (const c of sim.stock.chests()) for (const id of ['food', 'meat', 'strawberry', 'rawmeat']) delete c.items[id];
-  attacks(sim, 4); assert.equal(sim.crew().length, 6); assert.match(sim.rows.at(-1).text, /not enough food/);
+  attacks(sim, SIM.NEWCOMER); assert.equal(sim.crew().length, 6); assert.match(sim.rows.at(-1).text, /not enough food/);
+  rich(sim); for (const b of sim.barrels().slice(3)) sim.remove(b.id);
+  attacks(sim, SIM.NEWCOMER); assert.equal(sim.crew().length, 6); assert.match(sim.rows.at(-1).text, /not enough water/);
+  water(sim, 5); attacks(sim, 1); assert.equal(sim.crew().length, 7);
 });
-test('fewer than four of them: after three attacks, whatever there is', () => {
+test('fewer than four of them: sooner, whatever there is', () => {
   const sim = crowded(7, 4); sim.world.humans.delete(sim.crew()[3].id);
-  attacks(sim, 2); assert.equal(sim.crew().length, 3);
+  assert.ok(SIM.NEWCOMER_SHORT < SIM.NEWCOMER);
+  attacks(sim, SIM.NEWCOMER_SHORT - 1); assert.equal(sim.crew().length, 3);
   attacks(sim, 1); assert.equal(sim.crew().length, 4);
 });
 test('a bed more than there are people, once everybody has one; not for the fifteenth', () => {
@@ -664,7 +669,7 @@ test('a bed more than there are people, once everybody has one; not for the fift
   sim.remove([...sim.world.structures.values()].find((s) => s.type === 'bed').id);
   for (const c of sim.stock.chests()) for (const id of ['food', 'meat', 'strawberry', 'rawmeat']) delete c.items[id];
   assert.equal(bed(), undefined, 'not while food is short');
-  const full = crowded(7, 14); rich(full); beds(full, 14);
+  const full = crowded(7, 14); rich(full); beds(full, 14); water(full, 12);
   assert.ok(!propose(full, full.crew()[0]).some((o) => o.key === 'build:bed'));
   attacks(full, 9); assert.equal(full.crew().length, 14);
 });

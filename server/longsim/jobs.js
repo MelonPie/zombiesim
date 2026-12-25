@@ -497,7 +497,7 @@ const MAKE = {
 
   sleep(sim, h) {
     const bed = [...sim.world.structures.values()].filter((s) => s.type === 'bed' && !claimedBy(sim, h, s.id) && !sim.takeover.shut(sim.plans.houseAt(s.x, s.z))).sort((a, b) => (sim.takeover.houseOf(b) === h.house) - (sim.takeover.houseOf(a) === h.house) || dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0]; // their own house first
-    const p = bed || sim.plans.shelter(sim.crew().indexOf(h), h.house), box = bed && sim.world.solids.get(`bed:${bed.id}`), by = box && besideOf(sim.world, box, h), at = by && (sim.plans.reachable(by.x, by.z) ? by : (([x, z]) => ({ x, z }))(standBy(sim, bed, h) || [by.x, by.z])); // beside it: Sim.sleep lays them down
+    const p = bed || sim.plans.shelter(sim.crew().indexOf(h), h.house), box = bed && sim.world.solids.get(`bed:${bed.id}`), by = box && besideOf(sim.world, box, h), at = by && (sim.takeover.houseOf(bed) === 'ls-home' || sim.plans.reachable(by.x, by.z) ? by : (([x, z]) => ({ x, z }))(standBy(sim, bed, h) || [by.x, by.z])); // beside it: Sim.sleep lays them down
     return { claims: bed ? [bed.id] : [], label: bed ? 'sleeping' : 'sleeping on the floor', steps: [{ go: at ? [at.x, at.z] : [p.x, p.z], stop: 0.35 }, { sleep: bed ? bed.id : 'floor' }] };
   },
 
