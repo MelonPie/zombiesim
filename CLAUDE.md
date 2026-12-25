@@ -81,7 +81,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   every new concept image was made from; use it again for new assets.
 
 - **Survivors** — every human without a player is driven by `server/survivorAI.js`: a
-  priority list per tick (flee, fight, help, talk, post/order, idle), with the winner in
+  priority list per tick (flee, fight, help, talk, post/order, bench, bed, idle), with the winner in
   `h.mind`. `E` on one you look at opens the order wheel (`client/ui/wheel.js`); orders
   live in `h.order` and survive saves. `server/crew.js` handles the conversation and the
   shared bag (`survivorGear.js`), `humanNav.js` walks them along the zombies' A* priced
@@ -107,7 +107,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   - A leader is remembered by account name, not entity id, so following survives the
     leader's death and a server restart.
 
-  `/survivors?scene=approach|alone|help|horde|follow|loot` is the test tab: looping scenes
+  `/survivors?scene=approach|alone|help|horde|follow|loot|craft` is the test tab: looping scenes
   with a pass/fail verdict, each survivor's thoughts and slow motion. The scenes live in
   `server/survivorScenes.js` and `test/survivor.test.js` runs the very same ones headless,
   so change behaviour there first. Adding a scene needs an entry there plus a label in
@@ -855,12 +855,27 @@ listed in `vite.config.js` `rollupOptions.input`).
   headless: fresh villages never get far enough to show what it does. The first version
   looked fine there and wiped out the day-30 settlement in three of six tries.
 
+- **Work at the bench** (#48) — crafting is a job that lies on a workbench or tool shed (`s.work`, saved with the structure): `work` seconds
+  a piece for one person, at most two count (`BENCH` in `shared/bench.js`). Players hold `E`, `X` cancels; idle crew within 25 m come by
+  themselves; in `/longsim` it is the `craft` and `finish` jobs. In the horde (`opts.instantCraft`) the item is there at once.
+  - *Only `server/bench.js` changes `s.work`*, and everybody who works goes through its `work()`, called every tick. Who is at it is in
+    `world.benchHands`, never saved. A job carries its price and what it gives, so it outlives its recipe.
+  - *Every way a bench goes has to be `structures.delete`*: that drops what lies on it (`benchGone`). `clear` is for loading and drops nothing.
+  - What a player finishes goes to them, what others finish lies on the bench (`out`). Cancelling gives the payer theirs back, found by
+    account name; whoever is not there, to the stash.
+  - *A new recipe needs `work`* and a picture: `node scripts/item-icons.mjs <item>`, then its name in `ICONS`; without one it shows its colour.
+  - The crew (`server/benchwork.js`): work comes last before going to bed. A bench is no box of `solids`, `standAt` finds the place beside it.
+    A bench they cannot reach they leave alone for a minute. No zombie minds the hammering.
+  - Only settlers put several jobs on a bench (`ON_BENCH`), what is urgent in front. Their pace is `craftTime`; for the balance of
+    `/longsim` never touch `work` in `recipes.js`, that is Survival. Two at a bench need two places (`atBench` in `jobs.js`).
+  - The menu (`client/ui/craftMenu.js`) is built once and then updated: a button that is replaced between press and release swallows the click.
+
 - **Things the survivors invented** — 17 inventions of the first long time simulation were
   kept and work in every mode: effects and reach in `shared/yard.js`, the doing in
   `server/yard.js`, numbers in `STRUCTURES`, prices in `BUILD_RECIPES` (entries with
   `about`) and the hand cart in `CRAFT_RECIPES`, looks in `client/render/settlement.js`
-  (`KEPT`). Where an effect made no sense for a player it got a sibling that does: crafting
-  is instant, so tool rack and shed save material; the stash is shared, so ammo crate and
+  (`KEPT`). Where an effect made no sense for a player it got a sibling that does: tool rack
+  and shed save material, not work; the stash is shared, so ammo crate and
   weapon rack hand out of it and crew help themselves; the cart brings home more loot.
   Two of the same never add up. The rain barrel fills by itself (there is no rain) and is
   the only one shared as a structure with the settlement of `/longsim`, where people get

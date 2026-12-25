@@ -21,8 +21,11 @@ import { polyDist, boundsOf } from '../../shared/poly.js';
 import { backInTime, wayLength } from './trips.js';
 import { huntingPlace, runHunt, roundsOf } from './hunt.js';
 import { cutOut } from '../glass.js';
+import { put, putFirst, work, clearOut, swing } from '../bench.js';
+import { BENCH } from '../../shared/bench.js';
 import { PERSONAL, PERSONAL_DO } from './personal.js';
 
+const ON_BENCH = 3; // jobs a bench holds
 const BERRY_JUICE = 4; // thirst points in a strawberry
 const plural = (n, w) => `${n} ${w}${n === 1 || w.endsWith('s') ? '' : 's'}`;
 const no = (why) => ({ no: why });
@@ -48,10 +51,12 @@ const claimedBy = (sim, h, key) => sim.crew().some((o) => o !== h && o.job?.clai
 // first row needed mending.
 // `from`: rather on the side of whoever comes. A solid thing itself is a goal no path search
 // ever reaches: aimed at, it searched the whole yard every two seconds.
-export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6]) {
+// `taken`: places [x, z] where somebody else stands already.
+export function standBy(sim, s, from = null, radii = [1.05, 1.3, 1.6], taken = []) {
   let best = null, bs = Infinity;
   for (const r of radii) for (let k = 0; k < 16; k++) {
     const cc = (v) => (Math.floor(v / 0.5) + 0.5) * 0.5, x = cc(s.x + Math.sin((k * Math.PI) / 8) * r), z = cc(s.z + Math.cos((k * Math.PI) / 8) * r);
+    if (taken.some((p) => dist(p[0], p[1], x, z) < 0.85)) continue;
     if (!bodyOpenAt(sim.world, x, z) || sim.world.waterAt(x, z) || sim.world.solids.tooNear(x, z, undefined, 0.45) || (!s.scale && sim.world.treeAt(x, z, 0.45))) continue;
     // a spot behind the wall of the room is free as well, but the way there goes round
     // the house: chests in the living room were served from the yard outside. Looked at
@@ -72,6 +77,8 @@ export function cellFor(world, x, z) {
   const best = nearestOpen(world, x, z, (c) => !world.losBlocked(x, y, z, c.x, y, c.z)) || nearestOpen(world, x, z) || nearestOpen(world, x, z, undefined, true); // (behind a car close to a wall there is room for a body, but no way for the search)
   return best ? [best.x, best.z] : [x, z];
 }
+// At a workbench, not where the other one works.
+const atBench = (sim, s, h) => standBy(sim, s, h, undefined, sim.crew().filter((o) => o !== h && o.job?.bench === s.id).map((o) => o.job.steps.find((q) => q.go).go)) || standBy(sim, s, h) || [s.x, s.z];
 // Beside a strawberry bed, where nothing else stands.
 const bedside = (sim, bed, h) => standBy(sim, bed, h, [2.1, 2.4, 2.8]) || [bed.x - Math.sign(bed.x) * 2.1, bed.z];
 const outside = (s, sim) => sim.plans.beyond(s.x, s.z, 0.6);
@@ -210,18 +217,33 @@ const MAKE = {
     return { needs, claims: mine.map((s) => s.id), label: `reinforcing the ${side} wall with metal`, steps: [{ fetch: needs }, ...mine.flatMap((s) => [{ go: [s.x - v.x * 1.25, s.z - v.z * 1.25], stop: 0.6 }, { work: sim.workTime(h, 5, 'builder'), face: [s.x, s.z] }, { do: 'plate', id: s.id }])] };
   },
 
-  craft(sim, h, { what, count = 1 }) {
+  craft(sim, h, spec) {
+    let { what, count = 1 } = spec;
     const r = sim.craftRecipe(what);
     if (!r) return no(`nobody knows how to make "${what}"`);
     what = r.key;
+    const lies = r.bench && sim.benchWork(what)[0]; // begun already: go on with that
+    if (lies) return MAKE.finish(sim, h, { at: lies, what });
     const bench = r.bench && sim.benchFor(h);
     if (r.bench && !bench) return no('there is no workbench');
+    if (bench?.work?.jobs.length >= ON_BENCH && !spec.force) return no('the workbench is full of unfinished work');
     let n = Math.max(1, Math.min(6, count || 1));
     while (n > 1 && (shortOf(sim, h, times(r.cost, n)) || sizeOfAll(times(r.cost, n)) > sim.carryOf(h))) n--;
     const needs = times(r.cost, n), short = shortOf(sim, h, needs);
     if (short) return no(short);
-    const at = bench || { x: 0, z: 0.5 };
+    if (bench) return { needs, bench: bench.id, label: `making ${r.name.toLowerCase()}${n > 1 ? ` ×${n}` : ''}`, steps: [{ fetch: needs }, { go: atBench(sim, bench, h), stop: 0.5 }, { bench: 'put', what, n }, { bench: 'work' }, { store: 1 }] };
+    const at = { x: 0, z: 0.5 };
     return { needs, label: `making ${r.name.toLowerCase()}${n > 1 ? ` ×${n}` : ''}`, steps: [{ fetch: needs }, { go: standBy(sim, at) || [at.x, at.z], stop: 0.5 }, { work: sim.craftTime(h, r.time * n), face: [at.x, at.z] }, { do: 'make', what, n }, { store: 1 }] };
+  },
+
+  // Go on with what lies on a bench (whoever began it was called away), or help with it.
+  finish(sim, h, { at = null, what = null }) {
+    const list = (at ? [at] : [...sim.world.structures.values()]).filter((s) => s.work);
+    if (!list.length) return no('nothing lies unfinished on the workbench');
+    const free = list.filter((s) => sim.atBench(s, h) < BENCH.HANDS).sort((a, b) => dist(a.x, a.z, h.x, h.z) - dist(b.x, b.z, h.x, h.z))[0];
+    if (!free) return no('two are at the workbench already');
+    const j = free.work.jobs.find((q) => at && q.what === what) || free.work.jobs[0];
+    return { bench: free.id, lot: j?.id, label: j ? `finishing the ${j.name.toLowerCase()} on the workbench` : 'taking what is finished off the workbench', steps: [{ go: atBench(sim, free, h), stop: 0.5 }, { bench: 'work' }, { store: 1 }] };
   },
 
   chop(sim, h, { count = 3 }) {
@@ -492,7 +514,7 @@ const MAKE = {
   rest(sim, h) { const p = sim.plans.shelter(sim.crew().indexOf(h)); return { label: 'taking a break', steps: [{ go: [p.x, p.z], stop: 0.8 }, { work: 12 }] }; },
 };
 export const KINDS = Object.keys(MAKE);
-const ALIAS = { 'clear the garden': 'clear', 'clear garden': 'clear', 'clear the gardens': 'clear', 'cut the hedge': 'clear', 'cut hedges': 'clear', cleargarden: 'clear', destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear', hunting: 'hunt', roast: 'cook', grill: 'cook', fry: 'cook', cooking: 'cook' };
+const ALIAS = { 'clear the garden': 'clear', 'clear garden': 'clear', 'clear the gardens': 'clear', 'cut the hedge': 'clear', 'cut hedges': 'clear', cleargarden: 'clear', destroy: 'demolish', 'tear down': 'demolish', remove: 'demolish', dismantle: 'demolish', room: 'annex', extend: 'annex', expand: 'annex', extension: 'annex', water: 'filljars', farm: 'plant', plant_tree: 'planttree', plantTree: 'planttree', heal: 'treat', patch: 'repair', fix: 'repair', search: 'loot', expedition: 'loot', watch: 'guard', organise: 'organize', sort: 'organize', gather: 'collect', wood: 'chop', upgrade: 'reinforce', practice: 'train', practise: 'train', make: 'craft', equip: 'gear', hunting: 'hunt', roast: 'cook', grill: 'cook', fry: 'cook', cooking: 'cook', continue: 'finish', complete: 'finish' };
 export const kindOf = (k) => { const s = String(k || '').toLowerCase().trim(); return MAKE[s] ? s : ALIAS[s] || null; };
 
 // -> { job } or { no: reason }
@@ -702,6 +724,33 @@ export function pay(h, cost) {
   return true;
 }
 
+// At the bench: lay the material on it, then work until what one came for is done, and take what is finished.
+function runBench(sim, h, j, s, dt, next) {
+  const w = sim.world, b = w.structures.get(j.bench);
+  stopWalking(h);
+  if (!b) { sim.jobFailed(h, 'the workbench is gone'); return; }
+  h.yaw = Math.atan2(b.x - h.x, b.z - h.z);
+  if (s.bench === 'put') {
+    const r = sim.craftRecipe(s.what), cost = r && times(r.cost, s.n);
+    if (!r || !pay(h, cost)) { sim.jobFailed(h, 'the material is gone'); return; }
+    j.lot = put(w, b, { what: s.what, name: r.name, gives: r.gives, cost: r.cost, count: s.n, work: r.time, by: h.name, paid: { own: {}, stash: cost } }, { first: !!j.urgent }).id;
+    j.needs = {}; // the others need not count with it any more
+    next(); return;
+  }
+  const jobs = b.work?.jobs || [];
+  if (j.t <= dt && j.urgent) { const q = jobs.find((o) => o.id === j.lot); if (q) putFirst(b, q); } // what cannot wait
+  if (jobs.some((q) => q.id === j.lot)) {
+    h.rush = !!j.urgent;
+    const pace = 100 / sim.craftTime(h, 100); // points a second
+    h.rush = false;
+    if (work(w, b, h, dt * pace) === 'work') { swing(w, b, h); return; }
+    next(); return; // two others are at it
+  }
+  // (whoever else works there takes the rest along when that is done)
+  for (const [id, n] of Object.entries(clearOut(w, b))) h.cargo[id] = (h.cargo[id] || 0) + n;
+  next();
+}
+
 // Where to stand at a chest: worked out once per chest and step.
 function spotBy(sim, j, h, c) {
   if (j.at?.id !== c.id || j.at.i !== j.i) { const p = standBy(sim, c, h); j.at = { id: c.id, i: j.i, p: p || [c.x, c.z], stop: p ? 0.5 : 1.35 }; }
@@ -764,6 +813,7 @@ export function runJob(sim, h, dt) {
     if (j.t >= s.work) next();
     return;
   }
+  if (s.bench) { runBench(sim, h, j, s, dt, next); return; }
   if (s.fetch) {
     const missing = Object.entries(s.fetch).filter(([id, n]) => (h.cargo[id] || 0) < n);
     if (!missing.length) { next(); return; }

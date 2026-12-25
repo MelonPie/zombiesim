@@ -95,7 +95,7 @@ export function work(world, s, h, points) {
     job.points = Math.max(0, job.points - job.work); job.done++;
     finished(world, s, job, hands);
   }
-  if (job.done >= job.count) { jobs.shift(); world.dirty = true; tidy(world, s); }
+  if (job.done >= job.count) { jobs.shift(); world.dirty = true; tidy(world, s); world.sim?.made(job.what, job.count, h); }
   return 'work';
 }
 
@@ -124,10 +124,13 @@ function hand(world, h, item, n, more = {}) {
 
 export function take(world, h, s) {
   if (!s?.work) return;
-  const out = Object.entries(s.work.out);
-  s.work.out = {};
-  for (const [item, n] of out) hand(world, h, item, n, { taken: 1 });
-  tidy(world, s);
+  for (const [item, n] of Object.entries(clearOut(world, s))) hand(world, h, item, n, { taken: 1 });
+}
+// What lies there finished, and it lies there no longer.
+export function clearOut(world, s) {
+  const out = s.work?.out || {};
+  if (s.work) { s.work.out = {}; tidy(world, s); }
+  return out;
 }
 
 const unfinished = (job) => times(job.cost, job.count - job.done);
@@ -146,6 +149,19 @@ export function cancel(world, h, s) {
   world.benchHands.delete(s.id);
   tidy(world, s);
   tell(world, h, 'craftCancel', { item: job.gives[0] });
+}
+
+// For the settlers: what cannot wait goes in front, the rest keeps its progress.
+export function putFirst(s, job) { const jobs = s.work.jobs; jobs.splice(jobs.indexOf(job), 1); jobs.unshift(job); }
+// Nobody makes `what` any more (an invention taken back): its material, and what was finished is gone.
+export function forget(world, s, what) {
+  const back = {};
+  if (!s.work) return back;
+  for (const j of s.work.jobs.filter((q) => q.what === what)) { delete s.work.out[j.gives[0]]; for (const [id, n] of Object.entries(unfinished(j))) back[id] = (back[id] || 0) + n; }
+  s.work.jobs = s.work.jobs.filter((q) => q.what !== what);
+  delete s.work.out[what];
+  tidy(world, s);
+  return back;
 }
 
 // Everything that lies on a bench, and nothing is left there.

@@ -52,7 +52,7 @@ ssh root@192.168.2.22 'cd /opt/zombiesim && docker compose up -d --build'
 | E | Interact (search container / recruit survivor / pick up arrow) |
 | G | Station a nearby survivor in the building you're standing in |
 | I | Inventory (global materials + your private tool belt, drag & drop) |
-| B | Build mode (aerial view) + build/craft menu |
+| B | Build mode (aerial view) + build menu; crafting is done at a workbench (hold E to work, X to cancel) |
 | V | Toggle first / third person |
 | 1–8 | Equip tool-belt slot |
 | R | Rotate ghost while placing (build mode) |

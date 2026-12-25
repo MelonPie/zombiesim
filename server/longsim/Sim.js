@@ -27,7 +27,8 @@ import { sees } from '../survivorAI.js';
 import { makeJob, runJob, cellFor } from './jobs.js';
 import { pickJob, choices, propose, URGENT, SELF_CARE } from './autopilot.js';
 import { enlist, sameIdea, FX } from './ideas.js';
-import { recordOf } from '../../shared/inventions.js';
+import { recordOf, workOf } from '../../shared/inventions.js';
+import { forget } from '../bench.js';
 import { Streets } from './streets.js';
 import { Politics, PUNISH, foodDays } from './politics.js';
 import { Rules } from './rules.js';
@@ -178,7 +179,7 @@ export class LongSim {
     return hit && table[hit] ? { key: hit, ...table[hit] } : null;
   }
   _idea(kind, what) {
-    for (const d of this.ideas.values()) if (d.kind === kind && (d.id === what || d.slug === what || sameIdea(d.name, String(what)))) return { key: d.id, like: d.on === 'front' ? null : 'small', ...d, bench: kind === 'item', gives: [d.id, 1] };
+    for (const d of this.ideas.values()) if (d.kind === kind && (d.id === what || d.slug === what || sameIdea(d.name, String(what)))) return { key: d.id, like: d.on === 'front' ? null : 'small', ...d, ...(kind === 'item' ? { bench: true, time: workOf(d.cost) } : { bench: false }), gives: [d.id, 1] };
     return null;
   }
   buildRecipe(what) { return this._find(BUILD, what) || this._idea('structure', what); }
@@ -188,6 +189,10 @@ export class LongSim {
     for (const s of this.world.structures.values()) if (s.type === 'bench' && (!best || dist(s.x, s.z, h.x, h.z) < dist(best.x, best.z, h.x, h.z))) best = s;
     return best;
   }
+  // Of the unfinished work on a bench: how much is left, and how many are at it or on their way.
+  workLeft(s) { return s.work ? s.work.jobs.reduce((n, j) => n + (j.count - j.done) * j.work - j.points, 0) : 0; }
+  atBench(s, but = null) { return this.crew().filter((o) => o !== but && o.job?.bench === s.id).length; }
+  benchWork(what) { return [...this.world.structures.values()].filter((s) => s.work?.jobs.some((j) => j.what === what)); }
   // `but`: the builder, who stands beside the piece, not in it
   bodyAt(x, z, r = 0.85, but = null) { for (const m of [this.world.humans, this.world.zombies]) for (const e of m.values()) if (e !== but && alive(e) && !e.spectator && Math.abs(e.x - x) < r && Math.abs(e.z - z) < r) return true; return false; }
   // What the standing inventions with this effect add up to: a rain barrel and a compost
@@ -560,6 +565,7 @@ export class LongSim {
       for (const [id, q] of Object.entries(d.cost)) { const c = this.stock.chestFor(id); if (c) this.stock.put(c, id, Math.ceil(q / 2)); }
       for (const [id, q] of Object.entries(s.items || {})) { const c = this.stock.chestFor(id); if (c) this.stock.put(c, id, q); }
     }
+    for (const s of this.world.structures.values()) if (s.work) this.spill(s.x, s.z, Object.entries(forget(this.world, s, d.id)), s.y);
     for (const c of this.stock.chests()) delete c.items[d.id];
     for (const h of this.crew()) {
       delete h.worn[d.id]; delete h.cargo[d.id];

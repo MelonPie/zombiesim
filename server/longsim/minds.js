@@ -54,6 +54,11 @@ export const MIND = {
   PAUSE: 120, // s without calls after several failures in a row, doubling up to an hour
 };
 // What they know of the animals, for the leader.
+// What lies unfinished on the workbenches, in words.
+function benchText(s) {
+  const jobs = [...s.world.structures.values()].flatMap((b) => (b.work?.jobs || []).map((j) => { const k = (j.done + j.points / j.work) / j.count; return `${j.name.toLowerCase()}${j.count > 1 ? ` x${j.count}` : ''} (${k < 0.1 ? 'hardly begun' : k < 0.4 ? 'begun' : k < 0.7 ? 'half done' : 'nearly done'}${s.atBench(b) ? '' : ', nobody at it'})`; }));
+  return jobs.length ? `. ON THE WORKBENCH: ${jobs.join(', ')}` : '';
+}
 function animalsText(s) {
   const seen = Object.values(s.map.animals), n = (type) => seen.filter((a) => a.type === type).length, last = seen.sort((a, b) => b.t - a.t)[0];
   if (last) return `somebody saw ${[n('deer') && `${n('deer')} deer`, n('rabbit') && `${n('rabbit')} rabbit${n('rabbit') > 1 ? 's' : ''}`].filter(Boolean).join(' and ')} lately, the last at ${placeName(s, last.x, last.z)} (do hunt).`;
@@ -201,7 +206,7 @@ export class Minds {
       `PEOPLE: ${s.crew().map((h) => `${h.name} (${h.role}${h.boss ? ', that is you' : ''}; ${s.gunOf(h) || 'no gun'}${s.gunOf(h) ? `, ${ammoCount(h, s.gunOf(h) === 'crossbow' ? 'arrow' : 'bullet')} rounds` : ''}; ${this.state(h) || 'fine'}; ${h.asleep ? 'asleep' : h.job?.label || 'idle'}${h.todo.length ? `, then ${h.todo.map((j) => `${j.do} ${j.what || ''}`.trim()).join(', ')}` : ''})`).join(', ')}`,
       `STORES: ${Object.entries(t).sort().map(([id, n]) => `${s.nameOf(id).toLowerCase()} ${n}`).join(', ') || 'empty'}. Chests ${Math.round(s.stock.fullness() * 100)}% full.`,
       `WALL: ${SIDES.map((x) => { const d = P.side(x); return `${x} ${Math.round(d.share * 100)}% built${d.up ? `, ${d.hp > 0.85 ? 'solid' : d.hp > 0.5 ? 'damaged' : 'nearly falling'}` : ''}, ${d.traps} traps`; }).join('; ')}.${P.closed() ? ` Outer ring of barricades: ${Math.round(P.outerShare() * 100)}% built.` : ''}${s.lost.size ? ` ${[...s.lost].filter((id) => !s.world.structures.has(id)).length} HOLES torn by zombies.` : ''}${s.holes.length ? ' HOLES IN THE HOUSE.' : ''}${harmed ? ` ${harmed} things damaged.` : ''}`,
-      `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
+      `BUILT: ${['bench', 'chest', 'bed', 'garden', 'torch', 'tower'].map((k) => `${k} ${s.countOf(k)}`).join(', ')}${[...s.ideas.values()].filter((d) => d.kind === 'structure').map((d) => `, ${d.name} ${s.countOf(d.id)}`).join('')}${benchText(s)}. Beds sown: ${g.filter((x) => x.sown).length}, ripe: ${g.filter((x) => x.sown && x.crop >= 3).length}. Trees left: ${s.world.trees.length - s.world.destroyedTrees.size}.`,
       `WATER: ${s.barrels().length} rain barrels with ${s.barrels().reduce((n, b) => n + Math.floor((b.water || 0) / BARREL.CUP), 0)} cups in them. One barrel slowly fills by itself and is enough for ${PER_BARREL.toFixed(1)} people; it waters the strawberries as well.`,
       `HOUSES IN THE VILLAGE: ${houses.join(', ')}.${far.length ? ` OUTSIDE: ${far.join('; ')}.` : ''}${s.map.drops.size ? ` Somebody saw ${words(s.map.drops.size, 3, 8, 20)} things lying around outside.` : ''}`,
       `ANIMALS: ${animalsText(s)}${t.rawmeat ? ` ${t.rawmeat} raw meat in the stores ${s.countOf('campfire') ? 'should be cooked' : 'needs a campfire to be cooked'} before anybody can eat it.` : ''}`,

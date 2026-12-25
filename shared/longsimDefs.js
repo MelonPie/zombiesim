@@ -78,12 +78,13 @@ const NEW_ITEMS = {
 };
 for (const [id, d] of Object.entries(NEW_ITEMS)) ITEMS[id] ||= { id, ...d };
 
-const game = (id, time) => ({ name: CRAFT_RECIPES[id].label.replace(/ \(.*/, ''), cost: CRAFT_RECIPES[id].cost, gives: [CRAFT_RECIPES[id].output.item, CRAFT_RECIPES[id].output.qty], time, bench: true });
+// made at a bench, with the work of the game itself (server/bench.js)
+const game = (id) => ({ name: CRAFT_RECIPES[id].label.replace(/ \(.*/, ''), cost: CRAFT_RECIPES[id].cost, gives: [CRAFT_RECIPES[id].output.item, CRAFT_RECIPES[id].output.qty], time: CRAFT_RECIPES[id].work, bench: true });
 export const CRAFT = {
   bandage: { name: 'Bandages', cost: { cloth: 2 }, gives: ['bandage', 2], time: 5 },
-  bullet: game('bullets', 7), arrow: game('arrows', 7), medkit: game('medkit', 10),
-  vest: game('vest', 12),
-  knife: game('knife', 9), bat: game('bat', 9), crossbow: game('crossbow', 14), pistol: game('pistol', 14), rifle: game('rifle', 18),
+  bullet: game('bullets'), arrow: game('arrows'), medkit: game('medkit'),
+  vest: game('vest'),
+  knife: game('knife'), bat: game('bat'), crossbow: game('crossbow'), pistol: game('pistol'), rifle: game('rifle'),
 };
 
 const built = (id, time, more = {}) => ({ name: BUILD_RECIPES[id].label, cost: BUILD_RECIPES[id].cost, time, ...more });

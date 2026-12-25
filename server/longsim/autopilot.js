@@ -32,6 +32,8 @@ export function propose(sim, h) {
   const foodDays = foodPoints(t) / (Math.max(1, people) * 67);
   const night = isNight(sim.t), ph = phaseOf(sim.t), eta = sim.expected(); // s until they reckon with the next attack
   const doing = (kind, what) => crew.filter((o) => o !== h && o.job?.do === kind && (!what || o.job.what === what)).length;
+  // the same, with what waits on a workbench: once it lies there it counts, whoever is at it
+  const making = (what) => crew.filter((o) => o !== h && o.job?.do === 'craft' && o.job.what === what && !o.job.lot).length + sim.benchWork(what).length;
   // while water is short, metal is for rain barrels
   const barrels = sim.barrels().length, dry = barrels < Math.ceil((people + 1) / PER_BARREL); // one spare head
   const metalOf = (s) => (s.do === 'build' ? sim.buildRecipe(s.what) : s.do === 'craft' ? sim.craftRecipe(s.what) : null)?.cost.metal || (s.do === 'reinforce' ? 3 : 0);
@@ -111,7 +113,7 @@ export function propose(sim, h) {
     if (fires) add((days < 2 ? 68 : 50) - doing('cook') * 20, { do: 'cook' }, 'raw meat feeds nobody');
     if (fires < (people >= 8 ? 2 : 1)) add((fires ? 40 : n('rawmeat') > 2 ? 74 : 66) - doing('build', 'campfire') * 40, { do: 'build', what: 'campfire' }, 'we need a fire to cook the meat');
   }
-  if (n('hide') >= 3 && n('vest') + crew.filter((o) => o.worn?.vest).length < people) add(40 - doing('craft', 'vest') * 20, { do: 'craft', what: 'vest' }, 'leather keeps teeth out');
+  if (n('hide') >= 3 && n('vest') + crew.filter((o) => o.worn?.vest).length < people) add(40 - making('vest') * 20, { do: 'craft', what: 'vest' }, 'leather keeps teeth out');
 
   const standing = sim.world.trees.length - sim.world.destroyedTrees.size;
   const closed = sim.plans.share(), want = closed < 1 || sim.plans.outerShare() < 1 ? 45 : 30;
@@ -121,12 +123,19 @@ export function propose(sim, h) {
   if (!night && safeOut && standing > 5) add((n('wood') < 8 ? 69 : n('wood') < 20 ? 58 : n('wood') < want ? 46 : n('wood') < want * 1.8 ? 22 : 0) - doing('chop') * 9, { do: 'chop', count: 3 }, 'we are short of wood');
   if (!night && safeOut && n('sapling')) add(standing < 50 ? 60 : 47, { do: 'planttree', count: 3 }, 'the forest has to grow back');
 
+  // what somebody was called away from, and a second pair of hands where there is much left
+  for (const s of sim.world.structures.values()) if (s.work) {
+    const at = sim.atBench(s, h), left = sim.workLeft(s);
+    if (!at) add(72, { do: 'finish' }, s.work.jobs[0] ? `${s.work.jobs[0].name.toLowerCase()} lies unfinished on the workbench` : 'something finished lies on the workbench');
+    else if (at === 1 && left > 30) add(45, { do: 'finish' }, 'two at the workbench are twice as fast');
+  }
+
   const arrows = crew.some((o) => (o.belt || []).some((s) => s?.id === 'crossbow'));
   const rounds = n('bullet') + crew.reduce((m, o) => m + (o.belt || []).reduce((k, s) => k + (s?.id === 'bullet' ? s.qty : 0), 0), 0);
   const perHead = rounds / Math.max(1, crew.filter((o) => sim.gunOf(o)).length);
-  if (n('metal') >= 2) add((perHead < 25 ? 76 : perHead < 45 ? 66 : perHead < 80 ? 42 : perHead < 130 ? 18 : 0) - doing('craft', 'bullet') * 25, { do: 'craft', what: 'bullet', count: Math.min(5, Math.floor(n('metal') / 2)) }, 'we must not run out of bullets');
+  if (n('metal') >= 2) add((perHead < 25 ? 76 : perHead < 45 ? 66 : perHead < 80 ? 42 : perHead < 130 ? 18 : 0) - making('bullet') * 25, { do: 'craft', what: 'bullet', count: Math.min(5, Math.floor(n('metal') / 2)) }, 'we must not run out of bullets');
   if (arrows) add(n('arrow') < 20 ? 62 : n('arrow') < 50 ? 34 : 0, { do: 'craft', what: 'arrow', count: 3 }, 'the crossbow needs arrows');
-  if (n('cloth') >= 2) add((n('bandage') < 2 ? 70 : n('bandage') < people ? 50 : n('bandage') < people * 2 ? 24 : 0) - doing('craft', 'bandage') * 40, { do: 'craft', what: 'bandage', count: 2 }, 'we need bandages');
+  if (n('cloth') >= 2) add((n('bandage') < 2 ? 70 : n('bandage') < people ? 50 : n('bandage') < people * 2 ? 24 : 0) - making('bandage') * 40, { do: 'craft', what: 'bandage', count: 2 }, 'we need bandages');
   if (n('medkit') < 2) add(34, { do: 'craft', what: 'medkit' }, 'a medkit in reserve');
   const unarmed = crew.filter((o) => !sim.gunOf(o)).length - n('pistol') - n('rifle') - n('crossbow');
   if (unarmed > 0 && perHead > 18) { add(57, { do: 'craft', what: 'pistol' }, 'not everybody has a gun'); if (!arrows) add(50, { do: 'craft', what: 'crossbow' }, 'a crossbow saves bullets'); }
