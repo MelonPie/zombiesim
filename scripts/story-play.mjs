@@ -19,12 +19,27 @@ let decide = scripted(arg('ending', 'off')), model = null;
 if (flag('llm')) { const { modelDecider } = await import('../server/story/llmPilot.js'); model = await modelDecider(story); decide = model.decide; }
 const pilot = new Pilot(runner, decide), chapters = [], t0 = performance.now();
 let goal = null;
+// the escape: from its first tick to the end, `nearest` from the break-in on
+const esc = { t: 0, near: Infinity, any: Infinity, deaths: 0, came: 0, ms: 0, ticks: 0 };
+const watched = (o, k) => { const f = o[k].bind(o); o[k] = (dt) => { const t = performance.now(); f(dt); if (runner.flight) esc.ms += performance.now() - t; }; };
+watched(world, 'tick'); watched(runner, 'tick');
 const r = await play(runner, pilot, {
   limit: +arg('limit', 5400),
   onChapter: (c, t) => { chapters.push({ title: c.title, t, from: pilot.log.length }); console.log(`${clock(t)}  ${c.title}`); },
-  onTick: (t) => { if (flag('verbose') && runner.goal !== goal) { goal = runner.goal; console.log(`   ${clock(t)}  ${goal?.text || ''}  (hp ${Math.round(runner.player.hp)})`); } },
+  onTick: (t) => {
+    const f = runner.flight, me = runner.player;
+    if (f) {
+      esc.t += 1 / 15; esc.ticks++; esc.came = f.came; esc.before ??= runner.deaths || 0; esc.deaths = (runner.deaths || 0) - esc.before;
+      if (f.broken && !me.dead) for (const z of world.zombies.values()) if (z.hp > 0 && Math.abs(z.y - me.y) < 2) {
+        const d = Math.hypot(z.x - me.x, z.z - me.z);
+        esc.any = Math.min(esc.any, d); if (f.crowd.has(z)) esc.near = Math.min(esc.near, d);
+      }
+    }
+    if (flag('verbose') && runner.goal !== goal) { goal = runner.goal; console.log(`   ${clock(t)}  ${goal?.text || ''}  (hp ${Math.round(runner.player.hp)})`); }
+  },
 });
 console.log(r.ending ? `ENDING ${r.ending}` : `NOT FINISHED at "${runner.goal?.text}" player ${['x', 'y', 'z'].map((k) => runner.player[k]?.toFixed(1))}`, `after ${clock(r.time)}, ${r.deaths} deaths, ${r.log.length} decisions${model ? `, ${model.calls()} model calls (${model.failed()} without a usable answer)` : ''}, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+if (esc.ticks) console.log(`flight: ${esc.t.toFixed(0)} s, nearest ${esc.any.toFixed(1)} m, of the crowd ${esc.near.toFixed(1)} m, ${esc.deaths} deaths, ${esc.came} came, ${(esc.ms / esc.ticks).toFixed(1)} ms a tick`);
 if (arg('out', null)) {
   const lines = [`# ${story.title}, played by ${model ? model.name : 'a fixed plan'}`, '', `Ending: **${runner.ending?.title || 'none'}** after ${clock(r.time)} of story time, ${r.deaths} deaths, ${r.log.length} decisions.`, ''];
   chapters.forEach((c, i) => {

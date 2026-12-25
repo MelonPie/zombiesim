@@ -65,7 +65,7 @@ export class Tools {
     }
     let best = null, bd = TOOL.LURE_RANGE ** 2;
     for (const l of this.lures) { const d = dist2(z.x, z.z, l.x, l.z); if (d < bd) { bd = d; best = l; } }
-    if (!best) return false;
+    if (!best) return !!story?.flight?.steer(z, dt);
     z.state = 'chase';
     if (bd > 1.2 ** 2) chaseMove(this.world, z, best, dt);
     return true;

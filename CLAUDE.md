@@ -393,7 +393,7 @@ listed in `vite.config.js` `rollupOptions.input`).
     higher up `lightpick.js` takes them for the next floor. No light east of the gates.
   - *The lift* (`lift.js`) is a floor that is no voxel: `world.platforms`, read by `supportHeight`,
     `solidSpan` and the path search (`supportOf` in `floors.js`; plain `supportY` there means the bottom
-    of the shaft). Lids over both holes are platforms too. People and dead never plan with the lift, a
+    of the shaft). Lids over both holes are platforms too (the one of the old shaft is `lift.shaft`: the cage, in the flight `through`). People and dead never plan with the lift, a
     ladder under a lid (`shut`) is no way for anybody. It needs power and stays up in a siege.
   - *The cave gates* (`lock.js`): horn, outer gate, chamber, inner gate, cage. Those that live in the
     caves (`z.cave`) stroll near their `home`, hunt nobody and are nobody's target; the horn calls one
@@ -421,10 +421,20 @@ listed in `vite.config.js` `rollupOptions.input`).
     by way of the gate and round the corners, nobody finds home to the posts in the yard); the dead and shots go by the square as before. A new
     row needs it too. `test/story.solid.test.js` pushes at all of them every 5 cm.
     The yard's gate has a look of its own (`chaingate` in `mine.js`), one metre wide like the gap; the stock gate is 2.2 m.
-  - *The flight* (goal `flee`, for `off` and `loud`): gates, cage and shaft open, the caves hunt, eight
-    more come down on the lift. It only counts after having been in the caves, or one walks round over
-    the snow. `gather` brings everybody to the top and shuts the lid. New goals of a chapter go where a
-    saved goal number still fits.
+  - *The flight* (#52, goal `flee`, for `off` and `loud`) is `flight.js`, a run and no second siege: `runner.flight` while it
+    lasts, else `null`. 25 of the dead come out of the wood at `north`; the fallen are replaced, up to 60. Nobody may be seen appearing:
+    the lift group steps onto it only while the player is below, and those left above are gone once the player is in the caves.
+    - *The fence holds until the break-in* (player below, near the lift or the levers; else 60 s, or 25 s below): mended every
+      tick, and whoever the crowd pushes through its slits is put back (`_hold`; about ten of them got in per run without it).
+    - *The player raises the gates*: `lock.flight` has no horn, a raised gate stays up, the first one opens the cage too. The
+      caves hunt from the outer gate on. The old shaft opens only then, once the player is in the caves (`through`), or the
+      dead climb down it towards the player. It also only counts after that, or one walks round over the snow.
+    - *The others* stand at `stand`, off the levers, and follow once both gates are up. Their calls (`calls` of the story, by
+      `when`) go out in the view (`call`, counted on the runner), never as a `say` event: that is spoken a second time.
+    - The top of the ladder ends the story. `gone: true` marks goals no longer played: a saved goal is a number, their place
+      stays taken. New goals of a chapter go where a saved number still fits.
+    - `story-play.mjs` prints a line on it (nearest, deaths, how many came, ms a tick). Measure one run at a time and five of
+      each ending: the times double beside other work.
   - *The compound is closed*, so attackers bite through the fence. That costs more than all of the wood
     around it, and an even-handed search flooded that first, six times the work: `STORM` in `path.js`.
     Bullets and bolts fly through the net and its gate (`NETS` in `World.js`), grenades and rockets do not, nor does

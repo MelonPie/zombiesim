@@ -36,6 +36,21 @@ test('nobody appears: they come out of the wood and the fence holds', () => {
   assert.ok(!f.broken); assert.equal(pieces(w), fence().length);
 });
 
+test('they gnaw at the north fence, where it will give way, wherever the player is', () => {
+  for (const place of ['yard', 'bunk']) {
+    const { r, step } = fleeing('loud', place), f = r.flight;
+    step(25);
+    const there = [...f.crowd].filter((z) => Math.abs(z.x) < 9 && z.z < FENCE.z0 && z.z > FENCE.z0 - 4).length;
+    assert.ok(there > f.crowd.size * 0.8, `${place}: ${there} of ${f.crowd.size}`);
+  }
+});
+
+test('whoever is outside with them is hunted', () => {
+  const { w, r, step } = fleeing('loud', 'yard'), h = r.player;
+  Object.assign(h, { x: 0, z: -30 }); step(14);
+  assert.ok([...w.zombies.values()].some((z) => Math.hypot(z.x - h.x, z.z - h.z) < 2));
+});
+
 test('holes of the siege are mended', () => {
   const { w, r } = fleeing('loud', 'yard', 'siege');
   for (const k of [3, 20, 40, 60, 80]) w.structures.delete(`st-fence${k}`);

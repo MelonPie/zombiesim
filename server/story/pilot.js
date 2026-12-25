@@ -162,8 +162,9 @@ export class Pilot {
   go(dt, g) {
     const r = this.runner;
     if (r.state.tools.lure && !r.tools.lures.length && this.toolT <= 0 && this.threat(16)) { this.toolT = 25; this.do({ action: 'tool', tool: 'lure' }); }
-    if (r.flight?.step === 'gates') { // up with both, then out
-      if (this.walk(r.at('levers'), 1.5, dt, true)) for (const what of ['outer', 'inner']) this.do({ action: 'lock', what });
+    if (r.flight?.step === 'gates') { // up with both, then out: a hand needs its time for each
+      if (!this.walk(r.at('levers'), 1.5, dt, true)) { this.wait = 1.5; return; }
+      if ((this.wait -= dt) <= 0) { this.do({ action: 'lock', what: r.lock.outer ? 'inner' : 'outer' }); this.wait = 1.5; }
       return;
     }
     this.walk(g.sprint ? r.target() : r.at(g.to), g.r * 0.6, dt, !!g.sprint);

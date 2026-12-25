@@ -7,6 +7,8 @@
 
 import { SILO } from '../../shared/worldgen.js';
 import { dist2 } from '../combat.js';
+import { chaseMove } from '../path.js';
+import { ZOMBIE } from '../../shared/constants.js';
 import { FENCE } from './dressing.js';
 
 // UP: the fence holds that long at most, BELOW: that long with the player below, but not NEAR (m) the lift
@@ -16,7 +18,7 @@ export const FLIGHT = { UP: 60, BELOW: 25, NEAR: 14, EVERY: 1.5, CALL: 12, HUSH:
 export class Flight {
   // `n` at a time, `total` in all, `lift` of them ride down.
   constructor(runner, { n, total, lift }) {
-    Object.assign(this, { runner, n, total, lift, came: 0, crowd: new Set(), riders: null, sent: false, broken: false, through: false, t: 0, low: 0, next: 0, call: null, callIn: FLIGHT.HUSH, calls: {} });
+    Object.assign(this, { runner, n, total, lift, came: 0, crowd: new Set(), riders: null, sent: false, broken: false, through: false, t: 0, low: 0, next: 0, places: 0, call: null, callIn: FLIGHT.HUSH, calls: {} });
     const r = runner, { world: w, lock } = r;
     r.mendFence();
     const gate = w.structures.get('st-gate');
@@ -58,6 +60,20 @@ export class Flight {
       if (this.next <= 0 && this.came < this.total && this.crowd.size < this.n) { this.next = FLIGHT.EVERY; this.come(1); }
     }
     if (this.riders && r.lift.at === 'down') { for (const z of this.riders) z.held = false; this.riders = null; }
+  }
+
+  // Asked by every zombie before it hunts (tools.js). Until the fence breaks the crowd stands in front of the piece
+  // that will: by themselves they walk round to whichever side is nearest to the player, or to the gate.
+  steer(z, dt) {
+    const w = this.runner.world, h = this.runner.player, { x0, x1, z0, z1 } = FENCE;
+    if (this.broken || !this.crowd.has(z)) return false;
+    if (h && this.step === 'up' && (h.x < x0 || h.x > x1 || h.z < z0 || h.z > z1)) return false; // out there with them
+    const k = z.gnaws ??= this.places++, at = { x: ((k % 13) - 6) * 0.95, y: z.y, z: z0 - 0.8 - Math.floor(k / 13) * 0.9 };
+    z.state = 'chase';
+    if (dist2(z.x, z.z, at.x, at.z) > 1) { chaseMove(w, z, at, dt); return true; }
+    z.path = null; z.yaw = 0;
+    if (z.attackCd <= 0 && w.zombieChew(z, { x: z.x, y: z.y, z: z0 })) z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
+    return true;
   }
 
   // The fence is whole however long they gnaw. Its pieces have slits, and a crowd pushes some of its own through
