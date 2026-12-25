@@ -1,0 +1,64 @@
+# Music in the main menu: design (#62)
+
+Agreed with Alex on 2026-12-25. Comes from bug report `w2224`.
+
+## Why
+
+Alex wants the title screen to feel like 28 Days / Weeks Later: slow, bleak, building up. Alex was offered five free
+tracks and wants all of them in, with a debug page to listen to them and to choose the one the menu plays.
+
+**Goals:** the chosen track plays in the menu for everybody; it can be changed without a deploy.
+**Not part of it:** music while a mode loads or in a game, a volume slider, uploading tracks on the page.
+**Would be a failure:** the menu appears later than today, or somebody who switched the music off hears it again.
+
+## Approaches
+
+1. **The server keeps the choice in `data/`, as `/debug` does with models.** Taken: it counts for all players and
+   survives a deploy.
+2. A choice per browser: Alex would only change their own menu.
+3. A constant in the code: every change needs a deploy, and there is no page.
+
+## The tracks (done, in the repo)
+
+`client/public/music/<id>.mp3` and `credits.json`, the only list of tracks. All CC-BY 4.0, licences read on the pages of
+the authors on 2026-12-25. 128 kbit/s, one fixed gain each to -21.4 LUFS. No `loudnorm`: it rides the gain
+and flattens the build-up these were chosen for.
+
+## The page `/music`
+
+Tab "🎵 Music" in the debug bar.
+
+```
+ MENU MUSIC
+ The main menu plays, for everybody:
+ (•) Post Rock Trailer          Bogart VGM      3:12  [▶ ───────────]
+ ( ) Left Unsaid (edit)         Soularflair     4:22  [▶ ───────────]
+ ( ) What a Lovely Apocalypse   joeBaxterWebb   2:22  [▶ ───────────]
+ ( ) Dust                       Tri-Tachyon     3:31  [▶ ───────────]
+ ( ) Against Time               Shane Ivers     3:43  [▶ ───────────]
+ ( ) A different one each visit
+ ( ) No music
+ Saved ✓
+```
+
+- A click on a choice saves at once. When that fails the page says so and shows the old choice again.
+- Playing a track does not change the choice. One plays at a time, seeking works, nothing loads before ▶.
+- Anybody can open the page and change the song, as with `/debug` and `/llm`. Alex knows and agreed.
+- Before anybody chose: Post Rock Trailer.
+
+## The menu
+
+- The track fades in over 3 s and loops. Browsers may refuse sound before a click or key press; then it starts with the first.
+- It is asked for after the menu is shown. No answer from the server: no music, no message.
+- "♪ Music on" / "♪ Music off", top right, remembered per browser (`zs_menu_music`). Off: no track is loaded at all.
+  Not there when "No music" is chosen.
+- A click on the switch itself never starts the music first: it says "on", so it turns it off.
+- It stops when a mode opens, and goes on when the browser's back button brings the page back.
+
+## Credits
+
+`/credits` and `CREDITS.md` name every track: title, author, licence, source, the author's wording, and what was changed.
+
+## Left to the builder
+
+Styles of page and switch, in keeping with `/llm` and the menu.

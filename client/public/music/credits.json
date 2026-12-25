@@ -1,0 +1,67 @@
+[
+  {
+    "id": "post-rock-trailer",
+    "file": "post-rock-trailer.mp3",
+    "title": "Post Rock Trailer",
+    "creator": "Bogart VGM",
+    "seconds": 192,
+    "about": "Slowly building, explosive final",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://opengameart.org/content/post-rock-trailer",
+    "attribution": "\"Post Rock Trailer\" by Bogart VGM",
+    "changes": "loudness adjusted, re-encoded at 128 kbit/s"
+  },
+  {
+    "id": "left-unsaid",
+    "file": "left-unsaid.mp3",
+    "title": "Left Unsaid (edit)",
+    "creator": "Soularflair",
+    "seconds": 262,
+    "about": "Moody post-rock guitar with a solo",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://freemusicarchive.org/music/Soularflair/cc-by-free-to-use-for-anything-1/left-unsaid-edit-post-rock-instrumental-moody",
+    "attribution": "Music by Soularflair (Left Unsaid)",
+    "changes": "loudness adjusted, re-encoded at 128 kbit/s"
+  },
+  {
+    "id": "lovely-apocalypse",
+    "file": "lovely-apocalypse.mp3",
+    "title": "What a Lovely Apocalypse",
+    "creator": "joeBaxterWebb",
+    "seconds": 142,
+    "about": "Dark folk guitar and synths",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://opengameart.org/content/what-a-lovely-apocalypse",
+    "attribution": "\"What a Lovely Apocalypse\" by joeBaxterWebb",
+    "changes": "loudness adjusted, re-encoded at 128 kbit/s"
+  },
+  {
+    "id": "dust",
+    "file": "dust.mp3",
+    "title": "Dust",
+    "creator": "Tri-Tachyon",
+    "seconds": 211,
+    "about": "Quiet ambient guitar",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://opengameart.org/content/soundscape-dust-ambient-guitar",
+    "attribution": "Music by Tri-Tachyon - https://soundcloud.com/tri-tachyon/albums",
+    "changes": "loudness adjusted, re-encoded at 128 kbit/s"
+  },
+  {
+    "id": "against-time",
+    "file": "against-time.mp3",
+    "title": "Against Time",
+    "creator": "Shane Ivers",
+    "seconds": 223,
+    "about": "Marching drums, piano, drones",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://www.silvermansound.com/free-music/against-time",
+    "attribution": "Music: Against Time by Shane Ivers - https://www.silvermansound.com",
+    "changes": "loudness adjusted, re-encoded at 128 kbit/s"
+  }
+]
