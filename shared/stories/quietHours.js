@@ -26,6 +26,16 @@ export const quietHours = {
     emre: { name: 'Emre Aydin', role: 'roofer', look: 'survivor_male', voice: 'am_michael', gear: { bat: 1 }, home: 'camp' },
   },
 
+  // What they call in the flight, by where the player is and what is done (server/story/flight.js).
+  calls: [
+    { who: 'tilo', when: 'up', text: "They're through! Down the stairs, to the tunnel!" },
+    { who: 'miriam', when: 'up', text: 'Leave the yard! Everybody down!' },
+    { who: 'tilo', when: 'below', text: "They're through the fence! To the tunnel!" },
+    { who: 'henning', when: 'gates', text: 'The levers! Get the gates up!' },
+    { who: 'miriam', when: 'gates', text: "We'll hold them here. Open the gates!" },
+    { who: 'emre', when: 'open', text: "It's open! Run!" },
+  ],
+
   // Where people go when nothing keeps them: now and then they walk over to one of these.
   haunts: {
     edda: ['lab', 'levers', 'hatch'], henning: ['camp', 'engineside', 'pumps', 'fanside', 'control', 'tooldesk'], miriam: ['table', 'families', 'ringnorth', 'kitchen'],
@@ -40,7 +50,7 @@ export const quietHours = {
     lab: p(27.75, -14.25, 0), desk: p(32.75, -14.75, 0), cell: p(37.25, -17.75, 0), labdoor: p(30.75, -6.75, 0),
     engine: p(-21.25, -2.75, 0), engineside: p(-18.25, -1.75, 0), pumps: p(-20.75, 5.25, 0), pumpset: p(-18.25, 6.5, 0), tooldesk: p(-9.75, 4.25, 0), fans: p(-36.25, 13, 0), fanside: p(-34.25, 15.25, 0), fanpanel: { ...p(-35.85, 15.25, 0), wall: true },
     levers: p(3.75, 10.25, 0), pen: p(9.25, 13.25, 0), ramp: p(20.75, 10.25, 0), fieldedge: p(24.25, 23.75, 0), caves1: p(30.25, 7.25, 0), caves2: p(24.25, 23.75, 0), caves3: p(32.25, 18.25, 0),
-    cagefront: p(4.75, 12.75, 0), cageside: p(4.75, 14.25, 0), celldoor: p(34, -18, 0), cellside: p(33.25, -19.25, 0), cellback: p(33.25, -17, 0), // where the caught one is fetched and brought (server/story/lead.js)
+    cagefront: p(4.75, 12.75, 0), cageside: p(4.75, 14.25, 0), stand: p(-1.75, 12.25, 0), celldoor: p(34, -18, 0), cellside: p(33.25, -19.25, 0), cellback: p(33.25, -17, 0), // where the caught one is fetched and brought (server/story/lead.js)
     bunk: p(20.25, -14.25, 1), museum: p(36.25, -14.25, 1), families: p(28.75, -14.25, 1), ringnorth: p(24.25, -21.75, 1), control: p(-1.25, -25.25, 1), hatch: p(12.75, -20.25, 1),
     yard: p(5, -7), yardnorth: p(0.25, -18.5), yardeast: p(17.25, -12), yardwest: p(-13, -8), yardsouth: p(1, -5.5), gate: p(0.25, -3.5), shafttop: p(35.25, 17.75),
     road: p(28, -8), village: p(46, -6), garage: p(54, -15), bakery: p(54, 5), farmyard: p(42, 22), pharmacy: p(64, -5), clinicroad: p(-30, 2), clinic: p(-41, 12), clinicroom: p(-50, 10),
@@ -160,7 +170,7 @@ export const quietHours = {
         { id: 'siege', kind: 'hold', if: '!off', text: 'Hold the yard until it is done', waves: [{ n: 10, every: 1.2, from: ['north', 'west'] }, { n: 12, every: 1.1, from: ['east', 'south'], pause: 12 }, { n: 14, every: 1, from: ['north', 'east', 'west'], pause: 12 }] },
         { id: 'flee', kind: 'go', to: 'shafttop', r: 2.5, if: '!stay', sprint: true, text: 'Get out through the caves and up the old shaft',
           steps: { up: 'They are through the fence. Down the stairs, to the cave gates', gates: 'Raise both cave gates', run: 'Run! Through the caves and up the old shaft' },
-          start: [{ follow: 'all' }, { flight: { n: 25, total: 60, lift: 8 } }], do: [{ gather: 'shafttop' }, { note: 'We went out through the caves. Nobody has to know how close it was.' }] },
+          start: [{ flight: { n: 25, total: 60, lift: 8 } }], do: [{ gather: 'shafttop' }, { note: 'We went out through the caves. Nobody has to know how close it was.' }] },
         // the ways over the ridge and along the road, once goals of their own: a saved goal is a number, so theirs
         // stay taken, and a save that stands there goes straight to its ending
         { id: 'walk', gone: true },

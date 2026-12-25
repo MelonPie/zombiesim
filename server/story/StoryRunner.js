@@ -288,7 +288,7 @@ export class StoryRunner {
       if (e.tool) s.tools[e.tool] = (s.tools[e.tool] || 0) + e.n;
       if (e.wood) this.world.addMaterial('wood', e.wood);
       if (e.zombies) this.spawn(e.zombies, e.at, { lone: e.lone });
-      if (e.follow) for (const p of Object.values(this.people)) { p.follows = true; p.order = { type: 'follow', leader: this.username || this.player?.id, x: p.x, y: p.y, z: p.z }; }
+      if (e.follow) this.followAll();
       if (e.flight) this.flight = new Flight(this, e.flight);
       if (e.gather) this.gather(e.gather);
       if (e.kit && this.player) {
@@ -307,17 +307,25 @@ export class StoryRunner {
     return { ...FENCE, gaps };
   }
 
-  // Everybody to a place, on open spots around it. Whoever was still on the way counts as there.
+  followAll() { for (const p of Object.values(this.people)) { p.follows = true; p.order = { type: 'follow', leader: this.username || this.player?.id, x: p.x, y: p.y, z: p.z }; } }
+
+  // `n` open spots around a place, each for one body.
+  spots(place, n) {
+    const c = this.at(place), out = [];
+    const free = (x, z) => bodyOpenAt(this.world, x, z, false, c.y) && this.world.supportHeight(x, z, c.y + 0.3) > c.y - 0.3 && out.every((t) => dist2(t.x, t.z, x, z) > 0.8);
+    while (out.length < n) {
+      let at = c;
+      for (let t = 0; t < 200; t++) { const a = t * 2.4, r = 1.2 + t * 0.022, x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r; if (free(x, z)) { at = { x, y: c.y, z }; break; } }
+      out.push(at);
+    }
+    return out;
+  }
+
+  // Everybody to a place. Whoever was still on the way counts as there.
   gather(place) {
     this.flight = null;
-    const c = this.at(place), taken = [];
-    const free = (x, z) => bodyOpenAt(this.world, x, z, false, c.y) && this.world.supportHeight(x, z, c.y + 0.3) > c.y - 0.3 && taken.every((t) => dist2(t.x, t.z, x, z) > 0.8);
-    for (const p of Object.values(this.people)) {
-      let at = c;
-      for (let t = 0; t < 200; t++) { const a = t * 2.4, r = 1.2 + t * 0.022, x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r; if (free(x, z)) { at = { x, z }; break; } }
-      taken.push(at); stopWalking(p);
-      Object.assign(p, { x: at.x, y: c.y, z: at.z, climb: null, knocked: false, outUntil: 0 });
-    }
+    const people = Object.values(this.people), spots = this.spots(place, people.length);
+    people.forEach((p, i) => { stopWalking(p); Object.assign(p, { ...spots[i], climb: null, knocked: false, outUntil: 0 }); });
     this.lock.cage = this.lock.flight = false; this.lock.apply();
   }
 
@@ -626,7 +634,7 @@ export class StoryRunner {
       // places are on quarters of a metre: rounded to 10 cm the generator jumped when it was mended
       objects: this.objects().map((o) => ({ ...o, ...r2(o) })),
       placed: this.tools.lures.map((l) => ({ kind: 'lure', ...r1(l) })),
-      lift: this.lift.view(), ...(this.lead ? { lead: this.lead.view() } : this.subject?.held ? { subject: this.subject.id } : {}),
+      lift: this.lift.view(), ...(this.flight?.call ? { call: this.flight.call } : {}), ...(this.lead ? { lead: this.lead.view() } : this.subject?.held ? { subject: this.subject.id } : {}),
       lock: this.atLevers ? this.lock.view() : null,
       horn: this.lock.horn ? r1(this.at('levers')) : null, // while it sounds, and wherever one stands: it is loud
       repel: this.tools.repel ? 1 : 0,

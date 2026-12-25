@@ -29,7 +29,7 @@ const TOOLS = [['lure', 'Q', 'Lure'], ['repeller', 'X', 'Repeller']];
 export class StoryUI {
   // hooks: grab() frees the mouse for a panel, release() gives it back, setDay(phase),
   // me() and person(id) are positions, engine() that of the generator once it runs,
-  // ear() where one listens from and looks ({ x, y, z, yaw }); more in poles.js
+  // bubble(id, text) over somebody's head, ear() where one listens from and looks ({ x, y, z, yaw }); more in poles.js
   constructor(net, scene, camera, hooks) {
     Object.assign(this, { net, scene, camera, hooks, view: null, props: new Map(), journal: false, desk: false, levers: false, pitch: 100, loud: 2, speaker: 'left' });
     const root = document.getElementById('uiroot');
@@ -71,6 +71,7 @@ export class StoryUI {
     this._tools(v);
     if (JSON.stringify(was?.talk) !== JSON.stringify(v.talk)) this._talk(v.talk);
     if (v.message && v.message.n !== was?.message?.n) this._say(v.message.text);
+    if (v.call && v.call.n !== was?.call?.n) this._call(v.call, v.people[v.call.id]?.id);
     if (v.using?.id !== was?.using?.id) this._using(v.using);
     if (!v.lock) this.levers = false;
     this._lock(v.lock);
@@ -172,6 +173,11 @@ export class StoryUI {
   _say(text) {
     this.line.textContent = text; this.line.classList.remove('hidden');
     clearTimeout(this.lineT); this.lineT = setTimeout(() => this.line.classList.add('hidden'), 2500 + text.length * 45);
+  }
+  // Somebody calls the player: heard wherever one is, and over their head. (The line on the screen is a message.)
+  _call(c, who) {
+    this.voices.say(c.text, c.name, c.female, { cut: 'others', voice: this.voice(who) });
+    this.hooks.bubble?.(c.id, c.text);
   }
   _chapter(c) {
     this.card.replaceChildren(el('small', '', `Chapter ${c.n} of ${c.of}`), el('h2', '', c.title), el('p', '', c.intro));

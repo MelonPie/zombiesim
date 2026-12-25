@@ -10,13 +10,13 @@ import { dist2 } from '../combat.js';
 import { FENCE } from './dressing.js';
 
 // UP: the fence holds that long at most, BELOW: that long with the player below, but not NEAR (m) the lift
-// or the levers. EVERY: between two that replace the fallen.
-export const FLIGHT = { UP: 60, BELOW: 25, NEAR: 14, EVERY: 1.5 };
+// or the levers. EVERY: between two that replace the fallen. CALL: between two calls of the others, HUSH: before the first.
+export const FLIGHT = { UP: 60, BELOW: 25, NEAR: 14, EVERY: 1.5, CALL: 12, HUSH: 2 };
 
 export class Flight {
   // `n` at a time, `total` in all, `lift` of them ride down.
   constructor(runner, { n, total, lift }) {
-    Object.assign(this, { runner, n, total, lift, came: 0, crowd: new Set(), riders: null, sent: false, broken: false, through: false, t: 0, low: 0, next: 0 });
+    Object.assign(this, { runner, n, total, lift, came: 0, crowd: new Set(), riders: null, sent: false, broken: false, through: false, t: 0, low: 0, next: 0, call: null, callIn: FLIGHT.HUSH, calls: {} });
     const r = runner, { world: w, lock } = r;
     r.mendFence();
     const gate = w.structures.get('st-gate');
@@ -24,6 +24,9 @@ export class Flight {
     this.come(n);
     Object.assign(lock, { flight: true, outer: false, inner: false, cage: false, led: false, hornUntil: 0 }); lock.closing.clear(); lock.apply();
     r.lift.jump('up'); r.lift.locked = true;
+    // the others run to the cage, beside the way to the levers, and defend themselves there
+    const people = Object.values(r.people), spots = r.spots('stand', people.length);
+    people.forEach((p, i) => { p.order = { type: 'post', ...spots[i] }; });
   }
 
   come(n) { for (const z of this.runner.spawn(n, 'north', { hunting: true })) this.crowd.add(z); this.came += n; }
@@ -40,12 +43,14 @@ export class Flight {
     for (const z of this.crowd) if (z.hp <= 0 || !w.zombies.has(z.id)) this.crowd.delete(z);
     if (!this.broken) {
       if ((this.below && (near({ x: 0, z: -14 }) || near(r.at('levers')))) || this.t >= FLIGHT.UP || this.low >= FLIGHT.BELOW) this._break();
-      else r.mendFence();
+      else this._hold();
     }
     if (r.lock.outer && !this.awake) { // what lives in the caves hunts from now on
       this.awake = true;
       for (const z of w.zombies.values()) if (z.cave) Object.assign(z, { cave: false, lane: false, path: null, relentless: true });
     }
+    if (this.gates && !this.ran) { this.ran = true; r.followAll(); }
+    this._call(dt, near(r.at('levers')));
     if (!this.through && this.below && h.x > r.lock.places.gateOut && h.z > 2) this._through();
     if (this.broken && !this.through) {
       if (this.below && !this.sent) this._ride();
@@ -53,6 +58,31 @@ export class Flight {
       if (this.next <= 0 && this.came < this.total && this.crowd.size < this.n) { this.next = FLIGHT.EVERY; this.come(1); }
     }
     if (this.riders && r.lift.at === 'down') { for (const z of this.riders) z.held = false; this.riders = null; }
+  }
+
+  // The fence is whole however long they gnaw. Its pieces have slits, and a crowd pushes some of its own through
+  // them: whoever has a foot in the yard is put back in front of the line they came over.
+  _hold() {
+    const { x0, x1, z0, z1 } = FENCE, OUT = 0.5;
+    this.runner.mendFence();
+    for (const z of this.crowd) {
+      const d = [z.x - x0, x1 - z.x, z.z - z0, z1 - z.z], least = Math.min(...d);
+      if (least <= 0) continue;
+      const side = d.indexOf(least);
+      if (side < 2) z.x = side ? x1 + OUT : x0 - OUT; else z.z = side === 3 ? z1 + OUT : z0 - OUT;
+    }
+  }
+
+  // Somebody calls the player on: at once when there is something else to do, else every CALL seconds, each
+  // line of the moment in turn. Whoever is knocked out leaves it to the next. After `open` there is no more to say.
+  _call(dt, atGates) {
+    const r = this.runner, when = this.gates ? 'open' : this.step === 'up' ? 'up' : atGates ? 'gates' : 'below';
+    if (this.when === 'open' || ((this.callIn -= dt) > 0 && (!this.when || when === this.when))) return;
+    const lines = r.story.calls.filter((c) => c.when === when), n = this.calls[when] || 0, turn = lines.map((_, i) => lines[(n + i) % lines.length]);
+    const c = turn.find((l) => !r.people[l.who].knocked) || turn[0], p = r.people[c.who];
+    this.when = when; this.callIn = FLIGHT.CALL; this.calls[when] = lines.indexOf(c) + 1;
+    this.call = { n: r.called = (r.called || 0) + 1, id: p.id, name: p.name, female: /female/.test(p.look), text: c.text };
+    r.say(`${p.name}: ${c.text}`);
   }
 
   _break() {

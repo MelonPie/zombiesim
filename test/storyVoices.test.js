@@ -230,3 +230,17 @@ test('in the flight the panel has the two gates and nothing else, and closes whe
   ui.apply(gates({ outer: true })); assert.match(text(ui.lock), /Outer is up/);
   ui.apply(view()); assert.ok(!ui.panel && !grabbed && ui.lock.classList.contains('hidden'));
 });
+
+test('a call is said once, in their own voice, over their head, and does not cut off Juna (#52)', async () => {
+  recorded = {};
+  const ui = await talking(), bubbles = [], c = S.calls[0];
+  ui.hooks.bubble = (...a) => bubbles.push(a);
+  const people = { h7: { id: c.who, name: S.cast[c.who].name } }, call = { n: 1, id: 'h7', name: S.cast[c.who].name, female: false, text: c.text };
+  ui.key('Digit1');
+  ui.apply(view({ people, call })); ui.apply(view({ people, call }));
+  assert.deepEqual(await rest(), [mine(said), spoken(c.text)]);
+  assert.deepEqual(bubbles, [['h7', c.text]]);
+  recorded = manifest;
+  ui.apply(view({ people, call: { ...call, n: 2 } }));
+  assert.deepEqual(await rest(), [lineId(S.cast[c.who].voice, c.text)]);
+});

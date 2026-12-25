@@ -24,6 +24,7 @@ export function check(s) {
   const cond = (c, at) => { for (const f of [].concat(c || [])) asks.push([f.replace(/^!/, ''), at]); };
   for (const [id, o] of Object.entries(s.objects)) { place(o.at, `object ${id}`); for (const c of [o.if, o.turns, o.stops]) cond(c, `object ${id}`); effects(o.do, `object ${id}`); }
   for (const [who, list] of Object.entries(s.haunts || {})) { if (!s.cast[who]) bad.push(`haunts: unknown "${who}"`); for (const p of list) place(p, `haunts of ${who}`); }
+  for (const c of s.calls || []) { if (!s.cast[c.who]) bad.push(`calls: unknown "${c.who}"`); if (!['up', 'below', 'gates', 'open'].includes(c.when)) bad.push(`calls: no moment "${c.when}"`); }
   for (const [id, c] of Object.entries(s.cast)) if (!c.voice) bad.push(`${id}: no voice`);
   for (const k of ['you', 'narrator']) if (!s.voices?.[k]) bad.push(`no voice for ${k}`);
   for (const [id, c] of Object.entries(s.cast)) if (c.home) place(c.home, id); else for (const ch of s.chapters) if (!ch.people[id]) bad.push(`${ch.id}: where is ${id}?`);

@@ -67,6 +67,7 @@ function storyLines(s) {
     for (const a of t.answers) add(s.voices.you, a.t, `${s.id} ${id} answer`);
   }
   for (const [who, lines] of Object.entries(s.smalltalk)) for (const l of lines) add(s.cast[who].voice, l.t, `${s.id} smalltalk ${who}`);
+  for (const c of s.calls || []) add(s.cast[c.who].voice, c.text, `${s.id} call ${c.when}`);
   add(s.voices.you, 'See you later.', `${s.id} smalltalk answer`);
   for (const e of s.endings) for (const p of endingParts(e, e.lines.map((l) => l.t))) add(s.voices.narrator, p, `${s.id} ending ${e.id}`);
   return out;

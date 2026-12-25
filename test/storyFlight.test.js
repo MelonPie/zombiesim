@@ -154,3 +154,44 @@ test('a goal with steps needs a text for each', () => {
   const bad = structuredClone(story); delete bad.chapters[quiet].goals[numberOf('flee')].steps.run;
   assert.deepEqual(check(story), []); assert.equal(check(bad).length, 1);
 });
+
+// ---- the others ----
+const LINES = (when) => story.calls.filter((c) => c.when === when).map((c) => c.text);
+
+test('the crew runs to the cage and stays there, and follows once the gates are up', () => {
+  const { r, step, put } = fleeing('loud', 'yard'), c = r.at('stand'), l = r.at('levers');
+  step(40);
+  for (const p of Object.values(r.people)) {
+    assert.equal(p.order.type, 'post');
+    assert.ok(Math.hypot(p.order.x - l.x, p.order.z - l.z) > 1, `${p.cast} stands at the levers`);
+    if (!p.knocked) assert.ok(Math.hypot(p.x - c.x, p.z - c.z) < 6 && p.y < r.lift.down + 1.5, `${p.cast} at ${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`);
+  }
+  put('levers'); pull(r, 'inner'); step(0.1); assert.ok(Object.values(r.people).every((p) => p.order.type === 'post'));
+  pull(r, 'outer'); step(0.1); assert.ok(Object.values(r.people).every((p) => p.order.type === 'follow'));
+});
+
+test('they call, by where the player is', () => {
+  const { r, step, put } = fleeing('loud', 'yard'), call = () => r.view().call;
+  assert.equal(call(), undefined, 'what was just done is read first');
+  step(2.5); const first = call();
+  assert.ok(LINES('up').includes(first.text)); assert.equal(r.view().people[first.id].name, first.name);
+  assert.equal(r.message.text, `${first.name}: ${first.text}`);
+  step(12.5); assert.equal(call().n, first.n + 1); assert.ok(LINES('up').includes(call().text) && call().text !== first.text);
+  put('table'); step(0.1); assert.ok(LINES('below').includes(call().text));
+  put('levers'); step(0.1); assert.ok(LINES('gates').includes(call().text));
+  pull(r, 'outer'); pull(r, 'inner'); step(0.1); assert.equal(call().text, "It's open! Run!");
+  const last = call().n; step(15); assert.equal(call().n, last);
+  put('yard'); step(1); assert.equal(call().n, last, 'said once, and nothing after it');
+});
+
+test('a call after dying counts on, or nobody would hear it', () => {
+  const { r, step } = fleeing('loud', 'yard');
+  step(2.5); const n = r.view().call.n;
+  r.player.god = false; applyDamage(r.player, 1e6); step(8);
+  assert.ok(!r.player.dead && r.view().call.n > n);
+});
+
+test('a call by nobody or for no moment is found out', () => {
+  const bad = structuredClone(story); bad.calls.push({ who: 'nobody', when: 'up', text: 'x' }, { who: 'tilo', when: 'noon', text: 'x' });
+  assert.equal(check(bad).length, 2);
+});
