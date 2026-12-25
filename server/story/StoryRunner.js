@@ -14,15 +14,15 @@
 // and does not stroll, `in` is behind it and stays there (_shutter).
 // An object stays when it is used up (`leaves`) or not needed (`off`, for the desk of the trials),
 // each with the look it has then.
-// Effects are at effects(); the two large ones: `flight: n` opens the caves and sends n of the dead
-// down on the lift, `gather: place` puts everybody there and shuts the shaft.
+// Effects are at effects(); the two large ones: `flight: { n, total, lift }` begins the
+// escape through the caves (flight.js), `gather: place` ends it, puts everybody there and shuts the shaft.
 //
 // The saved state is small because the world follows from it: dress() builds everything from the
 // flags. It is saved whenever a goal begins; dying or coming back starts that goal again.
 
 import { getItem } from '../../shared/items.js';
 import { DAYCYCLE } from '../../shared/constants.js';
-import { placeXYZ, SILO } from '../../shared/worldgen.js';
+import { placeXYZ } from '../../shared/worldgen.js';
 import { makeHuman, addToBelt, newBelt } from '../Survivor.js';
 import { spawnZombie } from '../Zombie.js';
 import { dist2 } from '../combat.js';
@@ -33,6 +33,7 @@ import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
 import { Lift } from './lift.js';
 import { Lead } from './lead.js';
+import { Flight } from './flight.js';
 import { LAMPS, TORCHES, POWERED, FURNITURE, BEDS, BARS, GATES, SHUTTER, YARD, FENCE, fence, lampAt } from './dressing.js';
 import { ceilingY, groundSupportY } from '../../shared/voxel.js';
 import { STORY_SIZES, storyBox } from '../../shared/solids.js';
@@ -138,12 +139,23 @@ export class StoryRunner {
     if (!this.flight) this.fillCaves(CAVE.N);
     const pen = this.at('pen'), mid = (x) => ({ x, y: pen.y, z: pen.z });
     this.lock = new Lock(w, { ramp: this.at('ramp'), wait: mid(17.75), chamber: mid(14.25), pen, cell: this.at('cell'), lab: { x: 31, y: ys[0], z: SHUTTER.z }, gateIn: GATES.inner, gateOut: GATES.outer });
-    for (const [k, p] of fence().entries()) put(p.gate ? 'st-gate' : `st-fence${k}`, p.gate ? 'gate' : 'wall', p.x, p.z, { ...row, rot: p.rot, look: p.gate ? 'chaingate' : 'chainlink' });
+    this.mendFence();
     put('st-barrel', 'rainbarrel', ...YARD.barrel, { water: 50 });
     for (const [k, [x, z]] of YARD.torches.entries()) put(`st-yard${k}`, 'torch', x, z);
     for (const [k, [x, z, rot]] of YARD.floods.entries()) put(`st-flood${k}`, 'floodlight', x, z, { rot });
     if (f.subject && f.delivered && !f.stopped && !this.subject) this.cage();
     w.dirty = true;
+  }
+
+  // Every piece of the fence there and whole, its gate too.
+  mendFence() {
+    const { structures } = this.world;
+    for (const [k, p] of (this.fence ||= fence()).entries()) {
+      const id = p.gate ? 'st-gate' : `st-fence${k}`, s = structures.get(id);
+      if (s) { s.hp = 300; continue; }
+      structures.set(id, { id, type: p.gate ? 'gate' : 'wall', x: p.x, z: p.z, rot: p.rot, hp: 300, buildingId: null, long: 1, look: p.gate ? 'chaingate' : 'chainlink' });
+      this.world.dirty = true;
+    }
   }
 
   // The caves of the dead are never empty: up to `n` of them, spread over the places down there.
@@ -276,7 +288,7 @@ export class StoryRunner {
       if (e.wood) this.world.addMaterial('wood', e.wood);
       if (e.zombies) this.spawn(e.zombies, e.at, { lone: e.lone });
       if (e.follow) for (const p of Object.values(this.people)) { p.follows = true; p.order = { type: 'follow', leader: this.username || this.player?.id, x: p.x, y: p.y, z: p.z }; }
-      if (e.flight) this.flee(e.flight);
+      if (e.flight) this.flight = new Flight(this, e.flight);
       if (e.gather) this.gather(e.gather);
       if (e.kit && this.player) {
         for (const [id, n] of Object.entries(e.kit)) {
@@ -294,33 +306,9 @@ export class StoryRunner {
     return { ...FENCE, gaps };
   }
 
-  // Everybody out through the caves: the fence gives way, the gates and the cage stand open, what
-  // lives in the caves hunts, and `n` more wait on the lift until it brings them down (_flight).
-  flee(n) {
-    const w = this.world, { x0, x1, z0, z1 } = SILO.LIFT;
-    for (const s of [...w.structures.values()]) if (s.look === 'chainlink' && s.z === FENCE.z0 && Math.abs(s.x) < 4) w.structures.delete(s.id);
-    Object.assign(this.lock, { outer: true, inner: true, cage: true, hornUntil: 0 }); this.lock.closing.clear(); this.lock.led = false; this.lock.apply();
-    this.lift.shaft = true; this.lift.jump('up'); this.lift.locked = true;
-    for (const z of w.zombies.values()) if (z.cave) Object.assign(z, { cave: false, lane: false, path: null, relentless: true });
-    const riders = Array.from({ length: n }, (_, i) => {
-      const z = spawnZombie(w, null, x0 + 0.9 + (i % 4) * ((x1 - x0 - 1.8) / 3), z0 + 1.2 + Math.floor(i / 4) * Math.min(1.6, z1 - z0 - 2));
-      return Object.assign(z, { y: this.lift.y, held: true });
-    });
-    this.flight = { wait: 15, riders };
-    w.dirty = true;
-  }
-
-  _flight(dt) {
-    const f = this.flight, h = this.player, l = this.lift;
-    if (h.y < l.down + 1.5 && h.x > this.lock.places.gateOut && h.z > 2) f.through = true; // in the caves
-    if (!f.riders) return;
-    f.wait -= dt;
-    if (l.to === 'up' && (f.wait <= 0 || (h.y < l.down + 1.5 && dist2(h.x, h.z, 0, -14) < 14 ** 2))) l.send('down');
-    if (l.at === 'down') { for (const z of f.riders) Object.assign(z, { held: false, relentless: true }); f.riders = null; }
-  }
-
   // Everybody to a place, on open spots around it. Whoever was still on the way counts as there.
   gather(place) {
+    this.flight = null;
     const c = this.at(place), taken = [];
     const free = (x, z) => bodyOpenAt(this.world, x, z, false, c.y) && this.world.supportHeight(x, z, c.y + 0.3) > c.y - 0.3 && taken.every((t) => dist2(t.x, t.z, x, z) > 0.8);
     for (const p of Object.values(this.people)) {
@@ -468,7 +456,7 @@ export class StoryRunner {
     const w = this.world, h = this.player;
     this.tools.tick();
     this.lock.tick();
-    this.lift.shaft = this.lock.cage && !this.lock.led; this.lift.tick(dt);
+    this.lift.shaft = this.flight ? this.flight.through : this.lock.cage && !this.lock.led; this.lift.tick(dt);
     this._solid();
     if (this.ending) return;
     for (const p of Object.values(this.people)) {
@@ -491,7 +479,7 @@ export class StoryRunner {
     }
     const g = this.goal;
     if (!g) return;
-    if (this.flight) this._flight(dt);
+    this.flight?.tick(dt);
     if (g.kind === 'go' && this.near(h, this.at(g.to), g.r) && Math.abs(h.y - this.at(g.to).y) < 0.8) {
       if (!g.sprint || this.flight?.through) this.complete();
       else if (!this.flight.told) { this.flight.told = true; this.say('The others are still below. They need you in the caves.'); }
@@ -526,6 +514,7 @@ export class StoryRunner {
   // What people do all day: a few steps here, a walk over there, and they stop for a talk.
   _live(p, dt) {
     const o = p.order, g = this.goal, w = this.world;
+    if (this.flight) return;
     if (this.talk?.who === p.cast) { // stay and look at whoever is talking
       if (!o.still) p.order = { type: 'post', x: p.x, y: p.y, z: p.z, calm: true, still: true, face: this.player };
       return;
