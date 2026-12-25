@@ -43,12 +43,14 @@ export const doorless = (world) => ({ isSolid: (x, z, crawl, _, y) => world.isSo
 
 export class Homes {
   // `yard`: the ground of the run as it was drawn (layout.yard); it is never changed
-  constructor(world, yard) { this.world = world; this.base = yard; this.taken = []; this.doors = {}; this._memo = new Map(); this._yards = new Map(); }
+  constructor(world, yard) { this.world = world; this.base = yard; this.taken = []; this.doors = {}; this._free = {}; this._memo = new Map(); this._yards = new Map(); }
 
   // From now on its back door stays where it is planned, whatever is put into the house.
   take(id, door = this.backDoor(id)) { if (!this.taken.includes(id) && id !== 'ls-home') { this.taken.push(id); this.doors[id] = door; } }
   save() { return { taken: this.taken, doors: this.doors }; }
   ids() { return ['ls-home', ...this.taken]; }
+  // Whose it was: "the Webers' house" -> Webers; null where the name says nothing about it.
+  family(id) { return /^the (.+)' house$/.exec(this.building(id)?.name || '')?.[1] || null; }
   nth(id) { return NTH[this.ids().indexOf(id)] || 'next'; }
   building(id) { return this.world.buildings[id]; }
   get _g() { return this.base.garden === 'north' ? -1 : 1; } // the way into the gardens along z
@@ -163,7 +165,7 @@ export class Homes {
 
   // The houses next door they could take: with ground for a wall, a way to the gardens and room to sleep.
   candidates() {
-    return Object.values(this.world.buildings).filter((b) => b.area === 'next' && !this.taken.includes(b.id) && this._ground(b) && this.backDoor(b.id))
+    return Object.values(this.world.buildings).filter((b) => b.area === 'next' && !this.taken.includes(b.id) && (this._free[b.id] ??= this._ground(b)) && this.backDoor(b.id))
       .map((b) => ({ id: b.id, number: b.number, name: b.name, beds: this.bedRoom(b.id), side: b.pos.x < 0 ? 'west' : 'east' }))
       .filter((c) => c.beds >= TAKE.BEDS).sort((a, b) => b.beds - a.beds);
   }

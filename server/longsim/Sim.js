@@ -37,6 +37,7 @@ import { Feelings } from './feelings.js';
 import { Panic } from './panic.js';
 import { Talks } from './talks.js';
 import { Offences } from './offences.js';
+import { Takeover } from './takeover.js';
 import { wishes, begun, spend } from './personal.js';
 import { heaviest, convictionFrom, tidy } from './memories.js';
 import { describePlan, insidePoly, polyDist } from './defence.js';
@@ -84,6 +85,7 @@ export class LongSim {
     this.panic = new Panic(this); // who loses their nerve (panic.js)
     this.talks = new Talks(this); // who talks with whom, what they promised (talks.js)
     this.offences = new Offences(this); // theft and running away: who knows, what follows (offences.js)
+    this.takeover = new Takeover(this); // a house next door on its way to being theirs (takeover.js)
     this.vigil = null; // { names, on, spoken, there }: the evening after a death (talks.js)
     this.defence = null; // the plan the walls are built after (defence.js), and who drew it
     this.obsolete = new Set(); // pieces of an older plan: torn down once the new wall is closed

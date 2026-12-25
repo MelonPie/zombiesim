@@ -91,6 +91,9 @@ export function wishes(sim, h) {
     else if (['ran', 'theft', 'promiseBroken'].includes(u.kind)) add(0.6, 'speakout', `${u.about} has to hear it from me`, `have it out with ${u.about}`, { who: u.about, strong: word });
   }
   for (const p of h.owes || []) if (p.kind === 'cigarettes' && there(p.to)) { if (stored) add(0.8, 'bring', `I promised ${p.to} cigarettes`, `bring ${p.to} the cigarettes you promised`, { who: p.to }); else add(0.4, 'seek', `I promised ${p.to} cigarettes`, 'look for cigarettes in the houses'); }
+  // the house next door: said by whoever's model picks it; without models politics.js does it at dusk
+  const next = sim.minds && !sim.minds.offline && P.mayExpand();
+  if (next) add(0.5, 'proposehouse', next.why === 'crowded' ? 'it is too crowded here' : 'the stores are full', `say that we should take over ${next.house.name} next door`);
   const friends = sim.crew().filter((o) => o !== h && there(o.name)).sort((a, b) => P.likes(h, b) - P.likes(h, a)), low = friends.find((o) => o.mood < 38 && P.likes(h, o) > 0.3);
   if (low) add(0.5, 'sit', `${low.name} is not well`, `sit with ${low.name}, who is low`, { who: low.name });
   else if (F.alone(h) && friends[0]) add(0.5, 'sit', 'I cannot stand the silence', `sit with ${friends[0].name} for a while`, { who: friends[0].name });
@@ -174,6 +177,10 @@ export const PERSONAL = {
     const r = makeJob(sim, h, { do: j.do, what: j.what, where: j.where, count: 3 });
     return r.job ? mine({ ...r.job, label: `helping ${p.name}: ${r.job.label}` }) : r;
   },
+  // It is said to all of them at once: what comes of it is politics.js.
+  proposehouse(sim) {
+    return sim.politics.mayExpand() ? mine({ label: 'calling the others together', steps: [{ work: 3 }, { do: 'proposehouse' }] }) : no('this is not the time for it');
+  },
   alone(sim, h) {
     const b = sim.plans.box, others = sim.crew().filter((o) => o !== h);
     let at = null, far = -1;
@@ -212,6 +219,7 @@ export const PERSONAL_DO = {
     return true;
   },
   hand(sim, h) { sim.talks.found(h); return true; },
+  proposehouse(sim, h) { sim.politics.proposeHouse(h); return true; },
   calmed(sim, h) { sim.feelings.feel(h, 'quietEvening'); return true; },
   grave(sim, h, { name, spot }) {
     const g = sim.graves.find((q) => q.name === name && !q.id);

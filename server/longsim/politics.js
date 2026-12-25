@@ -24,6 +24,7 @@ export const POLITICS = {
   REPLAN: SIM.DAY * 1.5, // s between two plans of a leader
   HONEYMOON: SIM.DAY * 0.5, // s after an election in which nobody refuses
   ROLL: SIM.DAY / 12, // s (two game hours) for which one decision to obey or not holds
+  HOUSE: 7, HOUSE_FULL: 0.9, HOUSE_WALL: 0.9, HOUSE_NO: SIM.DAY * 2, // people, or how full the stores, before somebody proposes the house next door; how much of the wall has to stand; s a lost vote rests
   TRUST_FLOOR: 45, // nobody starts below this with a new leader: losing a vote is not yet being against
 };
 // What a leader can do to whoever refuses. Severity 1-5; nothing of it kills.
@@ -62,7 +63,7 @@ const OBEYW = 40;
 export const RELATE = { work: [0.02, true], helped: [0.25, false], fire: [0.03, true], sameVote: [0.03, true], otherVote: [-0.03, true], solidarity: [0.08, true], punished: [-0.3, false], harmed: [-0.12, false], leftAlone: [-0.35, false], ran: [-0.08, false] };
 
 export class Politics {
-  constructor(sim) { this.sim = sim; this.leaderSince = 0; this.nextElection = null; this.lastPlan = -Infinity; this.electing = false; this.history = []; }
+  constructor(sim) { this.sim = sim; this.leaderSince = 0; this.nextElection = null; this.lastPlan = -Infinity; this.electing = false; this.history = []; this.houseNo = {}; this.mayExpandSince = null; this.housing = false; }
 
   // ---- what they are and what they remember ----
   join(h) { h.persona ||= personaOf(h.name); h.memory = tidy(h.memory); h.convictions ||= []; h.bonds ||= {}; h.refused ||= 0; if (this.leader() && h !== this.leader() && h.trust == null) h.trust = 45 + h.persona.loyalty * 15; }
@@ -128,6 +129,7 @@ export class Politics {
 
   // ---- every second: trust drifts back towards what their character makes of a leader ----
   tick(dt) {
+    if (this._crowded()) this.mayExpandSince ??= this.sim.t; else this.mayExpandSince = null;
     for (const h of this.others()) if (h.trust != null) h.trust += (48 + h.persona.loyalty * 14 - h.trust) * dt * 0.00012;
     for (const h of this.sim.crew()) if (h.punished && this.sim.t > h.punished.until) { this.remember(h, `the punishment (${PUNISH[h.punished.how].text}) is over`); h.punished = null; }
   }
@@ -139,6 +141,8 @@ export class Politics {
     for (let i = 0; i < awake.length; i++) for (let j = i + 1; j < awake.length; j++) this.relate(awake[i], awake[j], 'fire');
     if (awake.length > 1 && sim.state === 'calm' && !sim.vigil) for (const h of awake) sim.feelings.feel(h, 'quietEvening');
     sim.offences.fire();
+    // nobody said it for a day: the most ambitious does
+    if (this.mayExpandSince !== null && sim.t - this.mayExpandSince >= SIM.DAY && awake.length) this.proposeHouse(awake.slice().sort((a, c) => c.persona.ambition - a.persona.ambition)[0]);
     if (this.electing) return;
     if (!b && this.nextElection !== null && sim.t >= this.nextElection) { this.elect('they know each other now'); return; }
     if (!b && this.nextElection === null) this.nextElection = sim.t + SIM.DAY * 0.5; // the leader died
@@ -362,7 +366,7 @@ export class Politics {
       const yes = votes.filter((v) => v.yes).length, won = yes / votes.length >= (sim.rules?.has('planVote')?.n ?? 50) / 100 - 1e-9; // half, unless their rule says more
       sim.log('politics', `${by.name} proposes a new defence plan: ${describePlan(plan)} ${why ? `"${why}" ` : ''}${yes} of ${votes.length} are for it. ${won ? 'It is the plan now.' : `${by.name} is outvoted.`}`, by, { votes });
       for (const v of votes) { const h = sim.byName(v.who); if (h && h !== by) { if (won && !v.yes) { this.trust(h, -3); this.grieve(h, `${by.name}'s defence plan`); } if (!won) this.trust(h, v.yes ? -1 : 2); } }
-      for (let i = 0; i < votes.length; i++) for (let j = i + 1; j < votes.length; j++) { const x = sim.byName(votes[i].who), y = sim.byName(votes[j].who); if (x && y) this.relate(x, y, votes[i].yes === votes[j].yes ? 'sameVote' : 'otherVote'); }
+      this._votedTogether(votes);
       if (won) { sim.setPlan(plan, by.name, 'voted'); this.lastPlan = sim.t; } else { this.remember(by, 'your defence plan was voted down', { kind: 'voted' }); sim.refusals.push(`your defence plan was voted down: ${votes.filter((v) => !v.yes).map((v) => `${v.who}: ${v.why}`).join('; ')}`); this.lastPlan = sim.t - POLITICS.REPLAN * 0.6; }
     };
     if (sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.planVote(plan, by, why, voters).then((l) => done(l.map((v, i) => v || this.instinctPlanVote(voters[i], plan, by)))).catch(() => done(voters.map((v) => this.instinctPlanVote(v, plan, by))));
@@ -374,6 +378,57 @@ export class Politics {
     return { who: v.name, yes, why: yes ? 'that could work' : caution(plan) > 1 - v.persona.boldness ? 'too much wall for too few hands' : 'that leaves us too open' };
   }
 
+  // ---- the house next door ----
+  // Do they need one? { house, why }: the best that can be had, 'crowded' or 'full'. Null if not,
+  // while they are at one already, or vote on it.
+  _crowded() {
+    const sim = this.sim, P = sim.plans;
+    if (sim.takeover.on || this.housing) return null;
+    const why = sim.crew().length >= POLITICS.HOUSE ? 'crowded'
+      : sim.stock.fullness() > POLITICS.HOUSE_FULL && !Object.keys(P.annexes).some((k) => !P.annexDone(k) && P.annexFits(k) && (!P.annexes[k].after || P.annexDone(P.annexes[k].after))) ? 'full' : null;
+    const house = why && sim.homes.candidates().find((c) => !(sim.t - this.houseNo[c.id] < POLITICS.HOUSE_NO));
+    return house ? { house, why } : null;
+  }
+  // ... and is it the time to say so? With a wall that stands, no attack on and nobody lost for a day.
+  mayExpand() {
+    const sim = this.sim, P = sim.plans, last = (sim.dead || []).at(-1);
+    if (sim.state !== 'calm' || sim.fight || P.share() < POLITICS.HOUSE_WALL || !P.g.edges.some((e) => e.walled) || (last && sim.t - last.t < SIM.DAY)) return null;
+    return this._crowded();
+  }
+  // Somebody, not only the leader, wants to take it over, and everybody votes: more than half decide.
+  // Null, or why it cannot be proposed now.
+  proposeHouse(by, why = '') {
+    const sim = this.sim, may = this.mayExpand(), voters = sim.crew();
+    if (!may) return 'this is not the time for it';
+    const { house } = may, says = why || (may.why === 'crowded' ? 'it is too crowded here' : 'the stores are full and there is no room to add');
+    this.housing = true;
+    const done = (all) => {
+      this.housing = false;
+      if (sim.over || sim.takeover.on) return;
+      const alive = new Set(sim.crew().map((h) => h.name)), votes = all.filter((v) => alive.has(v.who));
+      if (!votes.length || !alive.has(by.name)) return; // nobody speaks for it any more: another time
+      const yes = votes.filter((v) => v.yes).length, rule = sim.rules?.has('planVote')?.n, won = rule ? yes / votes.length >= rule / 100 - 1e-9 : yes / votes.length > 0.5;
+      sim.log('politics', `${by.name} proposes to take over ${house.name} next door: ${says.replace(/[.!]+$/, '')}. ${yes} of ${votes.length} are for it. ${won ? 'They take it.' : `${by.name} is outvoted.`}`, by, { votes });
+      for (const v of votes) { const h = sim.byName(v.who); if (!h || h === by) continue; if (by.boss) { if (won && !v.yes) this.trust(h, -3); if (!won) this.trust(h, v.yes ? -1 : 2); } }
+      this._votedTogether(votes);
+      if (won) sim.takeover.begin(house.id, by.name);
+      else { this.houseNo[house.id] = sim.t; this.remember(by, `your proposal to take over ${house.name} was voted down`, { kind: 'voted' }); }
+    };
+    const own = (v) => this.instinctHouseVote(v, by, house);
+    if (sim.minds && !sim.minds.offline && sim.minds.spare()) sim.minds.houseVote(house, by, says, voters).then((l) => done(voters.map((v, i) => l[i] || own(v)))).catch(() => done(voters.map(own)));
+    else done(voters.map(own));
+    return null;
+  }
+  // The bold and the ambitious want it, the careful not while the wall has gaps, whoever has no bed does.
+  // (The beds are shared: those who came last have none.)
+  instinctHouseVote(v, by) {
+    if (v === by) return { who: v.name, yes: true, why: 'my idea' };
+    const sim = this.sim, bare = sim.crew().sort((a, b) => a.came - b.came).indexOf(v) >= sim.countOf('bed'), gaps = sim.plans.share() < 1;
+    const yes = v.persona.boldness * 0.4 + v.persona.ambition * 0.3 + (bare ? 0.4 : 0) + 0.25 - (gaps ? 0.2 : 0) > 0.45;
+    return { who: v.name, yes, why: yes ? (bare ? 'I would like a bed of my own' : 'we need the room') : gaps ? 'our own wall is not even whole' : 'too much wall for too few hands' };
+  }
+  _votedTogether(votes) { const sim = this.sim; for (let i = 0; i < votes.length; i++) for (let j = i + 1; j < votes.length; j++) { const x = sim.byName(votes[i].who), y = sim.byName(votes[j].who); if (x && y) this.relate(x, y, votes[i].yes === votes[j].yes ? 'sameVote' : 'otherVote'); } }
+
   // Would this leader draw it anew? Only if the plan does not suit them at all, or little of it stands.
   wouldChange(by, plan, built) { return built < 0.3 || fit(by, plan) < -0.45; }
   // a plan as h would draw it by character, before anybody leads
@@ -381,8 +436,8 @@ export class Politics {
   // the leader's plan without a model: drawn from their own character
   instinctPlan(by) { return planOf(by, this.sim, true); }
 
-  save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history, lastDeaths: this.lastDeaths, trouble: this.trouble, wantPlan: !!this.wantPlan }; }
-  restore(o) { Object.assign(this, o || {}); if (this.lastPlan === null) this.lastPlan = -Infinity; }
+  save() { return { leaderSince: this.leaderSince, nextElection: this.nextElection, lastPlan: this.lastPlan, history: this.history, lastDeaths: this.lastDeaths, trouble: this.trouble, wantPlan: !!this.wantPlan, houseNo: this.houseNo, mayExpandSince: this.mayExpandSince }; }
+  restore(o) { Object.assign(this, o || {}); this.houseNo ||= {}; this.mayExpandSince ??= null; if (this.lastPlan === null) this.lastPlan = -Infinity; }
 }
 
 // How long the food in the stores lasts the crew, in days.

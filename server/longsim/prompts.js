@@ -161,6 +161,12 @@ export const PLANVOTE_SYSTEM = [
   'Answer with ONE line and nothing else: YES|WHY or NO|WHY. WHY is at most 12 words in your own voice.',
 ].join('\n');
 
+export const HOUSEVOTE_SYSTEM = [
+  'You are a survivor in a small settlement among zombies. Somebody proposes to take over the empty house next door: search it, build a wall round both houses, then some of you move in. Everybody votes, more than half decide.',
+  'It means more room and more beds, and a longer wall to build and to hold. The old wall stands until the new one is closed. Vote with your own character, for what you think is best for all of you.',
+  'Answer with ONE line and nothing else: YES|WHY or NO|WHY. WHY is at most 12 words in your own voice.',
+].join('\n');
+
 export const REFUSE_SYSTEM = 'You are a survivor in a small settlement among zombies. You just refused an order of your leader. Say why, at most 14 words of plain speech in your own voice, nothing else.';
 
 // ---- groups and rules ----

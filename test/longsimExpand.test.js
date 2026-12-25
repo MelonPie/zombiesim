@@ -11,12 +11,13 @@ import { LongSim } from '../server/longsim/Sim.js';
 import { Homes } from '../server/longsim/homes.js';
 import { checkPlan, perimeterOf, describePlan, coresOf, maxWall } from '../server/longsim/defence.js';
 import { planOf } from '../server/longsim/politics.js';
+import { wishes } from '../server/longsim/personal.js';
 import { defenceSystem } from '../server/longsim/prompts.js';
 import { squareRaw, closeRing, clearTown } from './longsimHelpers.js';
 import { bodyOpenAt } from '../server/combat.js';
 import { makeJob, standBy, cellFor } from '../server/longsim/jobs.js';
 import { bedHalves } from '../shared/solids.js';
-import { SIDES } from '../shared/longsimDefs.js';
+import { SIDES, SIM, PEOPLE, dayOf } from '../shared/longsimDefs.js';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const sims = new Map();
@@ -254,4 +255,109 @@ test('one house: rooms, windows, spots and shelter as before', () => {
     const sim = new LongSim({ seed }), P = sim.plans; clearTown(sim); closeRing(sim); P.forget();
     assert.equal(createHash('sha1').update(JSON.stringify([P.rooms(), P._roomSpots(), P._bedSpots(), SIDES.map((s) => [P.windows(s), P.posts(s), P.posts(s, { house: true })]), [0, 1, 2, 9].map((n) => P.shelter(n)), ['bed', 'chest', 'garden', 'tower', 'rainbarrel', 'torch', 'campfire', 'bench'].map((t) => P.place(t, null, sim)), [[0, 0], [-5, -3], [5, 3], [0, 20], [-20, 0], [8, 0]].map(([x, z]) => [P.roomAt(x, z), P.indoors(x, z), P.reachable(x, z)])])).digest('hex'), before[i], `seed ${seed}`);
   });
+});
+
+// ---- proposing and voting ----
+
+// A village where everything speaks for a second house: `people` of them, the wall closed, no attack coming.
+function crowded(seed = 7, people = 7) {
+  const sim = new LongSim({ seed });
+  clearTown(sim);
+  for (let i = sim.crew().length; i < people; i++) { const [name, role, trait] = PEOPLE[i]; sim.newPerson({ name, role, trait, x: (i % 3) - 1, z: -3 + i * 0.6 }); }
+  closeRing(sim); sim.plans.forget();
+  return sim;
+}
+const everybody = (sim, v) => { for (const h of sim.crew()) Object.assign(h.persona, v); };
+
+test('nobody proposes with six people, an open wall, a fresh grave or during an attack', () => {
+  const sim = crowded(), P = sim.politics, [c] = sim.homes.candidates();
+  assert.equal(P.mayExpand().house.id, c.id); assert.equal(P.mayExpand().why, 'crowded');
+  sim.dead = [{ name: 'Paul', day: 1, t: sim.t - SIM.DAY * 0.5 }];
+  assert.equal(P.mayExpand(), null, 'a fresh grave');
+  sim.t += SIM.DAY; assert.ok(P.mayExpand());
+  sim.state = 'fight'; assert.equal(P.mayExpand(), null, 'an attack'); sim.state = 'calm';
+  const gone = sim.plans.slots.slice(0, Math.ceil(sim.plans.slots.length * 0.12)).map((s) => sim.world.structures.get(s.id));
+  for (const s of gone) sim.world.structures.delete(s.id);
+  assert.equal(P.mayExpand(), null, 'an open wall');
+  for (const s of gone) sim.world.structures.set(s.id, s);
+  assert.ok(P.mayExpand());
+  sim.world.humans.delete(sim.crew().at(-1).id);
+  assert.equal(P.mayExpand(), null, 'six people');
+});
+test('full stores are a reason only when no room can be added', () => {
+  const sim = crowded(7, 4), P = sim.politics, c = sim.stock.chests()[0];
+  sim.stock.put(c, 'wood', 900);
+  assert.ok(sim.stock.fullness() > 0.9);
+  assert.equal(P.mayExpand(), null, 'a room can be added first');
+  sim.plans.annexFits = () => false;
+  assert.equal(P.mayExpand().why, 'full');
+});
+test('a won vote starts the takeover, a lost one rests for two days', () => {
+  const sim = crowded(), P = sim.politics, by = sim.crew()[1], [c, ...more] = sim.homes.candidates();
+  everybody(sim, { boldness: 0, ambition: 0 });
+  for (let i = 0; i < 7; i++) sim.add('bed', 200 + i, 200, {}); // everybody has one
+  assert.equal(P.proposeHouse(by), null);
+  const row = sim.rows.at(-1);
+  assert.equal(row.kind, 'politics'); assert.match(row.text, new RegExp(`${by.name} proposes to take over .* next door.* 1 of 7 .* outvoted`)); assert.equal(row.more.votes.length, 7);
+  assert.ok(!sim.takeover.on); assert.ok(P.houseNo[c.id] !== undefined);
+  assert.ok(by.memory.some((m) => /voted down/.test(m.text)));
+  assert.notEqual(P.mayExpand()?.house.id, c.id, 'not that one again');
+  if (more.length) assert.equal(P.mayExpand().house.id, more[0].id);
+  sim.t += SIM.DAY * 2.1;
+  assert.equal(P.mayExpand().house.id, c.id);
+  everybody(sim, { boldness: 1, ambition: 0.5 });
+  assert.equal(P.proposeHouse(by, 'we are too many'), null);
+  assert.match(sim.rows.at(-1).text, /7 of 7 are for it\. They take it/);
+  assert.deepEqual([sim.takeover.on, sim.takeover.stage, sim.takeover.id, sim.takeover.by], [true, 'search', c.id, by.name]);
+  assert.equal(P.mayExpand(), null, 'one at a time');
+  assert.ok(P.proposeHouse(by), 'says why not');
+});
+test('exactly half is not enough, and their rule on plan votes counts here too', () => {
+  const sim = crowded(7, 8), P = sim.politics, crew = sim.crew(), vote = (n) => { P.instinctHouseVote = (v) => ({ who: v.name, yes: crew.indexOf(v) < n, why: 'x' }); P.houseNo = {}; P.proposeHouse(crew[0]); const on = sim.takeover.on; sim.takeover.stop(); return on; };
+  assert.equal(vote(4), false); assert.equal(vote(5), true);
+  sim.rules.has = (k) => (k === 'planVote' ? { n: 75 } : null);
+  assert.equal(vote(5), false); assert.equal(vote(6), true);
+});
+test('character: the bold and those without a bed are for it, the careful are not while the wall has gaps', () => {
+  const sim = crowded(), [c] = sim.homes.candidates(), P = sim.politics, [a, b] = sim.crew(), yes = (h, by = b) => P.instinctHouseVote(h, by, c).yes;
+  for (let i = 0; i < 7; i++) sim.add('bed', 200 + i, 200, {});
+  Object.assign(a.persona, { boldness: 0.9, ambition: 0.5 }); assert.ok(yes(a));
+  Object.assign(a.persona, { boldness: 0.2, ambition: 0.2 }); assert.ok(!yes(a)); assert.ok(yes(a, a), 'the proposer always');
+  const last = sim.crew().at(-1); Object.assign(last.persona, { boldness: 0.2, ambition: 0.2 });
+  sim.remove([...sim.world.structures.values()].find((s) => s.type === 'bed').id);
+  assert.ok(yes(last), 'who came last has no bed');
+  Object.assign(a.persona, { boldness: 0.5, ambition: 0.3 }); assert.ok(yes(a));
+  sim.world.structures.delete(sim.plans.slots[3].id); assert.ok(!yes(a), 'the wall has a gap');
+});
+test('the proposer or a voter dies while the models vote', async () => {
+  for (const who of ['voter', 'proposer']) {
+    const sim = crowded(), P = sim.politics, by = sim.crew()[0], other = sim.crew()[1];
+    let answer; const asked = new Promise((ok) => { answer = ok; });
+    sim.minds = { offline: false, spare: () => true, urge() {}, houseVote: () => asked };
+    assert.equal(P.proposeHouse(by), null);
+    assert.equal(P.mayExpand(), null, 'while they vote');
+    sim.world.humans.delete((who === 'voter' ? other : by).id);
+    answer([null, { who: other.name, yes: false, why: 'no' }, null, null, null, null, null]);
+    await asked; await new Promise((ok) => setTimeout(ok, 5));
+    if (who === 'voter') { assert.ok(!sim.rows.at(-1).more.votes.some((v) => v.who === other.name)); assert.match(sim.rows.at(-1).text, /of 6/); }
+    else { assert.ok(!sim.takeover.on); assert.ok(P.mayExpand() === null || P.mayExpand().house, 'somebody else can later'); assert.ok(!P.housing); }
+  }
+});
+test('without a model the most ambitious proposes at dusk after a day', () => {
+  const sim = crowded(), P = sim.politics, most = [...sim.crew()].sort((a, b) => b.persona.ambition - a.persona.ambition)[0];
+  P.tick(1); P.council();
+  assert.ok(!sim.rows.some((r) => /take over/.test(r.text)), 'not at once');
+  sim.t += SIM.DAY * 1.05; P.tick(1); P.council();
+  assert.equal(sim.rows.filter((r) => /take over/.test(r.text)).at(-1).who, most.name);
+  assert.ok(!wishes(sim, most).some((w) => w.spec.do === 'proposehouse'), 'a wish only with models');
+});
+test('with models it is one of the things somebody may choose', () => {
+  const sim = crowded(), h = sim.crew()[2];
+  sim.minds = { offline: false, spare: () => false, mayTalk: () => false, mayThink: () => false, urge() {}, tick() {}, wantsToChoose() {} };
+  const w = wishes(sim, h).find((x) => x.spec.do === 'proposehouse');
+  assert.match(w.text, /take over the \w+' house next door/);
+  const r = makeJob(sim, h, w.spec); assert.ok(r.job, r.no);
+  sim.give(h, r.job);
+  for (let i = 0; i < 200 && h.job === r.job; i++) sim.step(1 / 15);
+  assert.ok(sim.rows.some((x) => /proposes to take over/.test(x.text) && x.who === h.name));
 });

@@ -20,7 +20,7 @@ import { checkPlan, describePlan } from './defence.js';
 import {
   LEADER_SYSTEM, leaderPrompt, parseLeader, MEMBER_SYSTEM, memberPrompt, parseMember, FIRE_SYSTEM, parseFire, VOTE_SYSTEM, parseVote, DIARY_SYSTEM,
   WARLORD_SYSTEM, parseWarlord, BATTLE_SYSTEM, parseBattle, JUDGE_SYSTEM, judgePrompt, parseJudge, catalogue,
-  ELECT_SYSTEM, parseElect, defenceSystem, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
+  ELECT_SYSTEM, parseElect, defenceSystem, FOUNDVOTE_SYSTEM, parseFoundVote, PLANVOTE_SYSTEM, HOUSEVOTE_SYSTEM, REFUSE_SYSTEM, readJson,
   GROUP_SYSTEM, parseGroup, RULE_SYSTEM, parseRuleAnswer, REWRITE_SYSTEM, parseRewrite, RULEJUDGE_SYSTEM, parseRuleJudge,
   CONVICTION_SYSTEM, parseConviction, TALK_SYSTEM, parseTalk, WITNESS_SYSTEM, parseWitness,
 } from './prompts.js';
@@ -323,6 +323,18 @@ export class Minds {
         `${by.name} PROPOSES: ${text}${why ? ` Why: ${why}` : ''}`, `NOW: ${describePlan(sim.plans.plan)} ${wallNow(sim.plans)}.`, this.outlook(), 'One line:'].filter(Boolean).join('\n'), { tokens: 60, who: o });
       const v = raw && sim.crew().includes(o) && parseVote(raw, o.name);
       if (v) this._came(o, 'planvote', `${v.yes ? 'yes' : 'no'}: ${v.why}`);
+      return v ? { who: o.name, ...v } : null;
+    }));
+  }
+  // The house next door (politics.proposeHouse): the votes in the order of `voters`, null for whoever said nothing.
+  async houseVote(house, by, why, voters) {
+    const sim = this.sim, beds = sim.countOf('bed'), wood = sim.stock.count('wood');
+    return Promise.all(voters.map(async (o) => {
+      if (o === by) return { who: o.name, yes: true, why: 'my idea' };
+      const raw = await this._call('housevote', HOUSEVOTE_SYSTEM, [this.person(o, { about: [by.name] }), `${by.name} PROPOSES to take over ${house.name} next door, to the ${house.side}. Why: ${why}. There is room for ${house.beds} beds in it.`,
+        `NOW: ${voters.length} people, ${beds} beds, chests ${Math.round(sim.stock.fullness() * 100)}% full, ${wood} wood. ${wallNow(sim.plans)}.`, this.outlook(), 'One line:'].join('\n'), { tokens: 60, who: o });
+      const v = raw && sim.crew().includes(o) && parseVote(raw, o.name);
+      if (v) this._came(o, 'housevote', `${v.yes ? 'yes' : 'no'}: ${v.why}`);
       return v ? { who: o.name, ...v } : null;
     }));
   }
