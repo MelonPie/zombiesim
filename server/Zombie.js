@@ -411,6 +411,18 @@ function moveHouse(world, z, dt) {
 // From the middle of its house; a school is longer than the leash. On its way home it is a shorter one.
 const leashOf = (world, b, z) => { if (world.sim) return LEASH; const wide = Math.hypot(b.size.w, b.size.d) / 2; return z.migrateTo ? Math.max(LEASH / 2, wide) : Math.max(LEASH, wide + 8); };
 
+// One bite at somebody in reach, if its teeth are ready. Whether they are in reach is up to the caller.
+export function bite(world, z, target) {
+  if (z.attackCd > 0) return;
+  z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
+  if (smash(world, handOf(z), handOf(target))) return; // glass between them: that first
+  applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1) * (1 - (world.sim ? world.sim.armorOf(target) : owns(target, 'armor')) / 100), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
+  target.lastDamage = world.time;
+  world.sim?.bite(target, z);
+  z.bites = (z.bites || 0) + 1; // organized horde: what its faction achieved
+  world.events.push({ kind: 'hit', x: target.x, z: target.z, target: target.id });
+}
+
 // Targets = living humans (players + faction survivors).
 export function tickZombie(world, z, dt, humans) {
   if (z.dead || z.hp <= 0) return;
@@ -457,15 +469,7 @@ export function tickZombie(world, z, dt, humans) {
       const blocked = world.reachBlocked(z, target);
       if (!blocked) {
         setCrawl(world, z, false); // stand up to bite (unless still in a hole)
-        if (z.attackCd <= 0 && smash(world, handOf(z), handOf(target))) z.attackCd = ZOMBIE.ATTACK_COOLDOWN; // glass between them: that first
-        if (z.attackCd <= 0) {
-          applyDamage(target, ZOMBIE.ATTACK_DAMAGE * (z.hurt || 1) * (1 - (world.sim ? world.sim.armorOf(target) : owns(target, 'armor')) / 100), pushFrom(target.x - z.x, target.z - z.z, ZOMBIE.ATTACK_DAMAGE));
-          target.lastDamage = world.time;
-          world.sim?.bite(target, z);
-          z.bites = (z.bites || 0) + 1; // organized horde: what its faction achieved
-          z.attackCd = ZOMBIE.ATTACK_COOLDOWN;
-          world.events.push({ kind: 'hit', x: target.x, z: target.z, target: target.id });
-        }
+        bite(world, z, target);
       } else {
         // close in 2D but a wall in between (target just inside a building):
         // don't blindly gnaw — let A* route around; it chews only when that

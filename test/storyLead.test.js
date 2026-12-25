@@ -101,6 +101,7 @@ test('nobody can hurt it on the poles, and it hurts nobody', () => {
 
 test('the bars of the cage do not come down on a player inside, and shut once they are out', () => {
   const s = start(at(2, 0)), l = lead(s), pen = s.r.at('pen');
+  s.r.player.god = true; // it bites whoever stands in there with it (#50)
   run(s, l, 100, () => Object.assign(s.r.player, { x: pen.x, y: pen.y, z: pen.z }));
   assert.ok(s.r.lock.cage, 'still open');
   s.put(s.r.at('levers')); s.step(1);

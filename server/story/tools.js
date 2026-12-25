@@ -3,9 +3,10 @@
 
 import { moveToward, dist2 } from '../combat.js';
 import { chaseMove } from '../path.js';
+import { bite } from '../Zombie.js';
 import { ZOMBIE } from '../../shared/constants.js';
 
-export const TOOL = { LURE_TIME: 20, LURE_RANGE: 45, REPEL_TIME: 8, REPEL_RANGE: 6, WEAR: 0.85 };
+export const TOOL = { LURE_TIME: 20, LURE_RANGE: 45, REPEL_TIME: 8, REPEL_RANGE: 6, WEAR: 0.85, TOUCH: 1 };
 
 export class Tools {
   constructor(world) { this.world = world; this.lures = []; this.repel = null; }
@@ -40,9 +41,20 @@ export class Tools {
     if (this.repel && (this.repel.until <= now || this.repel.h.dead)) this.repel = null;
   }
 
+  // The one on the poles and those of the caves hunt nobody, but whoever runs into them is bitten (#50).
+  // Only the player, and nothing about where they are going changes.
+  touch(z) {
+    const w = this.world, h = w.story?.player;
+    if (!h || h.dead || h.hp <= 0 || dist2(z.x, z.z, h.x, h.z) > TOOL.TOUCH ** 2 || Math.abs(h.y - (z.y ?? 0)) > 1.5) return;
+    if (w.reachBlocked(z, h)) return;
+    // bars and gates have slits that sight goes through: here they count as shut (`fills` in World.js)
+    for (let t = 0.1; t < 1; t += 0.1) { const y = z.y + (h.y - z.y) * t + 1.2; if (w.solidSpan(z.x + (h.x - z.x) * t, z.z + (h.z - z.z) * t, y - 0.1, y)) return; }
+    bite(w, z, h);
+  }
+
   steer(z, dt) {
-    if (z.held) return true;
-    if (!this.world.story?.flight && this.world.story?.lock.steer(z, dt)) return true;
+    if (z.held) { if (z.subject || z.convoy) this.touch(z); return true; } // not those riding down on the lift
+    if (!this.world.story?.flight && this.world.story?.lock.steer(z, dt)) { this.touch(z); return true; }
     const r = this.repel?.h;
     if (r && dist2(z.x, z.z, r.x, r.z) < TOOL.REPEL_RANGE ** 2 && Math.abs((z.y ?? 0) - r.y) < 2) {
       z.state = 'chase'; z.path = null;

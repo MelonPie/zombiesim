@@ -408,6 +408,9 @@ listed in `vite.config.js` `rollupOptions.input`).
     Collar, poles and chain are `client/story/poles.js`, drawn after the bodies have moved or they trail behind the hands.
     The goal text is worked out from gates, horn and dead (`Lock.hint`) and must lead out of every mistake
     by itself; a test does nothing but obey it.
+  - *The led one and the dead of the caves bite on touch* (#50, `Tools.touch`): only the player, within `TOOL.TOUCH` (1 m),
+    never through bars or a shut gate (it asks `solidSpan`, sight goes through the slits), and it changes nothing about where
+    they go. The riders of the lift are `held` too and do not bite. Every bite in the game is `bite` in `Zombie.js`.
   - *The shutter of the laboratory* (#40, `SHUTTER` in `dressing.js`) is down while a goal has `shut: { by, in }`, up at any
     other time: from the goal, not from a flag, so it is right after a death. When it comes down `_shutter` puts the guard in
     front of it, whoever is `in` behind it, and sends everybody else out of there; those two do not stroll past it (`_live`).
