@@ -51,8 +51,8 @@ test('through a hole where a body fits, not where it does not', () => {
 test('who jumped into the cell of a pane walks out again', () => {
   for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
     const w = houseWorld(); front(w, 40, 40, 1, 1);
-    const h = player(w, 20.25, Z - 0.8);
-    Object.assign(h, { jump: true, grounded: true }); push(w, h, 0, 0, 0.3); // up, then over it
+    const h = player(w, 20.25, Z - 0.58);
+    Object.assign(h, { jump: true, grounded: true }); // up, pressed against it, then over it
     for (let i = 0; i < 30 && Math.abs(h.z - Z) > 0.1; i++) push(w, h, 0, 1, DT);
     push(w, h, 0, 0, 1);
     assert.ok(Math.abs(h.z - Z) < 0.25 && h.grounded, `${h.z}`);

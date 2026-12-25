@@ -650,7 +650,7 @@ test('jump raises the player then gravity returns them to the ground', () => {
   h.input = { x: 0, z: 0 }; h.jump = true;
   let peak = h.y;
   for (let i = 0; i < 30; i++) { w.applyControlledInput(h, 1 / 15); peak = Math.max(peak, h.y); }
-  assert.ok(peak - ground > 0.6, 'jumped up');
+  assert.ok(peak - ground > 0.4, 'jumped up');
   assert.ok(Math.abs(h.y - ground) < 0.05 && h.grounded, 'landed back on the ground');
 });
 

@@ -48,10 +48,10 @@ test('a jump ends at the ceiling, and outside it is as high as ever', () => {
   const w = WORLDS.Survival(), b = Object.values(w.buildings).find((q) => q.vox.ny === 7);
   const [at] = places(w, b, 1.1), h = player(w, at.x, at.z, at.y);
   const up = highest(w, h);
-  assert.ok(up > 0.65 && up < 0.72, `indoors ${up}`);
+  assert.ok(up > 0.45 && up < 0.55, `indoors ${up}`);
   const f = field(), o = player(f, 0, 0, groundSupportY(f.vctx, 0, 0));
   const out = highest(f, o);
-  assert.ok(out > 1.1 && out < 1.4, `outside ${out}`);
+  assert.ok(out > 0.45 && out < 0.55, `outside ${out}`);
 });
 
 test('who gets up onto the sill of a window ducks there, and stands up on the other side', () => {

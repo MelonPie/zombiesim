@@ -1387,7 +1387,7 @@ export class World {
     h.ladderIdle = 0; // off the rungs: the next grab starts with a fresh grip
     if (tickSwim(this, h, dt)) return;
     // jump
-    if (h.jump && h.grounded) { h.vy = PLAYER.JUMP_SPEED; h.grounded = false; h.leapt = true; h.outOfWater = depthAt(this, h.x, h.y, h.z) > WATER.HIPS; }
+    if (h.jump && h.grounded) { h.vy = PLAYER.JUMP_SPEED; h.grounded = false; h.leapt = true; h.leapFrom = h.y; h.outOfWater = depthAt(this, h.x, h.y, h.z) > WATER.HIPS; }
     h.jump = false;
     // gravity + vertical resolve
     h.vy = (h.vy || 0) - PROJECTILE.GRAVITY * dt;
@@ -1400,13 +1400,13 @@ export class World {
     // Step-up stays available while crouched: fitting through a low gap is
     // decided by the horizontal span test in _moveHoriz, and a crouched player
     // still has to climb the ramp of a dug tunnel to get out of it.
-    let support = this.supportHeight(h.x, h.z, h.y + PLAYER.STEP);
+    let support = this.supportHeight(h.x, h.z, h.y + (this.buriedAt(h.x, h.y, h.z) ? PLAYER.STEP : this._foothold(h))); // (earth stops nobody, it lifts)
     const bed = this.bedAt(h.x, h.z); // jumped onto it
-    if (bed && h.y >= bed.top - 0.35) support = Math.max(support, bed.top);
+    if (bed && h.y >= bed.top - (h.leapt ? 0.05 : 0.35)) support = Math.max(support, bed.top);
     const box = this.solids.within(h.x, h.z, Math.min(was, h.y) - 0.05, was + PLAYER.STEP);
     if (box) { // it carries whoever came from above; one who is inside (an old save) walks out
       const top = boxTop(box, h.x, h.z);
-      if (was >= top - this._hold(box)) support = Math.max(support, top);
+      if (was >= top - (h.leapt || box.kind !== 'car' && box.h > 1.2 ? 0.05 : PLAYER.STEP)) support = Math.max(support, top);
     }
     if (support > was + 0.01 && !h.crouch && h.y <= support && mustDuck(this, h, offSlab(support))) h.crouch = true; // up into a window: handleInput has them stand up again
     if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; h.leapt = false; } // land / step-up
@@ -1500,7 +1500,7 @@ export class World {
     // at STEP would start the span above a 2-row hole and the player would
     // still be blocked by the very gap they are trying to use.
     const y = offSlab(h.y); // 10 cm of pavement must not make a gap too low
-    const feet = y + (h.crouch && !h.swim ? 0.05 : PLAYER.STEP);
+    const feet = y + (h.crouch && !h.swim ? 0.05 : this._foothold(h));
     const head = y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
     const R = 0.3; // body radius kept clear of walls (> camera near-plane reach)
     const lx = tx + Math.sign(tx - h.x) * R;
@@ -1518,19 +1518,22 @@ export class World {
     h.x = tx; h.z = tz;
   }
 
-  // Up to how far below the top of a box the feet find a hold, in the air. Not on something tall: a
-  // jump would reach the top of a fridge.
-  _hold(box) { return box.kind === 'car' || box.h <= 1.2 ? PLAYER.STEP : 0.05; }
+  // How far above themselves the feet find a hold. In a jump only on what one could have walked onto from
+  // where it began, stairs for one: it pulls nobody up, that is climbing. Out of the water it does (swim.js).
+  _foothold(h) {
+    return h.leapt && !h.outOfWater ? Math.max(0.05, Math.min(PLAYER.STEP, h.leapFrom + PLAYER.STEP - h.y)) : PLAYER.STEP;
+  }
 
-  // Does a box keep this player from (x, z)? Getting up takes a jump: in the air the feet find a
-  // hold a step up, walking they don't. On top they walk over it; whoever is in it (an old save)
+  // Does a box keep this player from (x, z)? One has to come from above: a jump
+  // only gets onto what is lower than itself, the rest is climbed (mantle.js). On top they walk over it; whoever is in it (an old save)
   // is free to leave.
   _solidStops(h, x, z, head) {
     const b = this.solids.within(x, z, h.y, head);
     if (!b || (b.top && head <= groundSupportY(this.vctx, x, z))) return false; // or in a tunnel under it
     const top = boxTop(b, x, z), here = solidHit(b, h.x, h.z) ? boxTop(b, h.x, h.z) : null;
-    if (here !== null) return h.y >= here - PLAYER.STEP && h.y < top - PLAYER.STEP;
-    if (h.y < top - (h.leapt ? this._hold(b) : 0.05)) return true;
+    const hold = h.leapt ? 0.05 : PLAYER.STEP; // (no leap from the bonnet into the windscreen either)
+    if (here !== null) return h.y >= here - hold && h.y < top - hold;
+    if (h.y < top - 0.05) return true;
     return h.y < top && this.solidSpan(x, z, top + 0.05, top + head - h.y); // no room up there under this ceiling
   }
 
