@@ -122,3 +122,17 @@ After #36 (water), #45 (slabs), #46 (camera, standing up) and #47 (jump): all of
 - `scripts/battle.mjs` and a few seeds of `scripts/longsim.mjs` before and after.
 - Report `vprqi` marked solved, a section in `CLAUDE.md`.
 - One commit series with `(#49)` that can be reverted as a whole.
+
+## Checked against the code, 2026-12-25
+
+#36, #45, #46 and #47 are Done. The design stands. A trial (`2026-12-24-smooth-ground-trial.mjs`) confirmed its numbers: at the middle of a
+block 25 cm at most, elsewhere up to 40 cm on steep ground; ground at walls within 3 mm in Survival, and in the other worlds once they lie on
+3.25 and 6.25; no blow of 16,000 without a block. What it adds:
+
+- **A tunnel two blocks high is 84 cm clear**, not 100, and 84 wide. The blocks still let a crouching player through, the camera ducks a little further.
+- **The surface may only shift the height a block gives**, by a bounded amount. Asked for by itself it is ground at every height near the wall of a narrow hole, and lifted bodies out through the earth.
+- **Counting rows needs the block's height back.** `offSlab` did that for the 10 cm of a slab and only works while blocks end at multiples of 0.5; a general one takes its place.
+- **The key of a slab lies in the same records**, one cell above the ground: the field never looks up a cell that was air from the start.
+- **Browser and server need the same health**: the rounded fraction that is sent, not the hp.
+- **The horde hill** gets a level pad under each house, 1 m wider, 8 m of slope around it: no wall cell off in 8 seeds, no floor moved, steepest place 0.97.
+- Half finished it must not reach prod: the commits are pushed together at the end.
