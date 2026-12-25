@@ -851,6 +851,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   *The house next door* (#5): from 6 people on, or with full stores and no room left to add, somebody proposes to take over a
   neighbour's house, more than half decide (`politics.proposeHouse`), and `takeover.js` leads from there to moving in: `search`,
   `plan`, `wall`, `door`, `furnish`. A stranger comes every `NEWCOMER` = 3 attacks, if there is food, water and a free bed (without the water rule 14 died of thirst in 13 runs).
+  A third house takes 4 people more (`HOUSE_MORE`).
   - *"Our house" is a list*: `homes.js`, `sim.homes`. The first one answers as `homeplan.js` draws it, a taken one from its own plan
     (`b.areas`, `b.doorways`). `homes.ids()` are all that are theirs, `plans.livedIds()` those that are lived in: posts, repairs, beds,
     stores and shelter go by the second, or people are sent out of the wall. The yard is `homes.yard()`, never `layout.yard`.
