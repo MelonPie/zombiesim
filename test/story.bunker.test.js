@@ -241,7 +241,7 @@ test('nobody chooses the lift as a place to stand about', () => {
 
 test('coming back at any goal the lift is at rest and the player stands on something', () => {
   story.chapters.forEach((c, ch) => c.goals.forEach((g, goal) => {
-    if (g.kind === 'carry' || g.if) return;
+    if (g.kind === 'carry' || g.if || g.gone) return;
     const { r, step } = start(state(ch, goal, { flags: { power: ch > 0 } }));
     r.player.god = true; const y = r.player.y;
     assert.ok(r.lift.at, `${c.id}/${g.id}`); step(0.4);
@@ -272,8 +272,8 @@ const fleeing = (how) => start(state(quiet, numberOf('flee'), { flags: LAST[how]
 
 test('a story whose flight starts or gathers nowhere is found out', () => {
   assert.deepEqual(check(story), []);
-  const bad = structuredClone(story), g = bad.chapters[quiet].goals.find((x) => x.id === 'walk');
-  g.from = 'nowhere'; g.start.push({ gather: 'nirvana' });
+  const bad = structuredClone(story), g = bad.chapters[quiet].goals.find((x) => x.id === 'flee');
+  g.from = 'nowhere'; g.do.push({ gather: 'nirvana' });
   assert.equal(check(bad).filter((l) => /nowhere|nirvana/.test(l)).length, 2);
 });
 
@@ -313,15 +313,15 @@ test('up the ladder: the goal is done, everybody is there and the shaft is shut 
   const { w, r, step } = fleeing('loud'), h = r.player, foot = r.at('caves3'), top = r.at('shafttop');
   for (const z of [...w.zombies.keys()]) w.zombies.delete(z);
   Object.assign(h, { x: 35.25, y: foot.y, z: 21, input: { x: 0, z: -1 } });
-  for (let t = 0; t < 15 && r.goal.id === 'flee'; t += 0.1) step(0.1);
-  assert.equal(r.goal.id, 'leave');
+  for (let t = 0; t < 15 && r.goal?.id === 'flee'; t += 0.1) step(0.1);
+  assert.equal(r.ending?.id, 'lighthouse');
   for (const p of Object.values(r.people)) assert.ok(Math.hypot(p.x - top.x, p.z - top.z) < 6 && Math.abs(p.y - top.y) < 0.3 && bodyOpenAt(w, p.x, p.z, false, p.y), `${p.cast} ${p.x} ${p.y} ${p.z}`);
   step(2); assert.ok(h.y > top.y - 0.1, 'not shut on the last one');
   h.input = null; assert.ok(!findHumanPath(w, { kind: 'human', ...foot }, top.x, top.z, top.y).done);
 });
 
 test('saves of the old map: they begin at a goal that fits their ending, and end in it', () => {
-  for (const [how, goal, id, ending] of [['off', 3, 'flee', 'walkers'], ['loud', 4, 'leave', 'lighthouse'], ['stay', 5, 'listenagain', 'silence']]) {
+  for (const [how, goal, id, ending] of [['off', 3, 'flee', 'walkers'], ['loud', 3, 'flee', 'lighthouse'], ['stay', 6, 'listenagain', 'silence']]) {
     const { r, step, put } = start(state(quiet, goal, { flags: LAST[how] }));
     assert.equal(r.goal.id, id); r.player.god = true;
     for (let i = 0; i < 4 && r.goal; i++) {
@@ -329,6 +329,13 @@ test('saves of the old map: they begin at a goal that fits their ending, and end
       if (r.goal.kind === 'go') { const p = r.at(r.goal.to); Object.assign(r.player, { x: p.x, y: p.y, z: p.z }); step(0.2); } else r.complete();
     }
     assert.equal(r.ending?.id, ending);
+  }
+});
+
+test('saves on the ridge or the road are at their end', () => {
+  for (const [how, goal, ending] of [['off', 4, 'walkers'], ['loud', 5, 'lighthouse']]) {
+    const { r } = start(state(quiet, goal, { flags: LAST[how] }));
+    assert.equal(r.ending?.id, ending); assert.equal(r.view().ending.id, ending);
   }
 });
 
@@ -347,7 +354,7 @@ test('over the snow to the shaft is no way out: it goes through the caves, and t
   assert.equal(r.goal.id, 'flee'); assert.match(r.message.text, /caves/);
   put(r.at('table')); step(0.1); assert.ok(near('ramp'));
   put(r.at('ramp')); step(0.1); assert.ok(near('shafttop'));
-  put(r.at('shafttop')); step(0.3); assert.equal(r.goal.id, 'leave');
+  put(r.at('shafttop')); step(0.3); assert.equal(r.ending?.id, 'lighthouse');
 });
 
 // The compound is closed: whoever comes has to bite through it, and that must not cost a search of the whole wood.

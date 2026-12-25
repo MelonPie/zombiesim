@@ -130,7 +130,7 @@ test('the tool bench stays when the belt is taken, also after a reload', () => {
 });
 
 test('the trial desk always stands in the laboratory, and is on only while a trial runs (#37)', () => {
-  const goals = story.chapters.flatMap((c, ch) => c.goals.map((g, goal) => [ch, goal, g]));
+  const goals = story.chapters.flatMap((c, ch) => c.goals.map((g, goal) => [ch, goal, g])).filter(([, , g]) => !g.gone);
   const desk = (r) => r.view().objects.find((o) => o.id === 'trialdesk');
   const looksAt = (name, r, w, on) => {
     const o = desk(r), p = r.at('desk');

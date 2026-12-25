@@ -31,6 +31,7 @@ export function check(s) {
     for (const [who, p] of Object.entries(c.people || {})) { if (!s.cast[who]) bad.push(`${c.id}: unknown "${who}"`); place(p, c.id); }
     place(c.start, c.id);
     for (const g of c.goals) {
+      if (g.gone) continue;
       const at = `${c.id}/${g.id}`;
       if (!KINDS.includes(g.kind)) bad.push(`${at}: kind "${g.kind}"`);
       if (g.kind === 'go') place(g.to, at);

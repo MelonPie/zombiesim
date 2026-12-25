@@ -9,6 +9,7 @@
 // `if` leaves a goal out, `start` and `do` are effects at its beginning and end. Conditions are
 // flag names, `!flag` for not, `has_item` for the bag. `from` is where the player starts when
 // restored at that goal (otherwise the chapter's `start`), `sprint` tells the pilot to run.
+// `gone: true`: no longer played. A saved goal is a number, so its place in the list stays taken.
 // `shut` on a goal: the shutter of the laboratory is down meanwhile, `by` stands guard in front of it
 // and does not stroll, `in` is behind it and stays there (_shutter).
 // An object stays when it is used up (`leaves`) or not needed (`off`, for the desk of the trials),
@@ -193,7 +194,7 @@ export class StoryRunner {
   // `again`: restored at this goal, so its chapter has begun already.
   begin(again = false) {
     if (this.ending) return;
-    while (this.goal && !this.cond(this.goal.if)) this.state.goal++;
+    while (this.goal && (this.goal.gone || !this.cond(this.goal.if))) this.state.goal++;
     if (!this.goal) {
       if (this.state.ch + 1 >= this.story.chapters.length) { this.finish(); return; }
       this.state.ch++; this.state.goal = 0;

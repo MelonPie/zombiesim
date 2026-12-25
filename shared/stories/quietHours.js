@@ -158,10 +158,11 @@ export const quietHours = {
         { id: 'council', kind: 'talk', who: 'miriam', node: 'quiet1', text: 'Sit down with the others', do: [{ set: 'decided' }, { kit: { bullet: 120, medkit: 3, grenade: 3 } }, { tool: 'lure', n: 3 }] },
         { id: 'switch', kind: 'use', object: 'fanswitch', text: 'Go to the fans, off the cavern, and do it', do: [{ set: 'switched' }] },
         { id: 'siege', kind: 'hold', if: '!off', text: 'Hold the yard until it is done', waves: [{ n: 10, every: 1.2, from: ['north', 'west'] }, { n: 12, every: 1.1, from: ['east', 'south'], pause: 12 }, { n: 14, every: 1, from: ['north', 'east', 'west'], pause: 12 }] },
-        // before `walk`, not after: a saved goal is a number (saves of the old map stand at 3, 4 or 5)
-        { id: 'flee', kind: 'go', to: 'shafttop', r: 2.5, if: '!stay', sprint: true, text: 'The fence is down and the lift is coming. Get everybody through the caves and up the old shaft', start: [{ follow: 'all' }, { flight: 8 }], do: [{ note: 'We went out through the caves. Nobody has to know how close it was.' }] },
-        { id: 'walk', kind: 'go', to: 'ridge', r: 6, if: 'off', from: 'shafttop', text: 'Lead them over the southern ridge', start: [{ gather: 'shafttop' }, { follow: 'all' }, { zombies: 7, at: 'south', lone: true }] },
-        { id: 'leave', kind: 'go', to: 'bend', r: 6, if: 'loud', from: 'shafttop', text: 'Leave by the western road while they come to the hum', start: [{ gather: 'shafttop' }, { follow: 'all' }] },
+        { id: 'flee', kind: 'go', to: 'shafttop', r: 2.5, if: '!stay', sprint: true, text: 'The fence is down and the lift is coming. Get everybody through the caves and up the old shaft', start: [{ follow: 'all' }, { flight: 8 }], do: [{ gather: 'shafttop' }, { note: 'We went out through the caves. Nobody has to know how close it was.' }] },
+        // the ways over the ridge and along the road, once goals of their own: a saved goal is a number, so theirs
+        // stay taken, and a save that stands there goes straight to its ending
+        { id: 'walk', gone: true },
+        { id: 'leave', gone: true },
         { id: 'listenagain', kind: 'talk', who: 'edda', node: 'quiet9', if: 'stay', text: 'Find Edda. Listen' },
       ],
     },
