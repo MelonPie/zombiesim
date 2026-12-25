@@ -292,6 +292,13 @@ test('nobody proposes with too few people, an open wall, a fresh grave or during
   sim.world.humans.delete(sim.crew().at(-1).id);
   assert.equal(P.mayExpand(), null, 'one too few');
 });
+test('a third house only when the second is full as well', () => {
+  const seed = SEEDS.find((s) => homesOf(s).candidates().length > 1), { sim } = withSecond(seed), P = sim.politics;
+  for (let i = 4; i < POLITICS.HOUSE + POLITICS.HOUSE_MORE - 1; i++) { const [name, role, trait] = PEOPLE[i]; sim.newPerson({ name, role, trait, x: (i % 3) - 1, z: -3 + i * 0.4 }); }
+  assert.ok(sim.homes.candidates().length > 0); assert.equal(P.mayExpand(), null);
+  const [name, role, trait] = PEOPLE[13]; sim.newPerson({ name, role, trait, x: 0, z: 1 });
+  assert.equal(P.mayExpand().why, 'crowded');
+});
 test('full stores are a reason only when no room can be added', () => {
   const sim = crowded(7, 4), P = sim.politics, c = sim.stock.chests()[0];
   sim.stock.put(c, 'wood', 900);

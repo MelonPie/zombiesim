@@ -24,9 +24,9 @@ export const POLITICS = {
   REPLAN: SIM.DAY * 1.5, // s between two plans of a leader
   HONEYMOON: SIM.DAY * 0.5, // s after an election in which nobody refuses
   ROLL: SIM.DAY / 12, // s (two game hours) for which one decision to obey or not holds
-  // people, or how full the stores, before somebody proposes the house next door; how much of the wall has to
+  // people (and so many more for each house taken already), or how full the stores, before somebody proposes the house next door; how much of the wall has to
   // stand; s a lost vote rests; s after which it is said at dusk if nobody did
-  HOUSE: 6, HOUSE_FULL: 0.9, HOUSE_WALL: 0.9, HOUSE_NO: SIM.DAY * 2, HOUSE_SAID: SIM.DAY * 0.5,
+  HOUSE: 6, HOUSE_MORE: 4, HOUSE_FULL: 0.9, HOUSE_WALL: 0.9, HOUSE_NO: SIM.DAY * 2, HOUSE_SAID: SIM.DAY * 0.5,
   TRUST_FLOOR: 45, // nobody starts below this with a new leader: losing a vote is not yet being against
 };
 // What a leader can do to whoever refuses. Severity 1-5; nothing of it kills.
@@ -388,7 +388,7 @@ export class Politics {
   _crowded() {
     const sim = this.sim, P = sim.plans;
     if (sim.takeover.on || this.housing) return null;
-    const why = sim.crew().length >= POLITICS.HOUSE ? 'crowded'
+    const why = sim.crew().length >= POLITICS.HOUSE + POLITICS.HOUSE_MORE * sim.homes.taken.length ? 'crowded'
       : sim.stock.fullness() > POLITICS.HOUSE_FULL && !Object.keys(P.annexes).some((k) => !P.annexDone(k) && P.annexFits(k) && (!P.annexes[k].after || P.annexDone(P.annexes[k].after))) ? 'full' : null;
     const house = why && sim.homes.candidates().find((c) => !(sim.t - this.houseNo[c.id] < POLITICS.HOUSE_NO));
     return house ? { house, why } : null;
