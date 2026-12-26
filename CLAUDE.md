@@ -205,7 +205,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   A new material needs a layer there and a drawing that tiles (draw through `wrap`). The crack stages of damage are all that is left of the atlas.
   - *Borders on the ground follow the true lines*: `shared/covers.js` works out per cell what lies on it and how deep its corners are
     inside. Its strokes are those of `paintLanes` and `paintCells`: change one and the other has to follow, and `slabs.js` too (`test/covers.test.js` compares them).
-  - Only top faces of the surface under the open sky have borders (`faceLayers` in `voxelworld.js`). Holes and steps show their block.
+  - Only the surface under the open sky has borders (`faceLayers` in `groundMesh.js`). Holes show their block.
   - Painted rectangles count as whole blocks, so their edges lie exactly on corners, depth 0: strips that touch, strips one block wide
     and gaps one block wide each have a rule of their own in `covers.js`.
 
@@ -213,13 +213,33 @@ listed in `vite.config.js` `rollupOptions.input`).
   the true line of the road, so a block of the road beside it may carry a sliver, which belongs to that block.
   - *It is no voxel.* A gone slab is the key of the empty cell over its block in `destroyed`, a damaged one has its hp there in
     `voxHealth`; saves and messages did not change. Whoever reads those two asks `slabIn` before taking such a key for a block.
-  - *`supportY` and `surfaceY` know it, rays, sight and bullets do not.* So heights are no longer multiples of 0.5: whoever counts
-    the rows of a body from its feet takes `offSlab(y)` first, or two rows of gap are too low for somebody on a pavement.
+  - *`supportY` and `surfaceY` know it, rays, sight and bullets do not.* Whoever counts the rows of a body from its feet takes
+    `rowsY` first (see Smooth ground), or two rows of gap are too low for somebody on a pavement.
   - *From above the slab is hit first* (`_damageAimedBlock`, `damageGround` for blasts), from a hole beside it the earth, and a
-    block that goes takes its slab along (`damageVoxel`). `liftOntoSlabs` runs on every load, for saves from before.
+    block that goes takes its slab along (`damageVoxel`). `settleOnGround` runs on every load, for saves from before.
   - The picture is `client/render/slabMesh.js`: most cells are one piece, only where the outline bends (`field.bent`) they are cut
     finer. A finer cell beside a whole one needs its points on their common edge, or the seam sparkles. The ground below is drawn
     without paving (`underSlab` in `voxelworld.js`); the fourth number of `lay` means "a kerb stands here": crisp edge, tufts.
+
+- **Smooth ground** (#49) — `shared/smooth.js`: a value at the middle of every block (positive in the ground), the surface where it
+  is zero. It is worked out from `terrainHeight + 0.25`, `destroyed` (gone) and the health of damaged blocks (how full), so nothing
+  of it is saved or sent, and a save goes back to the code before. In every mode; what belongs to a building stays straight (`isGround`).
+  - *Blocks decide, the surface is where one stands.* What fits, the path search, sight, bites, water and glass go by blocks
+    (`blockSupportY`, `blockGroundY`, `raycastVoxel`). Feet, things, bullets, blows, ragdolls and the picture go by the surface
+    (`supportY`, `groundSupportY`, `solidPoint`, `raycastGround`, `groundValue`).
+  - *Whoever counts rows from feet takes `rowsY(vctx, x, y, z)`* (`rowsOf` for a body): the surface lies up to 25 cm over or under the
+    top of its block, more on steep slopes. Waypoints of the path search are tops of blocks.
+  - *`destroyed` and `voxHealth` are changed in place and never replaced*: they carry the record of the touched columns in
+    methods of their own (`makeSmooth`). The browser has the health as the fraction that is sent, the server rounds alike.
+  - *Level places are multiples of 0.5 plus 0.25 in every world*, or ground and floor of a house do not meet
+    (`test/smooth.test.js`). On the horde hill `terrain.pads` make them.
+  - `surfaceOver` only looks near the top of the block: by itself the field is ground at every height beside the wall of a narrow
+    hole, and lifted bodies out through the earth. In a tunnel two blocks high 84 cm are clear; `fps.keepOut` keeps the eye out of its walls.
+  - Structures stand at the lowest corner of their foot (`standsAt`, `groundOf`), on both sides. What lies or stands where somebody
+    digs comes down (`_itemsFall`, `WorldView._reseat`).
+  - *The picture* is `client/render/groundMesh.js`: two triangles a cell where nobody dug, marching cubes of 25 cm near a touched block.
+    Both must have the same points on their common edge, or the seam sparkles; `test/smooth.view.test.js` counts open edges.
+    `vctx.smooth.off` (tests only) gives the blocks back.
 
 - **Animals** — deer and rabbits (`server/animals.js`, numbers in `ANIMAL`) live in Survival, in
   `/longsim` and in the story (`opts.animals` of `World`), nowhere else. They are a kind of their own,
