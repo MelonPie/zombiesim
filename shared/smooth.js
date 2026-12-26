@@ -128,6 +128,10 @@ export function surfaceOf(x, z, seed, terrain) {
 export function surfaceOver(vctx, x, z, block, most) {
   const cols = round(vctx, x, z);
   if (!cols) return openHeight(vctx, x, z);
+  if (most >= V / 2) { // mostly it lies between the middles of the two blocks there, and then none is nearer
+    const v = inColumns(vctx, cols, block - V / 2), u = inColumns(vctx, cols, block + V / 2);
+    if (v > 0 && u <= 0) return block - V / 2 + V * (v / (v - u));
+  }
   const lo = block - V, hi = block + most;
   let best = NaN, y0 = lo, v0 = inColumns(vctx, cols, lo);
   const first = v0;

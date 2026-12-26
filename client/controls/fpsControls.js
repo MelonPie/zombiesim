@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PLAYER } from '@shared/constants.js';
 
-const CLEAR = 0.13; // m the eye keeps off the ground beside it
+const CLEAR = 0.19; // m the eye keeps off the ground on all sides: that far away are the corners of its near plane
 const UNDER = 0.13; // m the camera keeps below a block: its near plane reaches that far up
 
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
@@ -109,7 +109,7 @@ export class FpsControls {
   // Earth stops nobody, one walks right up to the round wall of a tunnel: the eye keeps CLEAR away from it.
   _clear(x, y, z) {
     const f = this.keepOut, E = 0.05;
-    if (!f || f(x, y, z) < -0.35) return [x, y, z];
+    if (!f || f(x, y, z) < -0.45) return [x, y, z];
     const p = [x, y, z];
     for (let i = 0; i < 6; i++) {
       const n = [0, 1, 2].map((k) => { const a = [...p], b = [...p]; a[k] -= E; b[k] += E; return f(...a) - f(...b); }), l = Math.hypot(...n);

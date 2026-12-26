@@ -45,7 +45,7 @@ test('in first person the camera stays below a block above it', () => {
 });
 const groundSupportYIn = (w, x, y) => supportY(w.vctx, x, 0.25, y + 0.3);
 const roofIn = (w, x) => { let y = groundSupportYIn(w, x, 3.5 - 1.5) + 0.3; while (fieldAt(w.vctx, x, y, 0.25) < 0) y += 0.001; return y; };
-test('in a tunnel 1 m high and wide the eye never gets into the earth, and does not jump about', () => {
+test('in a tunnel 1 m high and wide the eye never gets into the earth, and does not jump about', () => { // the last four: the corners of the near plane, 16:9, looking along the tunnel
   const w = bareWorld(); // 2 blocks high and wide, along x, 1.5 m under the grass
   for (let gx = -12; gx < 12; gx++) for (const gz of [0, 1]) for (const gy of [2, 3]) w.destroyed.add(vkey(gx, gy, gz));
   const v = w.vctx, fps = make(); fps.roofOver = (x, z, y, to) => roofOver(v, x, z, y, to); fps.keepOut = (x, y, z) => fieldAt(v, x, y, z);
@@ -56,7 +56,7 @@ test('in a tunnel 1 m high and wide the eye never gets into the earth, and does 
     for (let i = 0; i < 160; i++) { // at walking pace along the tunnel
       const x = -2 + i * 0.02, y = supportY(v, x, off, 1.5);
       fps.updateCamera({ x, y, z: off });
-      if (i > 40) { const f = Math.max(...[[0, 0, 0], [0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.1], [0, 0, -0.1]].map(([a, b, c]) => fieldAt(v, at.x + a, at.y + b, at.z + c))); assert.ok(f < 0.005, `${off}: ${f} at ${at.x},${at.y},${at.z}`); assert.ok(Math.abs(at.y - last.y) < 0.02 && Math.abs(at.z - last.z) < 0.02, `${off}: a jump`); }
+      if (i > 40) { const f = Math.max(...[[0, 0, 0], [0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.1], [0, 0, -0.1], ...[-1, 1].flatMap((i) => [-1, 1].map((j) => [0.1, 0.073 * i, 0.129 * j]))].map(([a, b, c]) => fieldAt(v, at.x + a, at.y + b, at.z + c))); assert.ok(f < 0.005, `${off}: ${f} at ${at.x},${at.y},${at.z}`); assert.ok(Math.abs(at.y - last.y) < 0.02 && Math.abs(at.z - last.z) < 0.02, `${off}: a jump`); }
       last = { ...at };
     }
   }
