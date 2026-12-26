@@ -7,12 +7,13 @@ import { spawnZombie } from '../server/Zombie.js';
 import { bodyOpenAt } from '../server/combat.js';
 import { findEdge, startMantle, mantleTime } from '../server/mantle.js';
 import { shut } from '../server/headroom.js';
-import { houseWorld, clearAll, allSlots } from './glassHelpers.js';
+import { houseWorld, clearAll, allSlots, front } from './glassHelpers.js';
 import { generateHordeWorld, generateStoryWorld, generateSurvivorWorld } from '../shared/worldgen.js';
 import { STORIES } from '../shared/stories/index.js';
 import { SIZES, STORY_SIZES, solidHit, boxTop } from '../shared/solids.js';
 import { CAR } from '../shared/cars.js';
-import { glassSolid } from '../shared/glass.js';
+import { PANE_GAP, INTACT, slotAt, setSlot } from '../shared/glass.js';
+import { strike } from '../server/glass.js';
 import { getItem } from '../shared/items.js';
 import { PLAYER, MANTLE } from '../shared/constants.js';
 import { V, vkey, groundSupportY, buildingMaterialAt } from '../shared/voxel.js';
@@ -26,7 +27,11 @@ const facing = (h, x, z) => { h.yaw = Math.atan2(x - h.x, z - h.z); return h; };
 function inside(w, h) {
   const y = h.y, head = y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
   if (shut(w, h.x, h.z, y + 0.06, head - 0.01)) return 'a block or structure';
-  if (glassSolid(w.vctx, h.x, h.z, y + 0.06, head - 0.01)) return 'glass';
+  const gx = Math.floor(h.x / V), gz = Math.floor(h.z / V);
+  for (let gy = Math.floor((y + 0.06) / V); gy * V < head - 0.01; gy++) { // players are stopped by the pane, in the middle of its cell
+    const s = slotAt(w.vctx, gx, gy, gz);
+    if (s?.state === INTACT && Math.abs(s.axis === 'x' ? h.z - (gz + 0.5) * V : h.x - (gx + 0.5) * V) < PANE_GAP - 0.01) return 'glass';
+  }
   const b = w.solids.within(h.x, h.z, y + 0.06, head);
   return b && boxTop(b, h.x, h.z) > y + 0.06 ? b.id : null;
 }
@@ -128,12 +133,87 @@ test('a window without glass is climbed crouched, and leads through', () => {
   assert.ok(n >= 6, `${n} windows`);
 });
 
-test('a whole pane, a shut door, bars, a fence and a wall are not climbed', () => {
-  const g = houseWorld(), s = allSlots(g.vctx).filter((q) => q.axis === 'x')[0], x = (s.gx + 0.5) * V, z = (s.gz + 0.5) * V, out = z < 0 ? -1 : 1;
-  const h = player(g, x, z + out * 0.6); facing(h, x, z);
-  assert.equal(climb(g, h), 0, 'a whole pane');
-  clearAll(g.vctx); Object.assign(h, { x, z: z + out * 0.6, y: groundSupportY(g.vctx, x, z + out * 0.6), grounded: true, leapt: false });
-  assert.ok(climb(g, h) > 0, 'the same window without it');
+// A window row along x of the test house: its columns, the plane of its panes, which way is out, and the
+// floor to climb from on either side (1 outside, -1 inside).
+function glazed(w) {
+  const all = allSlots(w.vctx).filter((q) => q.axis === 'x'), row = all.filter((q) => q.gz === all[0].gz), z = (all[0].gz + 0.5) * V;
+  const v = w.buildings['g-b0'].vox;
+  return { cols: [...new Set(row.map((q) => q.gx))].sort((a, b) => a - b).map((gx) => (gx + 0.5) * V), z, out: Math.sign(z), floor: (side, x) => (side < 0 ? (v.baseVy + 1) * V : groundSupportY(w.vctx, x, z + Math.sign(z) * 0.6)), sill: (v.baseVy + 1) * V + 1 };
+}
+const atWindow = (w, o, side, x) => { w.humans.clear(); return facing(player(w, x, o.z + o.out * side * 0.6, { y: o.floor(side, x) }), x, o.z); };
+const go = (w, h, x, z, ticks) => { for (let i = 0; i < ticks; i++) { w.handleInput(h, { move: { x, z }, yaw: h.yaw }); w.applyControlledInput(h, DT); const bad = inside(w, h); assert.ok(!bad, `in ${bad}`); } };
+// the first column of a window, which are two wide
+const first = (o) => o.cols.find((x) => !o.cols.includes(x - V) && o.cols.includes(x + V));
+
+test('a glazed window is climbed onto its ledge', () => {
+  for (const side of [1, -1]) {
+    const w = houseWorld(), o = glazed(w), x = first(o), h = atWindow(w, o, side, x), off = () => (h.z - o.z) * o.out * side, from = h.y;
+    assert.ok(climb(w, h) > 0, `from ${side}`);
+    const up = () => h.crouch && h.grounded && Math.abs(h.y - o.sill) < 0.02;
+    assert.ok(up(), `at ${h.y - o.sill}`);
+    assert.ok(off() >= PANE_GAP - 1e-6 && off() < 0.23, `${off()} from the pane`);
+    const z = h.z; go(w, h, 0, -o.out * side, 10);
+    assert.ok(up() && Math.abs(h.z - z) < 0.03 && off() >= PANE_GAP - 1e-6, 'the pane holds');
+    go(w, h, 1, 0, 4);
+    assert.ok(up() && h.x - x > 0.2, `sideways ${h.x - x}`);
+    go(w, h, 0, o.out * side, 20);
+    assert.ok(h.grounded && Math.abs(h.y - from) < 0.12 && !h.crouch, `down again: ${h.y - from}`);
+    assert.ok(allSlots(w.vctx).every((q) => q.state === INTACT), 'nothing is broken');
+  }
+});
+
+test('glazed or empty, the same spots can be climbed', () => {
+  const tried = [houseWorld(), houseWorld()].map((w, i) => {
+    const o = glazed(w), out = [];
+    if (i) clearAll(w.vctx);
+    for (const x of o.cols) for (const side of [1, -1]) for (const a of [-0.8, -0.4, 0, 0.4, 0.8]) { const h = atWindow(w, o, side, x); h.yaw += a; out.push([x, side, a, climb(w, h) > 0]); }
+    return out;
+  });
+  assert.deepEqual(tried[0], tried[1]);
+  assert.ok(tried[0].filter((t) => t[3]).length >= 20);
+});
+
+test('from the ledge one breaks the glass and goes in', () => {
+  for (const side of [1, -1]) {
+    const w = houseWorld(), o = glazed(w), h = atWindow(w, o, side, first(o)), dz = -o.out * side;
+    climb(w, h);
+    const hit = (y) => assert.equal(strike(w, { x: h.x, y: h.y + 0.9, z: h.z }, { x: 0, y, z: dz }, 2), 'broke glass');
+    hit(0); go(w, h, 0, dz, 10);
+    assert.ok((h.z - o.z) * dz < 0, 'one pane is left');
+    hit(-3); go(w, h, 0, dz, 40);
+    assert.ok((h.z - o.z) * dz > 0.6 && !h.crouch, `${h.z}`);
+  }
+});
+
+test('close to a pane, facing away, one climbs what is there', () => {
+  const w = houseWorld(), x = 20.25, z = 20.25; front(w, 36, 40, 10, 4);
+  const h = player(w, x, z - 0.2), b = put(w, 'cupboard', SIZES.cupboard, { x, z: z - 0.8, y: h.y });
+  facing(h, b.x, b.z);
+  assert.ok(climb(w, h) > 0);
+  assert.ok(Math.abs(h.y - b.y - b.h) < 0.02);
+});
+
+test('a pane set in the way ends the climb', () => {
+  const w = houseWorld(), o = glazed(w), x = first(o), panes = allSlots(w.vctx); clearAll(w.vctx);
+  const h = atWindow(w, o, 1, x);
+  h.jump = true; w.applyControlledInput(h, DT); assert.ok(h.mantle);
+  for (const q of panes) setSlot(w.vctx, q.gx, q.gy, q.gz, q.axis, INTACT);
+  for (let i = 0; i < 40; i++) { w.applyControlledInput(h, DT); assert.ok(!inside(w, h)); }
+  assert.ok((h.z - o.z) * o.out > 0 && !h.mantle);
+});
+
+test('the ledge is not safe', () => {
+  for (const side of [1, -1]) for (const [along, away] of [[0, 6], [4, 6], [0, -3], [-8, 3]]) {
+    const w = houseWorld(), o = glazed(w), x = first(o), h = atWindow(w, o, side, x);
+    assert.ok(climb(w, h) > 0);
+    const zx = x + along, zz = o.z + o.out * away, z = spawnZombie(w, null, zx, zz);
+    w.groundEntity(z); z.relentless = true;
+    for (let i = 0; i < 10 * 15 && h.hp >= 100; i++) w.tick(DT);
+    assert.ok(h.hp < 100, `ledge ${side}, zombie from ${along}, ${away}: now ${z.x.toFixed(1)}, ${z.z.toFixed(1)}`);
+  }
+});
+
+test('a shut door, bars, a fence and a wall are not climbed', () => {
   const w = field();
   for (const [type, more] of [['wall', {}], ['wall', { long: 1, look: 'bars' }], ['wall', { long: 1, look: 'chainlink', high: 1.6 }], ['gate', {}]]) {
     w.structures.set('s', { id: 's', type, x: 0, z: 0, rot: 0, hp: 100, maxHp: 100, ...more });

@@ -178,6 +178,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Everything is written through `setSlot`* (or `loadGlass`): it keeps the set of columns that makes "no glass here" cheap.
   - *Sight and aim do not know glass, hands and bodies do.* `losBlocked`, `raycastVoxel`, `solidPointAt` and `shotBlocked` stay
     without; whoever adds a blow asks `smash`, a new kind of shot calls `shotThrough`, a new hole in a wall `settle` or `cutOut`.
+  - *Players are stopped by the pane, everybody else by its cell* (#60): `paneStops`, a plane in the middle of the cell. The middle of the
+    body stays `PANE_GAP` (0.18 m) off it, any nearer and the near plane of the camera cuts into it; the ledge is only 0.25 m deep.
   - *A cell with glass is never priced as shut* (`cellEval`): one blow, and only where no wall is left to chew. Whether a body fits
     is asked as if there were no glass, so a glazed house is entered like one without (`test/glass.path.test.js`).
   - A save without `glass`: in Survival windows with a piece of wall missing are empty (`clearRuins`), a run of /longsim
@@ -1008,6 +1010,8 @@ listed in `vite.config.js` `rollupOptions.input`).
     the thing is still there and the way free; if not, one falls from where one is. Players only.
   - *What can be climbed*: walls and sills, raised beds, and boxes in `solids` of at most 1.2 m (cars always). Something new
     needs a box; placed walls, gates, bars and fences stay off limits. Before making anything climbable think of what it closes.
+  - *The ledge in front of a whole pane can be climbed* (#60, `onLedge`), from both sides and crouched, breaking nothing. It is not safe: the
+    dead bite from the open side and break the pane from the other.
   - *Both hands are busy*: a new action that needs them returns while `h.mantle`, in the browser too (`mousedown`, `doInteract`).
   - *Heights in the air are drawn in straight lines* (`air` and `mantle` in the state, `client/render/straight.js`, `_fly` in
     `entities.js`): gliding after them swallowed the push off the ground, and it looked like hovering.

@@ -92,14 +92,6 @@ export function slotAt(vctx, gx, gy, gz) {
 
 const paneAt = (vctx, gx, gy, gz) => slotAt(vctx, gx, gy, gz)?.state === INTACT;
 
-// Does an intact pane fill the cell of (x, z) somewhere between these heights?
-export function glassSolid(vctx, x, z, yFeet, yHead) {
-  const gx = Math.floor(x / V), gz = Math.floor(z / V);
-  if (!mayHaveGlass(vctx, gx, gz)) return false;
-  for (let gy = Math.floor(yFeet / V); gy * V < yHead; gy++) if (paneAt(vctx, gx, gy, gz)) return true;
-  return false;
-}
-
 // Players are stopped by the pane itself (#60), a plane in the middle of its cell, everybody else by the cell.
 export const PANE_GAP = 0.18; // m from it to the middle of the body: any nearer and the camera cuts into it
 // Does a body going from a to b, between those heights, come into an intact pane?
