@@ -380,6 +380,14 @@ export const WATER = {
   SWIM: 1.25, // m/s up and down
 };
 
+// Players under water (server/breath.js), all in seconds.
+export const BREATH = {
+  AIR: 30,    // so long one can stay down
+  REFILL: 3,  // from empty to full, at the surface
+  DROWN: 10,  // from full health to dead, without air
+  LOW: 8,     // left when the warning begins (client/ui/breath.js)
+};
+
 // Materials usable as resources.
 export const MATERIALS = [
   'wood',

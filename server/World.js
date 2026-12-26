@@ -85,6 +85,7 @@ import { updateSafety, tickMigration } from './safety.js';
 import { shotThrough, smash, strike, handOf, settle, blast, biteGlass, placeGlass, clearRuins } from './glass.js';
 import { glassBlocks, paneStops, intactOn, saveGlass, loadGlass } from '../shared/glass.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
+import { tickBreath, netLungs } from './breath.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as bench from './bench.js';
@@ -474,6 +475,7 @@ export class World {
     // structures (towers fire, gardens produce)
     this.tickStructures(dt);
     tickHunger(this, dt);
+    tickBreath(this, dt);
     yard.tick(this, dt); // rain barrels, traps, bells, what heals nearby
 
     // safety + migration
@@ -2317,6 +2319,7 @@ export class World {
         weapon: h.seat || h.mantle ? 'fists' : WEAPONS[equippedWeaponId(h)]?.look || equippedWeaponId(h) || 'fists',
         equipped: h.equipped, // belt slot index (for the owning client's HUD)
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
+        ...netLungs(h),
         ...(h.swim ? { swim: 1 } : {}),
         ...(h.crouch && !h.seat ? { crouch: 1 } : {}), // drives the client's crawl pose
         ...(h.belt[h.equipped]?.id === 'torch' && !h.seat ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it

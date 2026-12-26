@@ -6,11 +6,13 @@ import { generateWorld } from '../shared/survival.js';
 import { generateSurvivorWorld, generateVillageWorld } from '../shared/worldgen.js';
 import { V, vkey, groundSupportY } from '../shared/voxel.js';
 import { waterTop } from '../shared/lakes.js';
-import { PLAYER, WATER, ZOMBIE } from '../shared/constants.js';
+import { PLAYER, WATER, ZOMBIE, BREATH } from '../shared/constants.js';
 import { World } from '../server/World.js';
 import { makeHuman } from '../server/Survivor.js';
 import { spawnZombie, tickZombie } from '../server/Zombie.js';
 import { moveToward } from '../server/combat.js';
+import { tickBreath } from '../server/breath.js';
+import { leaveBody } from '../server/Player.js';
 
 register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) => next(s.startsWith('@shared/') ? '${new URL('../shared/', import.meta.url).href}' + s.slice(8) : s, c);`)}`);
 const on = {}; globalThis.window = globalThis.document = { addEventListener: (k, f) => { (on[k] ||= []).push(f); } };
@@ -164,4 +166,49 @@ test('whoever takes hold of a ladder in the water swims no more', () => {
   run(w, h, 1); assert.equal(h.swim, true);
   w.structures.set('l1', { id: 'l1', type: 'ladder', x: 0, z: 0.3, y: bed, rot: 0, h: 4, hp: 100, maxHp: 100 });
   run(w, h, DT); assert.equal(h.swim, false);
+});
+
+// Breath (#61). `breathe` runs both, the movement and the air.
+const breathe = (w, h, s, msg = {}, each = null) => { for (let i = 0; i < Math.round(s / DT); i++) { run(w, h, DT, msg); tickBreath(w, DT); if (each?.() === false) return i * DT; } return s; };
+const swimmer = (more = {}) => { const { w, surface } = pool(5); return { w, h: player(w, 0, 0, surface - WATER.FLOAT, more) }; };
+const DIVE = { crouch: 1 };
+
+test('air: 30 s under water, then about 10 s to drown', () => {
+  const { w, h } = swimmer();
+  breathe(w, h, 29, DIVE);
+  assert.equal(h.hp, h.maxHp); assert.ok(h.air > 0 && h.air < 3, `${h.air}`);
+  const t = breathe(w, h, 20, DIVE, () => h.hp > 0);
+  near(t, 12, 1.5, 'dead after'); assert.equal(h.diedOf, 'drown');
+});
+test('air: none is lost afloat, and it is back 3 s after coming up', () => {
+  const { w, h } = swimmer();
+  breathe(w, h, 40); assert.equal(h.air ?? BREATH.AIR, BREATH.AIR);
+  breathe(w, h, 20, DIVE); breathe(w, h, 6, { up: 1 });
+  assert.equal(h.air, BREATH.AIR);
+});
+test('air: coming up at half health ends it, and nothing heals before that', () => {
+  const { w, h } = swimmer();
+  breathe(w, h, 60, DIVE, () => h.hp > h.maxHp / 2);
+  assert.equal(h.lastDamage, w.time);
+  breathe(w, h, 3, { up: 1 }); const hp = h.hp;
+  assert.ok(hp > 0); breathe(w, h, 5); assert.equal(h.hp, hp);
+});
+test('air: ducking in water one can stand in counts, standing does not', () => {
+  const { w, bed } = pool(3), h = player(w, 0, 0, bed);
+  breathe(w, h, 5); assert.equal(h.air ?? BREATH.AIR, BREATH.AIR);
+  breathe(w, h, 5, DIVE); near(h.air, 25, 0.5, 'air');
+});
+test('air: god mode, crew, watchers and a body left behind lose nothing', () => {
+  const god = swimmer({ god: true }), crew = swimmer({ controller: null }), watcher = swimmer({ spectator: true }), left = swimmer();
+  for (const { w, h } of [god, crew, watcher]) { h.y -= 0.8; for (let i = 0; i < 60 / DT; i++) tickBreath(w, DT); assert.equal(h.hp, h.maxHp); assert.equal(h.air ?? BREATH.AIR, BREATH.AIR); }
+  breathe(left.w, left.h, 20, DIVE); leaveBody(left.h);
+  assert.equal(left.h.air, undefined);
+  for (let i = 0; i < 60 / DT; i++) tickBreath(left.w, DT);
+  assert.equal(left.h.hp, left.h.maxHp);
+});
+test('air: the state carries it only while it is not full, and World.tick counts it', () => {
+  const { w, h } = swimmer(), mine = () => w.netState().players.find((p) => p.id === h.id);
+  assert.equal(mine().lungs, undefined);
+  for (let i = 0; i < 5 / DT; i++) { w.handleInput(h, { move: { x: 0, z: 0 }, crouch: 1 }); w.tick(DT); }
+  assert.ok(mine().lungs > 24 && mine().lungs < 30, `${mine().lungs}`);
 });
