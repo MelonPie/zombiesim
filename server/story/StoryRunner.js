@@ -291,7 +291,6 @@ export class StoryRunner {
       if (e.take) this.spend(e.take);
       if (e.trust) s.trust[e.trust] = (s.trust[e.trust] || 0) + e.n;
       if (e.tool) s.tools[e.tool] = (s.tools[e.tool] || 0) + e.n;
-      if (e.wood) this.world.addMaterial('wood', e.wood);
       if (e.zombies) this.spawn(e.zombies, e.at, { lone: e.lone });
       if (e.follow) this.followAll();
       if (e.flight) this.flight = new Flight(this, e.flight);

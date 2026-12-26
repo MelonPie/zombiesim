@@ -15,6 +15,7 @@ import { work, letGo, swing } from './bench.js';
 
 // What is held on to, or null once it is out of reach or gone.
 function thing(world, what, id) {
+  if (what === 'cut' && world.story) return null; // no use for meat and hide in there (#64)
   if (what === 'cut') { const a = world.animals.get(id); return a?.dead ? { x: a.x, y: a.y, z: a.z, a, time: ANIMAL[a.type].cut } : null; }
   if (what === 'cook') { const s = world.structures.get(id); return s?.type === 'campfire' ? { x: s.x, y: world.baseOf(s), z: s.z, time: COOK.TIME } : null; }
   if (what === 'bench') { const s = world.structures.get(id); return isBench(s) && s.work?.jobs.length ? { x: s.x, y: world.baseOf(s), z: s.z, s, reach: STRUCTURES.bench.craftRange } : null; }

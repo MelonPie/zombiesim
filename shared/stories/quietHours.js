@@ -131,7 +131,7 @@ export const quietHours = {
       people: { miriam: 'yardsouth', pavel: 'hatch', henning: 'engineside', edda: 'lab', tilo: 'yardnorth', ada: 'yardeast' },
       intro: 'Ada saw them first: a dark line on the snow, and it is not the wood.',
       goals: [
-        { id: 'miriam', kind: 'talk', who: 'miriam', node: 'hatch1', text: 'Meet Miriam in the yard', do: [{ kit: { bullet: 80, medkit: 2 } }, { wood: 40 }] },
+        { id: 'miriam', kind: 'talk', who: 'miriam', node: 'hatch1', text: 'Meet Miriam in the yard', do: [{ kit: { bullet: 80, medkit: 2 } }] },
         { id: 'hold', kind: 'hold', text: 'Hold the yard', waves: [{ n: 6, every: 1.6, from: ['east'] }, { n: 8, every: 1.4, from: ['north', 'east'], pause: 14 }, { n: 10, every: 1.2, from: ['north', 'south'], pause: 14 }], do: [{ note: 'They came from three sides, and all of them came straight here.' }] },
         { id: 'after', kind: 'talk', who: 'ada', node: 'hatch3', text: 'See how Ada is' },
       ],
@@ -245,7 +245,7 @@ export const quietHours = {
     bench5: { who: 'edda', text: 'I built three little boxes out of the museum\'s audio guides. Put one down, and whoever can hear it will go there for twenty seconds. Please do not stand beside it.', answers: [{ t: 'Boxes that call the dead. Wonderful.', end: true }] },
     bench6: { who: 'edda', text: 'Perhaps it is the last thing that still fits through. Not words, not faces. One note. I find that either very sad or very useful.', answers: [{ t: 'Let us make it useful.', to: 'bench5' }] },
 
-    hatch1: { who: 'miriam', text: 'Twenty, maybe more. Tilo has the north, Ada the east, I am at the gate. There is wood if you want to close a gap, and your noise boxes, if you trust them. And the lift stays up until this is over: nobody rides down.', answers: [
+    hatch1: { who: 'miriam', text: 'Twenty, maybe more. Tilo has the north, Ada the east, I am at the gate. Here is ammunition, and something for the wounds. You have your noise boxes, if you trust them. And the lift stays up until this is over: nobody rides down.', answers: [
       { t: 'Where do you want me?', to: 'hatch2' },
       { t: 'Nobody gets down those stairs.', end: true },
     ] },

@@ -1914,12 +1914,13 @@ export class World {
   leaveCrew(h) { crew.leaveCrew(this, h); }
 
   // ---- working at a bench (see bench.js) ----
-  handleCraft(h, msg) { bench.startCraft(this, h, msg); }
+  handleCraft(h, msg) { if (!this.story) bench.startCraft(this, h, msg); }
   handleBenchCancel(h, msg) { const s = !h.dead && !h.mantle && bench.benchAt(this, h, msg.id); if (s) bench.cancel(this, h, s); }
   handleBenchTake(h, msg) { const s = !h.dead && !h.mantle && bench.benchAt(this, h, msg.id); if (s) bench.take(this, h, s); }
   benchGone(s) { if (s.work) bench.spillBench(this, s); }
 
   handlePlace(h, msg) {
+    if (this.story) return; // a story has no building (#64)
     if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const recipe = BUILD_RECIPES[msg.recipeId];
@@ -2267,6 +2268,7 @@ export class World {
   // Sometimes drop materials where a zombie died (pickup via E, same world-item
   // flow as player drops). Capped so mass deaths can't flood the state broadcast.
   _dropZombieLoot(z) {
+    if (this.story) return; // nothing but materials on the list
     if (this.sim) { this.sim.drops(z); return; }
     if (Math.random() >= ZOMBIE.DROP_CHANCE) return;
     if (this.droppedItems.size > 150) return;
