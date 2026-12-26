@@ -139,7 +139,7 @@ export class Inventory {
           const eat = document.createElement('button');
           eat.className = 'eat'; eat.textContent = 'Eat';
           // on the way down: the grid is drawn anew whenever the stash changes, a click might get lost
-          eat.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); if (e.button === 0) this.net.eat(id); });
+          eat.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); if (e.button === 0) this.net.eat(id, zone); });
           cell.appendChild(eat);
         }
       }

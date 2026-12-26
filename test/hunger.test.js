@@ -75,6 +75,35 @@ test('eat takes your own first, one at a time, and nothing that is no food', () 
   h.inventory.food = 1; h.dead = true; assert.equal(eat(w, h, 'food'), false);
 });
 
+// the same food in belt, own things and stash; what is left in each after a bite from `zone`
+const biteFrom = (zone, { belt = 2, own = 2, stash = 2 } = {}) => {
+  const w = make(), h = player(w, { hunger: 10 });
+  if (belt) addToBelt(h, 'food', belt, getItem('food'));
+  if (own) h.inventory.food = own;
+  if (stash) w.globalInventory.food = stash;
+  w.handleEat(h, { id: 'food', zone });
+  return { left: [h.belt.find((s) => s?.id === 'food')?.qty || 0, h.inventory.food || 0, w.globalInventory.food || 0], ate: h.hunger > 10, w, h };
+};
+test('Eat takes the piece from the grid whose button was pressed', () => {
+  assert.deepEqual(biteFrom('global').left, [2, 2, 1]);
+  assert.deepEqual(biteFrom('player').left, [2, 1, 2]);
+  const last = biteFrom('player', { own: 1 }), shared = biteFrom('global', { stash: 1 });
+  assert.equal('food' in last.h.inventory, false); assert.equal('food' in shared.w.globalInventory, false);
+});
+test('nothing left in that grid: nothing is eaten, whatever lies elsewhere', () => {
+  for (const [zone, has, left] of [['global', { stash: 0 }, [2, 2, 0]], ['player', { own: 0 }, [2, 0, 2]]]) {
+    const r = biteFrom(zone, has);
+    assert.deepEqual(r.left, left, zone); assert.equal(r.ate, false); assert.equal(eat(r.w, r.h, 'food', zone), false);
+  }
+});
+test('no zone, or one that does not exist: belt, own things, stash', () => {
+  for (const zone of [undefined, null, 'belt', 'crew', '__proto__', 7, {}, ['global']]) {
+    assert.deepEqual(biteFrom(zone).left, [1, 2, 2], String(JSON.stringify(zone)));
+    assert.deepEqual(biteFrom(zone, { belt: 0 }).left, [0, 1, 2]);
+    assert.deepEqual(biteFrom(zone, { belt: 0, own: 0 }).left, [0, 0, 1]);
+  }
+});
+
 test('weak: nothing heals by itself, medkits and food do', () => {
   const heals = (hunger, setup) => { const w = make(), h = player(w, { hp: 40, lastDamage: -99 }); setup(w, h); for (let i = 0; i < 60 * 15; i++) { h.hunger = hunger; w.tick(DT); } return h.hp > 40; };
   const inHouse = (w, h) => { const p = safe(w); Object.assign(h, { x: p.x, z: p.z }); }, cabinet = (w) => put(w, 'medcabinet');

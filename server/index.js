@@ -83,7 +83,7 @@ function actionDetail(msg) {
     case C2S.RECRUIT: return { survivorId: msg.survivorId };
     case C2S.USE_DOOR: return { doorId: msg.doorId };
     case C2S.USE: case C2S.SIT: return { structureId: msg.structureId };
-    case C2S.EAT: return { id: msg.id };
+    case C2S.EAT: return { id: msg.id, zone: msg.zone };
     case C2S.HOLD: return { what: msg.what, id: msg.id };
     case C2S.HARVEST: return { structureId: msg.structureId };
     default: return null;

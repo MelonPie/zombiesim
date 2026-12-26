@@ -2057,7 +2057,7 @@ export class World {
     this.events.push({ kind: 'harvest', item: 'strawberry', qty, target: h.id, x: s.x, z: s.z });
   }
 
-  handleEat(h, msg) { if (!h.mantle) eat(this, h, msg.id); }
+  handleEat(h, msg) { if (!h.mantle) eat(this, h, msg.id, msg.zone); }
   handleUse(h, msg) { if (!h.mantle) yard.use(this, h, msg); }
   handleSit(h, msg) { if (!h.mantle) handleSit(this, h, msg); }
   blocks(s) { return blocks(s); }

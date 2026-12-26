@@ -36,7 +36,7 @@ export const C2S = {
   USE: 'use', // { structureId } drink from a rain barrel, take from an ammo crate or weapon rack
   SIT: 'sit', // { structureId } sit down on a bench, a sofa...; without one: get up
   CONSUME: 'consume', // { } eat the equipped consumable (heals)
-  EAT: 'eat', // { id } eat one of these: own things first, then the stash (normal world, where one gets hungry)
+  EAT: 'eat', // { id, zone } eat one of these from that grid ('player' | 'global'); no zone: own things first, then the stash (normal world, where one gets hungry)
   LONGSIM: 'longsim', // { action: start|stop|speed|approve|revert, value?, id? } the long time simulation
   STORY: 'story', // { action: talk|answer|leave|use|release|tool|play|restart|load, ... } story mode (story/StoryRunner.js)
   PATHDEBUG: 'pathdebug', // { action } pathfinding debug level control (reset)

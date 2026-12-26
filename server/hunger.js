@@ -43,17 +43,22 @@ export function maySprint(world, h, dt) {
   return true;
 }
 
-// Eat one piece: off the belt, out of the own inventory, then out of the stash. True if eaten.
-export function eat(world, h, id) {
+const spend = (items, id) => { if (--items[id] <= 0) delete items[id]; };
+
+// Eat one piece. `zone` is the grid whose button was pressed, and nothing is taken from anywhere else:
+// 'player' the own inventory (not the belt, that grid does not show it), 'global' the stash. Without
+// one: off the belt, out of the own inventory, then out of the stash. True if eaten.
+export function eat(world, h, id, zone) {
   if (!world.opts.hunger || h.dead || h.hp <= 0 || h.attackCd > 0) return false;
   if (id === 'rawmeat') { tell(world, h, 'mustCook'); return false; }
   const def = typeof id === 'string' && Object.hasOwn(ITEMS, id) ? ITEMS[id] : null;
   if (!def?.feeds) return false;
-  const own = ammoCount(h, id) > 0;
-  if (!own && !(world.globalInventory[id] > 0)) return false;
+  const grid = zone === 'player' ? h.inventory : zone === 'global' ? world.globalInventory : null;
+  const own = !grid && ammoCount(h, id) > 0;
+  if (!own && !((grid || world.globalInventory)[id] > 0)) return false;
   if (h.hunger >= HUNGER.FULL && !(def.heal && h.hp < h.maxHp)) { tell(world, h, 'full'); return false; }
   if (own) consumeAmmo(h, id, 1);
-  else if (--world.globalInventory[id] <= 0) delete world.globalInventory[id];
+  else spend(grid || world.globalInventory, id);
   const more = 1 + help(world.structures.values(), h.x, h.z, 'cook') / 100; // a smokehouse nearby
   const fed = def.feeds * more, healed = Math.min((def.heal || 0) * more, h.maxHp - h.hp);
   h.hunger = Math.min(100, h.hunger + fed);
