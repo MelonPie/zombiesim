@@ -47,6 +47,10 @@ export default defineConfig({
       '/profile': {
         target: 'http://localhost:8080',
       },
+      // What the main menu plays; not /music, that is the page and the folder of the tracks
+      '/music-config': {
+        target: 'http://localhost:8080',
+      },
       // Log and state of the long time simulation; not /longsim, that is the page
       '/longsim-data': {
         target: 'http://localhost:8080',
@@ -78,6 +82,7 @@ export default defineConfig({
         battle: new URL('./client/battle.html', import.meta.url).pathname,
         longsim: new URL('./client/longsim.html', import.meta.url).pathname,
         llm: new URL('./client/llm.html', import.meta.url).pathname,
+        music: new URL('./client/music.html', import.meta.url).pathname,
       },
     },
   },

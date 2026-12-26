@@ -41,3 +41,10 @@ h1 { margin: 0 0 clamp(20px, 11vh, 110px); color: #9be29b; font-size: clamp(32px
 
 #who { margin: auto 0 0; padding-top: 24px; font-size: 15px; }
 #who b { color: #f3e6c8; }
+
+#music {
+  position: fixed; top: 16px; right: 18px; padding: 8px 12px; cursor: pointer;
+  background: rgba(10,12,10,.6); color: #cfd2c4; border: 1px solid transparent; border-radius: 3px; font: inherit; font-size: 15px;
+}
+#music:hover { color: #f3e6c8; border-color: #6d7365; }
+#music:focus-visible { outline: 2px solid #e0a84a; outline-offset: 2px; }

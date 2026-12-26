@@ -24,6 +24,7 @@ const TABS = [
   { href: 'battle.html', match: /\/battle(\.html)?$/, label: '⚔️ Battle' },
   { href: 'longsim.html', match: /\/longsim(\.html)?$/, label: '⏳ Long time simulation' },
   { href: 'llm.html', match: /\/llm(\.html)?$/, label: '🤖 LLM' },
+  { href: 'music.html', match: /\/music(\.html)?$/, label: '🎵 Music' },
   { href: 'bugs.html', match: /\/bugs(\.html)?$/, label: '🐞 Bugs' },
   { href: 'credits.html', match: /\/credits(\.html)?$/, label: '🎨 Credits' },
 ];

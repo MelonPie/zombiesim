@@ -15,7 +15,7 @@ const viteConfig = readFileSync(new URL('../vite.config.js', import.meta.url), '
 
 test('every page has its address', () => {
   assert.equal(pageOf('/'), '/index.html');
-  for (const p of ['survival', 'story', 'llmzombie', 'debug', 'bugs', 'credits', 'battle', 'longsim', 'survivors', 'pathdebug', 'llm']) {
+  for (const p of ['survival', 'story', 'llmzombie', 'debug', 'bugs', 'credits', 'battle', 'longsim', 'survivors', 'pathdebug', 'llm', 'music']) {
     assert.equal(pageOf(`/${p}`), `/${p}.html`);
     assert.equal(pageOf(`/${p}/`), `/${p}.html`);
     assert.ok(existsSync(new URL(`../client/${p}.html`, import.meta.url)), p);

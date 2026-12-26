@@ -6,6 +6,7 @@ data/players.json
 data/reports/
 data/assetConfig.json
 data/llmConfig.json
+data/musicConfig.json
 *.log
 .DS_Store
 # raw asset packs (zips/unitypackages/fbx), too big for git. Ignore the contents

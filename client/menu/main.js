@@ -5,6 +5,7 @@ import { publicUrl } from '../publicUrl.js';
 import { getToken, NAME_KEY } from '../ui/login.js';
 import { mountBugReport } from '../ui/bugreport.js';
 import { enter } from './enter.js';
+import { MenuMusic } from './music.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 const MODES = [
@@ -95,5 +96,28 @@ form.addEventListener('submit', async (ev) => {
   show(next);
 });
 
+// Last of all, so that the menu never waits for it. Without an answer there is no music and no word about it.
+async function music() {
+  const button = $('music'), LAST = 'zs_menu_track';
+  try {
+    const r = await fetch(`${BASE}music-config?last=${encodeURIComponent(localStorage.getItem(LAST) || '')}`);
+    const { play } = r.ok ? await r.json() : {};
+    if (!play) return;
+    localStorage.setItem(LAST, play);
+    const audio = new Audio();
+    audio.preload = 'none'; // switched off it is never fetched
+    audio.loop = true;
+    audio.src = publicUrl(`music/${play}.mp3`);
+    const m = new MenuMusic({ audio, store: localStorage, page: window, button });
+    const label = () => { button.textContent = m.on ? '♪ Music on' : '♪ Music off'; };
+    button.addEventListener('click', () => { m.toggle(); label(); });
+    label();
+    button.hidden = false;
+    addEventListener('pagehide', () => audio.pause());
+    addEventListener('pageshow', (e) => { if (e.persisted) m.start(); }); // the browser's back button
+    m.start();
+  } catch { /* a menu without music */ }
+}
+
 mountBugReport({ page: 'menu' });
-enter(ask, localStorage.getItem(NAME_KEY)).then(show);
+enter(ask, localStorage.getItem(NAME_KEY)).then(show).then(music);

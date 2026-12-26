@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Music</title>
+    <link rel="stylesheet" href="./music/music.css" />
+  </head>
+  <body>
+    <div id="app">
+      <main id="main">
+        <h1>🎵 Menu music</h1>
+        <p class="hint">
+          What the <a id="menu-link" href="./">main menu</a> plays, for everybody. A click on a choice saves it at once;
+          listening changes nothing. Authors and licences are on the <a href="./credits.html">credits page</a>.
+        </p>
+        <div id="choices" class="card" role="radiogroup" aria-label="The main menu plays"></div>
+        <p id="state" class="hint" role="status"></p>
+      </main>
+    </div>
+    <script type="module" src="./music/main.js"></script>
+  </body>
+</html>

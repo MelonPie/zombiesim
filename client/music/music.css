@@ -1,0 +1,26 @@
+/* The music page, in the look of the dev pages (llm/llm.css). */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #cdd3da; background: #14171b;
+}
+#app { display: flex; height: 100vh; }
+#main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 20px 24px; }
+h1 { font-size: 18px; margin: 0 0 4px; color: #eaeef2; letter-spacing: .3px; }
+a { color: #6ec6e7; }
+.hint { color: #8a95a1; font-size: 12px; margin: 0 0 16px; max-width: 900px; }
+.hint.err { color: #ff6b6b; }
+.hint.ok { color: #6ee7a0; }
+
+.card { background: #1b1f24; border: 1px solid #2a2f36; border-radius: 6px; max-width: 900px; margin-bottom: 14px; }
+.track { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 0 16px; border-bottom: 1px solid #23282e; }
+.track:last-child { border-bottom: 0; }
+.track.on { background: #18202a; }
+.track label { flex: 1 1 260px; display: flex; align-items: center; gap: 12px; padding: 13px 0; cursor: pointer; }
+.track input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: #1f6feb; }
+.track b { display: block; color: #eaeef2; font-size: 14px; font-weight: 600; }
+.track label span span { color: #8a95a1; font-size: 12px; }
+.track .by { flex: 0 0 110px; }
+.track .length { flex: 0 0 36px; color: #8a95a1; font-variant-numeric: tabular-nums; }
+.track audio { flex: 0 1 300px; min-width: 220px; height: 36px; margin: 6px 0; }

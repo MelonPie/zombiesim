@@ -33,6 +33,8 @@ import { loadSnapshot, saveSnapshot } from './persistence.js';
 import { logAction, recentFor } from './log.js';
 import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts } from './accounts.js';
 import { pageOf } from './pages.js';
+import { pick, readChoice, validChoice, writeChoice } from './music.js';
+import { rangeOf } from './range.js';
 import { readConfig, writeConfig, validateConfig, listModels, applyMoveSpeeds } from './assetConfig.js';
 import {
   readConfig as readLlmConfig,
@@ -160,6 +162,11 @@ const httpServer = createServer(async (req, res) => {
     await handleAssetConfig(req, res, urlNoQuery);
     return;
   }
+  // Music of the main menu (chosen on /music)
+  if (urlNoQuery === '/music-config') {
+    await handleMusicConfig(req, res);
+    return;
+  }
   // Ollama connection + models for the organized horde (edited from /llm)
   if (urlNoQuery.startsWith('/llm-config')) {
     await handleLlmConfig(req, res, urlNoQuery);
@@ -230,11 +237,27 @@ const httpServer = createServer(async (req, res) => {
       return;
     }
     const data = await readFile(filePath);
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
       ETag: etag,
-    });
+    };
+    if (ext === '.mp3') { // in parts too: without that browsers cannot seek in a track
+      headers['Accept-Ranges'] = 'bytes';
+      const same = !req.headers['if-range'] || req.headers['if-range'] === etag;
+      const part = same ? rangeOf(req.headers.range, data.length) : null;
+      if (part === 'bad') {
+        res.writeHead(416, { 'Content-Range': `bytes */${data.length}` });
+        res.end();
+        return;
+      }
+      if (part) {
+        res.writeHead(206, { ...headers, 'Content-Range': `bytes ${part.start}-${part.end}/${data.length}` });
+        res.end(data.subarray(part.start, part.end + 1));
+        return;
+      }
+    }
+    res.writeHead(200, headers);
     res.end(data);
   } catch {
     res.writeHead(404);
@@ -299,6 +322,30 @@ function readJsonBody(req, limit = 8192) {
 
 // ids are timestamp+random slugs; the charset check doubles as path-traversal protection
 const validReportId = (id) => /^[\w-]{1,80}$/.test(id);
+
+// GET /music-config?last=<id> → { choice, play }, play being the track for this visit or null;
+// POST { choice } → for everybody
+async function handleMusicConfig(req, res) {
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method === 'GET') {
+    const choice = await readChoice();
+    json(200, { choice, play: pick(choice, new URL(req.url, 'http://x').searchParams.get('last')) });
+    return;
+  }
+  if (req.method !== 'POST') { json(405, { ok: false }); return; }
+  const choice = (await readJsonBody(req, 1000))?.choice;
+  if (!validChoice(choice)) { json(400, { ok: false, error: 'unknown track' }); return; }
+  try {
+    await writeChoice(choice);
+    json(200, { ok: true });
+  } catch (e) {
+    console.warn('[server] failed to save the menu music:', e.message);
+    json(500, { ok: false });
+  }
+}
 
 // POST /reports/review { id } — only solved reports can be marked reviewed.
 async function handleReviewReport(req, res) {
