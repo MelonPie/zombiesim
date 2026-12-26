@@ -727,7 +727,8 @@ export function raycastGround(vctx, ox, oy, oz, dx, dy, dz, maxDist) {
   const x = ox + ux * hi, y = oy + uy * hi, z = oz + uz * hi, at = [x, y, z].map((v) => Math.floor(v / V - 0.5));
   let best = null, least = Infinity;
   for (let i = 0; i < 8; i++) {
-    const gx = at[0] + (i & 1), gy = at[1] + ((i >> 1) & 1), gz = at[2] + (i >> 2), d = ((gx + 0.5) * V - x) ** 2 + ((gy + 0.5) * V - y) ** 2 + ((gz + 0.5) * V - z) ** 2;
+    const gx = at[0] + (i & 1), gy = at[1] + ((i >> 1) & 1), gz = at[2] + (i >> 2), own = gx === Math.floor(x / V) && gz === Math.floor(z / V); // right on a corner the one below wins
+    const d = ((gx + 0.5) * V - x) ** 2 + ((gy + 0.5) * V - y) ** 2 + ((gz + 0.5) * V - z) ** 2 - (own ? 1e-6 : 0);
     if (d >= least) continue;
     const ci = columnInfo(vctx, gx, gz);
     if (isGround(ci, gx, gy, gz) && columnSolid(vctx, ci, gx, gy, gz)) { least = d; best = { gx, gy, gz, vkey: vkey(gx, gy, gz), material: columnMaterialAt(ci, gx, gy, gz), x, y, z, dist: hi, ground: true }; }
