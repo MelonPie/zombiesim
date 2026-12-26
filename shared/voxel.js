@@ -720,9 +720,9 @@ export function raycastVoxel(vctx, ox, oy, oz, dx, dy, dz, maxDist, straight = f
 }
 
 // Where a hand meets the world: a voxel of a building, or the smooth surface of the ground. The record of raycastVoxel
-// and `ground`; there the cell is the standing block nearest to the point, never an empty one, so that every
-// blow takes something. Sight, bites and lights keep to the blocks (raycastVoxel).
-const STRIDE = 0.1;
+// and `ground`; there the cell is the standing block right behind the point, or the nearest to it, never an
+// empty one, so that every blow takes something. Sight, bites and lights keep to the blocks (raycastVoxel).
+const STRIDE = 0.1, BEHIND = 0.6, BELOW = 2.2; // m a blow reaches behind the surface for its block, and one that goes down
 export function raycastGround(vctx, ox, oy, oz, dx, dy, dz, maxDist) {
   const wall = raycastVoxel(vctx, ox, oy, oz, dx, dy, dz, maxDist, true), len = Math.hypot(dx, dy, dz) || 1, ux = dx / len, uy = dy / len, uz = dz / len;
   const reach = wall ? wall.dist : maxDist;
@@ -736,6 +736,11 @@ export function raycastGround(vctx, ox, oy, oz, dx, dy, dz, maxDist) {
   while (!inside(hi)) { if (hi >= reach) return wall && { ...wall, ground: false }; lo = hi; hi = Math.min(reach, hi + STRIDE); }
   while (hi - lo > 0.002) { const m = (lo + hi) / 2; if (inside(m)) hi = m; else lo = m; }
   const x = ox + ux * hi, y = oy + uy * hi, z = oz + uz * hi, at = [x, y, z].map((v) => Math.floor(v / V - 0.5));
+  // the block one strikes at, if it is right behind the surface: the nearest alone would lead every other blow into
+  // the wall of the hole, and one got down half as fast as with blocks. Down it counts even where the round wall of a
+  // narrow shaft lies over it: one sinks by the blocks under one's feet
+  const ahead = raycastVoxel(vctx, ox, oy, oz, dx, dy, dz, hi + (uy < -0.7 ? BELOW : BEHIND));
+  if (ahead && isGround(columnInfo(vctx, ahead.gx, ahead.gz), ahead.gx, ahead.gy, ahead.gz) && (ahead.dist > hi - V || ahead.dist === 0)) return { ...ahead, x, y, z, dist: hi, ground: true };
   let best = null, least = Infinity;
   for (let i = 0; i < 8; i++) {
     const gx = at[0] + (i & 1), gy = at[1] + ((i >> 1) & 1), gz = at[2] + (i >> 2), own = gx === Math.floor(x / V) && gz === Math.floor(z / V); // right on a corner the one below wins
@@ -744,9 +749,7 @@ export function raycastGround(vctx, ox, oy, oz, dx, dy, dz, maxDist) {
     const ci = columnInfo(vctx, gx, gz);
     if (isGround(ci, gx, gy, gz) && columnSolid(vctx, ci, gx, gy, gz)) { least = d; best = { gx, gy, gz, vkey: vkey(gx, gy, gz), material: columnMaterialAt(ci, gx, gy, gz), x, y, z, dist: hi, ground: true }; }
   }
-  if (best) return best;
-  const block = raycastVoxel(vctx, ox, oy, oz, dx, dy, dz, maxDist);
-  return block && { ...block, ground: true };
+  return best;
 }
 
 // Visit each solid voxel within radius r of a blast centre. cb receives

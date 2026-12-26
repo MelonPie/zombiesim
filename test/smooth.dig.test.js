@@ -24,6 +24,18 @@ test('two blows for half a metre of earth, eight for asphalt, and each takes som
   assert.deepEqual(dig(0.25, 0.25, 8).map((e) => e[0]), [...Array(7).fill('damaged'), 'broken']);
 });
 
+test('one gets down as fast as before, wherever on a block one stands', () => {
+  // the code before took 5.0 blows for the first metre and 10.2 for the next two, with the same places and aim. The bottom of a
+  // hole is round, so at its side the first metre takes a block more
+  const r = rng(5), N = 150; let first = 0, more = 0;
+  for (let i = 0; i < N; i++) {
+    const w = bareWorld(), x = 5 + r() * V, z = 5 + r() * V; let n = 0;
+    for (const deep of [1, 3]) { while (low(w, x, z) > G - deep + 0.01 && n < 99) { w._damageAimedBlock({ x, y: low(w, x, z) + 1.7, z }, { x: (r() - 0.5) * 0.1, y: -1, z: (r() - 0.5) * 0.1 }, 4, 34); n++; } if (deep === 1) { first += n; more -= n; } else more += n; }
+    assert.ok(n < 99, `never gets down at ${x},${z}`);
+  }
+  assert.ok(first / N < 8.5 && more / N < 11.5, `${first / N} and ${more / N}`);
+});
+
 test('no blow on the ground is without effect', () => {
   const r = rng(21);
   for (const rise of [0, 0.3, 0.7, 1]) {
