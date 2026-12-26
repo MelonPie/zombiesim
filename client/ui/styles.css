@@ -589,8 +589,9 @@ body {
 #cheatbtn:hover { border-color: #f1c40f; color: #f1c40f; }
 #cheatbtn.hidden, #cheatmenu.hidden { display: none; }
 #cheatmenu {
-  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; width: 280px;
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; width: 320px;
   background: rgba(20,20,24,0.98); border: 2px solid #a3403a; border-radius: 8px; padding: 18px;
+  max-height: 96vh; overflow-y: auto; box-sizing: border-box; /* low windows: it scrolls */
 }
 #cheatmenu h3 { font-size: 15px; color: #f1c40f; margin-bottom: 12px; }
 #cheatmenu > button, .cheat-over button {
