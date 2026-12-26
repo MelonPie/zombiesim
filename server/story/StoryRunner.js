@@ -32,6 +32,7 @@ import { Lock, CAVE } from './lock.js';
 import { bodyOpenAt } from '../combat.js';
 import { laneClear, stopWalking } from '../humanNav.js';
 import { Tools } from './tools.js';
+import { dropMaterials, stock } from './stock.js';
 import { Lift } from './lift.js';
 import { Lead } from './lead.js';
 import { Flight } from './flight.js';
@@ -44,7 +45,8 @@ export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_
 
 export const freshState = (story) => ({
   v: 1, story: story.id, ch: 0, goal: 0, flags: {}, trust: {}, bag: {}, got: {}, notes: [], tools: {}, worn: 0,
-  secret: newSecret(), body: null, wood: { wood: 20, nails: 20 }, endings: [],
+  secret: newSecret(), body: null, wood: {}, endings: [],
+  loot: Math.floor(Math.random() * 2 ** 32), // the dice of the containers (stock.js)
 });
 
 const machine = (o) => o.name.replace(' (listen)', '');
@@ -55,6 +57,9 @@ export class StoryRunner {
     this.respawn = respawn || (() => this.spawnPlayer(this.connId));
     this.state = state || freshState(story);
     this.player = null;
+    dropMaterials(this.state);
+    this.state.loot ??= this.state.secret.draw * 1000 + this.state.secret.counter; // a save from before #64
+    stock(world, this.state.loot); // once, and not in restore(): dying does not fill them again
     this.restore();
     world.story = this;
   }

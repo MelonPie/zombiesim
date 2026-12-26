@@ -2280,21 +2280,21 @@ export class World {
     }
   }
 
-  _rollLoot(type) {
+  _rollLoot(type, rng = Math.random) {
     if (this.sim) return this.sim.loot(type);
-    return this._rollLootTable(lootOf(type));
+    return this._rollLootTable(lootOf(type), undefined, rng);
   }
 
-  _rollLootTable(table, fixedRolls) {
+  _rollLootTable(table, fixedRolls, rng = Math.random) {
     const total = table.reduce((s, e) => s + e[3], 0);
-    const rolls = fixedRolls ?? 1 + Math.floor(Math.random() * 2);
+    const rolls = fixedRolls ?? 1 + Math.floor(rng() * 2);
     const out = [];
     for (let i = 0; i < rolls; i++) {
-      let r = Math.random() * total;
+      let r = rng() * total;
       for (const [id, min, max, w] of table) {
         r -= w;
         if (r <= 0) {
-          out.push([id, min + Math.floor(Math.random() * (max - min + 1))]);
+          out.push([id, min + Math.floor(rng() * (max - min + 1))]);
           break;
         }
       }

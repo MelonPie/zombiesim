@@ -10,6 +10,9 @@
 //
 // `containerItems` deliberately lives beside the layout rather than on the
 // container record: the layout is sent to every client, the loot must not be.
+//
+// A story stocks its containers in advance (story/stock.js): one with an entry in `containerItems`
+// is not rolled again when it is searched, and one stocked with nothing is mere furniture.
 
 import { PLAYER, SEARCH } from '../shared/constants.js';
 import { isMaterial } from '../shared/items.js';
@@ -17,6 +20,7 @@ import { CART_BONUS } from '../shared/yard.js';
 import { owns } from './yard.js';
 
 const itemsOf = (w, c) => w.containerItems.get(c.id) || [];
+const isEmpty = (w, c) => (!!c.searched || w.containerItems.has(c.id)) && !itemsOf(w, c).length;
 
 function inReach(w, h, b, c) {
   const p = w._containerWorld(b, c);
@@ -30,7 +34,7 @@ const isOpen = (w, c) => !!c.searched && (!itemsOf(w, c).length || [...w.openCon
 const show = (w, h, c) => w.containerUpdates.set(h.id, { containerId: c.id, items: itemsOf(w, c).map((i) => [...i]) });
 
 export function containerState(w, c) {
-  return { id: c.id, searched: !!c.searched, open: isOpen(w, c), empty: !!c.searched && itemsOf(w, c).length === 0 };
+  return { id: c.id, searched: !!c.searched, open: isOpen(w, c), empty: isEmpty(w, c) };
 }
 
 // Begin (hold) searching. A container that is already open skips the wait.
@@ -38,19 +42,23 @@ export function startSearch(w, h, msg) {
   if (h.dead) return;
   const b = w.buildings[msg.buildingId];
   const c = b?.containers.find((x) => x.id === msg.containerId);
-  if (!c || !inReach(w, h, b, c)) return;
+  if (!c || isEmpty(w, c) || !inReach(w, h, b, c)) return;
   const s = { b, c, t: SEARCH.TIME, quick: !!msg.quick };
-  if (!c.searched) { w.searches.set(h.id, s); return; }
-  if (itemsOf(w, c).length) finish(w, h, s);
+  if (c.searched) finish(w, h, s); else w.searches.set(h.id, s);
+}
+
+// Two rolls can land on the same item.
+export function addUp(rolled) {
+  const merged = new Map();
+  for (const [id, qty] of rolled) merged.set(id, (merged.get(id) || 0) + qty);
+  return [...merged];
 }
 
 function finish(w, h, { b, c, quick }) {
   w.searches.delete(h.id);
   if (!c.searched) {
     c.searched = true;
-    const merged = new Map(); // two rolls can land on the same item
-    for (const [id, qty] of w._rollLoot(c.type)) merged.set(id, (merged.get(id) || 0) + qty);
-    w.containerItems.set(c.id, [...merged]);
+    if (!w.containerItems.has(c.id)) w.containerItems.set(c.id, addUp(w._rollLoot(c.type)));
     w.dirty = true;
   }
   if (quick) { take(w, h, c, null); return; }
