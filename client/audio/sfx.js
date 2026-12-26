@@ -210,6 +210,19 @@ const sounds = (tone, noise) => ({
   craft() { tone(330, 0.1, 'square', 0.18); tone(440, 0.12, 'square', 0.15); },
   place() { tone(200, 0.15, 'triangle', 0.2); },
   hurt() { tone(160, 0.2, 'sawtooth', 0.25, 80); },
+  // out of air (ui/breath.js): two dull thuds, their upper part is for small loudspeakers
+  heartbeat() {
+    const thud = (gain) => { tone(62, 0.16, 'sine', gain, 42); tone(135, 0.1, 'triangle', gain * 0.45, 85); };
+    thud(0.4);
+    setTimeout(() => thud(0.28), 140);
+  },
+  choke() { // bubbles in the throat
+    noise(0.3, 0.16, 420);
+    for (const [t, f] of [[0, 210], [90, 160], [170, 240], [260, 140]]) setTimeout(() => tone(f, 0.08, 'sine', 0.16, f * 1.7), t);
+  },
+  gasp() { // drawn in, so it swells and gets brighter
+    for (const [t, gain, bright] of [[0, 0.1, 1100], [110, 0.19, 1700], [220, 0.27, 2400]]) setTimeout(() => noise(0.28, gain, bright), t);
+  },
   error() { tone(140, 0.15, 'square', 0.2); },
   npcShot() { noise(0.12, 0.22, 900); tone(150, 0.08, 'square', 0.1, 60); },
   tower() { tone(800, 0.06, 'sawtooth', 0.12, 300); },

@@ -61,6 +61,21 @@ body {
 }
 #hungerbar.weak { border-color: #e74c3c; animation: hunger-blink 1s ease-in-out infinite; }
 @keyframes hunger-blink { 50% { opacity: .45; } }
+/* Air: only there while it is not full. */
+#airbar {
+  position: relative; width: 220px; height: 18px; box-sizing: border-box;
+  background: #0b1c2a; border: 2px solid #000; border-radius: 3px; overflow: hidden;
+}
+#airbar.hidden { display: none; }
+#airfill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 100%;
+  background: linear-gradient(90deg, #2e86c1, #85c1e9); transition: width .15s;
+}
+#airtext {
+  position: absolute; width: 100%; text-align: center; line-height: 14px;
+  font-size: 11px; font-weight: bold; text-shadow: 1px 1px 2px #000;
+}
+#airbar.low { border-color: #e74c3c; animation: hunger-blink 1s ease-in-out infinite; }
 #ammo { font-size: 18px; font-weight: bold; color: #f1c40f; }
 #weapon { font-size: 13px; color: #aaa; }
 
@@ -173,6 +188,10 @@ body {
   background: rgba(28, 88, 148, 0.35);
 }
 #watertint.hidden { display: none; }
+#airdark {
+  position: fixed; inset: 0; z-index: 6; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 20%, rgba(0, 0, 0, .75) 62%, #000 90%);
+}
 #sleepdark { position: fixed; inset: 0; z-index: 7; pointer-events: none; background: #000; opacity: 0; }
 .drag-ghost {
   position: fixed; z-index: 1000; pointer-events: none; opacity: 0.85;

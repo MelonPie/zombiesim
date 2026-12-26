@@ -32,12 +32,13 @@ import { BuildPlacer } from './game/building.js';
 import { nearestStationable, nearestHealable } from './game/survivors.js';
 import { attack, AttackGate } from './game/combat.js';
 import { sfx } from './audio/sfx.js';
+import { Breath } from './ui/breath.js';
 import { splinters } from './render/glass.js';
 import { hear, worldSound } from './audio/hearing.js';
 import { logClient, installErrorCapture } from './clientLog.js';
 import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
-import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK } from '@shared/constants.js';
+import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK, BREATH } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
 import { seatOf, placesOf, standsBack } from '@shared/seats.js';
 import { sleepDark } from './ui/sleep.js';
@@ -150,8 +151,18 @@ const game = {
   buildMode: false,
   interaction: null, // { type, label, ... }
   flashlightOn: false,
+  air: BREATH.AIR, // seconds left under water
   dead: false, // no body on the server: every gameplay input is a no-op
 };
+
+// Another body starts with full air. In Survival it comes before the next frame, which would take the change
+// for coming up and gasp.
+const breath = new Breath(sfx);
+function freshAir() {
+  game.air = BREATH.AIR;
+  hud.setAir(undefined);
+  breath.reset();
+}
 
 // Death lock. The server drops a downed client's body (horde: until the wave is
 // cleared) and then ignores its messages — but the client kept firing muzzle
@@ -161,6 +172,7 @@ const game = {
 function setDead(on, text = '') {
   if (game.dead === on) return;
   game.dead = on;
+  freshAir();
   hud.setDowned(on, text);
   if (on) {
     sleepDark();
@@ -244,6 +256,7 @@ net.on(S2C.WELCOME, (m) => {
   inventory.setBelt(m.belt);
   craftMenu.instant = !!m.instantCraft; // the horde: no work at the bench
   setDead(false); // a welcome always comes with a fresh, living body
+  freshAir();
   if (!story) hud.toast('You are alive. Survive.', '#2ecc71');
 });
 
@@ -313,9 +326,9 @@ net.on(S2C.DEATH, (m) => {
   const horde = document.body.dataset.mode === 'horde';
   // In Survival RESPAWN follows in the same tick (you take over a
   // survivor), so the lock lifts again before the next frame is drawn.
-  const starved = m.cause === 'hunger';
-  setDead(true, starved ? 'YOU STARVED' : horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
-  if (!story) hud.toast(horde ? 'You are down — back when this wave is cleared' : starved ? 'You starved.' : 'You died!', '#e74c3c');
+  const starved = m.cause === 'hunger', drowned = m.cause === 'drown';
+  setDead(true, starved ? 'YOU STARVED' : drowned ? 'YOU DROWNED' : horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
+  if (!story) hud.toast(horde ? 'You are down — back when this wave is cleared' : starved ? 'You starved.' : drowned ? 'You drowned.' : 'You died!', '#e74c3c');
   sfx.zombieDie();
 });
 net.on(S2C.RESPAWN, (m) => {
@@ -344,6 +357,8 @@ function updateLocalHud(players) {
   game.maxHp = me.maxHp;
   hud.setHealth(me.hp, me.maxHp);
   hud.setHunger(me.hunger);
+  hud.setAir(me.lungs);
+  game.air = me.lungs ?? BREATH.AIR;
   inventory.setHungry(me.hunger !== undefined);
   // server is authoritative on which belt slot is equipped
   if (typeof me.equipped === 'number') inventory.setEquipped(me.equipped);
@@ -482,7 +497,7 @@ function handleEvents(events) {
   }
   // local damage feedback
   const me = entityView.getLocal();
-  if (me && me.data.hp < lastHp) sfx.hurt();
+  if (me && me.data.hp < lastHp && game.air > 0) sfx.hurt(); // without air one chokes instead (ui/breath.js)
   if (me) lastHp = me.data.hp;
 }
 
@@ -1232,6 +1247,8 @@ function sendInput() {
 
 // ---- main loop ----
 const waterTintEl = document.getElementById('watertint');
+const airDarkEl = document.getElementById('airdark');
+let airDark = 0;
 let last = performance.now();
 let inputAccum = 0;
 let frameNo = 0;
@@ -1285,6 +1302,8 @@ function frame(now) {
   // blue tint while the eyes are under water
   const submerged = waterTop(worldView.water, camera.position.x, camera.position.y, camera.position.z) !== null;
   waterTintEl.classList.toggle('hidden', !submerged);
+  const dark = breath.tick(dt, me && !game.dead ? game.air : null);
+  if (dark !== airDark) airDarkEl.style.opacity = airDark = dark;
 
   // keep the sky dome centered on the camera (it's an infinite backdrop)
   if (sky) sky.position.copy(camera.position);

@@ -34,6 +34,8 @@
 
     <!-- Blue overlay while the camera is underwater -->
     <div id="watertint" class="hidden"></div>
+    <!-- Dark edges while the air runs out (ui/breath.js) -->
+    <div id="airdark"></div>
 
     <!-- All overlay UI lives in this wrapper so the "UI scale" setting can zoom
          it as one unit (canvas, login and watertint stay fullscreen). -->
@@ -48,6 +50,7 @@
     <!-- HUD -->
     <div id="hud">
       <div id="healthbar"><div id="healthfill"></div><span id="healthtext"></span></div>
+      <div id="airbar" class="hidden" title="Air"><div id="airfill"></div><span id="airtext"></span></div>
       <div id="ammo">—</div>
     </div>
 

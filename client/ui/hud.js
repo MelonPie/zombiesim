@@ -1,4 +1,4 @@
-import { PLAYER, WEAPONS, HUNGER } from '@shared/constants.js';
+import { PLAYER, WEAPONS, HUNGER, BREATH } from '@shared/constants.js';
 
 // HUD: health, ammo, weapon name, interaction prompt, toasts, mode banner.
 export class HUD {
@@ -8,6 +8,9 @@ export class HUD {
     this.hungerEl = document.getElementById('hungerbar'); // normal world only: guard every use
     this.hungerFill = document.getElementById('hungerfill');
     this.hungerText = document.getElementById('hungertext');
+    this.airEl = document.getElementById('airbar');
+    this.airFill = document.getElementById('airfill');
+    this.airText = document.getElementById('airtext');
     this.ammoEl = document.getElementById('ammo');
     this.promptEl = document.getElementById('prompt');
     this.bannerEl = document.getElementById('modebanner');
@@ -83,6 +86,17 @@ export class HUD {
     if (v === undefined) return;
     this.hungerFill.style.width = `${v}%`;
     this.hungerText.textContent = v <= 0 ? 'STARVING' : v < HUNGER.WEAK ? 'hungry' : `food ${v}`;
+  }
+
+  // Seconds of air left under water, undefined = full: no bar.
+  setAir(air) {
+    if (!this.airEl || air === this.air) return;
+    this.air = air;
+    this.airEl.classList.toggle('hidden', air === undefined);
+    this.airEl.classList.toggle('low', air < BREATH.LOW);
+    if (air === undefined) return;
+    this.airFill.style.width = `${(100 * air) / BREATH.AIR}%`;
+    this.airText.textContent = air > 0 ? 'air' : 'NO AIR';
   }
 
   // The equipped weapon name is no longer shown as text — the active tool-belt
