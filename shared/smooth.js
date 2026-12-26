@@ -17,6 +17,7 @@ const FAR = 0.5;           // values go no further than that from zero
 export const LIFT = 0.25;  // the surface lies that much over terrainHeight: then its sign is "is there a block"
 const TILE = 16;           // columns to a side of a kept square of heights
 const colKey = (gx, gz) => gx * 131071 + gz;
+const valueKey = (gx, gy, gz) => colKey(gx, gz) * 256 + gy + 64;
 const clamp = (v) => (v < -FAR ? -FAR : v > FAR ? FAR : v);
 
 // terrainHeight at the middle of a column, worked out once. Without LIFT: added before keeping it, the rounding
@@ -37,12 +38,13 @@ export function rawHeight(vctx, gx, gz) {
 // Which columns have a gone or damaged block, kept by the very Set and Map everybody changes: they get methods of
 // their own here, so nobody who changes them has to know. The key of a slab (slabs.js) is no block.
 export function makeSmooth(vctx, hp) {
-  const S = (vctx.smooth = { version: 0, off: false, heights: new Map(), last: null, lastX: NaN, lastZ: NaN, own: new Map(), near: new Map() }); // own: column -> its rows; near: how many in the 3 x 3 columns
+  const S = (vctx.smooth = { version: 0, off: false, heights: new Map(), last: null, lastX: NaN, lastZ: NaN, own: new Map(), near: new Map(), values: new Map() }); // own: column -> its rows; near: how many in the 3 x 3 columns
   const bump = (m, k, by) => { const n = (m.get(k) || 0) + by; if (n) m.set(k, n); else m.delete(k); };
   const row = (k, gy, by) => { const l = S.own.get(k); if (by > 0) { if (l) l.push(gy); else S.own.set(k, [gy]); } else if (l.length > 1) l.splice(l.indexOf(gy), 1); else S.own.delete(k); };
   const note = (key, by) => {
     S.version++;
     const a = key.indexOf(','), b = key.indexOf(',', a + 1), gx = +key.slice(0, a), gy = +key.slice(a + 1, b), gz = +key.slice(b + 1);
+    S.values.delete(valueKey(gx, gy, gz));
     if (gy > Math.floor(rawHeight(vctx, gx, gz) / V)) return;
     row(colKey(gx, gz), gy, by);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) bump(S.near, colKey(gx + i, gz + j), by);
@@ -55,7 +57,7 @@ export function makeSmooth(vctx, hp) {
     clear() { for (const k of this) note(k, -1); set.clear.call(this); },
   });
   own(health, {
-    set(k, v) { const old = map.get.call(this, k); map.set.call(this, k, v); if (old === undefined) note(k, 1); else if (old !== v) S.version++; return this; },
+    set(k, v) { const old = map.get.call(this, k); map.set.call(this, k, v); if (old === undefined) note(k, 1); else if (old !== v) { S.version++; S.values.delete(valueKey(...k.split(',').map(Number))); } return this; },
     delete(k) { const had = map.delete.call(this, k); if (had) note(k, -1); return had; },
     clear() { for (const k of this.keys()) note(k, -1); map.clear.call(this); },
   });
@@ -77,10 +79,11 @@ export const touchedAt = (vctx, gx, gz) => !vctx.smooth.off && vctx.smooth.near.
 export function valueAt(vctx, gx, gy, gz) {
   const d = clamp(rawHeight(vctx, gx, gz) + LIFT - (gy + 0.5) * V);
   if (d < 0 || !vctx.smooth.own.has(colKey(gx, gz))) return d; // the air never asks: the cell over the ground is the key of its slab
-  const k = `${gx},${gy},${gz}`;
-  if (vctx.destroyed.has(k)) return GONE;
-  const f = vctx.worn(k, gx, gy, gz);
-  return f === undefined ? d : GONE + (d - GONE) * f;
+  const at = valueKey(gx, gy, gz), kept = vctx.smooth.values.get(at); // kept until this block is dug at again
+  if (kept !== undefined) return kept;
+  const k = `${gx},${gy},${gz}`, f = vctx.destroyed.has(k) ? 0 : vctx.worn(k, gx, gy, gz), v = f === undefined ? d : GONE + (d - GONE) * f;
+  vctx.smooth.values.set(at, v);
+  return v;
 }
 
 // The lowest row dug at in one of the 3 x 3 columns, Infinity without any.

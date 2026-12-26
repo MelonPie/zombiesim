@@ -145,6 +145,8 @@ export class ChunkedVoxelWorld {
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
     this.waterTop = Math.max(WATER_TOP_VY, ...(vctx.terrain?.basins || []).map((b) => b.top)); // no water higher than this
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
+    this.wet = new Set(); // 'cx,cz' of the chunks with water in them; one that dried up may stay
+    this._wetFrom(this.water.keys());
     this.health = vctx.health; // vkey -> hp fraction (cracks, and how full the ground is), changed in place
     this.digFloor = new Map(); // 'cx,cz' -> lowest gy dug out in it (see _buildChunk)
     this._buildView = false;
@@ -216,8 +218,15 @@ export class ChunkedVoxelWorld {
     }
   }
 
+  _wetFrom(keys) {
+    let last = '';
+    for (const k of keys) { const [gx, , gz] = parseVkey(k), c = `${Math.floor(gx / CHUNK)},${Math.floor(gz / CHUNK)}`; if (c !== last) this.wet.add(last = c); }
+  }
+
   // Mark the chunks containing these vkeys (and border neighbors) for remesh.
   markDirtyByKeys(keys) {
+    keys = [...keys]; // (of a map, for one: to be read once)
+    if (this.water.size) this._wetFrom(keys.filter((k) => this.water.has(k)));
     for (const k of keys) {
       const [gx, gy, gz] = parseVkey(k);
       const cx = Math.floor(gx / CHUNK), cz = Math.floor(gz / CHUNK);
@@ -354,7 +363,8 @@ export class ChunkedVoxelWorld {
 
     const crack = { p: [], n: [], u: [] };
     const water = { p: [], n: [], u: [] };
-    if (this.water.size) this._shores(water, cx, cz, digFloor);
+    const wet = this.wet.has(`${cx},${cz}`);
+    if (wet || [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => this.wet.has(`${cx + i},${cz + j}`)))) this._shores(water, cx, cz, digFloor);
     const stages = cracks();
     // nobody sees the ground under a whole slab
     const hidden = this.vctx.slabs && ((dx, dz) => { const ci = cols[(dz + 1) * N + dx + 1]; return ci.cover === 'paving' && this.vctx.slabs.cell(gx0 + dx, gz0 + dz) >= IN && slabIn(this.vctx, ci, gx0 + dx, gz0 + dz); });
@@ -373,7 +383,7 @@ export class ChunkedVoxelWorld {
           air[i], air[i - 1], air[i + 1], air[i - N], air[i + N], digFloor,
         ) - 1);
         // water cells sit above the terrain, up to the water table or the brim of the highest pond
-        if (this.water.size) {
+        if (wet) {
           for (let gy = startVy; gy <= Math.max(ci.topVy, this.waterTop); gy++) {
             const wf = this.water.get(vkey(gx, gy, gz));
             if (wf) this._pushWaterCell(water, gx, gy, gz, wf, solid);

@@ -146,31 +146,36 @@ export function buildGround(vctx, colAt, gx0, gz0, n, { covers, cut = null, hidd
   // which way the untouched ground looks at a point of the grid, not of length 1: marching cubes mix them the same way
   const slopeX = (i, j) => Y(i - 1, j) - Y(i + 1, j), slopeZ = (i, j) => Y(i, j - 1) - Y(i, j + 1);
 
+  const SIDES = [[-1, 0, 0, 0, 0, 2], [0, 1, 0, 2, 2, 2], [1, 0, 2, 2, 2, 0], [0, -1, 2, 0, 0, 0]]; // of a cell: the way out, and from where to where
+  // must the edge have all the points of marching cubes?
+  const joined = (dx, dz, ci, ox, oz) => near[(dz + oz + 1) * D + dx + ox + 1] === 1 || !!ciAt(dx + ox, dz + oz).b !== !!ci.b;
+  const node = (i, j, cell) => push(X(i), Y(i, j), Z(j), slopeX(i, j), V, slopeZ(i, j), cell);
   const plainCell = (dx, dz, ci) => {
-    const i0 = dx * 2, j0 = dz * 2, cell = faceLayers(ci, groundMaterial(ci.cover), ci.tVy, 1, topOf(dx, dz, ci));
-    const h = [Y(i0, j0), Y(i0 + 2, j0), Y(i0, j0 + 2), Y(i0 + 2, j0 + 2)], mid = Y(i0 + 1, j0 + 1);
-    let across = deeper(cell.over);
-    if (across === null) across = Math.abs((h[1] + h[2]) / 2 - mid) < Math.abs((h[0] + h[3]) / 2 - mid) - 1e-9;
-    let extra = 0;
-    const flags = [[-1, 0, 0, 0, 0, 2], [0, 1, 0, 2, 2, 2], [1, 0, 2, 2, 2, 0], [0, -1, 2, 0, 0, 0]].map(([ox, oz, a, b, c, d]) => {
-      const other = ciAt(dx + ox, dz + oz), all = near[(dz + oz + 1) * D + dx + ox + 1] || !!other.b !== !!ci.b;
-      const bent = all || Math.abs(Y(i0 + (a + c) / 2, j0 + (b + d) / 2) - (Y(i0 + a, j0 + b) + Y(i0 + c, j0 + d)) / 2) > BEND;
-      if (bent) extra++;
-      return [i0 + a, j0 + b, i0 + c, j0 + d, bent, all];
-    });
+    const i0 = dx * 2, j0 = dz * 2, cell = faceLayers(ci, groundMaterial(ci.cover), ci.tVy, 1, topOf(dx, dz, ci)), edged = cell.over.length > 0 || !!cell.mark;
+    const h0 = Y(i0, j0), h1 = Y(i0 + 2, j0), h2 = Y(i0, j0 + 2), h3 = Y(i0 + 2, j0 + 2), mid = Y(i0 + 1, j0 + 1);
+    let across = edged ? deeper(cell.over) : null;
+    if (across === null) across = Math.abs((h1 + h2) / 2 - mid) < Math.abs((h0 + h3) / 2 - mid) - 1e-9;
+    const plain = Math.abs((across ? h1 + h2 : h0 + h3) / 2 - mid) <= BEND && Math.abs(Y(i0, j0 + 1) - (h0 + h2) / 2) <= BEND && Math.abs(Y(i0 + 1, j0 + 2) - (h2 + h3) / 2) <= BEND
+      && Math.abs(Y(i0 + 2, j0 + 1) - (h3 + h1) / 2) <= BEND && Math.abs(Y(i0 + 1, j0) - (h1 + h0) / 2) <= BEND
+      && !joined(dx, dz, ci, -1, 0) && !joined(dx, dz, ci, 0, 1) && !joined(dx, dz, ci, 1, 0) && !joined(dx, dz, ci, 0, -1);
+    if (plain) {
+      const at = node(i0, j0, cell); node(i0, j0 + 2, cell); node(i0 + 2, j0 + 2, cell); node(i0 + 2, j0, cell);
+      if (edged) { border(at, cell, across, 0, 0); border(at + 1, cell, across, 0, 1); border(at + 2, cell, across, 1, 1); border(at + 3, cell, across, 1, 0); }
+      if (across) I.push(at + 1, at + 2, at + 3, at + 1, at + 3, at); else I.push(at, at + 1, at + 2, at, at + 2, at + 3);
+      return;
+    }
     const add = (i, j, y, ip, jp, t = 0, iq = ip, jq = jp) => {
       const nx = slopeX(ip, jp) + (t ? (slopeX(iq, jq) - slopeX(ip, jp)) * t : 0), nz = slopeZ(ip, jp) + (t ? (slopeZ(iq, jq) - slopeZ(ip, jp)) * t : 0);
       const at = push(X(i), y, Z(j), nx, V, nz, cell);
       border(at, cell, across, (i - i0) / 2, (j - j0) / 2);
       return at;
     };
-    if (!extra && Math.abs((across ? h[1] + h[2] : h[0] + h[3]) / 2 - mid) <= BEND) {
-      const at = add(i0, j0, h[0], i0, j0); add(i0, j0 + 2, h[2], i0, j0 + 2); add(i0 + 2, j0 + 2, h[3], i0 + 2, j0 + 2); add(i0 + 2, j0, h[1], i0 + 2, j0);
-      if (across) I.push(at + 1, at + 2, at + 3, at + 1, at + 3, at); else I.push(at, at + 1, at + 2, at, at + 2, at + 3);
-      return;
-    }
     const c = add(i0 + 1, j0 + 1, mid, i0 + 1, j0 + 1), first = c + 1;
-    for (const [a, b, e, f, bent, all] of flags) { add(a, b, Y(a, b), a, b); if (bent) between(a, b, e, f, all, add); }
+    for (const [ox, oz, a, b, e, f] of SIDES) {
+      const i = i0 + a, j = j0 + b, k = i0 + e, l = j0 + f, all = joined(dx, dz, ci, ox, oz);
+      add(i, j, Y(i, j), i, j);
+      if (all || Math.abs(Y((i + k) / 2, (j + l) / 2) - (Y(i, j) + Y(k, l)) / 2) > BEND) between(i, j, k, l, all, add);
+    }
     for (let k = first, end = P.length / 3; k < end; k++) I.push(c, k, k + 1 < end ? k + 1 : first);
   };
 

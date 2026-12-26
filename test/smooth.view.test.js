@@ -156,6 +156,13 @@ test('no rim of air along a shore', () => {
   }
 });
 
+test('water that comes later is seen, whatever the keys come in', () => {
+  const v = flatCtx(), water = new Map(), W = new ChunkedVoxelWorld({ add() {}, remove() {} }, v, water), ch = {};
+  for (const k of [6, 5]) v.destroyed.add(vkey(4, k, 4));
+  W.chunks.set('0,0', { dirty: false }); water.set(vkey(4, 5, 4), 8); W.markDirtyByKeys(water.keys());
+  assert.ok(W.chunks.get('0,0').dirty); W._buildChunk(ch, 0, 0); assert.ok(ch.water);
+});
+
 test('a block dug in a corner of four chunks makes all of them anew', () => {
   const v = flatCtx(), W = new ChunkedVoxelWorld({ add() {}, remove() {} }, v);
   for (const k of ['-1,-1', '0,-1', '-1,0', '0,0', '1,0']) W.chunks.set(k, { dirty: false });

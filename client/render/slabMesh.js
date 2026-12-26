@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { V } from '@shared/voxel.js';
-import { openHeight, touchedAt } from '@shared/smooth.js';
+import { openHeight, rawHeight, touchedAt, LIFT } from '@shared/smooth.js';
 import { SLAB, KERB, STONE, EDGING, OUT, EDGE, IN, PLAIN, carries } from '@shared/slabs.js';
 
 // Slabs, kerb stones and edging of the pavements (#45), cut along the true lines of shared/slabs.js. Most cells
@@ -54,8 +54,17 @@ export function buildSlabs(vctx, colAt, gx0, gz0, n, cracked = null) {
   const out = { tops: { p: [], n: [], i: [] }, stones: { p: [], n: [], u: [] }, cracks: [] };
   const { p: P, n: N, u: U } = out.stones, { p: T, n: M, i: I } = out.tops;
   let polys = null; // of the cell at work
-  const Y = (p) => (p.y ??= openHeight(vctx, p.x, p.z) + SLAB);
+  let level = null; // the height of the cell at work and all round it, if that is one and the same: most pavements lie in towns
+  const LEVEL = 0.001;
+  const levelAt = (gx, gz) => {
+    const h = rawHeight(vctx, gx, gz);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.abs(rawHeight(vctx, gx + i, gz + j) - h) > 1e-9) return Math.abs(rawHeight(vctx, gx + i, gz + j) - h) > LEVEL ? null : NaN;
+    return h + LIFT;
+  };
+  const height = (x, z) => (level === level && level !== null ? level : openHeight(vctx, x, z));
+  const Y = (p) => (p.y ??= height(p.x, p.z) + SLAB);
   const slope = (p) => {
+    if (p.nx === undefined && level !== null) { p.nx = p.nz = 0; p.ny = 1; }
     if (p.nx === undefined) { const h = (i, j) => openHeight(vctx, p.x + i, p.z + j), x = h(-FAR, 0) - h(FAR, 0), z = h(0, -FAR) - h(0, FAR), l = Math.sqrt(x * x + 4 * FAR * FAR + z * z); p.nx = x / l; p.ny = (2 * FAR) / l; p.nz = z / l; }
     return p;
   };
@@ -80,7 +89,7 @@ export function buildSlabs(vctx, colAt, gx0, gz0, n, cracked = null) {
   const side = (px, pz, qx, qz, k0, k1) => {
     const lx = qx - px, lz = qz - pz, l = Math.sqrt(lx * lx + lz * lz);
     if (l < 1e-6) return;
-    const nx = -lz / l, nz = lx / l, yp = openHeight(vctx, px, pz) + SLAB, yq = openHeight(vctx, qx, qz) + SLAB, down = SLAB + SINK;
+    const nx = -lz / l, nz = lx / l, yp = height(px, pz) + SLAB, yq = height(qx, qz) + SLAB, down = SLAB + SINK;
     P.push(px, yp - down, pz, qx, yq - down, qz, qx, yq, qz, px, yp - down, pz, qx, yq, qz, px, yp, pz);
     N.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
     U.push(k0, 0.6, k1, 0.6, k1, 1, k0, 0.6, k1, 1, k0, 1);
@@ -88,7 +97,7 @@ export function buildSlabs(vctx, colAt, gx0, gz0, n, cracked = null) {
   // seen from a hole beside it, where the ground under it has gone down
   const below = (poly) => { for (let i = 1; i < poly.length - 1; i++) for (const p of [poly[0], poly[i + 1], poly[i]]) { P.push(p.x, Y(p) - SLAB, p.z); N.push(0, -1, 0); U.push(0.05, 0.8); } };
   // is the ground along an edge of a cell more than a straight line?
-  const bends = (ax, az, bx, bz) => Math.abs(openHeight(vctx, (ax + bx) / 2, (az + bz) / 2) - (openHeight(vctx, ax, az) + openHeight(vctx, bx, bz)) / 2) > BEND;
+  const bends = (ax, az, bx, bz) => level === null && Math.abs(openHeight(vctx, (ax + bx) / 2, (az + bz) / 2) - (openHeight(vctx, ax, az) + openHeight(vctx, bx, bz)) / 2) > BEND;
   const has = new Int8Array((n + 2) * (n + 2)); // does the block carry a slab: 0 not asked yet
   const holds = (gx, gz, c) => { const i = (gz - gz0 + 1) * (n + 2) + gx - gx0 + 1; return (has[i] ||= !c.b && carries(vctx, c, gx, gz) ? 1 : -1) > 0; };
   const W = n * SUB + 1, corners = new Array(W * W); // each is asked for by up to four cells
@@ -101,6 +110,7 @@ export function buildSlabs(vctx, colAt, gx0, gz0, n, cracked = null) {
     const gx = gx0 + dx, gz = gz0 + dz, ci = colAt(gx, gz);
     if (!holds(gx, gz, ci)) continue;
     const x0 = gx * V, z0 = gz * V, x1 = x0 + V, z1 = z0 + V;
+    level = levelAt(gx, gz);
     polys = cracked?.(gx, gz) ? [] : null;
     if (polys) out.cracks.push({ gx, gz, polys });
     const worn = touchedAt(vctx, gx, gz);
@@ -119,7 +129,7 @@ export function buildSlabs(vctx, colAt, gx0, gz0, n, cracked = null) {
       }
       if (!split && !polys) {
         const quad = [{ x: x0, z: z0 }, { x: x0, z: z1 }, { x: x1, z: z1 }, { x: x1, z: z0 }];
-        const off = openHeight(vctx, x0 + H, z0 + H) + SLAB;
+        const off = height(x0 + H, z0 + H) + SLAB;
         if (Math.abs((Y(quad[0]) + Y(quad[2])) / 2 - off) > BEND) paved([{ x: x0 + H, z: z0 + H }, ...quad, quad[0]]); else paved(quad);
         if (worn) below(quad);
         continue;
