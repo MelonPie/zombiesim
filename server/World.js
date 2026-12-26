@@ -83,7 +83,7 @@ import { handleSit, tickSeat, getUp, netSeat } from './seats.js';
 import { hitFrom, hear } from './alarm.js';
 import { updateSafety, tickMigration } from './safety.js';
 import { shotThrough, smash, strike, handOf, settle, blast, biteGlass, placeGlass, clearRuins } from './glass.js';
-import { glassBlocks, glassSolid, intactOn, saveGlass, loadGlass } from '../shared/glass.js';
+import { glassBlocks, paneStops, intactOn, saveGlass, loadGlass } from '../shared/glass.js';
 import { tickHunger, isWeak, maySprint, eat, somebodyPlays } from './hunger.js';
 import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
@@ -1515,8 +1515,8 @@ export class World {
     const lz = tz + Math.sign(tz - h.z) * R;
     if (this.solidSpan(lx, lz, feet, head)) return; // wall blocks
     if (this.water.size && bankStops(this, h, lx, lz, feet, head)) return;
-    // glass from the feet up, a low pane is no step; whoever has jumped into its cell walks out
-    if (glassSolid(this.vctx, lx, lz, y + 0.05, head) && !glassSolid(this.vctx, h.x, h.z, y + 0.05, head)) return;
+    // glass from the feet up, a low pane is no step. The gap to it is in the function
+    if (paneStops(this.vctx, h.x, h.z, tx, tz, y + 0.05, head)) return;
     const bed = this.bedAt(lx, lz);
     if (bed && h.y < bed.top - 0.05 && !this.bedAt(h.x, h.z)) return; // never trap someone already on it
     // looked at every 10 cm: a sprinter's step is longer than a toolbox is deep

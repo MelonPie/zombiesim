@@ -100,6 +100,27 @@ export function glassSolid(vctx, x, z, yFeet, yHead) {
   return false;
 }
 
+// Players are stopped by the pane itself (#60), a plane in the middle of its cell, everybody else by the cell.
+export const PANE_GAP = 0.18; // m from it to the middle of the body: any nearer and the camera cuts into it
+// Does a body going from a to b, between those heights, come into an intact pane?
+export function paneStops(vctx, ax, az, bx, bz, yFeet, yHead) {
+  const G = PANE_GAP, cell = (v) => Math.floor(v / V);
+  for (let gx = cell(Math.min(ax, bx) - G); gx <= cell(Math.max(ax, bx) + G); gx++) for (let gz = cell(Math.min(az, bz) - G); gz <= cell(Math.max(az, bz) + G); gz++) {
+    if (!mayHaveGlass(vctx, gx, gz)) continue;
+    for (let gy = Math.floor(yFeet / V); gy * V < yHead; gy++) {
+      const s = slotAt(vctx, gx, gy, gz);
+      if (s?.state !== INTACT) continue;
+      const onX = s.axis === 'x', lo = (onX ? gx : gz) * V, hi = lo + V, m = ((onX ? gz : gx) + 0.5) * V;
+      const a = onX ? ax : az, b = onX ? bx : bz, n = (onX ? az : ax) - m, k = (onX ? bz : bx) - m; // along it; off it
+      if (n * k < 0) { const at = a + ((b - a) * n) / (n - k); if (at >= lo && at < hi) return true; } // through it
+      if (Math.abs(k) >= G - 1e-6) continue;
+      if (b >= lo && b < hi && Math.abs(k) < Math.abs(n) - 1e-9) return true; // nearer to it, never away from it
+      if ((a < lo && b > a && b > lo - G) || (a >= hi && b < a && b < hi + G)) return true; // into its end
+    }
+  }
+  return false;
+}
+
 // The lowest row of a body with its feet at `y` in this column. In a house it is that of the floor, as for
 // its walls (buildingBlockedAt): whoever stands outside may be a step lower. Without `y`: the ground floor.
 export function feetRow(vctx, gx, gz, y) {

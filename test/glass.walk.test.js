@@ -7,7 +7,7 @@ import { spawnZombie } from '../server/Zombie.js';
 import { moveToward, tryMove } from '../server/combat.js';
 import { findHumanPath } from '../server/path.js';
 import { walkTo } from '../server/humanNav.js';
-import { setSlot, BROKEN, CLEARED } from '../shared/glass.js';
+import { setSlot, BROKEN, CLEARED, PANE_GAP } from '../shared/glass.js';
 import { V } from '../shared/voxel.js';
 import { PLAYER } from '../shared/constants.js';
 
@@ -18,7 +18,13 @@ const push = (w, h, dx, dz, s = 1, more = {}) => { for (let i = 0; i < s * 15; i
 test('nobody walks through an intact front', () => {
   const w = houseWorld(); front(w, 38, 40, 6, 3); // x 19..22
   for (let x = 19.35; x <= 21.65; x += 0.05) for (const side of [-1, 1]) {
-    for (const sprint of [false, true]) { const h = player(w, x, Z + side * 1.2); push(w, h, 0, -side, 0.8, { sprint }); assert.ok((h.z - Z) * side > 0.2, `player ${x} ${side} ${h.z}`); w.humans.delete(h.id); }
+    for (const [how, more] of Object.entries({ walk: {}, sprint: { sprint: true }, crouch: { crouch: true } })) { // the pane stops them, not its cell
+      const h = player(w, x, Z + side * 1.2); push(w, h, 0, -side, how === 'crouch' ? 2 : 0.8, more);
+      const off = (h.z - Z) * side;
+      assert.ok(off >= PANE_GAP - 1e-6, `${how} ${x} ${side} ${h.z}`);
+      if (how === 'crouch') assert.ok(off < 0.28, `${x} ${side}: ${off} away`);
+      w.humans.delete(h.id);
+    }
     for (const kind of ['zombie', 'human', 'animal']) {
       const e = { kind, x, z: Z + side * 1.2 };
       for (let i = 0; i < 20; i++) { moveToward(w, e, x, Z - side * 1.2, 2.5, DT); w.groundEntity(e); }
@@ -48,16 +54,27 @@ test('through a hole where a body fits, not where it does not', () => {
   }
 });
 
+test('one broken column lets a player through', () => {
+  for (const x of [20.05, 20.25, 20.45]) for (const sprint of [false, true]) {
+    const w = houseWorld(); front(w, 36, 40, 10, 4);
+    for (const s of allSlots(w.vctx)) if (s.gx === 40 && s.gz === 40) setSlot(w.vctx, s.gx, s.gy, s.gz, 'x', BROKEN);
+    const h = player(w, x, Z - 1.2); push(w, h, 0, 1, 1, { sprint });
+    assert.ok(h.z > Z + 0.5, `${x} ${sprint} ${h.z}`);
+  }
+});
+
 test('who jumped into the cell of a pane walks out again', () => {
-  for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+  for (const [dx, away] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { // `away`: 1 from the pane, -1 at it
     const w = houseWorld(); front(w, 40, 40, 1, 1);
     const h = player(w, 20.25, Z - 0.58);
     Object.assign(h, { jump: true, grounded: true }); // up, pressed against it, then over it
     for (let i = 0; i < 30 && Math.abs(h.z - Z) > 0.1; i++) push(w, h, 0, 1, DT);
     push(w, h, 0, 0, 1);
     assert.ok(Math.abs(h.z - Z) < 0.25 && h.grounded, `${h.z}`);
-    push(w, h, dx, dz, 1);
-    assert.ok(Math.hypot(h.x - 20.25, h.z - Z) > 1, `${dx} ${dz}`);
+    const own = Math.sign(h.z - Z);
+    push(w, h, dx, away * own, 1);
+    if (away < 0) assert.ok((h.z - Z) * own > 0, `through it: ${h.z}`);
+    else assert.ok(Math.hypot(h.x - 20.25, h.z - Z) > 1, `${dx} ${away}`);
   }
   const w = houseWorld(); front(w, 38, 40, 6, 3);
   for (const [dx, dz] of [[0, 1], [0, -1]]) { // and one of the others
