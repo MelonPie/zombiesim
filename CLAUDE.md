@@ -169,6 +169,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Earth stops nobody on land* (`columnBlocked`), but it does stop who is in water to the hips (`bankStops`), or they swim into the bank.
   - *Out over a rim* is a leap as high as it takes (`bankAhead`, up to `BANK` over the water), marked `h.leapt` and `h.outOfWater`. A
     change of the jump (#47) has to leave it alone: from the float it is 1.6 m up to the surface. `test/swim.test.js` digs the pits.
+  - *Air runs out* (#61): `server/breath.js`, numbers in `BREATH`, players only, in every mode, never saved. It is asked at the eyes,
+    so a new way to get under water needs nothing more. `h.air` (seconds, undefined = full) is not `h.breath`, the sprint of the
+    hungry, and goes out as `lungs`, because `air` in the state means jumping. Bar in `hud.js`, dark edges, heartbeat, choking and
+    gasp in `client/ui/breath.js`, all worked out from `lungs`; another body calls `freshAir`, or it would gasp.
 
 - **Glass** (#33) — `shared/glass.js` (rules, both sides), `server/glass.js` (breaking, placing), `client/render/glass.js`.
   Panes are a layer of their own on the voxel grid: a slot is a cell with an axis and a state (intact, broken = an empty
