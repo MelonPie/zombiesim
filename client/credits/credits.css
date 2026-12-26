@@ -39,3 +39,5 @@ code {
 }
 .badge.cc0 { background: #1e2a23; color: #6fcf97; border: 1px solid #2b4437; }
 .badge.ccby { background: #2a2618; color: #e2c07a; border: 1px solid #4a4128; }
+.more { color: #7f8a97; font-size: 11px; margin-top: 2px; }
+#music + .hint + #summary { margin-top: 22px; }

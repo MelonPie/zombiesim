@@ -1,5 +1,6 @@
-// Model credits page: renders client/public/models/credits.json, the file
-// scripts/fetch-models.mjs writes for every model it pulls in. CC-BY models
+// Credits page: renders client/public/music/credits.json (the tracks of the main menu) and
+// client/public/models/credits.json, the file scripts/fetch-models.mjs writes for every model
+// it pulls in. CC-BY works
 // carry an attribution obligation and the game is public, so this page is what
 // discharges it — keep it reachable.
 
@@ -87,15 +88,52 @@ function render(credits) {
   }
 }
 
-// not top-level await: the build targets browsers without it
-async function load() {
+function link(href, text) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.textContent = text;
+  return a;
+}
+
+function renderMusic(tracks) {
+  const section = document.createElement('section');
+  section.className = 'group';
+  const h = document.createElement('h2');
+  h.textContent = 'Music';
+  const table = document.createElement('table');
+  table.innerHTML = '<thead><tr><th>Title</th><th>Creator</th><th class="col-lic">Licence</th></tr></thead>';
+  const body = document.createElement('tbody');
+  for (const t of tracks) {
+    const tr = document.createElement('tr');
+    const title = document.createElement('td'), creator = document.createElement('td'), lic = document.createElement('td');
+    const more = document.createElement('div');
+    more.className = 'more';
+    more.textContent = `${t.attribution} · Changes: ${t.changes}`;
+    title.append(link(t.source, t.title), more);
+    creator.textContent = t.creator;
+    const badge = link(t.licenceUrl, t.licence);
+    badge.className = 'badge ' + (t.licence.startsWith('CC0') ? 'cc0' : 'ccby');
+    lic.append(badge);
+    tr.append(title, creator, lic);
+    body.append(tr);
+  }
+  table.append(body);
+  section.append(h, table);
+  document.getElementById('music').append(section);
+}
+
+// Each list by itself: when one does not load, the other is still shown.
+async function load(file, show, error) {
   try {
-    const res = await fetch(publicUrl('models/credits.json'));
+    const res = await fetch(publicUrl(file));
     if (!res.ok) throw new Error(String(res.status));
-    render(await res.json());
+    show(await res.json());
   } catch (e) {
-    console.error('failed to load credits:', e);
-    errorEl.hidden = false;
+    console.error(`failed to load ${file}:`, e);
+    error.hidden = false;
   }
 }
-load();
+load('music/credits.json', renderMusic, document.getElementById('music-error'));
+load('models/credits.json', render, errorEl);

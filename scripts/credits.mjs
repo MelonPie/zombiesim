@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Regenerate CREDITS.md from client/public/models/credits.json (written by
-// scripts/fetch-models.mjs). The CC-BY models carry an attribution obligation
+// scripts/fetch-models.mjs) and client/public/music/credits.json. The CC-BY works carry an attribution obligation
 // and the game is public, so this file — and the /credits page that renders the
-// same JSON — is what discharges it.
+// same files — is what discharges it.
 //
 //   node scripts/credits.mjs
 
@@ -12,9 +12,11 @@ import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CREDITS_JSON = join(__dirname, '../client/public/models/credits.json');
+const MUSIC_JSON = join(__dirname, '../client/public/music/credits.json');
 const OUT = join(__dirname, '../CREDITS.md');
 
 const credits = JSON.parse(await readFile(CREDITS_JSON, 'utf8'));
+const music = JSON.parse(await readFile(MUSIC_JSON, 'utf8'));
 const byElement = new Map();
 for (const c of credits) {
   if (!byElement.has(c.element)) byElement.set(c.element, []);
@@ -25,7 +27,7 @@ const licences = [...new Set(credits.map((c) => c.licence))].sort();
 const lines = [
   '# Credits',
   '',
-  'Third-party 3D models bundled with ZombieSim, listed per element of the',
+  'Third-party music and 3D models bundled with ZombieSim, the models listed per element of the',
   '[asset viewer](https://kreppen.skripnik.de/zombiesim/debug) catalog. The same list is served at',
   '`/zombiesim/credits`.',
   '',
@@ -34,6 +36,14 @@ const lines = [
   'CC0 models carry no attribution requirement; they are listed anyway. CC-BY',
   'models **must** keep their attribution — do not remove entries from this file',
   'or from `client/public/models/credits.json` when a model is still shipped.',
+  '',
+  '## Music',
+  '',
+  'The tracks of the main menu, from `client/public/music/credits.json`.',
+  '',
+  '| Title | Creator | Licence | Attribution | Changes |',
+  '| --- | --- | --- | --- | --- |',
+  ...music.map((t) => `| [${t.title}](${t.source}) | ${t.creator} | [${t.licence}](${t.licenceUrl}) | ${t.attribution} | ${t.changes} |`),
   '',
 ];
 
@@ -65,4 +75,4 @@ lines.push(
 );
 
 await writeFile(OUT, lines.join('\n'));
-console.log(`CREDITS.md: ${credits.length} models across ${byElement.size} elements`);
+console.log(`CREDITS.md: ${music.length} tracks, ${credits.length} models across ${byElement.size} elements`);

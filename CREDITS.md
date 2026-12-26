@@ -1,6 +1,6 @@
 # Credits
 
-Third-party 3D models bundled with ZombieSim, listed per element of the
+Third-party music and 3D models bundled with ZombieSim, the models listed per element of the
 [asset viewer](https://kreppen.skripnik.de/zombiesim/debug) catalog. The same list is served at
 `/zombiesim/credits`.
 
@@ -9,6 +9,18 @@ Third-party 3D models bundled with ZombieSim, listed per element of the
 CC0 models carry no attribution requirement; they are listed anyway. CC-BY
 models **must** keep their attribution — do not remove entries from this file
 or from `client/public/models/credits.json` when a model is still shipped.
+
+## Music
+
+The tracks of the main menu, from `client/public/music/credits.json`.
+
+| Title | Creator | Licence | Attribution | Changes |
+| --- | --- | --- | --- | --- |
+| [Post Rock Trailer](https://opengameart.org/content/post-rock-trailer) | Bogart VGM | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) | "Post Rock Trailer" by Bogart VGM | loudness adjusted, re-encoded at 128 kbit/s |
+| [Left Unsaid (edit)](https://freemusicarchive.org/music/Soularflair/cc-by-free-to-use-for-anything-1/left-unsaid-edit-post-rock-instrumental-moody) | Soularflair | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Music by Soularflair (Left Unsaid) | loudness adjusted, re-encoded at 128 kbit/s |
+| [What a Lovely Apocalypse](https://opengameart.org/content/what-a-lovely-apocalypse) | joeBaxterWebb | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) | "What a Lovely Apocalypse" by joeBaxterWebb | loudness adjusted, re-encoded at 128 kbit/s |
+| [Dust](https://opengameart.org/content/soundscape-dust-ambient-guitar) | Tri-Tachyon | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Music by Tri-Tachyon - https://soundcloud.com/tri-tachyon/albums | loudness adjusted, re-encoded at 128 kbit/s |
+| [Against Time](https://www.silvermansound.com/free-music/against-time) | Shane Ivers | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Music: Against Time by Shane Ivers - https://www.silvermansound.com | loudness adjusted, re-encoded at 128 kbit/s |
 
 ## bat
 
