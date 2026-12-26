@@ -3,7 +3,8 @@
 Multiplayer three.js zombie scavenging game. Authoritative node server (`server/index.js`,
 plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: main menu `index.html`, Survival `survival.html`,
 asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`, story mode `story.html`,
-pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, long time simulation `longsim.html`, LLM settings `llm.html` — every page must be
+pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, long time simulation `longsim.html`, LLM settings `llm.html`,
+menu music `music.html` — every page must be
 listed in `vite.config.js` `rollupOptions.input`).
 
 - **Main menu** (`/`, #56) — `client/index.html` with `client/menu/`: Survival, Waves (`/llmzombie`), Story, Debug, or the
@@ -12,6 +13,14 @@ listed in `vite.config.js` `rollupOptions.input`).
   connection of a game, and the server's name counts. The three modes share only name and account: belt, inventory and
   hunger are Survival's. A new page needs its name in `server/pages.js` besides `vite.config.js`; an unknown address
   leads to the menu. The backgrounds are `client/public/menu/*.webp`, taken from the game.
+
+- **Music of the menu** (`/music`, #62) — the only music in the game. `client/public/music/credits.json` is the list of tracks for
+  the menu, `/music`, `/credits` and `CREDITS.md` (`node scripts/credits.mjs`). A new track is an mp3 plus an entry there: a licence that
+  allows passing it on, -21.4 LUFS by one fixed gain, never `loudnorm` (it flattens the build-up).
+  - The choice counts for everybody: `server/music.js`, `data/musicConfig.json`; `/music-config` also picks the track to play.
+  - *The menu asks for it last of all* and never waits for it. `client/menu/music.js` tries at once, then with every press until the
+    browser lets it; switched off (`zs_menu_music`, per browser) no track is loaded.
+  - Seeking needs ranges: `server/range.js`, for every `.mp3`. Vite has its own, so test that on the built server.
 
 - `/debug` — asset/animation viewer. Characters map locomotion states to GLB clips;
   weapons map first-person actions (idle/shoot/reload/melee/equip, derived per weapon —
