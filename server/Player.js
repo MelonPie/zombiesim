@@ -6,6 +6,7 @@ import { makeHuman, newBelt, addToBelt } from './Survivor.js';
 import { getItem } from '../shared/items.js';
 import { dist2, bodyOpenAt } from './combat.js';
 import { inheritGear, strip } from './survivorGear.js';
+import { stopFlying } from './fly.js';
 
 // A player steps into a crew member's body: whatever it was told to do ends.
 function takeOver(world, h, connId) {
@@ -31,7 +32,8 @@ export function joinWorld(world, connId, profile) {
   return body;
 }
 // They leave: the body becomes crew that others can take over. The gear belongs to the account.
-export function leaveBody(h) {
+export function leaveBody(h, world) {
+  if (h.fly) stopFlying(world, h, true);
   strip(h);
   h.controller = null;
   h.god = false; // the cheat was the player's, not the body's

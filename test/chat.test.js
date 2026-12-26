@@ -52,7 +52,7 @@ test('"romero" unlocks the menu for the one who typed it, and is told to nobody'
   assert.equal(cheatState(r, r.clients.get('a')), null, 'only the word alone counts');
   const out = r.say('a', ' Romero ');
   assert.deepEqual(out.map((m) => m.to), ['a']);
-  assert.deepEqual(out[0].cheats, { god: false });
+  assert.deepEqual(out[0].cheats, { god: false, fly: false });
   assert.ok(!r.chat.some((l) => /^romero$/i.test(l.text)));
   assert.equal(r.cheat('b', 'god').length, 0, 'still locked for the others');
 });
@@ -65,10 +65,10 @@ test('what the menu does', () => {
   r.cheat('a', 'heal');
   assert.equal(h.hp, h.maxHp);
 
-  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true });
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true, fly: false });
   applyDamage(h, 1e6);
   assert.equal(h.hp, h.maxHp);
-  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false });
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false, fly: false });
   applyDamage(h, 10);
   assert.equal(h.hp, h.maxHp - 10);
 

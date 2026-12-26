@@ -138,6 +138,14 @@ listed in `vite.config.js` `rollupOptions.input`).
   with it the button above Settings. `h.god` sits on the body and is cleared when the player
   leaves it.
 
+- **Flying** (#65) — a switch of the Romero menu, `server/fly.js`. `h.fly` holds the bounds one stays within, sits on the body like
+  `h.god` and is gone with it. `tickFly` moves the body in place of everything else, through walls and ground, along `yaw` and `pitch`.
+  - *The dead do not know of whoever flies*: `World.prey` leaves them out. What looks at `world.humans` by itself to find a victim
+    has to ask `h.fly` (`touch` in `tools.js`, `moveSleepers`).
+  - *Every end goes through `stopFlying`*: it puts the body on the nearest free floor if it is inside something, else it falls, and
+    `h.dropped` has the landing look once more (a tree or a placed wall carries nobody).
+  - A new body has no switches on, so `sendWelcome` tells the menu again.
+
 - **Map (`M`)** — `client/ui/map.js` draws a muddy sheet of paper, grey except within
   `SIGHT` of the 8 m cells the player walked through (`client/ui/explored.js`). Client
   only: the layout is known to every client anyway, and the visited cells live in

@@ -56,7 +56,7 @@ import { SimManager } from './longsim/manager.js';
 import { installedDefs } from '../shared/inventions.js';
 import { readLog } from './longsim/store.js';
 import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.js';
-import { handleChat, handleCheat, chatHello } from './chat.js';
+import { handleChat, handleCheat, chatHello, cheatState } from './chat.js';
 import { inheritGear } from './survivorGear.js';
 import {
   buildRecon, leaderPrompt, LEADER_SYSTEM, LEADER_PERSONAS, parseLeader,
@@ -824,6 +824,9 @@ function sendWelcome(room, ws, human) {
   // Current leader plans + the lobby chat so far, so a joining (or reloading)
   // player doesn't stare at empty panels until the next wave.
   if (room.brain) send(ws, S2C.HORDE, room.brain.snapshot());
+  // a new body has none of the switches of the old one: the menu has to show that
+  const c = [...room.clients.values()].find((o) => o.ws === ws);
+  if (c?.cheats) send(ws, S2C.CHAT, { cheats: cheatState(room, c) });
 }
 
 wss.on('connection', async (ws, req) => {
@@ -990,7 +993,7 @@ wss.on('connection', async (ws, req) => {
           room.world.leaveCrew(h);
           if (room.persist) {
             saveBelt(c.token, h.belt, h.inventory, h.hunger); // persist the account belt + private inventory
-            leaveBody(h); // an unclaimed faction survivor others can take over
+            leaveBody(h, room.world); // an unclaimed faction survivor others can take over
           } else {
             room.world.humans.delete(h.id); // arena bodies don't linger
           }

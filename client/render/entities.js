@@ -321,7 +321,7 @@ export class EntityView {
       entry.target.y = e.y ?? this.groundY(e.x, e.z);
       entry.target.z = e.z;
       entry.target.yaw = e.yaw;
-      this._fly(entry, e, Math.hypot(sdx, sdz, rose) > 3);
+      this._fly(entry, e, Math.hypot(sdx, sdz, rose) > (e.fly ? 8 : 3));
       // whoever loses health flinches, whatever it was (report f2ru8)
       if (e.hp < entry.data.hp) entry.character?.flinch((entry.data.hp - e.hp) / (e.maxHp ?? ZOMBIE.MAX_HEALTH));
       entry.data = e;
@@ -341,20 +341,21 @@ export class EntityView {
 
   // In the air and climbing a body is where the server says, in a straight line from update to update (#47):
   // gliding after it swallowed the push of a jump. The first update on the ground still counts, that is the
-  // landing. `far`: put somewhere else.
+  // landing. `far`: put somewhere else. Whoever flies (`fly`, the cheat) goes 1.7 m in a tick: straight in every
+  // direction as well, gliding would trail 2 m behind.
   _fly(entry, e, far) {
-    const climbs = !!e.mantle, flies = !!e.air || climbs;
+    const climbs = !!e.mantle, flies = !!e.air || climbs, straight = climbs || !!e.fly;
     if (!flies && !entry.flies) return;
     const { position } = entry.group;
     if (!far && (flies || entry.flies)) (entry.lineY ||= new Straight()).to(position.y, entry.target.y);
     else if (far) entry.lineY = null;
-    if (!far && (climbs || entry.climbs)) { (entry.lineX ||= new Straight()).to(position.x, e.x); (entry.lineZ ||= new Straight()).to(position.z, e.z); }
+    if (!far && (straight || entry.straight)) { (entry.lineX ||= new Straight()).to(position.x, e.x); (entry.lineZ ||= new Straight()).to(position.z, e.z); }
     else if (far) entry.lineX = entry.lineZ = null;
     if (climbs) {
       const [x, y, z, yaw, k] = e.mantle, on = entry.climb ||= { edge: new THREE.Vector3(), yaw, k: 0, line: new Straight(), floor: entry.group.position.y };
       on.edge.set(x, y, z); on.yaw = yaw; on.line.to(on.k, k);
     } else entry.climb = null;
-    entry.flies = flies; entry.climbs = climbs;
+    entry.flies = flies; entry.straight = straight;
   }
 
   // Somebody climbing with their hands: { edge, yaw, k: how far along, evenly between updates, floor: the height
@@ -496,7 +497,7 @@ export class EntityView {
         const on = entry.data.sit && this.seatUnder(entry), up = on?.lie && entry.character && !entry.character.lies ? on.high : 0;
         group.position.y = entry.lineY ? entry.lineY.step(dt) : group.position.y + (target.y + up - group.position.y) * k;
         if (!entry.flies && entry.lineY && !entry.lineY.running) entry.lineY = null; // landed: gliding again
-        if (!entry.climbs && entry.lineX && !entry.lineX.running) entry.lineX = entry.lineZ = null;
+        if (!entry.straight && entry.lineX && !entry.lineX.running) entry.lineX = entry.lineZ = null;
         // shortest-arc yaw lerp
         let dy = target.yaw - group.rotation.y;
         while (dy > Math.PI) dy -= Math.PI * 2;
@@ -516,7 +517,7 @@ export class EntityView {
           entry.character.setShadow(d2 < SHADOW_DISTANCE * SHADOW_DISTANCE);
           if (group.visible && d2 < ANIM_DISTANCE * ANIM_DISTANCE) {
             const attacking = (entry.data.state === 'chase' && entry.speed < 0.4) || !!entry.data.hit;
-            entry.character.update(dt, entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back, seat, this.climbOf(entry));
+            entry.character.update(dt, entry.data.fly ? 0 : entry.speed, attacking, !!entry.data.crawl, !!(entry.data.aim || entry.data.torch), !!entry.data.down, entry.back, seat, this.climbOf(entry));
           } else entry.character.stand(); // animations rest out here, positions do not
         }
       }

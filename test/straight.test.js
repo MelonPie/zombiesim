@@ -66,3 +66,8 @@ test('a new place far away is no line', () => {
   const p = seen([{ t: 0, e: { y: 0.2, air: 1 } }, { t: TICK, e: { x: 40, y: 12, air: 1 } }], 60);
   assert.ok(Math.abs(p.at(-1).y - 12) < 0.05 && Math.abs(p.at(-1).x - 40) < 0.05);
 });
+
+test('whoever flies moves in straight lines too, as fast as that is', () => {
+  const p = seen([1, 2, 3, 4].map((n, i) => ({ t: i * TICK, e: { x: n * 1.67, y: n, z: n * 1.67, air: 1, fly: 1 } })), 30);
+  assert.ok(Math.abs(p[3].x - 1.67) < 1e-6 && Math.abs(p[11].z - 5.01) < 1e-6 && Math.abs(p[15].x - 6.68) < 1e-6, `${p[3].x} ${p[11].z} ${p[15].x}`);
+});

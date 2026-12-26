@@ -45,7 +45,7 @@ export class Tools {
   // Only the player, and nothing about where they are going changes.
   touch(z) {
     const w = this.world, h = w.story?.player;
-    if (!h || h.dead || h.hp <= 0 || dist2(z.x, z.z, h.x, h.z) > TOOL.TOUCH ** 2 || Math.abs(h.y - (z.y ?? 0)) > 1.5) return;
+    if (!h || h.dead || h.fly || h.hp <= 0 || dist2(z.x, z.z, h.x, h.z) > TOOL.TOUCH ** 2 || Math.abs(h.y - (z.y ?? 0)) > 1.5) return;
     if (w.reachBlocked(z, h)) return;
     // bars and gates have slits that sight goes through: here they count as shut (`fills` in World.js)
     for (let t = 0.1; t < 1; t += 0.1) { const y = z.y + (h.y - z.y) * t + 1.2; if (w.solidSpan(z.x + (h.x - z.x) * t, z.z + (h.z - z.z) * t, y - 0.1, y)) return; }

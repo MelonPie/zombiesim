@@ -6,7 +6,7 @@
 const KEEP = 50; // lines
 
 const CHEATS = [
-  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''],
+  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['fly', ''],
   ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'],
 ];
 
@@ -76,7 +76,7 @@ export class Chat {
     this.onBlur();
   }
 
-  // { lines: [{ name, text }], full, notice, cheats: { god } | null, done }
+  // { lines: [{ name, text }], full, notice, cheats: { god, fly } | null, done }
   apply(msg) {
     if (msg.full) this.lines.replaceChildren();
     for (const l of msg.lines || []) this._add(el('b', { textContent: l.name + ': ' }), l.text, l.name === this.net.name ? 'own' : '');
@@ -86,8 +86,10 @@ export class Chat {
     this.btn.classList.toggle('hidden', !msg.cheats);
     if (!msg.cheats) this.closeMenu();
     else {
-      this.cheatButtons.god.textContent = `Can't die: ${msg.cheats.god ? 'ON' : 'off'}`;
-      this.cheatButtons.god.classList.toggle('on', msg.cheats.god);
+      for (const [action, label] of [['god', "Can't die"], ['fly', 'Fly']]) {
+        this.cheatButtons[action].textContent = `${label}: ${msg.cheats[action] ? 'ON' : 'off'}`;
+        this.cheatButtons[action].classList.toggle('on', !!msg.cheats[action]);
+      }
     }
   }
 

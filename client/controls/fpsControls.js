@@ -76,7 +76,8 @@ export class FpsControls {
 
   // Every frame, what the server says of the player. The eyes go down at once with the key and up only with
   // the body. Whoever swims has them where the server has them; going down moves the body, not the eyes in it.
-  stance({ swim, crouch } = {}) { this.swims = !!swim; this.crouched = !!crouch; }
+  // The same for whoever flies (the cheat), and nothing holds their eyes back: they go through everything.
+  stance({ swim, crouch, fly } = {}) { this.swims = !!(swim || fly); this.flies = !!fly; this.crouched = !!crouch; }
   get lowEyes() { return this.crouched || (this.low && !this.swims); }
 
   // On a seat ({ eye: height of the eyes, yaw: the way it faces, back: m the eyes are behind its middle, at the
@@ -109,7 +110,7 @@ export class FpsControls {
   // Earth stops nobody, one walks right up to the round wall of a tunnel: the eye keeps CLEAR away from it.
   _clear(x, y, z) {
     const f = this.keepOut, E = 0.05;
-    if (!f || f(x, y, z) < -0.45) return [x, y, z];
+    if (!f || this.flies || f(x, y, z) < -0.45) return [x, y, z];
     const p = [x, y, z];
     for (let i = 0; i < 6; i++) {
       const n = [0, 1, 2].map((k) => { const a = [...p], b = [...p]; a[k] -= E; b[k] += E; return f(...a) - f(...b); }), l = Math.hypot(...n);
@@ -130,7 +131,7 @@ export class FpsControls {
     this._eye += (want - this._eye) * 0.25;
     this._back = (this._back || 0) + ((this.seat?.back || 0) - (this._back || 0)) * 0.25;
     const bx = -Math.sin(this._seatYaw || 0) * this._back, bz = -Math.cos(this._seatYaw || 0) * this._back;
-    if (!this.thirdPerson && !this.seat) { // never into the block above, on a step in a low tunnel for one
+    if (!this.thirdPerson && !this.seat && !this.flies) { // never into the block above, on a step in a low tunnel for one
       const roof = this.roofOver?.(playerPos.x, playerPos.z, playerPos.y, playerPos.y + this._eye + UNDER) ?? null;
       if (roof !== null) this._eye = Math.min(this._eye, roof - UNDER - playerPos.y);
     }

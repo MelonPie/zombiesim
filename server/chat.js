@@ -42,7 +42,10 @@ export function handleChat(room, c, raw, tell, now = Date.now()) {
 export const chatHello = (room) => ({ full: true, lines: room.chat || [], cheats: null });
 
 // null: the menu is locked.
-export const cheatState = (room, c) => (c.cheats ? { god: !!room.world.humans.get(c.humanId)?.god } : null);
+export function cheatState(room, c) {
+  const h = room.world.humans.get(c.humanId);
+  return c.cheats ? { god: !!h?.god, fly: !!h?.fly } : null;
+}
 
 export function handleCheat(room, c, h, action, tell) {
   if (!c?.cheats) return;

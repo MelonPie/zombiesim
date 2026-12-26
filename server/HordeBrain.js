@@ -360,7 +360,7 @@ export class HordeBrain {
 
     const b = this._fortress();
     const half = (b?.size?.w ?? 22) / 2;
-    const humans = [...this.world.humans.values()].filter((h) => !h.dead && h.hp > 0 && !h.spectator);
+    const humans = [...this.world.humans.values()].filter((h) => !h.dead && h.hp > 0 && !h.spectator && !h.fly);
 
     let best = null;
     for (const z of this.world.zombies.values()) {

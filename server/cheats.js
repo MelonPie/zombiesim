@@ -4,6 +4,7 @@
 import { grantDebugLoadout } from './Player.js';
 import { dist } from './combat.js';
 import { turnClock } from './night.js';
+import { takeOff, stopFlying } from './fly.js';
 
 const WORD = 'romero';
 export const CLEAR_RADIUS = 60; // metres
@@ -26,6 +27,10 @@ export function runCheat(room, h, action) {
     case 'god':
       h.god = !h.god;
       return h.god ? 'You cannot die.' : 'You can die again.';
+    case 'fly':
+      if (h.dead || h.hp <= 0 || h.spectator) return null;
+      if (h.fly) stopFlying(w, h); else takeOff(w, h);
+      return h.fly ? 'You can fly.' : 'You walk again.';
     case 'clear': {
       let n = 0;
       for (const z of w.zombies.values()) {

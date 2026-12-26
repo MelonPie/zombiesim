@@ -64,6 +64,7 @@ import { initWater, tickWater, activateAround } from './water.js';
 import { depthAt, slowed, tickSwim, bankStops } from './swim.js';
 import { canStand, riseTo, mustDuck } from './headroom.js';
 import { startMantle, tickMantle, netMantle } from './mantle.js';
+import { tickFly, setFree } from './fly.js';
 import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
 import { BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
@@ -331,7 +332,7 @@ export class World {
   prey() {
     const out = [];
     for (const h of this.humans.values()) {
-      if (!h.dead && !h.spectator && !h.knocked) out.push(h); // debug-page observers are invisible to zombies
+      if (!h.dead && !h.spectator && !h.knocked && !h.fly) out.push(h); // debug-page observers are invisible to zombies
     }
     return out;
   }
@@ -521,6 +522,7 @@ export class World {
     for (const h of this.humans.values()) {
       if (h.hp <= 0 && !h.dead) {
         h.dead = true;
+        h.fly = null;
         if (h.seat) getUp(this, h); // or they would rise again inside the bench
         // free a tower this survivor was manning
         if (h.stationedStructure) {
@@ -1176,7 +1178,7 @@ export class World {
   separateEntities() {
     const ents = [];
     for (const z of this.zombies.values()) if (!z.dead && !z.climb) ents.push(z);
-    for (const h of this.humans.values()) if (!h.dead && !h.climb && !h.mantle && !h.seat) ents.push(h);
+    for (const h of this.humans.values()) if (!h.dead && !h.climb && !h.mantle && !h.seat && !h.fly) ents.push(h);
     const minDist = PLAYER.RADIUS * 2; // ~0.8 m
     const min2 = minDist * minDist;
     ents.sort((p, q) => p.x - q.x); // then only neighbours along x can touch
@@ -1378,8 +1380,8 @@ export class World {
     // setCrawl applies to zombies, or the player pops up inside a lintel. It is asked
     // again with every input, so they stand up by themselves once there is room.
     const wantCrouch = !!msg.crouch, letGo = h.down && !wantCrouch;
-    h.down = wantCrouch; h.up = !!msg.up; // both held, for swimming
-    if (h.swim || h.mantle) { /* there it is a way to go and no stance: tickSwim; climbing it stays as it is */ }
+    h.down = wantCrouch; h.up = !!msg.up; // both held, for swimming and flying
+    if (h.swim || h.mantle || h.fly) { /* there it is a way to go and no stance: tickSwim; climbing it stays as it is */ }
     else if (!wantCrouch && h.crouch && !canStand(this, h)) {
       if (letGo) this.events.push({ kind: 'noHeadroom', target: h.id });
     } else {
@@ -1396,6 +1398,7 @@ export class World {
   applyControlledInput(h, dt) {
     // spawn on the FLOOR, not the roof: support at ~ground level, not the highest top
     if (h.y === undefined) h.y = groundSupportY(this.vctx, h.x, h.z);
+    if (h.fly) { tickFly(this, h, dt); return; }
     if (h.mantle ? tickMantle(this, h, dt) : h.jump && startMantle(this, h) && tickMantle(this, h, dt)) return;
     const mv = h.input || { x: 0, z: 0 };
     const mlen = Math.hypot(mv.x, mv.z);
@@ -1430,6 +1433,7 @@ export class World {
     // decided by the horizontal span test in _moveHoriz, and a crouched player
     // still has to climb the ramp of a dug tunnel to get out of it.
     let support = this.supportHeight(h.x, h.z, h.y + (this.buriedAt(h.x, h.y, h.z) ? PLAYER.STEP + V / 2 : this._foothold(h))); // (earth stops nobody, it lifts; its surface may be 25 cm over the block)
+    if (was - h.y > V) support = Math.max(support, this.supportHeight(h.x, h.z, was + 0.05)); // so fast that a roof lies between two ticks
     const bed = this.bedAt(h.x, h.z); // jumped onto it
     if (bed && h.y >= bed.top - (h.leapt ? 0.05 : 0.35)) support = Math.max(support, bed.top);
     const box = this.solids.within(h.x, h.z, Math.min(was, h.y) - 0.05, was + PLAYER.STEP);
@@ -1438,7 +1442,7 @@ export class World {
       if (was >= top - (h.leapt || box.kind !== 'car' && box.h > 1.2 ? 0.05 : PLAYER.STEP)) support = Math.max(support, top);
     }
     if (support > was + 0.01 && !h.crouch && h.y <= support && mustDuck(this, h, rowsY(this.vctx, h.x, support, h.z))) h.crouch = true; // up into a window: handleInput has them stand up again
-    if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; h.leapt = false; } // land / step-up
+    if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; h.leapt = false; if (h.dropped) { h.dropped = false; setFree(this, h); } } // land / step-up
     else h.grounded = false;
   }
 
@@ -2099,7 +2103,7 @@ export class World {
 
   handleEat(h, msg) { if (!h.mantle) eat(this, h, msg.id, msg.zone); }
   handleUse(h, msg) { if (!h.mantle) yard.use(this, h, msg); }
-  handleSit(h, msg) { if (!h.mantle) handleSit(this, h, msg); }
+  handleSit(h, msg) { if (!h.mantle && !h.fly) handleSit(this, h, msg); }
   blocks(s) { return blocks(s); }
 
   // Use the equipped consumable (left-click, like planting the torch). A plain
@@ -2359,6 +2363,7 @@ export class World {
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
         ...netLungs(h),
         ...(h.swim ? { swim: 1 } : {}),
+        ...(h.fly ? { fly: 1 } : {}), // the cheat (fly.js)
         ...(h.crouch && !h.seat ? { crouch: 1 } : {}), // drives the client's crawl pose
         ...(h.belt[h.equipped]?.id === 'torch' && !h.seat ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it
         // AI humans: what they are doing (wheel), calling for help, mid-swing

@@ -76,7 +76,7 @@ export function tickMigration(world, dt) {
 // others would wake for nobody. They go to a place in one of the next houses, never to one kept safe.
 const AWAKE = 120; // m
 function moveSleepers(world, list) {
-  const players = [...world.humans.values()].filter((h) => h.controller && !h.dead && !h.spectator);
+  const players = [...world.humans.values()].filter((h) => h.controller && !h.dead && !h.spectator && !h.fly);
   if (!players.length) return;
   for (const z of world.zombies.values()) {
     if (z.dead || z.state === 'chase' || z.alarm || z.migrateTo || Math.random() > SAFETY.MIGRATION_CHANCE / 3) continue; // each of them searches a way

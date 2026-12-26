@@ -16,7 +16,7 @@ export function tickBreath(world, dt) {
   for (const h of world.humans.values()) {
     if (!h.controller || h.spectator || h.dead || h.hp <= 0) continue;
     const air = h.air ?? AIR;
-    if (h.god || !world.water?.size || !eyesUnder(world, h)) {
+    if (h.god || h.fly || !world.water?.size || !eyesUnder(world, h)) {
       if (air < AIR) h.air = h.god ? AIR : Math.min(AIR, air + (AIR / REFILL) * dt);
       continue;
     }
