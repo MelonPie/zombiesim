@@ -6,7 +6,7 @@
 const KEEP = 50; // lines
 
 const CHEATS = [
-  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['fly', ''],
+  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''],
   ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'],
 ];
 
@@ -76,7 +76,7 @@ export class Chat {
     this.onBlur();
   }
 
-  // { lines: [{ name, text }], full, notice, cheats: { god, fly } | null, done }
+  // { lines: [{ name, text }], full, notice, cheats: { god, fly, hunger? } | null, done }
   apply(msg) {
     if (msg.full) this.lines.replaceChildren();
     for (const l of msg.lines || []) this._add(el('b', { textContent: l.name + ': ' }), l.text, l.name === this.net.name ? 'own' : '');
@@ -90,6 +90,10 @@ export class Chat {
         this.cheatButtons[action].textContent = `${label}: ${msg.cheats[action] ? 'ON' : 'off'}`;
         this.cheatButtons[action].classList.toggle('on', !!msg.cheats[action]);
       }
+      const { hunger } = msg.cheats, b = this.cheatButtons.hunger; // the other way round: the cheat is in use when it is off
+      b.textContent = `Hunger: ${hunger ? 'on' : 'OFF'}`;
+      b.classList.toggle('on', hunger === false);
+      b.classList.toggle('hidden', hunger === undefined);
     }
   }
 

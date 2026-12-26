@@ -27,6 +27,11 @@ export function runCheat(room, h, action) {
     case 'god':
       h.god = !h.god;
       return h.god ? 'You cannot die.' : 'You can die again.';
+    case 'hunger':
+      if (!w.opts.hunger || h.dead || h.hp <= 0 || h.spectator) return null;
+      h.sated = !h.sated;
+      if (h.sated) h.hunger = 100; // or whoever is weak already would stay weak
+      return h.sated ? 'You do not get hungry.' : 'You get hungry again.';
     case 'fly':
       if (h.dead || h.hp <= 0 || h.spectator) return null;
       if (h.fly) stopFlying(w, h); else takeOff(w, h);

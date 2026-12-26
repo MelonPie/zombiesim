@@ -282,6 +282,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   there make a can in 200 s and only while somebody plays; day and night they had once filled the stash
   with 1.8 million (cut to 20 when a save without the mark `hunger` is loaded). The settlers of `/longsim`
   have a hunger of their own in `Sim.js`, with the same field name `h.hunger`.
+  The switch in the Romero menu (#66) is `h.sated`, on the body like `h.god` and gone with it; the menu gets `hunger` only where there is any.
 
 - **Searching containers** — hold `E` for `SEARCH.TIME`. `server/search.js` owns the
   timer, the contents and every take, so two players can't both get the same item. Two

@@ -9,6 +9,7 @@ import { World } from '../server/World.js';
 import { eat, isWeak } from '../server/hunger.js';
 import { claimBody, spawnFreshBody, rebindOnDeath, joinWorld, leaveBody, grantDebugLoadout } from '../server/Player.js';
 import { runCheat } from '../server/cheats.js';
+import { cheatState, handleCheat } from '../server/chat.js';
 import { HUNGER, STRUCTURES, CROP } from '../shared/constants.js';
 import { lootOf, getItem } from '../shared/items.js';
 import { itemOf } from '../shared/inventions.js';
@@ -169,6 +170,32 @@ test('the starting gear has no food, and the cheat for health fills the bar', ()
   const w = make(), h = player(w, { hunger: 5, hp: 5 }); w.globalInventory.food = 3;
   grantDebugLoadout(w, h); assert.equal(w.globalInventory.food, 3); assert.equal(w.globalInventory.wood, 99);
   runCheat({ world: w }, h, 'heal'); assert.deepEqual([h.hp, h.hunger], [100, 100]);
+});
+// the Romero menu (#66): somebody in the room, with the word or without
+const romero = (w, h, cheats = true) => { const c = { id: h.controller, humanId: h.id, cheats }, sent = []; return { c, sent, press: () => handleCheat({ world: w }, c, h, 'hunger', (...a) => sent.push(a[2])), state: () => cheatState({ world: w }, c) }; };
+test('hunger switched off: full and it stays so, for whoever pressed it', () => {
+  const w = make(), h = player(w, { hunger: 5 }), other = player(w, {}, 24), m = romero(w, h);
+  assert.equal(m.state().hunger, true);
+  m.press(); assert.equal(m.sent[0].cheats.hunger, false); assert.ok(m.sent[0].done);
+  go(w, 30); assert.equal(h.hunger, 100); assert.equal(isWeak(w, h), false);
+  assert.ok(other.hunger < 96, `${other.hunger}`);
+  m.press(); assert.equal(m.state().hunger, true);
+  go(w, 30); assert.ok(h.hunger > 94 && h.hunger < 96, `goes on from 100: ${h.hunger}`);
+});
+test('without hunger one can still be killed, and the switch is gone with the body', () => {
+  const w = make(), h = player(w), m = romero(w, h);
+  m.press(); applyDamage(h, 1e6); go(w, 0.1); assert.ok(h.dead);
+  m.press(); assert.equal(m.sent.length, 1, 'the dead press nothing');
+  const next = rebindOnDeath(w, h.controller, h); m.c.humanId = next.id; assert.equal(m.state().hunger, true);
+  runCheat({ world: w }, next, 'hunger'); assert.equal(m.state().hunger, false);
+  leaveBody(next, w); const again = claimBody(w, 'c9'); assert.equal(again, next); assert.equal(m.state().hunger, true);
+  go(w, 5); assert.ok(again.hunger < HUNGER.NEW_BODY);
+});
+test('no switch without the word, nor where nobody gets hungry', () => {
+  const w = make(), h = player(w, { hunger: 50 }), locked = romero(w, h, false);
+  locked.press(); assert.equal(locked.sent.length, 0); assert.equal(h.hunger, 50); assert.equal(locked.state(), null);
+  const s = make({ hunger: false }), p = player(s, { hunger: undefined }), m = romero(s, p);
+  m.press(); assert.equal(m.sent.length, 0); assert.equal(p.hunger, undefined); assert.equal('hunger' in m.state(), false);
 });
 test('every town holds nine cans', () => {
   const cans = (type) => { const t = lootOf(type), sum = t.reduce((n, e) => n + e[3], 0); return 1.5 * t.filter((e) => e[0] === 'food').reduce((n, [, lo, hi, w]) => n + ((lo + hi) / 2) * (w / sum), 0); };

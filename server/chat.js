@@ -41,10 +41,10 @@ export function handleChat(room, c, raw, tell, now = Date.now()) {
 // What a client that just connected gets: the talk so far, and no cheats.
 export const chatHello = (room) => ({ full: true, lines: room.chat || [], cheats: null });
 
-// null: the menu is locked.
+// null: the menu is locked. `hunger`: does one get hungry; missing where nobody does.
 export function cheatState(room, c) {
   const h = room.world.humans.get(c.humanId);
-  return c.cheats ? { god: !!h?.god, fly: !!h?.fly } : null;
+  return c.cheats ? { god: !!h?.god, fly: !!h?.fly, ...(room.world.opts.hunger ? { hunger: !h?.sated } : {}) } : null;
 }
 
 export function handleCheat(room, c, h, action, tell) {

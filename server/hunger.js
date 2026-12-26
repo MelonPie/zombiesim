@@ -21,7 +21,7 @@ export function tickHunger(world, dt) {
     h.hunger ??= HUNGER.NEW_BODY;
     if (!h.ran) h.breath = Math.min(HUNGER.SPRINT, (h.breath ?? HUNGER.SPRINT) + dt * (HUNGER.SPRINT / HUNGER.PUFFED));
     h.ran = false;
-    if (h.god) continue;
+    if (h.god || h.sated) continue; // the switches of the cheat menu
     h.hunger = Math.max(0, h.hunger - (100 / HUNGER.EMPTY_IN) * dt);
     if (h.hunger >= HUNGER.WEAK) h.toldWeak = false;
     else if (!h.toldWeak) { h.toldWeak = true; tell(world, h, 'weak'); }

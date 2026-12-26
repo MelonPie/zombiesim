@@ -36,7 +36,7 @@ export function leaveBody(h, world) {
   if (h.fly) stopFlying(world, h, true);
   strip(h);
   h.controller = null;
-  h.god = false; // the cheat was the player's, not the body's
+  h.god = h.sated = false; // the cheats were the player's, not the body's
   h.hunger = h.air = undefined;
   h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
 }
