@@ -5,13 +5,15 @@ import {
   parseVkey,
   columnInfo,
   columnMaterialAt,
+  isGround,
 } from '@shared/voxel.js';
-import { CRACK_STAGES, crackStage, groundMaterial } from '@shared/blocks.js';
+import { CRACK_STAGES, crackStage } from '@shared/blocks.js';
 import { coverIndex, coverField } from '@shared/covers.js';
 import { WATER } from '@shared/constants.js';
 import { buildGlass, geometryOf, glassMaterials } from './glass.js';
 import { getAtlas, getWaterNormal } from './textures.js';
-import { slabKey, slabIn, OUT, EDGE, IN } from '@shared/slabs.js';
+import { slabKey, slabIn, IN } from '@shared/slabs.js';
+import { buildGround, faceLayers, groundLeaves } from './groundMesh.js';
 import { buildSlabs, stoneGeometry, stoneMaterial } from './slabMesh.js';
 import { blockMaterial } from './blockMaterial.js';
 import { layerOf } from './tiles.js';
@@ -67,36 +69,7 @@ export function materials() {
 let _cracks = null;
 const cracks = () => (_cracks ||= Array.from({ length: CRACK_STAGES + 1 }, (_, s) => getAtlas().uv[`crack:${s}`]));
 
-// What lies on a face: `lay` the bottom layer and up to two over it (-1: none), `over` how deep those are at
-// the corners, `mark` a road marking (shared/covers.js, whose cell this is). Only the open ground follows the
-// true lines. Everything else, a hole in the road too, shows the material of its block. `crisp`: nothing frays,
-// there is a kerb.
-const NONE = [];
-const plain = {}; // material -> its answer, the same object for every face
-const only = (m) => (plain[m] ||= { lay: [layerOf(m), -1, -1], over: NONE, mark: null });
-export function faceLayers(ci, m, gy, normalY, cell) {
-  if (normalY !== 1 || (ci.b && !ci.b.vox.buried)) return only(m);
-  if (gy !== ci.tVy || m !== groundMaterial(ci.cover)) return only(m === 'earth' && !ci.cover && gy >= ci.tVy - 1 ? 'grass' : m); // grass is not only skin deep
-  const { base, over, mark, crisp } = cell;
-  if (!over.length && !mark) return only(base);
-  return { lay: [layerOf(base), over[0] ? layerOf(over[0].kind) : -1, over[1] ? layerOf(over[1].kind) : -1], over, mark, crisp };
-}
-
-// The ground under the pavements (slabs.js). `covers` leaves them out, or a flat picture of paving would lie
-// beside the slabs. Where the road meets one its edge is crisp, as against paving; where a slab was dug up
-// the block is bare earth, but for the part of it that is road.
-const EARTH = { base: 'earth', over: NONE, mark: null };
-function underSlab(vctx, ci, gx, gz, cell) {
-  const F = vctx.slabs, kind = F && !ci.b ? F.cell(gx, gz) : OUT;
-  if (kind === OUT) return cell;
-  const gone = ci.cover === 'paving' && !slabIn(vctx, ci, gx, gz);
-  if (!gone && !cell.over.length) return cell;
-  // what a slab reaches over, or would without the road
-  const at = kind === EDGE ? [0, 1, 2, 3].map((i) => F((gx + (i & 1)) * V, (gz + (i >> 1)) * V)) : [];
-  if (gone && at.every((q) => q && q.s > -1e-6)) return EARTH;
-  if (gone) return { base: 'earth', over: cell.over, mark: cell.mark, crisp: true };
-  return at.length && at.every((q) => q && (q.bare || q.e > 0)) ? { ...cell, base: 'paving', crisp: true } : cell;
-}
+export { faceLayers };
 
 // Push one axis-aligned quad (4 explicit corners, triangulated a,b,c / a,c,d)
 // with a constant normal and dummy UVs — used for variable-height water faces.
@@ -132,35 +105,28 @@ function makeGeo(positions, normals, uvs) {
   return geo;
 }
 
-// The corners of a face of a block, four for the two triangles. For a top face they are the corners 0, 2, 3
-// and 1 of a cell in covers.js.
-const TOP = [0, 2, 3, 1];
-const blockBucket = () => ({ p: [], n: [], lay: [], i: [], borders: [] }); // borders: [first corner, over, mark] of the few faces that have any
-function pushBlockFace(b, ctr, f, { lay, over, mark, crisp }) {
+// Blocks of buildings; the ground is made in groundMesh.js, in the same form. Four corners for the two triangles of a face.
+const blockBucket = () => ({ p: [], n: [], lay: [], i: [], borders: [] });
+function pushBlockFace(b, ctr, f, { lay }) {
   const at = b.p.length / 3;
   for (let m = 0; m < 4; m++) {
     const v = f.c[m];
     b.p.push(ctr.x + v[0], ctr.y + v[1], ctr.z + v[2]);
-    b.n.push(f.n[0], f.n[1], f.n[2], 0);
-    b.lay.push(lay[0], lay[1], lay[2], crisp ? 1 : 0);
+    b.n.push(f.n[0] * 127, f.n[1] * 127, f.n[2] * 127, 0);
+    b.lay.push(lay[0], lay[1], lay[2], 0);
   }
-  // cut along the deeper diagonal, or the corner of a square of paving loses a triangle
-  const d = over.length ? over[over.length - 1].d : null;
-  if (d || mark) b.borders.push([at, over, mark]);
-  if (d && d[1] + d[2] > d[0] + d[3]) b.i.push(at + 1, at + 2, at + 3, at + 1, at + 3, at);
-  else b.i.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  b.i.push(at, at + 1, at + 2, at, at + 2, at + 3);
 }
 function blockGeo(b) {
   if (!b.i.length) return null;
   const n = b.p.length / 3, edge = new Float32Array(n * 2).fill(-9), marks = new Float32Array(n * 4);
-  for (const [at, over, mark] of b.borders) for (let m = 0; m < 4; m++) {
-    const c = TOP[m];
-    over.forEach((o, i) => { edge[(at + m) * 2 + i] = o.d[c]; });
-    if (mark) marks.set([mark.across[c], mark.along[c], mark.halfW, mark.halfLen], (at + m) * 4);
+  for (const e of b.borders) {
+    edge[e[0] * 2] = e[1]; edge[e[0] * 2 + 1] = e[2];
+    for (let m = 3; m < e.length; m++) marks[e[0] * 4 + m - 3] = e[m];
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-  geo.setAttribute('normal', new THREE.Int8BufferAttribute(b.n, 4)); // four bytes each, graphics cards want them aligned
+  geo.setAttribute('normal', new THREE.Int8BufferAttribute(b.n, 4, true)); // -127 to 127; four bytes each, graphics cards want them aligned
   geo.setAttribute('lay', new THREE.Int8BufferAttribute(b.lay, 4));
   geo.setAttribute('edge', new THREE.BufferAttribute(edge, 2));
   geo.setAttribute('mark', new THREE.BufferAttribute(marks, 4));
@@ -265,6 +231,8 @@ export class ChunkedVoxelWorld {
       if (lx === CHUNK - 1) this._markDirty(cx + 1, cz);
       if (lz === 0) this._markDirty(cx, cz - 1);
       if (lz === CHUNK - 1) this._markDirty(cx, cz + 1);
+      // the smooth ground reaches over the corner as well
+      if ((lx === 0 || lx === CHUNK - 1) && (lz === 0 || lz === CHUNK - 1)) this._markDirty(cx + (lx ? 1 : -1), cz + (lz ? 1 : -1));
     }
   }
 
@@ -373,10 +341,20 @@ export class ChunkedVoxelWorld {
       return !dug || !destroyed.has(vkey(gx, gy, gz));
     };
 
-    const earth = blockBucket(), wood = blockBucket();
+    // Is a face of a building shut from sight? The ground in front of it only does that where it reaches up to its edge.
+    const covered = (gx, gy, gz, f) => {
+      if (!solid(gx, gy, gz)) return false;
+      const ci = cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)];
+      return !isGround(ci, gx, gy, gz) || !groundLeaves(this.vctx, gx, gz, -f.off[0], -f.off[2], (gy + 1) * V);
+    };
+
     const crack = { p: [], n: [], u: [] };
     const water = { p: [], n: [], u: [] };
-    const stages = cracks(), cover = coverField(this.covers, gx0, gz0, CHUNK);
+    const stages = cracks();
+    // nobody sees the ground under a whole slab
+    const hidden = this.vctx.slabs && ((dx, dz) => { const ci = cols[(dz + 1) * N + dx + 1]; return ci.cover === 'paving' && this.vctx.slabs.cell(gx0 + dx, gz0 + dz) >= IN && slabIn(this.vctx, ci, gx0 + dx, gz0 + dz); });
+    const earth = buildGround(this.vctx, (gx, gz) => cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gx0, gz0, CHUNK, { covers: coverField(this.covers, gx0, gz0, CHUNK), cut: this._cut !== null || this._roofless ? cutaway : null, hidden });
+    const wood = blockBucket();
     const ctr = { x: 0, y: 0, z: 0 }; // reused per voxel (pushFace only reads it)
     for (let dz = 0; dz < CHUNK; dz++) {
       for (let dx = 0; dx < CHUNK; dx++) {
@@ -396,21 +374,20 @@ export class ChunkedVoxelWorld {
             if (wf) this._pushWaterCell(water, gx, gy, gz, wf, solid);
           }
         }
-        // nobody sees the ground under a whole slab
-        const hidden = ci.cover === 'paving' && this.vctx.slabs?.cell(gx, gz) >= IN && slabIn(this.vctx, ci, gx, gz);
-        for (let gy = startVy; gy <= ci.topVy; gy++) {
+        if (!ci.b) continue; // the ground is made below, as a whole
+        for (let gy = Math.max(startVy, ci.b.vox.baseVy); gy <= ci.topVy; gy++) {
           const m = columnMaterialAt(ci, gx, gy, gz);
           if (m === null) continue;
           if (cutaway(ci, gy)) continue;
           if (dug && destroyed.has(vkey(gx, gy, gz))) continue;
+          if (isGround(ci, gx, gy, gz)) continue;
           ctr.x = (gx + 0.5) * V; ctr.y = (gy + 0.5) * V; ctr.z = (gz + 0.5) * V;
           const bucket = m === 'wood' ? wood : earth;
           const hp = this.health.size ? this.health.get(vkey(gx, gy, gz)) : undefined;
           const crackRect = hp !== undefined ? stages[crackStage(hp)] : null;
           for (const f of FACES) {
-            if (hidden && f.n[1] === 1 && gy === ci.tVy) continue;
-            if (solid(gx + f.off[0], gy + f.off[1], gz + f.off[2])) continue;
-            pushBlockFace(bucket, ctr, f, faceLayers(ci, m, gy, f.n[1], f.n[1] === 1 && gy === ci.tVy ? underSlab(this.vctx, ci, gx, gz, cover(dx, dz)) : null));
+            if (covered(gx + f.off[0], gy + f.off[1], gz + f.off[2], f)) continue;
+            pushBlockFace(bucket, ctr, f, faceLayers(ci, m, gy, 0, null));
             if (crackRect) pushFace(crack.p, crack.n, crack.u, ctr, f, crackRect, 0.01);
           }
         }
@@ -421,7 +398,7 @@ export class ChunkedVoxelWorld {
     const slabs = buildSlabs(this.vctx, (gx, gz) => cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gx0, gz0, CHUNK, this.health.size ? (gx, gz) => crackStage(hpOf(gx, gz) ?? 1) > 0 : null);
     const paving = layerOf('paving'), { p: top, i: tris } = slabs.tops, first = earth.p.length / 3;
     for (let i = 0; i < top.length; i++) earth.p.push(top[i]);
-    for (let i = 0; i < top.length; i += 3) { earth.n.push(0, 1, 0, 0); earth.lay.push(paving, -1, -1, 0); }
+    for (let i = 0; i < top.length; i += 3) { earth.n.push(0, 127, 0, 0); earth.lay.push(paving, -1, -1, 0); }
     for (let i = 0; i < tris.length; i++) earth.i.push(first + tris[i]);
     for (const { gx, gz, y, polys } of slabs.cracks) {
       const r = stages[crackStage(hpOf(gx, gz))];

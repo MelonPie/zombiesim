@@ -37,13 +37,14 @@ export function rawHeight(vctx, gx, gz) {
 // Which columns have a gone or damaged block, kept by the very Set and Map everybody changes: they get methods of
 // their own here, so nobody who changes them has to know. The key of a slab (slabs.js) is no block.
 export function makeSmooth(vctx, hp) {
-  const S = (vctx.smooth = { version: 0, off: false, heights: new Map(), last: null, lastX: NaN, lastZ: NaN, own: new Map(), near: new Map() });
+  const S = (vctx.smooth = { version: 0, off: false, heights: new Map(), last: null, lastX: NaN, lastZ: NaN, own: new Map(), near: new Map() }); // own: column -> its rows; near: how many in the 3 x 3 columns
   const bump = (m, k, by) => { const n = (m.get(k) || 0) + by; if (n) m.set(k, n); else m.delete(k); };
+  const row = (k, gy, by) => { const l = S.own.get(k); if (by > 0) { if (l) l.push(gy); else S.own.set(k, [gy]); } else if (l.length > 1) l.splice(l.indexOf(gy), 1); else S.own.delete(k); };
   const note = (key, by) => {
     S.version++;
     const a = key.indexOf(','), b = key.indexOf(',', a + 1), gx = +key.slice(0, a), gy = +key.slice(a + 1, b), gz = +key.slice(b + 1);
     if (gy > Math.floor(rawHeight(vctx, gx, gz) / V)) return;
-    bump(S.own, colKey(gx, gz), by);
+    row(colKey(gx, gz), gy, by);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) bump(S.near, colKey(gx + i, gz + j), by);
   };
   const { destroyed, health } = vctx, set = Set.prototype, map = Map.prototype;
@@ -81,6 +82,15 @@ export function valueAt(vctx, gx, gy, gz) {
   const f = vctx.worn(k, gx, gy, gz);
   return f === undefined ? d : GONE + (d - GONE) * f;
 }
+
+// The lowest row dug at in one of the 3 x 3 columns, Infinity without any.
+export function lowestNear(vctx, gx, gz) {
+  let low = Infinity;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const gy of vctx.smooth.own.get(colKey(gx + i, gz + j)) || []) if (gy < low) low = gy;
+  return low;
+}
+export const lowestRow = (vctx, gx, gz) => Math.min(...(vctx.smooth.own.get(colKey(gx, gz)) || [Infinity]));
+export const ownTouched = (vctx, gx, gz) => !vctx.smooth.off && vctx.smooth.own.has(colKey(gx, gz));
 
 // The untouched surface at a point.
 export function openHeight(vctx, x, z) {

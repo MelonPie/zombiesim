@@ -80,10 +80,15 @@ function tops(vctx, dug = []) {
     const g = ch.earth?.geometry; if (!g) continue;
     const { position: p, normal: n, lay, edge, mark } = g.attributes;
     assert.ok(!g.attributes.uv);
-    for (let i = 0; i < p.count; i += 4) {
-      if (n.getY(i) !== 1) continue;
-      const q = [0, 1, 2, 3].map((c) => [p.getX(i + c), p.getZ(i + c), lay.getX(i + c), lay.getY(i + c), lay.getZ(i + c), edge.getX(i + c), edge.getY(i + c), mark.getX(i + c), mark.getY(i + c), mark.getZ(i + c), mark.getW(i + c)]);
-      out.set(`${Math.min(...q.map((c) => c[0]))},${Math.min(...q.map((c) => c[1]))},${p.getY(i)}`, q);
+    const cells = new Map(), ix = g.index.array; // by the cell a triangle lies in
+    for (let t = 0; t < ix.length; t += 3) {
+      const c = [ix[t], ix[t + 1], ix[t + 2]]; if (c.some((i) => n.getY(i) < 0.9)) continue;
+      const mid = (f) => Math.floor((f(c[0]) + f(c[1]) + f(c[2])) / 3 / V) * V, k = `${mid((i) => p.getX(i))},${mid((i) => p.getZ(i))}`;
+      if (!cells.has(k)) cells.set(k, new Set()); for (const i of c) cells.get(k).add(i);
+    }
+    for (const [k, set] of cells) {
+      const all = [...set].sort((i, j) => i - j);
+      out.set(`${k},${p.getY(all[0])}`, all.map((i) => [p.getX(i), p.getZ(i), lay.getX(i), lay.getY(i), lay.getZ(i), edge.getX(i), edge.getY(i), mark.getX(i), mark.getY(i), mark.getZ(i), mark.getW(i)]));
     }
   }
   return out;
@@ -111,7 +116,9 @@ test('digging moves no border', () => {
   const gy = surfaceVyTerrain(gx, gz, 1, FLAT), after = tops(ground({ lanes: ROAD }), [vkey(gx, gy, gz)]);
   const hole = `${gx * V},${gz * V},${(gy + 1) * V}`;
   assert.ok(before.has(hole) && !after.has(hole));
-  for (const [k, q] of before) if (k !== hole) assert.deepEqual(after.get(k), q, k);
-  const below = after.get(`${gx * V},${gz * V},${gy * V}`);
-  assert.ok(below && below.every((c) => c[3] === -1 && c[4] === -1 && c[9] === 0), 'one material down there');
+  // the ground sinks round the hole, one block far, and the next cell has more points on their edge; everywhere else nothing changes (the hole itself: smooth.view.test.js)
+  const next = (k) => { const [x, z] = k.split(',').map(Number); return Math.abs(x - gx * V) <= 2 * V && Math.abs(z - gz * V) <= 2 * V; };
+  let n = 0;
+  for (const [k, q] of before) if (!next(k)) { n++; assert.deepEqual(after.get(k), q, k); }
+  assert.ok(n > 1000, `${n}`);
 });
