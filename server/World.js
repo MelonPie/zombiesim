@@ -68,6 +68,7 @@ import {
   ammoCount,
   consumeAmmo,
   addToBelt,
+  putInSlot,
   makeHuman,
   usesMag,
   magRounds,
@@ -2138,14 +2139,12 @@ export class World {
       h.belt[from.index] = h.belt[to.index];
       h.belt[to.index] = tmp;
     } else if (fromMap && to.zone === 'belt') {
-      // take a stack from a map zone into the belt
+      // take a stack from a map zone into the slot it was dropped on
       const id = from.id;
       const have = fromMap[id] || 0;
       if (have <= 0) return;
-      const def = getItem(id);
-      const moveQty = Math.min(have, msg.qty || have);
-      const leftover = addToBelt(h, id, moveQty, def);
-      const moved = moveQty - leftover;
+      const moved = putInSlot(h, to.index, id, Math.min(have, msg.qty || have));
+      if (!moved) return;
       fromMap[id] -= moved;
       if (fromMap[id] <= 0) delete fromMap[id];
     } else if (from.zone === 'belt' && toMap) {

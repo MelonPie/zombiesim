@@ -6,8 +6,7 @@
 
 import { canTalk, startTalk, endTalk, setOrder } from './survivorAI.js';
 import { gearList, giveGear, takeGear } from './survivorGear.js';
-import { addToBelt } from './Survivor.js';
-import { getItem } from '../shared/items.js';
+import { ammoCount, putInSlot } from './Survivor.js';
 
 export function talk(world, player, msg) {
   const h = world.humans.get(msg.survivorId);
@@ -54,11 +53,14 @@ export function moveGear(world, player, msg) {
       if (maps[from.zone][id] <= 0) delete maps[from.zone][id];
     } else return;
     giveGear(h, id, qty);
-  } else if (from.zone === 'crew' && (to.zone === 'belt' || maps[to.zone])) {
-    let qty = takeGear(h, from.id, msg.qty || Infinity);
+  } else if (from.zone === 'crew' && to.zone === 'belt') {
+    const qty = putInSlot(player, to.index, from.id, Math.min(ammoCount(h, from.id), msg.qty || Infinity));
     if (!qty) return;
-    if (to.zone === 'belt') qty = addToBelt(player, from.id, qty, getItem(from.id));
-    if (qty > 0) { const m = maps[to.zone] || maps.player; m[from.id] = (m[from.id] || 0) + qty; }
+    takeGear(h, from.id, qty);
+  } else if (from.zone === 'crew' && maps[to.zone]) {
+    const qty = takeGear(h, from.id, msg.qty || Infinity);
+    if (!qty) return;
+    maps[to.zone][from.id] = (maps[to.zone][from.id] || 0) + qty;
   } else return;
   h.lookIn = 0; // have a look at what they've been given
   world.pushBeltUpdate(player);

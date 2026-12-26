@@ -112,6 +112,22 @@ test('handing over gear: nothing is lost or doubled, whoever is quicker gets it'
   assert.equal(have(h, 'bullet'), 20);
 });
 
+test('from a bag onto a belt slot: it replaces what is there, the rest stays in the bag', () => {
+  const w = plain();
+  const p = you(w, 1, 0), h = person(w, 'Klaus', 0, 0, { rifle: 1, bullet: 100 });
+  p.belt = p.belt.map(() => ({ id: 'bat', qty: 1 })); p.inventory = {};
+  const drop = (id, index) => w.handleBeltMove(p, { from: { zone: 'crew', id }, to: { zone: 'belt', index } });
+  w.handleCrewBag(p, { survivorId: h.id });
+  drop('rifle', 3);
+  assert.deepEqual([p.belt[3], p.inventory, have(h, 'rifle')], [{ id: 'rifle', qty: 1 }, { bat: 1 }, 0]);
+  drop('bullet', 5);
+  assert.deepEqual([p.belt[5], p.inventory, have(h, 'bullet')], [{ id: 'bullet', qty: 60 }, { bat: 2 }, 40]);
+  drop('bullet', 5); // full
+  drop('bullet', 8); // no such slot
+  drop('pistol', 0); // they have none
+  assert.deepEqual([p.belt[5].qty, p.belt.length, p.belt[0].id, p.inventory, have(h, 'bullet')], [60, 8, 'bat', { bat: 2 }, 40]);
+});
+
 test('taking a loaded gun back leaves its rounds with them as ammo', () => {
   const w = plain(), h = person(w, 'Klaus', 0, 0, { pistol: 1, bullet: 12 });
   h.mags.pistol = 12; h.belt[1] = null; // all rounds are in the gun

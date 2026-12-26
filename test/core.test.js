@@ -208,6 +208,81 @@ test('belt moves between player inventory, global and belt', () => {
   assert.equal(h.inventory.metal, 6);
 });
 
+// ---- dropping something onto a belt slot (#59) ----
+const FULL = ['bat', 'pistol', 'knife', 'pickaxe', 'crossbow', 'rpg', 'knuckles', 'flashlight'];
+function beltScene(inventory = {}, stash = {}) {
+  const w = new World(999, { layout: oldTown(999) });
+  const h = makeHuman(w, { x: 0, z: 0, faction: true });
+  h.belt = FULL.map((id) => ({ id, qty: 1 }));
+  h.inventory = inventory; w.globalInventory = stash;
+  const drop = (zone, id, index, qty) => w.handleBeltMove(h, { from: { zone, id }, to: { zone: 'belt', index }, qty });
+  return { w, h, drop };
+}
+
+test('an item dropped onto a full belt replaces what is in that slot', () => {
+  const { h, drop } = beltScene({ rifle: 1 });
+  drop('player', 'rifle', 2, 1);
+  assert.deepEqual(h.belt.map((s) => s.id), FULL.with(2, 'rifle'));
+  assert.deepEqual(h.inventory, { knife: 1 });
+});
+
+test('what a thing from the stash replaces goes into the own inventory, the whole stack', () => {
+  const { w, h, drop } = beltScene({ torch: 1 }, { rifle: 2 });
+  h.belt[4] = { id: 'torch', qty: 5 };
+  drop('global', 'rifle', 4);
+  assert.deepEqual(h.belt[4], { id: 'rifle', qty: 1 });
+  assert.deepEqual(h.inventory, { torch: 6 });
+  assert.deepEqual(w.globalInventory, { rifle: 1 });
+});
+
+test('an item dropped onto an empty slot lands there, not in the first free one', () => {
+  const { h, drop } = beltScene({ rifle: 1 });
+  h.belt[1] = null; h.belt[6] = null;
+  drop('player', 'rifle', 6);
+  assert.equal(h.belt[1], null);
+  assert.deepEqual(h.belt[6], { id: 'rifle', qty: 1 });
+  assert.deepEqual(h.inventory, {});
+});
+
+test('the same item fills the stack in the slot up and replaces nothing', () => {
+  const { h, drop } = beltScene({ bullet: 50 });
+  h.belt[3] = { id: 'bullet', qty: 40 }; h.belt[5] = { id: 'bullet', qty: 10 };
+  drop('player', 'bullet', 3);
+  assert.deepEqual([h.belt[3].qty, h.belt[5].qty, h.inventory.bullet], [60, 10, 30]);
+  drop('player', 'bullet', 3);
+  assert.deepEqual([h.belt[3].qty, h.belt[5].qty, h.inventory.bullet], [60, 10, 30], 'already full');
+});
+
+test('a slot takes one stack, the rest stays where it came from', () => {
+  const { w, h, drop } = beltScene({}, { bullet: 150 });
+  h.belt[0] = null; h.belt[7] = null;
+  drop('global', 'bullet', 7);
+  assert.equal(h.belt[0], null);
+  assert.deepEqual(h.belt[7], { id: 'bullet', qty: 60 });
+  assert.deepEqual(w.globalInventory, { bullet: 90 });
+});
+
+test('a belt slot that does not exist, or no real amount, changes nothing', () => {
+  const { h, drop } = beltScene({ rifle: 1 });
+  h.belt[1] = null;
+  const before = structuredClone(h.belt);
+  for (const index of [-1, 8, 1.5, NaN, '1', null, undefined, 'length', '__proto__']) drop('player', 'rifle', index);
+  for (const qty of [-3, 'x', {}]) drop('player', 'rifle', 1, qty);
+  assert.deepEqual(h.belt, before);
+  assert.equal(h.belt.length, PLAYER.BELT_SLOTS);
+  assert.deepEqual(Object.keys(h.belt), Object.keys(before));
+  assert.deepEqual(h.inventory, { rifle: 1 });
+});
+
+test('a reload ends when the weapon in the hand is replaced, and only then', () => {
+  const { h, drop } = beltScene({ rifle: 1, wood: 5 });
+  h.equipped = 1; h.reload = { weapon: 'pistol', t: 1 };
+  drop('player', 'wood', 0);
+  assert.ok(h.reload, 'another slot');
+  drop('player', 'rifle', 1);
+  assert.equal(h.reload, null);
+});
+
 test('bullets in the private inventory feed the gun (belt spent first)', () => {
   const w = new World(999, { layout: oldTown(999), layout: oldTown(999) });
   const h = makeHuman(w, { x: 0, z: 0, faction: true });

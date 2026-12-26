@@ -2,6 +2,7 @@
 // player-controlled bodies. What the ones without a player do is in survivorAI.js.
 
 import { SURVIVOR, PLAYER, WEAPONS } from '../shared/constants.js';
+import { getItem } from '../shared/items.js';
 import { makeRng } from '../shared/worldgen.js';
 import { streetNodes } from '../shared/lanes.js';
 import { bodyOpenAt } from './combat.js';
@@ -161,6 +162,29 @@ export function addToBelt(h, itemId, qty, itemDef) {
   return qty;
 }
 
+// Put an item into the very slot a player dropped it on. The same item is filled up,
+// anything else makes room and goes into their own inventory. One stack at most: returns
+// how many went in, the caller takes that many from where they came from. The index is
+// the browser's, so it may be anything.
+export function putInSlot(h, index, itemId, qty) {
+  const def = getItem(itemId);
+  if (!def || !(qty > 0) || !Number.isInteger(index) || index < 0 || index >= h.belt.length) return 0;
+  const maxStack = def.stack || 1;
+  const old = h.belt[index];
+  if (old?.id === itemId) {
+    const add = Math.max(0, Math.min(maxStack - old.qty, qty));
+    old.qty += add;
+    return add;
+  }
+  if (old) {
+    h.inventory = h.inventory || {};
+    h.inventory[old.id] = (h.inventory[old.id] || 0) + old.qty;
+    if (index === h.equipped) h.reload = null; // the gun being loaded is out of the hand
+  }
+  const add = Math.min(maxStack, qty);
+  h.belt[index] = { id: itemId, qty: add };
+  return add;
+}
 
 // Spawn a wandering survivor near a random city if below the cap.
 export function maybeSpawnWanderer(world) {
