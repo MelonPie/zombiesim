@@ -32,9 +32,9 @@ const meshes = (o) => { const l = []; o.traverse((m) => { if (m.material) l.push
 const mats = (o) => meshes(o).flatMap((m) => m.material);
 const looks = (o) => mats(o).map((m) => [m.uuid, m.emissive?.getHex(), m.opacity, m.transparent]);
 const placer = (selected) => {
-  const world = { solid: false, cellSolid() { return this.solid; }, groundY: () => 0, ceilingY: () => 3 };
-  const p = new BuildPlacer(new THREE.Scene(), { groundPoint: () => ({ x: 1, z: 1 }) }, world, { selected, open: true }, {}, {});
-  return Object.assign(p, { world });
+  const world = { solid: false, structureData: {}, cellSolid() { return this.solid; }, groundY: () => 0, ceilingY: () => 3 };
+  const p = new BuildPlacer(new THREE.Scene(), { groundPoint: () => p.at }, world, { selected, open: true }, {}, {});
+  return Object.assign(p, { world, at: { x: 1, z: 1 } });
 };
 const tinted = (ghost, color) => {
   for (const m of mats(ghost)) {
@@ -83,4 +83,31 @@ test('the flame of the ghost of a campfire burns on: its material is never copie
   assert.equal(flame(p.ghost), flame(makeStructure('campfire')));
   let freed = false; flame(p.ghost).addEventListener('dispose', () => { freed = true; });
   p.clear(); assert.equal(freed, false);
+});
+
+test('a base: red where the area meets another one and a click says why, one marker a click', () => {
+  const placed = [], told = [], p = placer('base');
+  Object.assign(p, { net: { place: (id, x) => placed.push([id, x]) }, sfx: { place() {} }, onRefused: (why) => told.push(why) });
+  p.world.structureData = { b: { id: 'b', type: 'base', x: 1.25, z: 24.75 } };
+  p.update(); assert.equal(p.valid, false); tinted(p.ghost, RED);
+  assert.deepEqual(p.base, { x: 1.25, z: 1.25, ok: false });
+  p.beginDrag(); p.endDrag();
+  assert.deepEqual([placed, told], [[], ['Too close to another base']]);
+  p.at = { x: 1, z: -0.5 }; p.update(); assert.equal(p.valid, true); tinted(p.ghost, GREEN);
+  p.beginDrag(); p.at = { x: 60, z: 0 }; p.update(); p.endDrag();
+  assert.equal(placed.length, 1, 'no line of them');
+  p.world.solid = true; p.beginDrag(); p.update(); p.tryPlace();
+  assert.equal(told.length, 1, 'what everybody sees needs no words');
+  p.clear(); assert.equal(p.base, null);
+  assert.equal(placer('bench').base, null);
+});
+
+test('the marker burns and stays within its square', () => {
+  const g = makeStructure('base'), box = new THREE.Box3();
+  assert.ok(g.userData.glows && g.userData.flameAt.y > 1 && g.getObjectByName('flame'));
+  g.updateMatrixWorld(true);
+  for (const m of meshes(g)) if (m.name !== 'flame') box.expandByObject(m);
+  for (const v of [-box.min.x, box.max.x, -box.min.z, box.max.z]) assert.ok(v <= 0.52, `${v}`);
+  const other = makeStructure('base'), own = (o) => mats(o).map((m) => m.uuid);
+  assert.deepEqual(own(other), own(g), 'copies share their materials');
 });

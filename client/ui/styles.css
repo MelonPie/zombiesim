@@ -346,6 +346,27 @@ body {
 .tp-buttons button:hover:not(:disabled) { border-color: #f1c40f; }
 .tp-buttons button:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* The menu of a base's marker */
+#basepanel {
+  position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%);
+  background: rgba(20,20,24,0.97); border: 2px solid #546e7a; border-radius: 8px;
+  padding: 16px 18px; z-index: 32; width: 300px; pointer-events: auto;
+}
+#basepanel.hidden { display: none; }
+#basepanel h3 { font-size: 15px; color: #f1c40f; margin-bottom: 10px; }
+.bp-name { display: flex; gap: 6px; }
+.bp-name input {
+  flex: 1; min-width: 0; background: #14141a; color: #eee; border: 1px solid #555; border-radius: 3px;
+  padding: 7px 8px; font-family: inherit; font-size: 13px;
+}
+.bp-name input:focus { outline: none; border-color: #f1c40f; }
+.bp-name button {
+  background: #2a2a30; color: #eee; border: 1px solid #555; border-radius: 3px;
+  padding: 7px 12px; cursor: pointer; font-family: inherit; font-size: 12px;
+}
+.bp-name button:hover { border-color: #f1c40f; }
+.bp-size { font-size: 12px; color: #9aa; margin: 10px 0 12px; }
+
 /* Settings button — sits above the 🐞 button, which styles itself from
    ui/bugreport.js (that module is shared with the dev pages) */
 #settingsbtn {

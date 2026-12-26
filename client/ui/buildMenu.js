@@ -11,6 +11,7 @@ export class BuildMenu {
     this.search = document.getElementById('bm-search');
     this.open = false;
     this.selected = null; // selected build recipe id (for placement)
+    this.bases = false; // whether this world has bases (S2C.WELCOME)
     this.search.addEventListener('input', () => this.render());
   }
 
@@ -33,6 +34,7 @@ export class BuildMenu {
     // costs draw from the player inventory first, then global (server mirrors this)
     const funds = this.inv.combined();
     for (const [id, r] of Object.entries(BUILD_RECIPES)) {
+      if (r.bases && !this.bases) continue;
       if (q && !r.label.toLowerCase().includes(q) && !id.includes(q)) continue;
       const afford = canAfford(funds, r.cost);
       const item = document.createElement('div');

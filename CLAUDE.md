@@ -311,6 +311,15 @@ listed in `vite.config.js` `rollupOptions.input`).
     `tickSeat` from throwing them out; `staysInBed` says what gets them up, a new reason to get up goes there.
   - The pose is `client/render/lie.js`, on the same base as sitting (`RestPose` in `sit.js`).
 
+- **Bases** (#63) — the build recipe `base` (Survival only: `opts.bases` of the world, `bases` in WELCOME, `bases: true` on the recipe).
+  The record of the marker IS the base: its id, its `name`, its place; nothing else is saved. Area and overlap are `shared/bases.js`
+  (25 m square, asked by server and ghost), names `server/bases.js`, the menu `client/ui/basePanel.js` (`sections` waits for #68 and #69).
+  - *Names are untrusted*: an input's value, a text node, or through `esc` in a prompt, which is made of markup.
+  - *The border* (`client/render/baseBorder.js`) is a flat band because the camera of build mode looks straight down. It is drawn anew
+    when the bases change or build mode opens, not when somebody digs.
+  - A red ghost never asks the server, so the placer says why itself (`why`, `onRefused` in `building.js`).
+  - The stash is still one for the whole world until #68, and nobody belongs to a base until #69.
+
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
   clips, shrinks textures, bakes a scale + axis rotation so each is a dimensional drop-in

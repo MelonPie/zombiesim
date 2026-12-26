@@ -5,6 +5,7 @@ import { VOXEL, structHalf } from '@shared/constants.js';
 import { NOT_SOLID, bedTurn } from '@shared/solids.js';
 import { floorFor } from '@shared/voxel.js';
 import { axisOf } from '@shared/glass.js';
+import { baseInTheWay, TOO_CLOSE } from '@shared/bases.js';
 import { gameFx } from '@shared/inventions.js';
 
 // Build-mode placement: shows a ghost of the selected structure under the cursor,
@@ -21,6 +22,8 @@ export class BuildPlacer {
     this.ghostFor = null;
     this.own = new Set(); // materials that belong to the ghost alone
     this.valid = false;
+    this.why = null; // what is said when one clicks all the same, where red alone does not tell
+    this.onRefused = () => {};
     this.rot = 0;
     this.body = () => null; // where the player stands: upstairs one builds upstairs
 
@@ -34,7 +37,8 @@ export class BuildPlacer {
 
   // Called by main on mouse click while in build mode.
   tryPlace() {
-    if (!this.menu.selected || !this.valid || !this.ghost) return;
+    if (!this.menu.selected || !this.ghost) return;
+    if (!this.valid) { if (this.why) this.onRefused(this.why); return; }
     const p = this.ghost.position;
     this.net.place(this.menu.selected, p.x, p.z, this.rot);
     this.lastKey = `${Math.round(p.x / 0.5)},${Math.round(p.z / 0.5)}`;
@@ -45,7 +49,14 @@ export class BuildPlacer {
   beginDrag() { this.dragging = true; this.lastKey = null; this.tryPlace(); }
   endDrag() { this.dragging = false; }
 
+  // The marker of a base about to be placed, for its border: { x, z, ok } or null.
+  get base() {
+    if (!this.ghost || BUILD_RECIPES[this.ghostFor].structure !== 'base') return null;
+    return { x: this.ghost.position.x, z: this.ghost.position.z, ok: this.valid };
+  }
+
   update() {
+    this.why = null;
     const recipe = this.menu.selected ? BUILD_RECIPES[this.menu.selected] : null;
     if (!recipe) {
       this._clearGhost();
@@ -77,9 +88,11 @@ export class BuildPlacer {
     // validity: build anywhere except on a solid cell (wall voxel / structure)
     const half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.03;
     this.valid = !this.world.cellSolid(gx, gz, floor, half, !!recipe.ceiling) && !(recipe.ceiling && ceil === null) && (!bed || this.world.bedFree(gx, gz, this.rot, floor, body));
+    const base = recipe.structure === 'base';
+    if (base && this.valid && baseInTheWay(Object.values(this.world.structureData), gx, gz)) { this.valid = false; this.why = TOO_CLOSE; }
     this._tint(this.valid ? 0x2ecc71 : 0xe74c3c);
 
-    if (!bed) this._drag(gx, gz); // one bed a click
+    if (!bed && !base) this._drag(gx, gz); // one bed or marker a click
   }
 
   // A pane goes into the lowest free place of the cell and turns itself along the wall of a house.

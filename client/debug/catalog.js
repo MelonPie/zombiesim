@@ -39,6 +39,7 @@ export const CATALOG = [
       { id: 'tower', label: 'Defense Tower', type: 'tower' },
       { id: 'garden', label: 'Garden', type: 'garden' },
       { id: 'torch', label: 'Torch', type: 'torch' },
+      { id: 'base', label: 'Base', type: 'base' },
       { id: 'ladder', label: 'Ladder', type: 'ladder' },
       { id: 'lamp', label: 'Ceiling Lamp', type: 'lamp' },
       { id: 'floodlight', label: 'Floodlight', type: 'floodlight' },

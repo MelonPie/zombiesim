@@ -5,6 +5,7 @@ import { modelOverride, modelFor } from './assetConfig.js';
 import { initContainer } from './container.js';
 import { makeFlame } from './flame.js';
 import { makeSettlerStructure } from './settlement.js';
+import { makeBase } from './base.js';
 import { makeMine } from './mine.js';
 import { paneModel } from './glass.js';
 import { DEFAULT_MODELS } from '@shared/looks.js';
@@ -381,6 +382,7 @@ function buildStructure(type, s = null) {
       }
       return g;
     }
+    case 'base': return makeBase(makeStructure('torch'));
     case 'torch': {
       const g = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.1, 6), mat(0x5b3a21));

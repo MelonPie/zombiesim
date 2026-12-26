@@ -87,6 +87,7 @@ export class Net {
   hold(what, id) { this.send(C2S.HOLD, { what, id }); }
   holdStop() { this.send(C2S.HOLD_STOP, {}); }
   sit(structureId) { this.send(C2S.SIT, { structureId }); } // without one: get up
+  renameBase(id, name) { this.send(C2S.BASE_NAME, { id, name }); }
   use(structureId) { this.send(C2S.USE, { structureId }); }
   eat(id, zone) { this.send(C2S.EAT, { id, zone }); }
   consume() { this.send(C2S.CONSUME, {}); }

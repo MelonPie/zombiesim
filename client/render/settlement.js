@@ -10,7 +10,7 @@ import { DEFAULT_MODELS } from '@shared/looks.js';
 import { BUILD_RECIPES } from '@shared/recipes.js';
 
 const mats = {};
-const flat = (color, more = {}) => (mats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more }));
+export const flat = (color, more = {}) => (mats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more }));
 let _wood = null;
 function wood() {
   if (!_wood) {
@@ -25,13 +25,13 @@ function wood() {
 // The same boards bleached by sun and rain. The photo reflects 6% of the light as it is, and `wood()`
 // darkens it further: out on the grass, which reflects three times as much, a bench looked black (#32).
 let _bleached = null;
-function bleached() {
+export function bleached() {
   if (!_bleached) { _bleached = wood().clone(); _bleached.color.setRGB(2.5, 2.5, 2.5); }
   return _bleached;
 }
 
 // Boards merged into one geometry: [w, h, d, x, y, z, rotation about z?, about x?]
-function boards(list) {
+export function boards(list) {
   return mergeGeometries(list.map(([w, h, d, x, y, z, rz = 0, rx = 0], n) => {
     const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, up = h > w;
     for (let i = 0; i < uv.count; i++) {
@@ -45,7 +45,7 @@ function boards(list) {
 }
 const geos = {};
 const geo = (key, make) => (geos[key] ||= make());
-function mesh(g, m) { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; return o; }
+export function mesh(g, m) { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; return o; }
 const group = (...parts) => { const g = new THREE.Group(); g.add(...parts); return g; };
 
 // Pointed stakes side by side, each a little different.

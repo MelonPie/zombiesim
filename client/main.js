@@ -24,6 +24,8 @@ import { chooseStory } from './story/select.js';
 import { LootWindow } from './ui/loot.js';
 import { OrderWheel } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
+import { BaseBorders } from './render/baseBorder.js';
+import { BasePanel, esc } from './ui/basePanel.js';
 import { BuildMenu } from './ui/buildMenu.js';
 import { CraftMenu, BenchLabel, itemName } from './ui/craftMenu.js';
 import { isBench } from '@shared/bench.js';
@@ -86,6 +88,8 @@ craftMenu.saving = () => { const p = entityView.getLocal()?.group.position; retu
 const shards = splinters(scene);
 const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
 placer.body = () => entityView.getLocal()?.group.position;
+placer.onRefused = (why) => { hud.toast(why, '#e74c3c'); sfx.error(); };
+const borders = new BaseBorders(scene, worldView);
 const gate = new AttackGate();
 const loot = new LootWindow(net, { onClose: () => releaseMouse() });
 
@@ -107,9 +111,25 @@ function openWheel(id) {
   wheel.show(id, e.data);
   fps.setEnabled(false);
 }
+// The menu of a base's marker.
+const basePanel = new BasePanel({ onRename: (id, name) => net.renameBase(id, name), onClose: () => releaseMouse() });
+function openBase(id) {
+  const s = worldView.structureData[id];
+  if (!s) return;
+  map.close();
+  loot.close();
+  basePanel.show(s);
+  fps.releaseKeys(); // the name field swallows the keyups
+  fps.setEnabled(false);
+}
+function refreshBase() {
+  if (!basePanel.open) return;
+  const s = worldView.structureData[basePanel.id], p = entityView.getLocal()?.group.position;
+  basePanel.refresh(s, s && p ? Math.hypot(p.x - s.x, p.z - s.z) : Infinity);
+}
 // Back to looking around, unless another panel still needs the mouse.
 function releaseMouse() {
-  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !chat.typing && !chat.menuOpen && !story?.panel) fps.setEnabled(true);
+  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !basePanel.open && !chat.typing && !chat.menuOpen && !story?.panel) fps.setEnabled(true);
 }
 function closeBag() {
   if (!inventory.crew) return;
@@ -179,6 +199,7 @@ function setDead(on, text = '') {
     map.close();
     stopSearch();
     wheel.close();
+    basePanel.close();
     inventory.setCrew(null);
     loot.close(false); // the server dropped us from it already
     // close the gameplay panels only — a bug report being typed when the wave
@@ -254,6 +275,7 @@ net.on(S2C.WELCOME, (m) => {
   inventory.setPlayer(m.playerInv);
   inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
+  buildMenu.bases = !!m.bases;
   craftMenu.instant = !!m.instantCraft; // the horde: no work at the bench
   setDead(false); // a welcome always comes with a fresh, living body
   freshAir();
@@ -275,11 +297,13 @@ net.on(S2C.STATE, (m) => {
   if (m.wave) hud.setWave(m.wave); // horde mode wave counter
   handleEvents(m.events || []);
   if (towerPanel.open) towerPanel.refresh();
+  refreshBase();
 });
 
 net.on(S2C.WORLD, (m) => {
   worldView.applyWorld(m);
   if (towerPanel.open) towerPanel.refresh();
+  refreshBase();
 });
 
 net.on(S2C.INVENTORY, (m) => {
@@ -299,7 +323,7 @@ net.on(S2C.CONTAINER, (m) => {
     else if (m.items) net.closeContainer();
     return;
   }
-  if (!loot.open && (inventory.open || game.craftingOpen || game.buildMode || game.settingsOpen)) { net.closeContainer(); return; }
+  if (!loot.open && (inventory.open || game.craftingOpen || game.buildMode || game.settingsOpen || basePanel.open)) { net.closeContainer(); return; }
   const type = worldView.containerPositions[m.containerId]?.type || 'container';
   map.close();
   loot.show(m.containerId, type, m.items);
@@ -516,7 +540,7 @@ window.addEventListener('keydown', (e) => {
   // when typing in a text field (e.g. bug report), ignore the game bindings —
   // ui/bugreport.js handles Escape for its own modal
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
-  if (e.code === 'Enter' && !wheel.open && !story) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
+  if (e.code === 'Enter' && !wheel.open && !basePanel.open && !story) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
   // downed: nothing but Escape (panels) does anything — the server has no body
   // of ours left to act on, so these would be silent no-ops
   if (game.dead && e.code !== 'Escape') return;
@@ -528,7 +552,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyM': toggleMap(); break;
     case 'KeyB': toggleBuildMode(); break;
     case 'KeyV': fps.toggleView(); break;
-    case 'KeyE': if (loot.open) loot.takeAll(); else doInteract(); break;
+    case 'KeyE': if (basePanel.open) basePanel.close(); else if (loot.open) loot.takeAll(); else doInteract(); break;
     case 'KeyF': toggleFlashlight(); break;
     case 'KeyG': if (!story) doStation(); break;
     case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
@@ -549,8 +573,8 @@ window.addEventListener('blur', () => { cancelSearch(); fps.releaseKeys(); sendI
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   // ignore clicks that land on a UI panel/button (let the DOM handle them)
-  if (e.target.closest && e.target.closest('#towerpopup, #buildmenu, #craftmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
-  if (wheel.open || story?.panel) return;
+  if (e.target.closest && e.target.closest('#towerpopup, #basepanel, #buildmenu, #craftmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
+  if (wheel.open || basePanel.open || story?.panel) return;
   if (game.dead) return; // no body: no shooting, no building, no torch
   if (entityView.getLocal()?.data.mantle) return; // nor with both hands on an edge
   if (game.buildMode) {
@@ -629,7 +653,7 @@ window.addEventListener('wheel', (e) => {
   if (e.ctrlKey && document.pointerLockElement) { e.preventDefault(); return; }
   if (e.target.closest?.('#chat')) return; // scrolling back through what was said
   if (map.open) { if (e.deltaY) map.scroll(e.deltaY); return; }
-  if (game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open) return;
+  if (game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || basePanel.open) return;
   const len = inventory.belt.length;
   if (!len) return;
   // horizontal-only scroll (trackpads, tilt wheels) must not cycle the belt
@@ -674,6 +698,7 @@ function toggleMap() {
 function toggleInventory() {
   map.close();
   loot.close();
+  basePanel.close();
   if (game.buildMode || game.craftingOpen) return;
   if (inventory.open) closeBag();
   inventory.toggle();
@@ -684,12 +709,14 @@ function toggleBuildMode() {
   map.close();
   loot.close();
   wheel.close();
+  basePanel.close();
   if (game.craftingOpen) closeCrafting();
   logClient('toggleBuildMode', { on: !game.buildMode });
   game.buildMode = !game.buildMode;
   hud.setBuildMode(game.buildMode);
   fps.setEnabled(!game.buildMode);
   entityView.setHideLocal(false);
+  borders.show(game.buildMode);
   worldView.setBuildView(game.buildMode); // hide roofs / see-through walls
   if (game.buildMode) {
     const me = entityView.getLocal();
@@ -720,6 +747,7 @@ function closePanels() {
   map.close();
   loot.close();
   wheel.close();
+  basePanel.close();
   closeBag();
   if (inventory.open) { inventory.toggle(); fps.setEnabled(true); }
   if (game.craftingOpen) closeCrafting();
@@ -926,6 +954,9 @@ function bestInteraction() {
         () => { if (raw) startHold('cook', id, p, COOK.TIME, 'Cooking…'); });
     } else if (mesh.userData.type === 'bench') {
       considerBench(mesh);
+    } else if (mesh.userData.type === 'base') {
+      const id = mesh.userData.id, p = mesh.position;
+      consider(p.x, p.y + 0.9, p.z, `<b>E</b> ${esc(worldView.structureData[id]?.name || 'Base')}`, () => openBase(id));
     } else if (mesh.userData.type === 'gate') {
       const id = mesh.userData.id, open = worldView.structureData[id]?.open;
       consider(mesh.position.x, mesh.position.y + 1, mesh.position.z, open ? '<b>E</b> Close gate' : '<b>E</b> Open gate', () => net.useDoor(id));
@@ -1007,7 +1038,7 @@ function cancelBench() {
 }
 // The bench whose label is shown: the one being worked at, or one looked at close by.
 function benchInView() {
-  if (!benches.size || game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || story?.panel) return null;
+  if (!benches.size || game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || basePanel.open || story?.panel) return null;
   if (game.holding?.what === 'bench') return benches.get(game.holding.id) || null;
   const pos = entityView.getLocal()?.group.position, eye = camera.position;
   if (!pos) return null;
@@ -1094,7 +1125,7 @@ function updatePrompt() {
     if (gone || (done && searchMode === 'quick')) stopSearch();
     else { hud.setPrompt(`Searching ${c.type}…`); return; }
   }
-  if (loot.open || wheel.open || story?.panel) { hud.setPrompt(null); return; }
+  if (loot.open || wheel.open || basePanel.open || story?.panel) { hud.setPrompt(null); return; }
   if (game.craftingOpen) { hud.setPrompt('<b>E</b> / <b>Esc</b> Close workbench'); return; }
   if (game.buildMode || inventory.open) { hud.setPrompt(null); return; }
   const me = entityView.getLocal();
@@ -1284,6 +1315,7 @@ function frame(now) {
   if (game.buildMode) {
     buildCam.update(dt);
     placer.update();
+    borders.update(placer.base);
   } else if (me) {
     fps.sit(sits && { eye: sits.high + (sits.lie ? PLAYER.LIE_EYE : PLAYER.SIT_EYE), yaw: me.data.yaw, back: sits.lie ? PLAYER.LIE_BACK : 0 });
     fps.stance(me.data);
@@ -1327,4 +1359,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/verification handle (headless checks drive the real client through this)
-window.__dbg = { map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };
+window.__dbg = { basePanel, buildMenu, buildCam, placer, map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };
