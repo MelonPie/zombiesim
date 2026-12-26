@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
 import { generateVillageWorld } from '../shared/worldgen.js';
 import { BLOCK_MATERIALS, durabilityOf } from '../shared/blocks.js';
-import { V, vkey, parseVkey, makeVoxContext, voxelMaterialAt, surfaceVyTerrain, topMaterialAt } from '../shared/voxel.js';
+import { V, vkey, parseVkey, makeVoxContext, voxelMaterialAt, columnInfo, surfaceVyTerrain, topMaterialAt } from '../shared/voxel.js';
 import { LongSim } from '../server/longsim/Sim.js';
 import { makeJob, DO } from '../server/longsim/jobs.js';
 import { clearTown } from './longsimHelpers.js';
@@ -62,10 +62,10 @@ test('roads take more hits of the pickaxe than earth: gravel 3, asphalt 8', () =
 });
 
 test('paving takes five from above, and two more for the earth under it', () => {
-  const w = village(), { x, z } = spotOn(w, 'paving'), top = w.surfaceY(x, z), hits = [];
+  const w = village(), { x, z, gx, gz } = spotOn(w, 'paving'), top = w.surfaceY(x, z), hits = [];
   while (hits.at(-1) !== 'earth gone' && hits.length < 20) {
     w._damageAimedBlock({ x, y: top + 1.5, z }, { x: 0, y: -1, z: 0 }, 4, 34);
-    hits.push(topMaterialAt(w.vctx, x, z) === 'paving' ? 'slab' : w.surfaceY(x, z) > top - 0.2 ? 'earth' : 'earth gone');
+    hits.push(topMaterialAt(w.vctx, x, z) === 'paving' ? 'slab' : !w.destroyed.has(vkey(gx, columnInfo(w.vctx, gx, gz).tVy, gz)) ? 'earth' : 'earth gone');
   }
   assert.deepEqual(hits, ['slab', 'slab', 'slab', 'slab', 'earth', 'earth', 'earth gone']);
 });

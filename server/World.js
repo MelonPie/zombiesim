@@ -33,6 +33,7 @@ import {
   blockGroundY,
   groundOf,
   rowsY,
+  footing,
   isGround,
   solidPoint,
   makeVoxContext,
@@ -49,6 +50,7 @@ import {
   ceilingY,
   floorFor,
   raycastVoxel,
+  raycastGround,
   forEachVoxelInSphere,
 } from '../shared/voxel.js';
 import { supportOf } from './floors.js';
@@ -98,7 +100,8 @@ import * as yard from './yard.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
-import { SLAB, slabKey, slabIn, slabTop } from '../shared/slabs.js';
+import { SLAB, slabKey, slabIn } from '../shared/slabs.js';
+import { openHeight, fieldAt } from '../shared/smooth.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
@@ -449,6 +452,7 @@ export class World {
       tickZombie(this, z, dt, targets); this.groundEntity(z);
     }
 
+    this._itemsFall();
     this._tickRisers();
     if (this.animals.size) tickAnimals(this, dt, targets);
 
@@ -1417,7 +1421,7 @@ export class World {
     // Step-up stays available while crouched: fitting through a low gap is
     // decided by the horizontal span test in _moveHoriz, and a crouched player
     // still has to climb the ramp of a dug tunnel to get out of it.
-    let support = this.supportHeight(h.x, h.z, h.y + (this.buriedAt(h.x, h.y, h.z) ? PLAYER.STEP : this._foothold(h))); // (earth stops nobody, it lifts)
+    let support = this.supportHeight(h.x, h.z, h.y + (this.buriedAt(h.x, h.y, h.z) ? PLAYER.STEP + V / 2 : this._foothold(h))); // (earth stops nobody, it lifts; its surface may be 25 cm over the block)
     const bed = this.bedAt(h.x, h.z); // jumped onto it
     if (bed && h.y >= bed.top - (h.leapt ? 0.05 : 0.35)) support = Math.max(support, bed.top);
     const box = this.solids.within(h.x, h.z, Math.min(was, h.y) - 0.05, was + PLAYER.STEP);
@@ -1843,6 +1847,15 @@ export class World {
     return null;
   }
 
+  // Where the ground went from under something that lies on it, it comes down. Asked when anything was dug at all.
+  _itemsFall() {
+    if (this._itemsAt === this.vctx.smooth.version) return;
+    this._itemsAt = this.vctx.smooth.version;
+    for (const d of this.droppedItems.values()) { const y = this.supportHeight(d.x, d.z, d.y - 0.28); if (d.y - 0.3 - y > 0.02) d.y = +(y + 0.3).toFixed(2); }
+    // the dead that sleep are not moved by anybody else (tick)
+    if (this.sleepers) for (const z of this.zombies.values()) if (!z.climb && z.y - this.supportHeight(z.x, z.z, z.y + 0.02) > 0.02) this.groundEntity(z);
+  }
+
   // Something that was on a structure lies on the ground there.
   dropFrom(s, itemId, qty) {
     const at = this.dropSpot(s.x, s.z, s.y), y = (s.y !== undefined ? this.supportHeight(at.x, at.z, s.y) : groundSupportY(this.vctx, at.x, at.z)) + 0.3;
@@ -1868,14 +1881,9 @@ export class World {
   // result string or null.
   _damageAimedBlock(origin, dir, reach, blockDamage, opts = {}) {
     const { tree: allowTree = true, ground: allowGround = true } = opts;
-    const hit = raycastVoxel(this.vctx, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, reach);
-    let buildingCell = false;
-    if (hit) {
-      const b = buildingAtCell(this.vctx, hit.gx, hit.gz);
-      buildingCell = !!(b && buildingMaterialAt(b, hit.gx, hit.gy, hit.gz));
-    }
+    const hit = raycastGround(this.vctx, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, reach);
     // a terrain hit counts only if this weapon may dig the ground
-    const vDist = hit && (buildingCell || allowGround) ? dist2(origin.x, origin.z, hit.x, hit.z) : Infinity;
+    const vDist = hit && (!hit.ground || allowGround) ? dist2(origin.x, origin.z, hit.x, hit.z) : Infinity;
     const tree = allowTree ? this._treeRayHit(origin, dir, reach) : null;
     const tDist = tree ? dist2(origin.x, origin.z, tree.x, tree.z) : Infinity;
 
@@ -1887,8 +1895,8 @@ export class World {
       this.events.push({ kind: 'dig', x: tree.x, y: tree.y, z: tree.z });
       return `tree:${tree.id}`;
     }
-    // from above one meets the slab first, out of a hole beside it the earth (rays only know whole blocks)
-    if (dir.y < 0 && hit.y > (hit.gy + 1) * V - 1e-3) {
+    // from above one meets the slab first, out of a hole beside it the earth
+    if (hit.ground && dir.y < 0 && hit.y > openHeight(this.vctx, hit.x, hit.z) - 0.05) {
       const ci = columnInfo(this.vctx, hit.gx, hit.gz), slab = hit.gy === ci.tVy && this.damageSlab(hit.gx, hit.gz, blockDamage);
       if (slab) {
         this.events.push({ kind: 'dig', x: hit.x, y: hit.y + SLAB, z: hit.z });
@@ -1996,16 +2004,23 @@ export class World {
   _torchSpot(h) {
     const eye = (h.y ?? 0) + (h.crouch ? PLAYER.CROUCH_EYE_HEIGHT : PLAYER.EYE_HEIGHT), pitch = h.pitch || 0;
     const d = { x: Math.sin(h.yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(h.yaw) * Math.cos(pitch) };
-    const hit = raycastVoxel(this.vctx, h.x, eye, h.z, d.x, d.y, d.z, WALL_TORCH.REACH);
+    const hit = raycastGround(this.vctx, h.x, eye, h.z, d.x, d.y, d.z, WALL_TORCH.REACH);
     if (!hit || hit.y < (h.y ?? 0) + WALL_TORCH.MIN_UP) return null; // the ground, or a ledge in it
-    const before = cellOf(hit.x - d.x * 0.01, hit.y - d.y * 0.01, hit.z - d.z * 0.01);
-    const nx = before.gx - hit.gx, nz = before.gz - hit.gz;
-    if (before.gy !== hit.gy || Math.abs(nx) + Math.abs(nz) !== 1) return null; // not the side of it
+    let nx, nz;
+    if (hit.ground) { // a wall of earth is hardly ever straight
+      const at = (x, y, z) => fieldAt(this.vctx, hit.x + x, hit.y + y, hit.z + z), g = [at(-0.1, 0, 0) - at(0.1, 0, 0), at(0, -0.1, 0) - at(0, 0.1, 0), at(0, 0, -0.1) - at(0, 0, 0.1)], l = Math.hypot(g[0], g[2]);
+      if (l < Math.abs(g[1])) return null; // more floor or ceiling than wall
+      nx = g[0] / l; nz = g[2] / l;
+    } else {
+      const before = cellOf(hit.x - d.x * 0.01, hit.y - d.y * 0.01, hit.z - d.z * 0.01);
+      nx = before.gx - hit.gx; nz = before.gz - hit.gz;
+      if (before.gy !== hit.gy || Math.abs(nx) + Math.abs(nz) !== 1) return null; // not the side of it
+    }
     // nothing in between: a closed door, a placed wall, a pane
     if (intactOn(this.vctx, h.x, eye, h.z, hit.x, hit.y, hit.z).length) return null;
     for (let t = 0.2; t < hit.dist; t += 0.15) if (this.isSolid(h.x + d.x * t, h.z + d.z * t) && this.solidPointAt(h.x + d.x * t, eye + d.y * t, h.z + d.z * t)) return null;
-    const x = nx ? (hit.gx + (nx > 0 ? 1 : 0)) * V + nx * WALL_TORCH.OUT : hit.x;
-    const z = nz ? (hit.gz + (nz > 0 ? 1 : 0)) * V + nz * WALL_TORCH.OUT : hit.z;
+    const x = hit.ground ? hit.x + nx * WALL_TORCH.OUT : nx ? (hit.gx + (nx > 0 ? 1 : 0)) * V + nx * WALL_TORCH.OUT : hit.x;
+    const z = hit.ground ? hit.z + nz * WALL_TORCH.OUT : nz ? (hit.gz + (nz > 0 ? 1 : 0)) * V + nz * WALL_TORCH.OUT : hit.z;
     const y = hit.y - WALL_TORCH.GRIP;
     for (const s of this.structures.values()) if (s.wall && Math.hypot(s.x - x, s.y - y, s.z - z) < 0.4) return null;
     return { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), rot: Math.atan2(nx, nz), wall: true, on: hit.vkey };
@@ -2488,19 +2503,19 @@ export class World {
     this._waterUnsettled = this.waterActive.size > 0;
   }
 
-  // Saved before pavements were slabs (#45): what lay or stood on one with a height of its own is in it now.
-  // Ask once `destroyed` is filled; a second time changes nothing.
-  liftOntoSlabs() {
-    if (!this.vctx.slabs) return;
-    // the block's own top where a slab lies on it, else null
-    const under = (x, z) => { const ci = columnInfo(this.vctx, Math.floor(x / V), Math.floor(z / V)); return slabTop(this.vctx, ci, x, z) ? (ci.tVy + 1) * V : null; };
-    const lift = (e, over = 0) => {
-      if (typeof e.y !== 'number') return; // it follows the ground
-      const g = under(e.x, e.z);
-      if (g !== null && e.y > g - 0.01 && e.y < g + over + SLAB - 0.01) e.y = +(g + over + SLAB).toFixed(3);
-    };
-    for (const m of [this.structures, this.humans, this.zombies, this.animals]) for (const e of m.values()) lift(e);
-    for (const d of this.droppedItems.values()) lift(d, 0.3); // they float a little, see handleDropItem
+  // Saved before the ground was smooth (#49) or pavements were slabs (#45): what stood or lay right on a block with a
+  // height of its own is a little in the ground now, or over it. Upstairs, in a tunnel and on a wall nothing
+  // changes. Ask once `destroyed` and `voxHealth` are filled; a second time changes nothing.
+  settleOnGround() {
+    for (const m of [this.structures, this.humans, this.zombies, this.animals]) for (const e of m.values()) {
+      if (typeof e.y !== 'number' || e.on) continue; // it follows the ground, or hangs on a wall
+      const f = footing(this.vctx, e.x, e.z, e.y + V);
+      if (Math.abs(e.y - f.block) < SLAB - 0.01 && e.y !== f.y) e.y = +f.y.toFixed(3);
+    }
+    for (const d of this.droppedItems.values()) { // they float a little, see handleDropItem
+      const y = supportY(this.vctx, d.x, d.z, d.y - 0.3 + V);
+      if (Math.abs(d.y - 0.3 - y) <= 0.8 && !this.buriedAt(d.x, y, d.z)) d.y = +(y + 0.3).toFixed(2);
+    }
     for (const [k, hp] of this.voxHealth) { // the block was paving with 150 hp
       const [gx, gy, gz] = parseVkey(k), ci = columnInfo(this.vctx, gx, gz);
       if (gy === ci.tVy && ci.cover === 'paving' && !ci.b && hp >= durabilityOf('earth')) this.voxHealth.delete(k);
@@ -2602,7 +2617,7 @@ export class World {
       if (d) { d.open = ds.open; d.hp = ds.hp; d.broken = ds.broken; }
     }
     loadAnimals(this, snap.animals);
-    this.liftOntoSlabs();
+    this.settleOnGround();
     // survivors restored in index.js (needs makeHuman wiring)
     this._restoreSurvivors = snap.survivors || [];
   }

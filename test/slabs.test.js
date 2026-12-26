@@ -196,7 +196,7 @@ test('an old save: what lies on a pavement is lifted onto the slab, once', () =>
   const want = [[0.1, 0, 3, -2, 0, null], [0.4, 0.3, 3.3, -1.7, 0.4], 0.1];
   assert.deepEqual(look(), want);
   near(back.surfaceY(P.x, P.z), HOLE, 'no slab where it was dug out');
-  back.liftOntoSlabs(); assert.deepEqual(look(), want, 'not again');
+  back.settleOnGround(); assert.deepEqual(look(), want, 'not again');
   const blows = []; back.damageSlab(hurt.gx, hurt.gz, 999);
   while (blows.at(-1) !== 'broken' && blows.length < 9) blows.push(back.damageVoxel(hurt.gx, hurt.ci.tVy, hurt.gz, 34));
   assert.deepEqual(blows, ['damaged', 'broken'], 'earth is not harder for having been paving');
