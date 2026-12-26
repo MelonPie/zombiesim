@@ -11,6 +11,7 @@ import { terrainHeight } from './terrain.js';
 import { groundMaterial, variantOf } from './blocks.js';
 import { makeGlass } from './glass.js';
 import { slabsOf, slabIn, slabTop } from './slabs.js';
+import { makeSmooth, rawHeight } from './smooth.js';
 
 export const V = VOXEL;
 
@@ -320,8 +321,9 @@ export function windowWallColumn(b, gx, gz, row = 0) {
 }
 
 // ---- voxel context: pure adapter so shared code stays side-free ----
-// vctx = { buildings:[], seed, destroyed:Set, terrain? } + a footprint bucket
-// index. `destroyed` is held by reference — callers mutate it in place.
+// vctx = { buildings:[], seed, destroyed:Set, health:Map, terrain? } + a footprint bucket
+// index. `destroyed` and `health` (damaged blocks) are held by reference — callers mutate them in place and never
+// replace them: smooth.js listens to both. With `hp` the health is hit points, else the fraction that is sent.
 // `paintList` and `lanes` are the lists the cover of the columns (`paint`) was made from (covers.js).
 // `slabs` is the outline of the pavements on it (slabs.js), null without any.
 // `terrain` is the optional per-map terrain modifier (see terrainHeight).
@@ -368,7 +370,7 @@ export function paintLanes(m, lanes) {
   return under;
 }
 
-export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lanes }) {
+export function makeVoxContext({ buildings, seed, destroyed, health = new Map(), hp = false, terrain, paint, lanes }) {
   const list = Array.isArray(buildings) ? buildings : Object.values(buildings);
   const buckets = new Map();
   for (const b of list) {
@@ -384,7 +386,9 @@ export function makeVoxContext({ buildings, seed, destroyed, terrain, paint, lan
       }
     }
   }
-  return { buildings: list, seed, destroyed, terrain, buckets, glass: makeGlass(), paintList: paint, lanes, slabs: slabsOf(paint, lanes), ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
+  const vctx = { buildings: list, seed, destroyed, health, terrain, buckets, glass: makeGlass(), paintList: paint, lanes, slabs: slabsOf(paint, lanes), ...(paint || lanes ? { paint: lanes ? paintLanes(paintCells(paint), lanes) : paintCells(paint) } : {}) };
+  makeSmooth(vctx, hp);
+  return vctx;
 }
 
 // The building whose footprint claims column (gx,gz), or null.
@@ -402,7 +406,7 @@ export function buildingAtCell(vctx, gx, gz) {
 // expensive parts — hot loops should reuse this across gy).
 export function columnInfo(vctx, gx, gz) {
   const b = buildingAtCell(vctx, gx, gz);
-  const tVy = surfaceVyTerrain(gx, gz, vctx.seed, vctx.terrain);
+  const tVy = Math.floor(rawHeight(vctx, gx, gz) / V);
   const topVy = b ? Math.max(tVy, b.vox.baseVy + b.vox.ny - 1) : tVy;
   const cover = vctx.paint?.get(gx * 131071 + gz) || null; // the kind of layout.paint on it
   return { b, tVy, topVy, botVy: BEDROCK_VY, cover };
@@ -428,6 +432,16 @@ export function columnMaterialAt(ci, gx, gy, gz) {
     return v.buried && gy >= v.baseVy + v.ny && gy <= ci.tVy && !inHatch(v.roofHatches, gx, gz) ? groundAt(ci, gy) : null;
   }
   return gy <= ci.tVy ? groundAt(ci, gy) : null;
+}
+
+// May the ground be smooth here (smooth.js)? Open ground, the earth under a house and that over a buried building;
+// every voxel of a building stays straight, and so does the ground round its shafts.
+export function isGround(ci, gx, gy, gz) {
+  if (!ci.b) return true;
+  const v = ci.b.vox;
+  if (gy < v.baseVy) return true;
+  if (!v.buried || gy < v.baseVy + v.ny || inHatch(v.roofHatches, gx, gz)) return false;
+  return !v.plan || planOf(v).from[(gz - v.gz0) * v.nx + gx - v.gx0] < 0;
 }
 
 export function voxelMaterialAt(vctx, gx, gy, gz) {
@@ -515,7 +529,7 @@ export function surfaceY(vctx, x, z) {
 // placing structures; digs below still lower it.
 export function groundSupportY(vctx, x, z) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
-  return supportY(vctx, x, z, (surfaceVyTerrain(gx, gz, vctx.seed, vctx.terrain) + 1) * V + 0.6);
+  return supportY(vctx, x, z, (Math.floor(rawHeight(vctx, gx, gz) / V) + 1) * V + 0.6);
 }
 
 // Where something put down at (x,z) by a body standing at `y` goes: undefined for the ground,

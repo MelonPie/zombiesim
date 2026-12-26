@@ -1363,7 +1363,7 @@ export class LongSim {
     w.time = s.time;
     for (const x of s.structures) w.structures.set(x.id, x);
     for (const k of s.destroyed) w.destroyed.add(k);
-    w.voxHealth = new Map(s.voxHealth);
+    for (const [k, hp] of s.voxHealth) w.voxHealth.set(k, hp);
     if (s.glass) loadGlass(w.vctx, s.glass);
     // the houses that are theirs, before the plan and the beds are looked at
     this.homes.restore(s.homes); this.plans.lived = new Set(s.homes?.lived || []); this.takeover.restore(s.takeover);

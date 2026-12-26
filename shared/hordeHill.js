@@ -6,6 +6,7 @@
 import { rangeOf, townBuilding, housePlan, centrePlan, shopPlan } from './townBuildings.js';
 import { DEG, stretches, laneGap, gapToLanes, apart, lotAt, doorPath, planter } from './lanes.js';
 import { carContainer, carFits, CAR } from './cars.js';
+import { V, surfaceVyTerrain } from './voxel.js';
 
 const OPEN = 44, OUT = [46, 66], RING = 72;
 const SHOPS = { bakery: 'Bäckerei', pharmacy: 'Apotheke', hardware: 'Eisenwaren' };
@@ -16,6 +17,7 @@ export function drawHill(rng, seed, terrain, fortress) {
 }
 
 function draw(rng, seed, terrain, fortress) {
+  delete terrain.pads; // of the last try
   const int = (a, b) => Math.floor(rangeOf(rng, a, b + 1)), pick = (l) => l[int(0, l.length - 1)], r1 = (v) => +v.toFixed(1);
   // ---- roads: straight out of the door, then bending by at most 20 degrees at a time ----
   const lanes = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([nx, nz]) => {
@@ -34,6 +36,9 @@ function draw(rng, seed, terrain, fortress) {
   }
   if (lots.length < want) return null;
   const kinds = Object.keys(SHOPS), first = int(0, 2), shops = [int(0, 3), int(4, 7)];
+  // level ground under every house, at the height of its floor and a metre wider: ground and walls meet (smooth.js)
+  const row = (l) => surfaceVyTerrain(Math.floor(l.x / V), Math.floor(l.z / V), seed, terrain);
+  terrain.pads = lots.map((l) => ({ x0: l.x - l.w / 2 - 1, z0: l.z - l.d / 2 - 1, x1: l.x + l.w / 2 + 1, z1: l.z + l.d / 2 + 1, y: row(l) * V + V / 2 }));
   const buildings = lots.map((l, i) => {
     const kind = shops.includes(i) ? kinds[(first + shops.indexOf(i)) % 3] : 'house', id = `arena-b${i + 1}`;
     const b = townBuilding(rng, { id, number: i + 1, kind, name: SHOPS[kind] || 'Wohnhaus', x: l.x, z: l.z, W: l.W, D: l.D, door: l.door, wall: rng() < 0.5 ? 'brick' : 'wood', draw: kind !== 'house' ? shopPlan(kind) : (a, c) => (i % 2 ? housePlan(rng, a, c) : centrePlan(a, c, rng)) }, seed, terrain);

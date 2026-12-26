@@ -44,6 +44,7 @@ const SEA = { x: -75, z: -39, r: 16, floor: -4.5, rim: 7.5 };
 //     `flat` keeps the top at full height within that radius, so a building
 //     footprint on the summit sits level with the ground at its walls,
 //   { sea: false }      removes the sea basin. Omitted mod = base terrain.
+//   { pads: [{ x0, z0, x1, z1, y }] } with a hill: level ground at y under the houses, and a slope of PAD_SLOPE m round it.
 //   { land }            a described landscape instead of all that (landHeight below).
 //   { basins }          a hollow under every pond (below), on top of any of these.
 //   { table: false }    no water table: only the basins hold water (shared/lakes.js).
@@ -86,6 +87,19 @@ function groundHeight(x, z, seed, mod) {
     const t = Math.max(0, Math.min(1, 1 - (d - flat) / (hill.r - flat)));
     h = Math.max(h, hill.h * smooth(t));
   }
+  if (mod?.pads) { // as the roads in landHeight: the nearer one is, the harder it pulls
+    let sum = 0, all = 0, most = 0;
+    for (const p of mod.pads) {
+      const dx = Math.max(0, p.x0 - x, x - p.x1), dz = Math.max(0, p.z0 - z, z - p.z1);
+      if (dx >= PAD_SLOPE || dz >= PAD_SLOPE) continue;
+      const d = far(dx, dz), k = ramp(1 - d / PAD_SLOPE);
+      if (k <= 0) continue;
+      const pull = k / ((d * d + 0.0025) * (d * d + 0.0025));
+      sum += pull * p.y; all += pull;
+      if (k > most) most = k;
+    }
+    if (all > 0) h += (sum / all - h) * most;
+  }
   return h;
 }
 
@@ -99,6 +113,7 @@ function groundHeight(x, z, seed, mod) {
 // + - * / and Math.sqrt: Math.sin, Math.exp and even Math.hypot may differ between two of them.
 
 const PAD_OUT = 30, ROAD_OUT = 14, VERGE = 2.5, GAP_OUT = 34; // m a pad, a road and the gap take to become the land around
+const PAD_SLOPE = 8; // m, round the houses of the horde hill
 const far = (dx, dz) => Math.sqrt(dx * dx + dz * dz);
 const ramp = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : smooth(t));
 // How far along the stretch a-b the point nearest to (x, z) lies, 0 to 1.

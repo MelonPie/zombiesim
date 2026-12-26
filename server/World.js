@@ -182,10 +182,10 @@ export class World {
     this.dayOrigin = Date.now() - DAYCYCLE.START * DAYCYCLE.LENGTH * 1000;
 
     // global voxel state: destroyed (broken) cells + sparse HP for damaged ones.
-    // vctx holds `destroyed` BY REFERENCE — always mutate the Set in place.
+    // vctx holds both BY REFERENCE — always mutate them in place (smooth.js listens).
     this.destroyed = new Set();
     this.voxHealth = new Map(); // vkey -> remaining hp
-    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
+    this.vctx = makeVoxContext({ buildings: this.buildings, seed, destroyed: this.destroyed, health: this.voxHealth, hp: true, terrain: layout.terrain, paint: layout.paint, lanes: layout.lanes });
 
     // water: sparse fill-state cells + fluid sim bookkeeping. All cells start
     // active so the sim settles once at boot (also heals snapshot-made holes).
@@ -2578,7 +2578,8 @@ export class World {
     // vctx references this.destroyed — refill in place, never replace the Set
     this.destroyed.clear();
     for (const k of snap.voxDestroyed || []) this.destroyed.add(k);
-    this.voxHealth = new Map(snap.voxHealth || []);
+    this.voxHealth.clear();
+    for (const [k, hp] of snap.voxHealth || []) this.voxHealth.set(k, hp);
     loadGlass(this.vctx, snap.glass || []);
     if (!snap.glass) clearRuins(this); // saved before there was any
     this.restoreWater(snap.water);

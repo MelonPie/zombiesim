@@ -176,7 +176,7 @@ export class ChunkedVoxelWorld {
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
     this.waterTop = Math.max(WATER_TOP_VY, ...(vctx.terrain?.basins || []).map((b) => b.top)); // no water higher than this
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
-    this.health = new Map(); // vkey -> hp fraction (for crack overlay)
+    this.health = vctx.health; // vkey -> hp fraction (cracks, and how full the ground is), changed in place
     this.digFloor = new Map(); // 'cx,cz' -> lowest gy dug out in it (see _buildChunk)
     this._buildView = false;
     this._roofless = false;
@@ -273,7 +273,7 @@ export class ChunkedVoxelWorld {
     const changed = new Set();
     for (const k of this.health.keys()) if (this.health.get(k) !== map.get(k)) changed.add(k);
     for (const k of map.keys()) if (this.health.get(k) !== map.get(k)) changed.add(k);
-    this.health = map;
+    for (const k of changed) { const v = map.get(k); if (v === undefined) this.health.delete(k); else this.health.set(k, v); }
     if (changed.size) this.markDirtyByKeys(changed);
   }
 

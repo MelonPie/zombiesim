@@ -143,7 +143,7 @@ export function generateHordeWorld(seed = WORLD.SEED_DEFAULT) {
   // flat 16 m summit: the 22 m fortress footprint (corner radius ~15.6 m) sits
   // entirely on level ground, so its doors open flush onto the plateau; the
   // slope (16..34 m, 6 m drop) stays well under the auto-step height per cell
-  const terrain = { hill: { x: 0, z: 0, r: 34, h: 6, flat: 16 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 34, h: 6.25, flat: 16 }, sea: false };
   const fortress = genFortress(seed, terrain);
   // wrecks on the slope, across it, between the doors: cover for whoever comes up the hill
   const crng = makeRng((seed ^ 0xca75) >>> 0);
@@ -451,7 +451,7 @@ export function courseWallStructures(course) {
 export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PATHDEBUG_SCENARIOS[0]) {
   // flat plateau: the hill mod's full-height disc (h > noise max ±2.5) levels
   // every cell the courses touch
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
   const buildings = [];
   const floors = floorCourse(scenario);
   const course = floors ? { spawn: floors.spawn, goal: floors.goal, zombies: floors.walkers || 1, walls: [], doors: [] } : buildCourse(scenario);
@@ -528,7 +528,7 @@ export function generatePathDebugWorld(seed = WORLD.SEED_DEFAULT, scenario = PAT
 // The survivor test tab (/survivors): the same flat plateau, with a furnished house
 // for the scenes that need one.
 export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', house = false) {
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
   const buildings = [];
   if (house) {
     const b = {
@@ -553,7 +553,7 @@ export function generateSurvivorWorld(seed = WORLD.SEED_DEFAULT, scene = '', hou
 // The horde fortress's ground plan and spawn ring, so orders behave exactly as they do
 // there, but one storey high: the page leaves the roof off and looks in from above.
 export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
   const size = 22;
   const b = {
     id: 'bt-b0', cityId: 'bt', name: 'Haus', street: 'Testgelände',
@@ -576,7 +576,7 @@ export function generateBattleWorld(seed = WORLD.SEED_DEFAULT) {
 // country out to 250 m (shared/country.js). Flat like the battle test, so that walls, sight lines
 // and orders behave the same everywhere.
 export function generateVillageWorld(seed = WORLD.SEED_DEFAULT) {
-  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3, flat: 380 }, sea: false, table: false };
+  const terrain = { hill: { x: 0, z: 0, r: 460, h: 3.25, flat: 380 }, sea: false, table: false };
   const home = {
     id: 'ls-home', cityId: 'ls', name: 'Home', kind: 'home', street: 'Dorfplatz', number: 0,
     pos: { x: 0, z: 0 }, size: { w: HOME.w, d: HOME.d }, floors: 1, height: snap(3.5), rot: 0,
@@ -684,7 +684,7 @@ export function siloPlan() {
 
 export function generateStoryWorld(seed = 4107) {
   const rng = makeRng(seed);
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
   const shell = (b) => { b.vox = computeBuildingVox(b, seed, terrain); b.baseY = b.vox.baseVy * VOXEL; return b; };
   const rows = 2 * SILO.ROWS + 1;
   const box = (type, lx, lz, level, i) => ({ id: `silo:c${i}`, type, lx, lz, level, searched: false });

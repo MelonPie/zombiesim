@@ -15,13 +15,15 @@ const inRoom = (b, [x0, z0, x1, z1]) => b.x > x0 && b.x < x1 && b.z > z0 && b.z 
 const beds = (w) => [...w.structures.values()].filter((s) => s.type === 'bed');
 
 // Taken from the code before there were beds: nothing else in a world of a seed may change, or saves no longer fit.
+// Without the heights, which moved by up to 25 cm for the smooth ground (#49).
+const flat = (k, v) => (k === 'y' || k === 'wy' || k === 'terrain' ? undefined : v);
 const WAS = {
-  survival: '9550daeb8ffa1725 00163ace4584814b 27e1c2ddd83df7a8 41211f57115c662a 06be69705950aabf c21aee4cdd29cbbb db8742f08340d45f 7f4e6bef4c63696f e3170a5d3c284f17 5d8a0a4be77ed701 dc5eb1b131cde3c0 f759a52ba5442ab9',
-  town: '941a2df22a60b2dd 6bdf0d443019e690 ffd6ee5fd0f8d6e5 701c68f33b862941 6bedd8dd6b596a40 48b83290cbdf9d7a 44034dd597a9de9f 7730f073610986f6 aaa49b84bc4b50e4 e79bd13c3f0fa4a8 9945abab71865853 41378164014ced54',
-  horde: 'f2a857d8d9418cf6 b1d60d8fb53d787b 2961532fdabac32d 41da49e7c2e89c14 0830fe9036b9c86a 113a62b6ef0a2993 51e7842c5cc51eb1 3d05c1efb18e5c97 cca3f2b18179149e 65652d240bf9a008 2734c7114be96d89 7fea0b91acde50eb',
+  survival: 'ad50c5a6be78e68d 92b06b7c43f44cd9 65f5645194281d75 fc323e9a3841600a 2399f5e3c9d824ac 8f5e2b1fcbc41d45 f43086e83e658717 c932651b6279cb02 8c3dbdb0661bdd18 c3d7e50dc45d4a11 ce8988027eef7517 a83c34611b70cd40',
+  town: 'c7aa2c89f41e141e 82992713c7af256f 35e5ee03c3111198 b37b84bce3973aa2 c737da756c90e6db 39e3592b71862f6b c24213da7eccfcee ae6e2cd50b498f56 e4f1d7db6e245cf0 ff53c6036edb1b90 6031f92a9af30e11 6464f00860841901',
+  horde: '27d6787095a31ada 043b2808c02ca312 ffbf554f56d09315 620f2493b8a26a05 06a4ff2b2e794898 fd3999a739e5dce4 db94056db66f760a 9800a9a19512df84 b871f66f4c6815e3 cddba3df8ca07174 a0c75aeb24b9f3a3 e7d0cbe38e43fea7',
 };
 for (const [name, make] of Object.entries({ survival: L, town: generateVillageWorld, horde: generateHordeWorld })) test(`apart from the beds a world is what it was (${name})`, () => {
-  const now = SEEDS.map((s) => { const { beds: _, ...rest } = make(s); return createHash('sha256').update(JSON.stringify(rest)).digest('hex').slice(0, 16); });
+  const now = SEEDS.map((s) => { const { beds: _, ...rest } = make(s); return createHash('sha256').update(JSON.stringify(rest, flat)).digest('hex').slice(0, 16); });
   assert.deepEqual(now, WAS[name].split(' '));
 });
 test('the settlers get none', () => { for (const s of SEEDS) assert.equal(generateVillageWorld(s).beds, undefined); });
