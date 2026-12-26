@@ -11,7 +11,7 @@ import { terrainHeight } from './terrain.js';
 import { groundMaterial, variantOf } from './blocks.js';
 import { makeGlass } from './glass.js';
 import { slabsOf, slabIn, slabTop } from './slabs.js';
-import { makeSmooth, rawHeight, openHeight, surfaceOver, touchedAt, fieldAt } from './smooth.js';
+import { makeSmooth, rawHeight, openHeight, surfaceOver, surfaceUnder, touchedAt, fieldAt } from './smooth.js';
 
 export const V = VOXEL;
 
@@ -575,6 +575,14 @@ export function solidPoint(vctx, x, y, z) {
   return gy <= ci.botVy || (y < openHeight(vctx, x, z) && fieldAt(vctx, x, y, z) > 0);
 }
 
+// How deep a point is in the smooth ground or a slab on it, < 0 outside. What belongs to a building does not count.
+export function groundValue(vctx, x, y, z) {
+  const gx = Math.floor(x / V), gz = Math.floor(z / V), ci = columnInfo(vctx, gx, gz);
+  if (!isGround(ci, gx, Math.floor(y / V), gz)) return -1;
+  const f = fieldAt(vctx, x, y, z), slab = slabTop(vctx, ci, x, z);
+  return slab ? Math.max(f, Math.min(openHeight(vctx, x, z) + slab - y, y - openHeight(vctx, x, z) + 0.05)) : f;
+}
+
 // Where something put down at (x,z) by a body standing at `y` goes: undefined for the ground,
 // as ever, or the height of the upper (or underground) floor that body is on.
 export function floorFor(vctx, body, x, z) {
@@ -595,19 +603,21 @@ export function ceilingY(vctx, x, z, maxUp = 8, from = undefined) {
   const floor = from === undefined ? blockGroundY(vctx, x, z) : rowsY(vctx, x, from, z);
   const gyTop = Math.min(ci.topVy, Math.floor((floor + maxUp) / V));
   for (let gy = Math.floor((floor + 0.05) / V); gy <= gyTop; gy++) {
-    if (columnSolid(vctx, ci, gx, gy, gz)) return gy * V;
+    if (columnSolid(vctx, ci, gx, gy, gz)) return undersideOf(vctx, ci, gx, gy, gz, x, z);
   }
   return null;
 }
+// That of a block, or of the earth there (smooth.js).
+const undersideOf = (vctx, ci, gx, gy, gz, x, z) => (vctx.smooth.off || !isGround(ci, gx, gy, gz) ? gy * V : surfaceUnder(vctx, x, z, gy * V));
 
 // The underside of the lowest block above a body with its feet at `y`, up to `to`, or null. Only one with air below
 // it: whoever walks up a slope is in the earth for a moment, and that is no ceiling.
 export function roofOver(vctx, x, z, y, to) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V), ci = columnInfo(vctx, gx, gz);
-  let gy = Math.floor((y + V) / V), below = columnSolid(vctx, ci, gx, gy - 1, gz);
-  for (; gy * V < to; gy++) {
+  let gy = Math.floor((rowsY(vctx, x, y, z) + V) / V), below = columnSolid(vctx, ci, gx, gy - 1, gz);
+  for (; gy * V < to + V / 2; gy++) {
     const solid = columnSolid(vctx, ci, gx, gy, gz);
-    if (solid && !below) return gy * V;
+    if (solid && !below) { const roof = undersideOf(vctx, ci, gx, gy, gz, x, z); return roof < to ? roof : null; }
     below = solid;
   }
   return null;

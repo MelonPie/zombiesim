@@ -136,6 +136,16 @@ export function surfaceOver(vctx, x, z, block, most) {
   return best === best ? best : v0 > 0 || (first <= 0 && inColumns(vctx, cols, block) > 0) ? hi : lo;
 }
 
+// The underside of the ground over a hole whose lowest block over it begins at `block`: the other way round.
+export function surfaceUnder(vctx, x, z, block) {
+  const cols = round(vctx, x, z);
+  if (!cols) return block;
+  const lo = block - V / 2, at = (k) => lo + k * V, v = [0, 1, 2].map((k) => inColumns(vctx, cols, at(k)));
+  let best = NaN;
+  for (let k = 1; k < 3; k++) if (v[k - 1] <= 0 && v[k] > 0) { const y = at(k - 1) + V * (v[k - 1] / (v[k - 1] - v[k])); if (!(Math.abs(best - block) <= Math.abs(y - block))) best = y; }
+  return best === best ? Math.min(best, block + V) : v[0] > 0 ? lo : block + V;
+}
+
 // The field at any point, > 0 in the ground.
 export function fieldAt(vctx, x, y, z) {
   const cols = round(vctx, x, z);

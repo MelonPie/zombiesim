@@ -239,13 +239,14 @@ export class ChunkedVoxelWorld {
     }
   }
 
-  // Replace the damaged-voxel map (vkey -> hp fraction); remesh affected chunks.
+  // Replace the damaged-voxel map (vkey -> hp fraction); remesh affected chunks. Returns the keys that changed.
   setHealth(map) {
     const changed = new Set();
     for (const k of this.health.keys()) if (this.health.get(k) !== map.get(k)) changed.add(k);
     for (const k of map.keys()) if (this.health.get(k) !== map.get(k)) changed.add(k);
     for (const k of changed) { const v = map.get(k); if (v === undefined) this.health.delete(k); else this.health.set(k, v); }
     if (changed.size) this.markDirtyByKeys(changed);
+    return changed;
   }
 
   // Cutaway mode: omit the roof slab of every building entirely, so a top-down

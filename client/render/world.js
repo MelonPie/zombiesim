@@ -3,7 +3,6 @@ import { makeContainer, makeStructure, makeDoor } from './assets.js';
 import { makeCar } from './car.js';
 import { initContainer } from './container.js';
 import { carLean } from '@shared/cars.js';
-import { slabTop } from '@shared/slabs.js';
 import { Solids, containerBox, containerYaw, bedBox, bedFits, meetsSquare } from '@shared/solids.js';
 import { CAR } from '@shared/cars.js';
 import { localToWorld, containerY } from '@shared/worldgen.js';
@@ -16,6 +15,9 @@ import {
   surfaceY,
   columnInfo,
   groundSupportY,
+  groundOf,
+  groundValue,
+  isGround,
   ceilingY,
   solidVoxel,
   parseVkey,
@@ -174,18 +176,30 @@ export class WorldView {
     const land = (mesh, x, z) => { this.scene.add(mesh); this._landmarks.push({ mesh, x, z }); };
     for (const b of this.buildingList) if (b.kind === 'church') land(makeSteeple(b), b.pos.x, b.pos.z);
     // a car on a slope leans with it
-    for (const cm of this._cars) {
-      const lean = carLean({ x: cm.position.x, z: cm.position.z, rot: cm.rotation.y }, (x, z) => this.groundY(x, z));
-      cm.position.y = lean.y;
-      cm.rotation.order = 'YXZ';
-      cm.rotation.x = -Math.atan(lean.along);
-      cm.rotation.z = Math.atan(lean.across);
-    }
+    for (const cm of this._cars) this._lean(cm);
     if (this._roofless) this.voxelWorld.setRoofless(true);
     // solid, destructible trees (deterministic, shared with the server);
     // treeless maps (horde arena) skip the whole view
-    this.treeView = layout.trees === false ? null : new TreeView(this.scene, layout.seed, this.buildingList, Array.isArray(layout.trees) ? layout.trees : null, Array.isArray(layout.trees) ? layout.terrain : undefined);
+    this.treeView = layout.trees === false ? null : new TreeView(this.scene, layout.seed, this.buildingList, Array.isArray(layout.trees) ? layout.trees : null, Array.isArray(layout.trees) ? layout.terrain : undefined, this.vctx);
     this._applyDrawDistance();
+  }
+
+  _lean(cm) {
+    const lean = carLean({ x: cm.position.x, z: cm.position.z, rot: cm.rotation.y }, (x, z) => this.groundY(x, z));
+    cm.position.y = lean.y;
+    cm.rotation.order = 'YXZ';
+    cm.rotation.x = -Math.atan(lean.along);
+    cm.rotation.z = Math.atan(lean.across);
+  }
+
+  // Somebody dug (or the first news came after things were put up): what stands there goes down with the ground.
+  _reseat(changed) {
+    const near = new Set();
+    for (const k of changed) { const [x, , z] = parseVkey(k); near.add(Math.floor((x * V) / 4) * 100003 + Math.floor((z * V) / 4)); }
+    const by = (x, z, r) => { for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) if (near.has(i * 100003 + j)) return true; return false; };
+    for (const [id, m] of Object.entries(this.structures)) { const s = this.structureData[id]; if (s && s.y === undefined && by(s.x, s.z, 2)) m.position.y = this.baseOf(s); }
+    for (const cm of this._cars || []) if (by(cm.position.x, cm.position.z, 3)) this._lean(cm);
+    this.treeView?.reseat((t) => by(t.x, t.z, 1));
   }
 
   // Set the draw distance (metres of ground); trees draw slightly further and the
@@ -521,6 +535,9 @@ export class WorldView {
     return this.vctx ? groundSupportY(this.vctx, x, z) : 0;
   }
 
+  // The base of a structure without a height of its own, as World.baseOf has it.
+  baseOf(s) { return this.vctx ? groundOf(this.vctx, s) : 0; }
+
   // Underside of the ceiling over this column, or null under open sky (client
   // mirror of the server's ceiling-fixture placement test).
   ceilingY(x, z, from) {
@@ -562,7 +579,7 @@ export class WorldView {
           const mesh = makeStructure(s.type, s);
           // ceiling fixtures carry their own height; everything else stands on
           // the floor under it
-          mesh.position.set(s.at?.[0] ?? s.x, s.y ?? this.groundY(s.x, s.z), s.at?.[1] ?? s.z); // `at`: the middle of a large thing
+          mesh.position.set(s.at?.[0] ?? s.x, s.y ?? this.baseOf(s), s.at?.[1] ?? s.z); // `at`: the middle of a large thing
           mesh.rotation.y = s.rot || 0;
           mesh.userData.type = s.type;
           mesh.userData.id = s.id;
@@ -647,8 +664,9 @@ export class WorldView {
       const sig = health.map((e) => `${e[0]}:${e[1]}`).join('|');
       if (sig !== this._healthSig) {
         this._healthSig = sig;
-        this.voxelWorld.setHealth(new Map(health));
+        changed.push(...this.voxelWorld.setHealth(new Map(health)));
       }
+      if (changed.length) this._reseat(changed);
     }
   }
 
@@ -712,14 +730,8 @@ export class WorldView {
       if (!height || (type === 'gate' && this.structureData[id]?.open)) continue;
       boxes.push({ x: p.x, z: p.z, half: type === 'bench' || type === 'generator' || type === 'tower' ? 0.6 : structHalf(type), y0: p.y, y1: p.y + height });
     }
-    const columns = new Map(); // a body asks hundreds of times a frame, always about the same few
-    const slab = this.vctx.slabs && ((px, pz, gy) => {
-      const gx = Math.floor(px / V), gz = Math.floor(pz / V), k = gx * 131071 + gz;
-      let ci = columns.get(k);
-      if (!ci) columns.set(k, ci = columnInfo(this.vctx, gx, gz));
-      return gy === ci.tVy ? slabTop(this.vctx, ci, px, pz) : 0;
-    });
-    return { solid: (gx, gy, gz) => solidVoxel(this.vctx, gx, gy, gz), slab, boxes };
+    const v = this.vctx;
+    return { solid: (gx, gy, gz) => solidVoxel(v, gx, gy, gz) && !isGround(columnInfo(v, gx, gz), gx, gy, gz), ground: (px, py, pz) => groundValue(v, px, py, pz), boxes };
   }
 
   // In build mode, make walls/roofs see-through so you can place inside.

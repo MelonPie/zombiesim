@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PLAYER } from '@shared/constants.js';
 
+const CLEAR = 0.13; // m the eye keeps off the ground beside it
 const UNDER = 0.13; // m the camera keeps below a block: its near plane reaches that far up
 
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
@@ -18,6 +19,7 @@ export class FpsControls {
     this.enabled = true;
     this.locked = false;
     this.roofOver = null; // (x, z, feet, up to) => underside of the block above, or null
+    this.keepOut = null; // (x, y, z) => how deep a point is in the ground, < 0 outside
 
     canvas.addEventListener('click', () => {
       if (this.enabled && !this.locked) this._lock();
@@ -104,6 +106,22 @@ export class FpsControls {
     return { x: wx, z: wz, sprint: !!this.keys['ShiftLeft'], crouch: this.low };
   }
 
+  // Earth stops nobody, one walks right up to the round wall of a tunnel: the eye keeps CLEAR away from it.
+  _clear(x, y, z) {
+    const f = this.keepOut, E = 0.05;
+    if (!f || f(x, y, z) < -0.35) return [x, y, z];
+    const p = [x, y, z];
+    for (let i = 0; i < 6; i++) {
+      const n = [0, 1, 2].map((k) => { const a = [...p], b = [...p]; a[k] -= E; b[k] += E; return f(...a) - f(...b); }), l = Math.hypot(...n);
+      if (l < 1e-6) break;
+      const steep = Math.max(1, l / (2 * E)), v = f(...p) + CLEAR * steep; // the field falls faster than one walks near a wall
+      if (v <= 0) break;
+      const m = Math.min(0.2, v / steep);
+      for (let k = 0; k < 3; k++) p[k] += (n[k] / l) * m;
+    }
+    return p;
+  }
+
   // Position the camera from the local player's interpolated world position.
   updateCamera(playerPos) {
     // ease between stances so ducking into a hole is a movement, not a cut
@@ -132,7 +150,8 @@ export class FpsControls {
       this.camera.position.set(cx, playerPos.y + eye + 1.6 + this.pitch * -2, cz);
       this.camera.lookAt(playerPos.x, playerPos.y + eye, playerPos.z);
     } else {
-      this.camera.position.set(playerPos.x + bx, playerPos.y + eye, playerPos.z + bz);
+      const at = this._clear(playerPos.x + bx, playerPos.y + eye, playerPos.z + bz);
+      this.camera.position.set(at[0], at[1], at[2]);
       const dir = new THREE.Vector3(
         Math.sin(this.yaw) * Math.cos(this.pitch),
         Math.sin(this.pitch),

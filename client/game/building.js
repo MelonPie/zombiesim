@@ -78,7 +78,7 @@ export class BuildPlacer {
     // and cannot be placed at all where the sky is (mirrors World.handlePlace)
     const body = this.body(), floor = body && this.world.vctx ? floorFor(this.world.vctx, body, gx, gz) : undefined;
     const ceil = recipe.ceiling ? this.world.ceilingY(gx, gz, floor) : null;
-    const ground = floor ?? this.world.groundY(gx, gz);
+    const ground = floor ?? this.world.baseOf({ x: gx, z: gz, type: recipe.structure });
     const gy = recipe.ceiling ? (ceil ?? ground + 3) : ground;
     this.ghost.position.set(gx, gy, gz);
     const bed = recipe.structure === 'bed';

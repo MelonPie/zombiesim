@@ -48,7 +48,7 @@ import { sleepDark } from './ui/sleep.js';
 installErrorCapture();
 import { pointInBuilding } from '@shared/worldgen.js';
 import { waterTop } from '@shared/lakes.js';
-import { roofOver } from '@shared/voxel.js';
+import { roofOver, groundValue } from '@shared/voxel.js';
 
 // ---- bootstrap ----
 const canvas = document.getElementById('game');
@@ -61,6 +61,7 @@ const viewModel = new ViewModel(scene, camera);
 const climbHands = new ClimbHands(scene);
 const fps = new FpsControls(canvas, camera);
 fps.roofOver = (x, z, y, to) => worldView.vctx && roofOver(worldView.vctx, x, z, y, to);
+fps.keepOut = (x, y, z) => (worldView.vctx ? groundValue(worldView.vctx, x, y, z) : -1);
 const buildCam = new BuildCamera(canvas, camera);
 const chat = new Chat(net, { // player chat + the cheat menu it can unlock
   onFocus: () => { fps.releaseKeys(); fps.setEnabled(false); }, // it swallows the keys

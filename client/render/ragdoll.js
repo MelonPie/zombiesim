@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { V } from '../../shared/voxel.js';
 import { solidHit } from '../../shared/solids.js';
-import { SLAB } from '../../shared/slabs.js';
 
 // Physics for a dead body. Takes over a Mixamo-style skeleton in whatever pose it
 // died in: 18 points (joints) held together by sticks, joint limits that keep knees
@@ -91,7 +90,8 @@ export class Ragdoll {
   // Null when this rig cannot ragdoll.
   // solid(gx, gy, gz): is that voxel solid. boxes: [{ x, z, half, y0, y1 }] other obstacles;
   // with { hw, hd, rot } in place of half they stand at an angle (shared/solids.js).
-  // slab(x, z, gy): how high a slab of pavement lies there on that voxel (0: none).
+  // ground(x, y, z): how deep a point is in the smooth ground, < 0 outside (groundValue in shared/voxel.js); `solid` then
+  // only answers for what belongs to buildings.
   // velocity: how it was moving. push: what killed it, { x, y, z, h } = m/s and the
   // height above the feet it struck (no h: all of it, a blast).
   static create(model, opts) {
@@ -101,11 +101,11 @@ export class Ragdoll {
     return bones && mesh ? new Ragdoll(model, bones, mesh, opts) : null;
   }
 
-  constructor(model, bones, mesh, { solid, slab = null, boxes = [], velocity = null, push = null, random = Math.random }) {
+  constructor(model, bones, mesh, { solid, ground = null, boxes = [], velocity = null, push = null, random = Math.random }) {
     this.model = model;
     this.bones = bones;
     this.solid = solid;
-    this.slab = slab;
+    this.ground = ground;
     this.boxes = boxes;
     this.cells = new Map(); // voxel lookups, forgotten now and then: the world can change
     this.age = 0; this.still = 0; this.left = 0; this.asleep = false; this.watch = 0;
@@ -324,7 +324,7 @@ export class Ragdoll {
 
   _inside(x, y, z) {
     const gx = Math.floor(x / V), gy = Math.floor(y / V), gz = Math.floor(z / V);
-    return this._cell(gx, gy, gz) || (!!this.slab && y - gy * V < SLAB && this._cell(gx, gy - 1, gz) && this.slab(x, z, gy - 1) > 0) ||
+    return this._cell(gx, gy, gz) || (!!this.ground && this.ground(x, y, z) > 0) ||
       this.boxes.some((b) => y > b.y0 && y < b.y1 && (b.rot === undefined ? Math.abs(x - b.x) < b.half && Math.abs(z - b.z) < b.half : solidHit(b, x, z)));
   }
 
@@ -357,19 +357,23 @@ export class Ragdoll {
         for (let gz = Math.floor((pos.z - r) / V); gz <= Math.floor((pos.z + r) / V); gz++) {
           if (this._cell(gx, gy, gz)) {
             this._box(q, r, last, gx * V, gy * V, gz * V, (gx + 1) * V, (gy + 1) * V, (gz + 1) * V, gx, gy, gz);
-          } else if (this.slab && pos.y - r < gy * V + SLAB && this._cell(gx, gy - 1, gz)) this._onSlab(q, r, last, gx, gy, gz);
+          }
         }
       }
     }
+    if (this.ground) this._onGround(q, r, last);
     for (const b of this.boxes) if (b.rot !== undefined) this._askew(q, r, last, b); else this._box(q, r, last, b.x - b.half, b.y0, b.z - b.half, b.x + b.half, b.y1, b.z + b.half);
   }
 
-  // The slab on the block below this cell. Its edge is only a hand high: a point beside it is not held up,
-  // one over it lies on top.
-  _onSlab(q, r, last, gx, gy, gz) {
-    const { pos } = q;
-    if (Math.floor(pos.x / V) !== gx || Math.floor(pos.z / V) !== gz || !(this.slab(pos.x, pos.z, gy - 1) > 0)) return;
-    this._box(q, r, last, gx * V, gy * V - V, gz * V, (gx + 1) * V, gy * V + SLAB, (gz + 1) * V, gx, gy - 1, gz);
+  // Out of the smooth ground, the way it falls off there. The value is how deep one is, by its slope a distance.
+  _onGround(q, r, last) {
+    const { x, y, z } = q.pos, f = this.ground(x, y, z);
+    if (f < -r * 1.6) return;
+    const E = 0.06, side = (a, b, c) => { const v = this.ground(x + a, y + b, z + c); return v === -1 ? f : v; }; // -1: a building, which pushes by itself
+    const n = _a.set(side(-E, 0, 0) - side(E, 0, 0), side(0, -E, 0) - side(0, E, 0), side(0, 0, -E) - side(0, 0, E)), l = n.length();
+    if (l < 1e-6) { if (f > 0) this._push(q, n.set(0, 1, 0), 0.1, last); return; } // deep in it: up
+    const depth = r + f / Math.max(l / (2 * E), 0.6);
+    if (depth > 0) this._push(q, n.divideScalar(l), Math.min(depth, 0.3), last);
   }
 
   // A box at an angle: the point is turned into its frame, pushed out there, and turned back.
@@ -404,6 +408,10 @@ export class Ragdoll {
       if (best === Infinity) { n.set(0, 1, 0); best = y1 - pos.y; }
       depth = best + r;
     }
+    this._push(q, n, depth, last);
+  }
+
+  _push({ pos, prev }, n, depth, last) {
     if (last) depth = Math.max(0, depth - 0.004);
     pos.addScaledVector(n, depth);
     if (!last) return;

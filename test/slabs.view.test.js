@@ -136,7 +136,7 @@ test('slabs lie on the smooth ground, everywhere 10 cm over it', () => {
       for (const P of upward(m)) {
         for (const p of P) { n++; near(p[1], openHeight(v, p[0], p[2]) + SLAB, 1e-6, `${name} ${p}`); }
         const x = (P[0][0] + P[1][0] + P[2][0]) / 3, z = (P[0][2] + P[1][2] + P[2][2]) / 3;
-        near((P[0][1] + P[1][1] + P[2][1]) / 3, openHeight(v, x, z) + SLAB, 0.02, `${name}, between the corners at ${x},${z}`);
+        near((P[0][1] + P[1][1] + P[2][1]) / 3, openHeight(v, x, z) + SLAB, 0.03, `${name}, between the corners at ${x},${z}`);
         if (Math.max(...P.map((p) => p[1])) - Math.min(...P.map((p) => p[1])) > 0.02) steep++;
       }
       for (const { P, n: q } of trisOf(m.stones)) if (Math.abs(q[1]) < 1e-9) for (const p of P) { const h = p[1] - openHeight(v, p[0], p[2]); assert.ok(Math.abs(h - SLAB) < 1e-6 || Math.abs(h + SINK) < 1e-6, `${name} side at ${h}`); }

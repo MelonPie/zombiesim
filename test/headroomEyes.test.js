@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { World } from '../server/World.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
-import { V, vkey, groundSupportY, roofOver } from '../shared/voxel.js';
+import { V, vkey, groundSupportY, supportY, roofOver } from '../shared/voxel.js';
+import { fieldAt } from '../shared/smooth.js';
+import { bareWorld } from './smoothHelpers.js';
 import { PLAYER } from '../shared/constants.js';
 
 register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) => next(s.startsWith('@shared/') ? '${new URL('../shared/', import.meta.url).href}' + s.slice(8) : s, c);`)}`);
@@ -41,11 +43,29 @@ test('in first person the camera stays below a block above it', () => {
   roof = 2; near(eyes(fps), HIGH, 'high enough');
   roof = 1; fps.thirdPerson = true; assert.ok(eyes(fps) > HIGH, 'not in third person');
 });
+const groundSupportYIn = (w, x, y) => supportY(w.vctx, x, 0.25, y + 0.3);
+const roofIn = (w, x) => { let y = groundSupportYIn(w, x, 3.5 - 1.5) + 0.3; while (fieldAt(w.vctx, x, y, 0.25) < 0) y += 0.001; return y; };
+test('in a tunnel 1 m high and wide the eye never gets into the earth, and does not jump about', () => {
+  const w = bareWorld(); // 2 blocks high and wide, along x, 1.5 m under the grass
+  for (let gx = -12; gx < 12; gx++) for (const gz of [0, 1]) for (const gy of [2, 3]) w.destroyed.add(vkey(gx, gy, gz));
+  const v = w.vctx, fps = make(); fps.roofOver = (x, z, y, to) => roofOver(v, x, z, y, to); fps.keepOut = (x, y, z) => fieldAt(v, x, y, z);
+  const at = {}; fps.camera.position.set = (x, y, z) => Object.assign(at, { x, y, z });
+  fps.stance({ crouch: 1 });
+  for (let off = 0.1; off <= 0.91; off += 0.05) {
+    let last = null;
+    for (let i = 0; i < 160; i++) { // at walking pace along the tunnel
+      const x = -2 + i * 0.02, y = supportY(v, x, off, 1.5);
+      fps.updateCamera({ x, y, z: off });
+      if (i > 40) { const f = Math.max(...[[0, 0, 0], [0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.1], [0, 0, -0.1]].map(([a, b, c]) => fieldAt(v, at.x + a, at.y + b, at.z + c))); assert.ok(f < 0.005, `${off}: ${f} at ${at.x},${at.y},${at.z}`); assert.ok(Math.abs(at.y - last.y) < 0.02 && Math.abs(at.z - last.z) < 0.02, `${off}: a jump`); }
+      last = { ...at };
+    }
+  }
+});
 test('the block above: a ceiling of earth or stone, not the slope one is walking up', () => {
   const w = new World(7, { wanderers: false, migration: false, water: false, populate: false, layout: generateSurvivorWorld(7) });
   const top = Math.round(groundSupportY(w.vctx, 0, 0) / V) - 1, over = (x, y) => roofOver(w.vctx, x, 0.25, y, y + 1.9);
   assert.equal(over(0.25, (top + 1) * V), null, 'open sky');
   for (const gx of [0, 1]) for (let gy = top - 4; gy < top - 2; gy++) w.destroyed.add(vkey(gx, gy, 0));
-  assert.equal(over(0.25, (top - 4) * V), (top - 2) * V, 'a tunnel 1 m high');
+  near(over(0.25, groundSupportYIn(w, 0.25, (top - 4) * V)), roofIn(w, 0.25), 'a tunnel 1 m high, round at its top');
   assert.equal(over(0.25, (top + 1 - 2) * V), null, 'climbing a step of two blocks, the body is still in the earth');
 });

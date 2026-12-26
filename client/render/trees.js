@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { V, surfaceVyTerrain } from '@shared/voxel.js';
+import { makeVoxContext, standsAt } from '@shared/voxel.js';
 import { generateTrees } from '@shared/trees.js';
 import { loadModel } from './models.js';
 import { modelFor } from './assetConfig.js';
@@ -7,6 +7,7 @@ import { fruitTree } from './village.js';
 
 const FALL_MAX = Math.PI / 2 - 0.08; // rest just short of flat (avoid z-fighting)
 const ORIGIN = new THREE.Vector3();
+const FOOT = 0.3; // m from the middle of a trunk to where it meets the ground
 const REST_TIME = 1.6; // seconds a felled tree lies before disappearing
 
 // Renders the deterministic shared tree set as ONE InstancedMesh built from the
@@ -14,11 +15,12 @@ const REST_TIME = 1.6; // seconds a felled tree lies before disappearing
 // solid + destructible server-side; destroyed ones tip over around their base,
 // lie for a moment, then disappear.
 export class TreeView {
-  // `list`: the trees of a map that brings its own; `terrain`: its ground
-  constructor(scene, seed, buildings, list = null, terrain = undefined) {
+  // `list`: the trees of a map that brings its own; `terrain`: its ground; `vctx`: the ground as it is now
+  constructor(scene, seed, buildings, list = null, terrain = undefined, vctx = null) {
     this.scene = scene;
     this.seed = seed;
     this.terrain = terrain;
+    this.vctx = vctx || makeVoxContext({ buildings: [], seed, destroyed: new Set(), terrain });
     this.trees = list ? [...list] : generateTrees(seed, buildings);
     this.known = new Set(this.trees.map((t) => t.id));
     this.index = new Map(); // tree id -> instance index
@@ -129,9 +131,13 @@ export class TreeView {
     if (this.fruit) { this.fruit.count = k; this.fruit.instanceMatrix.needsUpdate = true; }
   }
 
-  // Ground height at a tree (blocky terrain top; trees never sit on footprints).
-  _groundY(t) {
-    return (surfaceVyTerrain(Math.floor(t.x / V), Math.floor(t.z / V), this.seed, this.terrain) + 1) * V;
+  // Ground height at a tree: the foot goes into a slope (trees never sit on footprints).
+  _groundY(t) { return standsAt(this.vctx, t.x, t.z, FOOT); }
+
+  // The ground went under some of them.
+  reseat(near) {
+    if (!this.mesh) return; // _build asks for the ground itself
+    this.trees.forEach((t, i) => { if (near(t)) { this.uprights[i] = this._upright(t); this._cullDirty = true; } });
   }
 
   // Upright instance matrix: shift by -_base*scale so the model-space trunk

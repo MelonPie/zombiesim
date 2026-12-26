@@ -32,7 +32,7 @@ const meshes = (o) => { const l = []; o.traverse((m) => { if (m.material) l.push
 const mats = (o) => meshes(o).flatMap((m) => m.material);
 const looks = (o) => mats(o).map((m) => [m.uuid, m.emissive?.getHex(), m.opacity, m.transparent]);
 const placer = (selected) => {
-  const world = { solid: false, structureData: {}, cellSolid() { return this.solid; }, groundY: () => 0, ceilingY: () => 3 };
+  const world = { solid: false, structureData: {}, cellSolid() { return this.solid; }, groundY: () => 0, baseOf: () => 0, baseOf: () => 0, ceilingY: () => 3 };
   const p = new BuildPlacer(new THREE.Scene(), { groundPoint: () => p.at }, world, { selected, open: true }, {}, {});
   return Object.assign(p, { world, at: { x: 1, z: 1 } });
 };

@@ -7,7 +7,7 @@ import { modelFor } from './assetConfig.js';
 import { makeBubble } from './bubble.js';
 import { TORCH_LIGHT, carriedLight } from './carried.js';
 import { Straight } from './straight.js';
-import { V, surfaceVyTerrain, supportY } from '@shared/voxel.js';
+import { supportY } from '@shared/voxel.js';
 import { getItem } from '@shared/items.js';
 import { ZOMBIE, NET } from '@shared/constants.js';
 import { seatOf } from '@shared/seats.js';
@@ -90,7 +90,7 @@ export class EntityView {
 
   setSeed(seed) { this.seed = seed; }
   // Fallback only — the server sends authoritative y for all entities.
-  groundY(x, z) { return (surfaceVyTerrain(Math.floor(x / V), Math.floor(z / V), this.seed) + 1) * V; }
+  groundY(x, z) { return this.world?.vctx ? this.world.groundY(x, z) : 0; }
 
   // Mark an entity's death. The entity's OWN rig becomes a ragdoll, shoved by `push`
   // (`id` names the body that just left the snapshot); a rig physics can't handle plays

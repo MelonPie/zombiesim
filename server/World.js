@@ -101,7 +101,7 @@ import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
 import { SLAB, slabKey, slabIn } from '../shared/slabs.js';
-import { openHeight, fieldAt } from '../shared/smooth.js';
+import { openHeight, fieldAt, touchedAt } from '../shared/smooth.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
@@ -827,14 +827,22 @@ export class World {
 
   // A car: a box with a skin of its own, which leans with the ground it stands on.
   _addCar({ id, car }) {
-    let lean = null; // worked out when somebody first gets near
+    let lean = null, at = -1; // worked out when somebody first gets near, and again once the ground under it was dug at
+    const settle = () => {
+      if (at === this.vctx.smooth.version) return;
+      const dug = [0, -1, 1].some((k) => [0, -1, 1].some((q) => touchedAt(this.vctx, Math.floor((car.x + k * 1.5) / V), Math.floor((car.z + q * 1.5) / V))));
+      if (!lean || dug) lean = carLean(car, (gx, gz) => groundSupportY(this.vctx, gx, gz));
+      at = this.vctx.smooth.version;
+      if (dug) box.y = lean.y;
+    };
     const top = (x, z) => {
-      lean ||= carLean(car, (gx, gz) => groundSupportY(this.vctx, gx, gz));
+      settle();
       const dx = x - car.x, dz = z - car.z, s = Math.sin(car.rot), co = Math.cos(car.rot), along = dx * s + dz * co, across = dx * co - dz * s;
       return lean.y + along * lean.along + across * lean.across + carTop(along, across);
     };
     this.cars.push(car);
-    this.carBoxes.set(car, this.solids.add({ id, kind: 'car', type: 'car', car, x: car.x, y: car.y, z: car.z, rot: car.rot, hw: CAR.W / 2, hd: CAR.L / 2, h: CAR.H, ground: true, top }));
+    const box = this.solids.add({ id, kind: 'car', type: 'car', car, x: car.x, y: car.y, z: car.z, rot: car.rot, hw: CAR.W / 2, hd: CAR.L / 2, h: CAR.H, ground: true, top, settle });
+    this.carBoxes.set(car, box);
   }
 
   // The solid box (car, container...) covering (x, z), with `pad` (0.9 at most) around it, or null.
@@ -1852,6 +1860,7 @@ export class World {
     if (this._itemsAt === this.vctx.smooth.version) return;
     this._itemsAt = this.vctx.smooth.version;
     for (const d of this.droppedItems.values()) { const y = this.supportHeight(d.x, d.z, d.y - 0.28); if (d.y - 0.3 - y > 0.02) d.y = +(y + 0.3).toFixed(2); }
+    for (const box of this.carBoxes.values()) box.settle();
     // the dead that sleep are not moved by anybody else (tick)
     if (this.sleepers) for (const z of this.zombies.values()) if (!z.climb && z.y - this.supportHeight(z.x, z.z, z.y + 0.02) > 0.02) this.groundEntity(z);
   }
