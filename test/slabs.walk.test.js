@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateWorld } from '../shared/survival.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
-import { V, vkey, groundSupportY, columnInfo, surfaceVyTerrain } from '../shared/voxel.js';
+import { V, vkey, groundSupportY, standsAt, columnInfo, surfaceVyTerrain } from '../shared/voxel.js';
 import { SLAB, slabTop } from '../shared/slabs.js';
-import { PLAYER, ZOMBIE } from '../shared/constants.js';
+import { PLAYER, ZOMBIE, structHalf } from '../shared/constants.js';
 import { World } from '../server/World.js';
 import { makeHuman } from '../server/Survivor.js';
 import { spawnZombie } from '../server/Zombie.js';
@@ -133,7 +133,7 @@ test('lamps, benches and bus stops stand on the slab', () => {
   const w = town(); let n = 0;
   for (const s of w.structures.values()) {
     if (s.y !== undefined || !up(w, s.x, s.z)) continue;
-    n++; assert.ok(Math.abs(w.baseOf(s) - blockTop(w, s.x, s.z) - SLAB) < 1e-9, s.id);
+    n++; assert.ok(Math.abs(w.baseOf(s) - standsAt(w.vctx, s.x, s.z, structHalf(s.type))) < 1e-9 && w.baseOf(s) > blockTop(w, s.x, s.z) - 0.4, s.id);
   }
   assert.ok(n > 20, `${n} things`);
 });

@@ -6,7 +6,7 @@
 // car.rot turns the bonnet (local +z) towards (sin rot, cos rot); wx/wz/wy is where the boot
 // is opened, behind it. lx/lz say the same relative to the building, for old code.
 
-import { V, surfaceVyTerrain } from './voxel.js';
+import { surfaceOf } from './smooth.js';
 import { generateTrees } from './trees.js';
 
 export const CAR = { L: 4.3, W: 1.85, H: 1.45, BOOT: 1, LOOKS: 8 }; // BOOT: where one stands to open it, behind the bumper (people keep 0.45 m off a car: path.js)
@@ -36,15 +36,13 @@ export function carLean(car, groundY) {
   return { y: (front + back + left + right) / 4, along: (front - back) / (2 * l), across: (left - right) / (2 * w) };
 }
 
-const groundAt = (x, z, seed, terrain) => (surfaceVyTerrain(Math.floor(x / V), Math.floor(z / V), seed, terrain) + 1) * V;
-
 // The container record for a car standing at (x, z), facing rot, that belongs to building b.
 export function carContainer(b, i, x, z, rot, look, seed, terrain) {
   const back = CAR.L / 2 + CAR.BOOT, wx = +(x - Math.sin(rot) * back).toFixed(2), wz = +(z - Math.cos(rot) * back).toFixed(2);
   return {
     id: `${b.id}:car${i}`, type: 'car', searched: false,
-    car: { x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3), y: groundAt(x, z, seed, terrain), look },
-    wx, wz, wy: groundAt(wx, wz, seed, terrain), lx: +(wx - b.pos.x).toFixed(2), lz: +(wz - b.pos.z).toFixed(2),
+    car: { x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3), y: surfaceOf(x, z, seed, terrain), look },
+    wx, wz, wy: surfaceOf(wx, wz, seed, terrain), lx: +(wx - b.pos.x).toFixed(2), lz: +(wz - b.pos.z).toFixed(2),
   };
 }
 

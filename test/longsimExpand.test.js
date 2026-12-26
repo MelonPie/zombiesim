@@ -42,8 +42,8 @@ test('every room is a rectangle inside its house', () => {
 });
 
 test('the village of a seed is the same as before', () => {
-  const before = ["463f6f67044839aa25f9d19d33c66f4c0370e6ce","1b94f52a5797fd5b821fd4222ddd0a3934af5746","b8ab864cca169bdd2043171375f301d60f82718a","58c81c4cd8e09a43b860d8a7b483828d2218beb2"];
-  before.forEach((h, i) => { const L = generateVillageWorld(i + 1), s = JSON.stringify(L); assert.ok(Object.values(L.buildings).every((b) => !Object.keys(b).includes('areas'))); assert.equal(createHash('sha1').update(s).digest('hex'), h, `seed ${i + 1}`); });
+  const before = ["9215475349b88e616ebcd749ffac95edc4263c4c","28287a582eaa24b1e5dfca2a064b907009e00f2c","12213c8e67d15da66e3a9aee195152bcaf500f10","0aea60e45d2a6003cc4df4640d83485ccba30576"], flat = (k, v) => (k === "y" || k === "wy" || k === "terrain" ? undefined : v); // the heights moved for the smooth ground (#49)
+  before.forEach((h, i) => { const L = generateVillageWorld(i + 1), s = JSON.stringify(L, flat); assert.ok(Object.values(L.buildings).every((b) => !Object.keys(b).includes('areas'))); assert.equal(createHash('sha1').update(s).digest('hex'), h, `seed ${i + 1}`); });
 });
 
 test('one house: the yard is the very one of the layout', () => {

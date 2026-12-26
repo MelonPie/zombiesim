@@ -4,7 +4,7 @@
 // follow from the building (`b.glass`); `vctx.glass.slots` holds only what differs from that, and that is
 // what is saved and sent. Sight and aim (raycastVoxel, losBlocked) do not know glass, hands and bodies do.
 
-import { V, BODY_K, CRAWL_BODY_K, vkey, parseVkey, windowCell, doorCell, buildingAtCell, perimeterColumn, solidVoxel, groundSupportY, floorFor, floorRows } from './voxel.js';
+import { V, BODY_K, CRAWL_BODY_K, vkey, parseVkey, windowCell, doorCell, buildingAtCell, perimeterColumn, solidVoxel, blockGroundY, rowsY, floorFor, floorRows } from './voxel.js';
 
 export const CLEARED = 0, INTACT = 1, BROKEN = 2;
 export const MAX_ROWS = 6; // 3 m above the floor
@@ -113,11 +113,11 @@ export function paneStops(vctx, ax, az, bx, bz, yFeet, yHead) {
   return false;
 }
 
-// The lowest row of a body with its feet at `y` in this column. In a house it is that of the floor, as for
+// The lowest row of a body with its feet at `y` (rowsY) in this column. In a house it is that of the floor, as for
 // its walls (buildingBlockedAt): whoever stands outside may be a step lower. Without `y`: the ground floor.
 export function feetRow(vctx, gx, gz, y) {
   const v = buildingAtCell(vctx, gx, gz)?.vox;
-  if (!v || v.plan) return Math.round((y ?? groundSupportY(vctx, (gx + 0.5) * V, (gz + 0.5) * V)) / V);
+  if (!v || v.plan) return Math.round((y ?? blockGroundY(vctx, (gx + 0.5) * V, (gz + 0.5) * V)) / V);
   if (y === undefined) return v.baseVy + 1;
   const row = Math.round(y / V), up = row - v.baseVy;
   return up <= 2 && up > -BODY_K ? v.baseVy + 1 : row;
@@ -201,12 +201,13 @@ export const axisOf = (rot) => (Math.abs(Math.sin(rot || 0)) < 0.7 ? 'x' : 'z');
 // The floor somebody building at (x, z) means: of a house the storey nearest to their feet, else what
 // they stand on, else the ground.
 export function glassFloor(vctx, body, x, z) {
-  const b = buildingAtCell(vctx, Math.floor(x / V), Math.floor(z / V)), ground = () => groundSupportY(vctx, x, z);
+  const b = buildingAtCell(vctx, Math.floor(x / V), Math.floor(z / V)), ground = () => blockGroundY(vctx, x, z);
   if (b && !b.vox.plan) {
     const y = body.y ?? ground();
     if (y < (b.vox.baseVy + b.vox.ny - 1) * V) return floorRows(b).map((k) => (b.vox.baseVy + k + 1) * V).reduce((m, f) => (Math.abs(f - y) < Math.abs(m - y) ? f : m));
   }
-  return floorFor(vctx, body, x, z) ?? ground();
+  const floor = floorFor(vctx, body, x, z);
+  return floor === undefined ? ground() : rowsY(vctx, x, floor, z);
 }
 
 // Where the next pane goes in this column: into a broken one first, else the lowest free cell. In the wall

@@ -21,7 +21,7 @@ globalThis.Image ??= class { set src(_) { queueMicrotask(() => this.onerror?.())
 globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => px, style: {} }) };
 
 const L = Object.fromEntries(LAYERS.map((k) => [k, layerOf(k)]));
-const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
 const ROAD = [{ kind: 'asphalt', w: 6, walk: 2, p: [[-30, -21], [30, 22]] }, { kind: 'line', w: 0.5, walk: 0, p: [[-1, -0.7], [2, 1.5]] }];
 const ground = (o = {}) => makeVoxContext({ buildings: [], seed: 1, destroyed: new Set(), terrain: FLAT, ...o });
 

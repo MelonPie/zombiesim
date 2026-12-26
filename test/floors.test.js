@@ -14,7 +14,7 @@ import { canTalk } from '../server/survivorAI.js';
 import { startSearch } from '../server/search.js';
 import { BUILD_RECIPES } from '../shared/recipes.js';
 
-const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
 const DRY = { wanderers: false, migration: false, water: false, populate: false };
 const hatch = (x0, z0) => ({ x0, x1: x0 + 1, z0, z1: z0 + 1.5 });
 

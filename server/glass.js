@@ -1,6 +1,7 @@
 // Panes break, are cleared away and placed (#33). Where glass is: shared/glass.js.
 
 import { PLAYER } from '../shared/constants.js';
+import { rowsOf } from './combat.js';
 import { V, BODY_K, CRAWL_BODY_K, vkey, parseVkey, perimeterColumn, buildingAtCell, buildingBlockedAt } from '../shared/voxel.js';
 import { slotAt, slotsIn, setSlot, held, beside, intactOn, panesOn, panesInWay, mayHaveGlass, glassFloor, placeSpot, axisOf, INTACT, BROKEN, CLEARED } from '../shared/glass.js';
 
@@ -88,9 +89,9 @@ export function inTheWay(world, gx, gz, y, crawl) {
 
 // One bite at a column: its panes and those of the two columns beside it. True if there were any.
 export function biteGlass(world, z, gx, gz) {
-  const here = inTheWay(world, gx, gz, z.y, z.crawl);
+  const y = rowsOf(world, z), here = inTheWay(world, gx, gz, y, z.crawl);
   if (!here.length) return false;
-  const i = here[0].axis === 'x' ? 1 : 0, all = [-1, 0, 1].flatMap((k) => panesInWay(world.vctx, gx + k * i, gz + k * (1 - i), z.y, z.crawl));
+  const i = here[0].axis === 'x' ? 1 : 0, all = [-1, 0, 1].flatMap((k) => panesInWay(world.vctx, gx + k * i, gz + k * (1 - i), y, z.crawl));
   return breakPanes(world, all.length ? all : here) > 0;
 }
 

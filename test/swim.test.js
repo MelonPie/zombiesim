@@ -31,7 +31,7 @@ function pool(rows, wet = rows, hx = 10, hz = 6) {
     for (let gy = Math.max(top, high); gy > top - rows; gy--) w.destroyed.add(vkey(gx, gy, gz));
     for (let i = 0; i < wet; i++) w.water.set(vkey(gx, top - rows + 1 + i, gz), WATER.MAX);
   }
-  return { w, bed: (top - rows + 1) * V, surface: (top - rows + 1 + wet) * V, rim: (top + 1) * V };
+  return { w, bed: groundSupportY(w.vctx, 0, 0), surface: (top - rows + 1 + wet) * V, rim: (top + 1) * V };
 }
 function player(w, x, z, y, more = {}) {
   const h = makeHuman(w, { x, z, faction: true });
@@ -143,7 +143,7 @@ test('a zombie on the bottom gets hold of a swimmer', () => {
   const { w, bed, surface } = pool(5, 5), h = player(w, 3, 0, surface - 1.6), z = spawnZombie(w, null, -3, 0);
   z.y = bed; const hp = h.hp;
   for (let i = 0; i < 15 * 8 && h.hp === hp; i++) { w.pathBudget = 3; run(w, h, DT); tickZombie(w, z, DT, [h]); w.groundEntity(z); }
-  assert.ok(h.hp < hp); near(z.y, bed, 0.01, 'walks on the bottom'); assert.ok(h.y > z.y + 0.5);
+  assert.ok(h.hp < hp); near(z.y, groundSupportY(w.vctx, z.x, z.z), 0.01, 'walks on the bottom'); assert.ok(h.y > z.y + 0.5);
 });
 
 test('the browser is told who swims, and nobody seems to fall', () => {

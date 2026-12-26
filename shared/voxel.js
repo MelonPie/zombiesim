@@ -6,12 +6,12 @@
 // HP in a separate map. Shared by server (collision, damage) and client
 // (chunk meshing) so both always agree.
 
-import { VOXEL } from './constants.js';
+import { VOXEL, structHalf } from './constants.js';
 import { terrainHeight } from './terrain.js';
 import { groundMaterial, variantOf } from './blocks.js';
 import { makeGlass } from './glass.js';
 import { slabsOf, slabIn, slabTop } from './slabs.js';
-import { makeSmooth, rawHeight } from './smooth.js';
+import { makeSmooth, rawHeight, openHeight, surfaceOver, touchedAt, fieldAt } from './smooth.js';
 
 export const V = VOXEL;
 
@@ -512,13 +512,25 @@ export function buildingBlockedAt(vctx, x, z, bodyK = BODY_K, y = undefined) {
   return false;
 }
 
+// The height of the ground on top of a solid block (smooth.js), without a slab. What belongs to a building
+// is straight, and so is what has another block on it.
+function heightOn(vctx, ci, gx, gy, gz, x, z) {
+  const block = (gy + 1) * V;
+  if (vctx.smooth.off || !isGround(ci, gx, gy, gz)) return block;
+  const top = gy === ci.tVy;
+  if (!touchedAt(vctx, gx, gz)) return top ? openHeight(vctx, x, z) : block;
+  if (columnSolid(vctx, ci, gx, gy + 1, gz)) return block;
+  // under a floor that is gone the earth ends flat, as drawn
+  return surfaceOver(vctx, x, z, block, !isGround(ci, gx, gy + 1, gz) ? 0 : top ? Math.max(0.25, openHeight(vctx, x, z) - block) : 0.25);
+}
+
 // World-Y top of the highest solid voxel at column (x,z). Bedrock floor at the
 // dig cap guarantees a finite result.
 export function surfaceY(vctx, x, z) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   const ci = columnInfo(vctx, gx, gz);
   for (let gy = ci.topVy; gy > ci.botVy; gy--) {
-    if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V + (gy === ci.tVy ? slabTop(vctx, ci, x, z) : 0);
+    if (columnSolid(vctx, ci, gx, gy, gz)) return heightOn(vctx, ci, gx, gy, gz, x, z) + (gy === ci.tVy ? slabTop(vctx, ci, x, z) : 0);
   }
   return (ci.botVy + 1) * V;
 }
@@ -528,8 +540,38 @@ export function surfaceY(vctx, x, z) {
 // would return the roof top there). Use for spawning/grounding entities and for
 // placing structures; digs below still lower it.
 export function groundSupportY(vctx, x, z) {
-  const gx = Math.floor(x / V), gz = Math.floor(z / V);
-  return supportY(vctx, x, z, (Math.floor(rawHeight(vctx, gx, gz) / V) + 1) * V + 0.6);
+  const top = (Math.floor(rawHeight(vctx, Math.floor(x / V), Math.floor(z / V)) / V) + 1) * V;
+  return supportY(vctx, x, z, (vctx.smooth.off ? top : Math.max(top, openHeight(vctx, x, z))) + 0.6);
+}
+// The same as a multiple of V, for whoever counts blocks.
+export const blockGroundY = (vctx, x, z) => blockSupportY(vctx, x, z, (Math.floor(rawHeight(vctx, Math.floor(x / V), Math.floor(z / V)) / V) + 1) * V + 0.6);
+
+// Where a thing of that size stands on the ground: at the lowest of its corners, so that nothing floats on a slope.
+// Its middle alone decides in a house and in a hole: one dug beside it must not pull it down.
+export function standsAt(vctx, x, z, half) {
+  let y = groundSupportY(vctx, x, z);
+  if (vctx.smooth.off || buildingAtCell(vctx, Math.floor(x / V), Math.floor(z / V))) return y;
+  for (const i of [-half, half]) for (const j of [-half, half]) {
+    const gx = Math.floor((x + i) / V), gz = Math.floor((z + j) / V);
+    if (!touchedAt(vctx, gx, gz) && !buildingAtCell(vctx, gx, gz)) y = Math.min(y, openHeight(vctx, x + i, z + j));
+  }
+  return y;
+}
+
+// The base of a structure without a `y` of its own, on both sides: standsAt, kept until somebody digs.
+export function groundOf(vctx, s) {
+  const S = vctx.smooth, kept = (S.stands ||= new WeakMap()), k = kept.get(s);
+  if (k && k.version === S.version && k.x === s.x && k.z === s.z && k.off === S.off) return k.y;
+  const y = standsAt(vctx, s.x, s.z, structHalf(s.type));
+  kept.set(s, { version: S.version, x: s.x, z: s.z, off: S.off, y });
+  return y;
+}
+
+// Is the point inside of a block of a building or of the smooth ground?
+export function solidPoint(vctx, x, y, z) {
+  const gx = Math.floor(x / V), gy = Math.floor(y / V), gz = Math.floor(z / V), ci = columnInfo(vctx, gx, gz);
+  if (vctx.smooth.off || !isGround(ci, gx, gy, gz)) return columnSolid(vctx, ci, gx, gy, gz);
+  return gy <= ci.botVy || (y < openHeight(vctx, x, z) && fieldAt(vctx, x, y, z) > 0);
 }
 
 // Where something put down at (x,z) by a body standing at `y` goes: undefined for the ground,
@@ -549,7 +591,7 @@ export function floorFor(vctx, body, x, z) {
 export function ceilingY(vctx, x, z, maxUp = 8, from = undefined) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   const ci = columnInfo(vctx, gx, gz);
-  const floor = from ?? groundSupportY(vctx, x, z);
+  const floor = from === undefined ? blockGroundY(vctx, x, z) : rowsY(vctx, x, from, z);
   const gyTop = Math.min(ci.topVy, Math.floor((floor + maxUp) / V));
   for (let gy = Math.floor((floor + 0.05) / V); gy <= gyTop; gy++) {
     if (columnSolid(vctx, ci, gx, gy, gz)) return gy * V;
@@ -571,14 +613,34 @@ export function roofOver(vctx, x, z, y, to) {
 }
 
 // Like surfaceY but the first solid top ≤ maxY (landing/step-up support).
-export function supportY(vctx, x, z, maxY) {
+export function supportY(vctx, x, z, maxY) { return footing(vctx, x, z, maxY).y; }
+
+// The same with the top of the block it is on: { block, y }. A slab counts for feet that are lower than itself.
+export function footing(vctx, x, z, maxY) {
   const gx = Math.floor(x / V), gz = Math.floor(z / V);
   const ci = columnInfo(vctx, gx, gz);
-  let gy = Math.min(ci.topVy, Math.floor((maxY + 1e-3) / V) - 1);
-  for (; gy > ci.botVy; gy--) {
-    if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V + (gy === ci.tVy ? slabTop(vctx, ci, x, z) : 0);
+  for (let gy = Math.min(ci.topVy, Math.floor((maxY + V + 1e-3) / V) - 1); gy > ci.botVy; gy--) {
+    if (!columnSolid(vctx, ci, gx, gy, gz)) continue;
+    const y = heightOn(vctx, ci, gx, gy, gz, x, z), slab = gy === ci.tVy ? slabTop(vctx, ci, x, z) : 0;
+    if (y <= maxY + 1e-3) return { block: (gy + 1) * V, y: y + slab };
   }
+  return { block: (ci.botVy + 1) * V, y: (ci.botVy + 1) * V };
+}
+
+// The first top of a BLOCK ≤ maxY, a multiple of V: for the path search and all that counts rows.
+export function blockSupportY(vctx, x, z, maxY) {
+  const gx = Math.floor(x / V), gz = Math.floor(z / V);
+  const ci = columnInfo(vctx, gx, gz);
+  for (let gy = Math.min(ci.topVy, Math.floor((maxY + 1e-3) / V) - 1); gy > ci.botVy; gy--) if (columnSolid(vctx, ci, gx, gy, gz)) return (gy + 1) * V;
   return (ci.botVy + 1) * V;
+}
+
+// Rows of a body are counted from the top of the block under it, or whoever stands a little over or under it would
+// reach into another row: the height of feet at `y` for whoever counts. On the ground it is exactly that top,
+// in a jump as much higher as the feet are off the ground.
+export function rowsY(vctx, x, y, z) {
+  const f = footing(vctx, x, z, y + 0.02);
+  return y - f.y > 1 ? y : y > f.y ? y - f.y + f.block : f.block;
 }
 
 // Does any solid BUILDING voxel at column (x,z) overlap the vertical span

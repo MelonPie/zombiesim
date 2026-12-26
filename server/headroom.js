@@ -2,8 +2,7 @@
 // in World.solidSpan and columnBlocked, on purpose: walking against a step of earth has to lift the body.
 
 import { PLAYER } from '../shared/constants.js';
-import { V, solidVoxel } from '../shared/voxel.js';
-import { offSlab } from '../shared/slabs.js';
+import { V, solidVoxel, rowsY } from '../shared/voxel.js';
 
 const EDGE = 0.3; // m from the middle of the body to its edge, as in World._moveHoriz
 const ROUND = Array.from({ length: 8 }, (_, i) => [Math.sin((i * Math.PI) / 4) * EDGE, Math.cos((i * Math.PI) / 4) * EDGE]);
@@ -18,7 +17,7 @@ export function shut(world, x, z, from, to) {
 // Room to stand up, above the middle of the body and above its edge. A full wall at one's side is no lintel:
 // a side only counts where somebody crouching would fit.
 export function canStand(world, h) {
-  const y = offSlab(h.y), low = y + PLAYER.CROUCH_HEIGHT, high = y + PLAYER.HEIGHT;
+  const y = rowsY(world.vctx, h.x, h.y, h.z), low = y + PLAYER.CROUCH_HEIGHT, high = y + PLAYER.HEIGHT;
   if (shut(world, h.x, h.z, low, high)) return false;
   return !ROUND.some(([dx, dz]) => shut(world, h.x + dx, h.z + dz, low, high) && !shut(world, h.x + dx, h.z + dz, y + PLAYER.STEP, low));
 }
@@ -27,7 +26,11 @@ export function canStand(world, h) {
 // inside something already is not held.
 export function riseTo(world, h, from, to) {
   const head = h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT, free = (y) => !shut(world, h.x, h.z, from + head, y + head);
-  if (free(to) || shut(world, h.x, h.z, from + PLAYER.STEP, from + head)) return to;
+  if (free(to)) return to;
+  if (shut(world, h.x, h.z, from + PLAYER.STEP, from + head)) { // by the rows it may still fit: a low tunnel with a round bottom
+    const rows = rowsY(world.vctx, h.x, from, h.z);
+    return shut(world, h.x, h.z, rows + PLAYER.STEP, rows + head) ? to : from;
+  }
   let lo = from, hi = to;
   for (let i = 0; i < 7; i++) { const mid = (lo + hi) / 2; if (free(mid)) lo = mid; else hi = mid; }
   return lo;

@@ -17,7 +17,7 @@ const { buildSlabs } = await import('../client/render/slabMesh.js');
 const { ChunkedVoxelWorld } = await import('../client/render/voxelworld.js');
 const { layerOf } = await import('../client/render/tiles.js');
 
-const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
 const ROAD = { kind: 'asphalt', w: 6, walk: 2, p: [[-20, 0.1], [20, 0.1]] };
 const g = (surfaceVyTerrain(0, 0, 1, FLAT) + 1) * V;
 const flat = (o = {}) => makeVoxContext({ buildings: [], seed: 1, destroyed: new Set(), terrain: FLAT, lanes: [ROAD], ...o });

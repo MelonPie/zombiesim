@@ -103,6 +103,29 @@ const inColumns = (vctx, cols, y) => {
   return v;
 };
 
+// The untouched surface of a landscape nobody has a context of yet (cars.js).
+export function surfaceOf(x, z, seed, terrain) {
+  const u = x / V - 0.5, w = z / V - 0.5, i = Math.floor(u), j = Math.floor(w), a = u - i, b = w - j, h = (p, q) => terrainHeight((p + 0.5) * V, (q + 0.5) * V, seed, terrain);
+  return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b + LIFT;
+}
+
+// The surface of the ground over a block whose top is at `block`: where the field crosses zero nearest to it, but only
+// so far away. `most`: how far up. Asked by itself the field is ground at every height near the wall of a narrow
+// hole, and would lift a body out through the earth.
+export function surfaceOver(vctx, x, z, block, most) {
+  const cols = round(vctx, x, z);
+  if (!cols) return openHeight(vctx, x, z);
+  const lo = block - V, hi = block + most;
+  let best = NaN, y0 = lo, v0 = inColumns(vctx, cols, lo);
+  const first = v0;
+  for (let k = 1; y0 < hi; k++) { // straight lines between the middles of the blocks
+    const y1 = Math.min(hi, lo + (k - 0.5) * V), v1 = inColumns(vctx, cols, y1);
+    if (v0 > 0 && v1 <= 0) { const y = y0 + (y1 - y0) * (v0 / (v0 - v1)); if (!(Math.abs(best - block) <= Math.abs(y - block))) best = y; }
+    y0 = y1; v0 = v1;
+  }
+  return best === best ? best : v0 > 0 || (first <= 0 && inColumns(vctx, cols, block) > 0) ? hi : lo;
+}
+
 // The field at any point, > 0 in the ground.
 export function fieldAt(vctx, x, y, z) {
   const cols = round(vctx, x, z);

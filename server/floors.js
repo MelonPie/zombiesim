@@ -6,7 +6,7 @@
 // is the first one on the other floor.
 
 import { LADDER, PLAYER } from '../shared/constants.js';
-import { V, groundSupportY, supportY, buildingAtCell } from '../shared/voxel.js';
+import { V, groundSupportY, supportY, blockSupportY, blockGroundY, rowsY, solidVoxel, buildingAtCell } from '../shared/voxel.js';
 import { bodyOpenAt, dist2 } from './combat.js';
 
 export const STOREY = 1.5; // m: less of a difference than this is the same floor
@@ -19,20 +19,22 @@ export function platformY(world, x, z, maxY) {
 }
 // What one stands on at (x,z), no higher than maxY.
 export const supportOf = (world, x, z, maxY) => Math.max(supportY(world.vctx, x, z, maxY), platformY(world, x, z, maxY));
+// The same by blocks, for the path search.
+export const blockSupportOf = (world, x, z, maxY) => Math.max(blockSupportY(world.vctx, x, z, maxY), platformY(world, x, z, maxY));
 
 const AROUND = 1.6; // m from the ladder's column to the cells one steps off onto
 const HANG = 0.3; // m in front of the rungs
 const DRIFT = 2; // m/s from the rungs to solid floor and back
 const speedOf = (e) => (e.kind === 'zombie' ? LADDER.ZOMBIE_SPEED : LADDER.CLIMB_SPEED);
 
-// Cells around (x,z) where a body can stand at height y, nearest first.
+// Cells around (x,z) where a body can stand at height y, nearest first. Heights of blocks, as in all of the search.
 function standing(world, s, y) {
   const out = [], g = Math.ceil(AROUND / V), cx = Math.floor(s.x / V), cz = Math.floor(s.z / V);
   for (let gx = cx - g; gx <= cx + g; gx++) {
     for (let gz = cz - g; gz <= cz + g; gz++) {
       const x = (gx + 0.5) * V, z = (gz + 0.5) * V, d = Math.hypot(x - s.x, z - s.z);
       if (d > AROUND) continue;
-      const at = supportY(world.vctx, x, z, y + 0.3);
+      const at = blockSupportY(world.vctx, x, z, y + 0.3);
       if (Math.abs(at - y) > 0.3 || !bodyOpenAt(world, x, z, false, at)) continue;
       // nothing in between: the ladder hangs on a wall, and the cells behind that are near too
       let clear = true;
@@ -52,7 +54,7 @@ export function ladderLinks(world) {
   for (const s of world.structures.values()) {
     if (s.type !== 'ladder' || s.shut) continue; // (a lid over it)
     const y0 = world.baseOf(s), y1 = y0 + (s.h || 3.5) - LADDER.TOP_MARGIN;
-    const feet = standing(world, s, y0), landings = standing(world, s, y1);
+    const feet = standing(world, s, rowsY(world.vctx, s.x, y0, s.z)), landings = standing(world, s, y1);
     if (feet.length && landings.length) list.push({ id: s.id, x: s.x, z: s.z, y0, y1, feet, landings });
   }
   world._links = { stamp, list };
@@ -144,5 +146,13 @@ export function standAt(world, x, z, y) {
   if (!world.buriedAt(x, at, z)) return at;
   if (buildingAtCell(world.vctx, Math.floor(x / V), Math.floor(z / V))) return null;
   const top = groundSupportY(world.vctx, x, z);
+  return top - y > STOREY ? null : Math.max(at, top);
+}
+// The same from block to block, for the path search.
+export function standOnBlock(world, x, z, y) {
+  const at = blockSupportOf(world, x, z, y + PLAYER.STEP), gx = Math.floor(x / V), gz = Math.floor(z / V);
+  if (!solidVoxel(world.vctx, gx, Math.floor((at + 0.05) / V), gz)) return at;
+  if (buildingAtCell(world.vctx, gx, gz)) return null;
+  const top = blockGroundY(world.vctx, x, z);
   return top - y > STOREY ? null : Math.max(at, top);
 }

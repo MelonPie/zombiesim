@@ -4,7 +4,7 @@ import { goalCell } from './solids.js';
 import { ZOMBIE, HORDE_LLM } from '../shared/constants.js';
 import { V, CRAWL_BODY_K, solidVoxel } from '../shared/voxel.js';
 import { makeRng } from '../shared/worldgen.js';
-import { dist, dist2, applyDamage, pushFrom, moveToward, bodyOpenAt } from './combat.js';
+import { dist, dist2, applyDamage, pushFrom, moveToward, bodyOpenAt, rowsOf } from './combat.js';
 import { chaseMove, setCrawl, followPath, findHumanPath } from './path.js';
 import { smash, handOf } from './glass.js';
 import { laneClear } from './humanNav.js';
@@ -276,7 +276,7 @@ function followOrder(world, z, dt, humans) {
       // five of them chew the same spot and widen it between them, which is why
       // this only showed up with a single attacker.)
       const wantCrawl = !!o.crawl;
-      const open = bodyOpenAt(world, o.chew.x, o.chew.z, wantCrawl, z.y);
+      const open = bodyOpenAt(world, o.chew.x, o.chew.z, wantCrawl, rowsOf(world, z));
       if (!open) {
         z.state = 'plan';
         // A tunneller stays low on purpose: zombieChew stops after two rows for

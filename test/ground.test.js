@@ -11,7 +11,7 @@ import { clearTown } from './longsimHelpers.js';
 
 const village = (seed = 7) => new World(seed, { layout: generateVillageWorld(seed), wanderers: false, migration: false, water: false, populate: false });
 // a column in the open that `kind` covers (null: grass), and the row of its top voxel
-const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
 function strip(paint) {
   const vctx = makeVoxContext({ buildings: [], seed: 1, destroyed: new Set(), terrain: FLAT, paint });
   return { vctx, at: (gx, down = 0) => voxelMaterialAt(vctx, gx, surfaceVyTerrain(gx, 0, 1, FLAT) - down, 0) };

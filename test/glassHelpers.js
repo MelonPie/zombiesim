@@ -3,7 +3,7 @@ import { World } from '../server/World.js';
 import { computeBuildingVox, buildingAtCell, V } from '../shared/voxel.js';
 import { setSlot, slotsIn, INTACT, CLEARED } from '../shared/glass.js';
 
-const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
 
 export function houseLayout({ glass = true, w = 10, d = 8, doors = [{ axis: 'z', side: 1 }] } = {}) {
   const b = { id: 'g-b0', cityId: 'g', name: 'House', street: '', pos: { x: 0, z: 0 }, size: { w, d }, floors: 1, height: 3.5, rot: 0,

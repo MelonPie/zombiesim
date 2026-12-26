@@ -16,8 +16,8 @@ test('downstairs in the bunker hardly any of the light in view is left out', () 
 // A house on open ground, a lamp in it and the eye outside behind its back wall.
 function house() {
   const b = { id: 'h', pos: { x: 0, z: 0 }, size: { w: 8, d: 8 }, rot: 0, height: 3.5, floors: 1, doors: [{ axis: 'z', side: 1 }], containers: [] };
-  b.vox = computeBuildingVox(b, 7, { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false });
-  const ctx = makeVoxContext({ buildings: [b], seed: 7, destroyed: new Set(), terrain: { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false } });
+  b.vox = computeBuildingVox(b, 7, { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false });
+  const ctx = makeVoxContext({ buildings: [b], seed: 7, destroyed: new Set(), terrain: { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false } });
   return { b, ctx, y: (b.vox.baseVy + 1) * VOXEL };
 }
 

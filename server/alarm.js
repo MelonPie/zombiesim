@@ -9,7 +9,7 @@
 
 import { ALARM, ZOMBIE } from '../shared/constants.js';
 import { V } from '../shared/voxel.js';
-import { dist, dist2, bodyOpenAt } from './combat.js';
+import { dist, dist2, bodyOpenAt, rowsOf } from './combat.js';
 import { findHumanPath, followPath } from './path.js';
 
 export const indoorsOf = (b, z) => !!b && Math.abs(z.x - b.pos.x) <= b.size.w / 2 && Math.abs(z.z - b.pos.z) <= b.size.d / 2;
@@ -76,7 +76,7 @@ function roomBeside(world, z) {
   let best = null, least = Infinity;
   for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
     const x = (Math.floor(z.x / V) + i + 0.5) * V, zz = (Math.floor(z.z / V) + j + 0.5) * V, d = dist(x, zz, z.x, z.z);
-    if (d < least && d > 0.3 && bodyOpenAt(world, x, zz, false, z.y)) { least = d; best = { x, z: zz, y: z.y ?? 0, chew: false, crawl: false }; }
+    if (d < least && d > 0.3 && bodyOpenAt(world, x, zz, false, rowsOf(world, z))) { least = d; best = { x, z: zz, y: z.y ?? 0, chew: false, crawl: false }; }
   }
   return best;
 }

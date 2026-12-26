@@ -16,7 +16,7 @@ import { PANE_GAP, INTACT, slotAt, setSlot } from '../shared/glass.js';
 import { strike } from '../server/glass.js';
 import { getItem } from '../shared/items.js';
 import { PLAYER, MANTLE } from '../shared/constants.js';
-import { V, vkey, groundSupportY, buildingMaterialAt } from '../shared/voxel.js';
+import { V, vkey, groundSupportY, rowsY, buildingMaterialAt } from '../shared/voxel.js';
 
 const DRY = { wanderers: false, migration: false, water: false, populate: false }, DT = 1 / 15;
 const field = () => new World(7, { ...DRY, layout: generateSurvivorWorld(7) });
@@ -26,7 +26,7 @@ const facing = (h, x, z) => { h.yaw = Math.atan2(x - h.x, z - h.z); return h; };
 // Is the body in anything at all? (its middle, as everywhere)
 function inside(w, h) {
   const y = h.y, head = y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
-  if (shut(w, h.x, h.z, y + 0.06, head - 0.01)) return 'a block or structure';
+  if (shut(w, h.x, h.z, rowsY(w.vctx, h.x, y, h.z) + 0.06, head - 0.01)) return 'a block or structure';
   const gx = Math.floor(h.x / V), gz = Math.floor(h.z / V);
   for (let gy = Math.floor((y + 0.06) / V); gy * V < head - 0.01; gy++) { // players are stopped by the pane, in the middle of its cell
     const s = slotAt(w.vctx, gx, gy, gz);

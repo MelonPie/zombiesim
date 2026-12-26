@@ -6,10 +6,9 @@
 // `high`: the height at which it goes over. `at`: where the last tick left the body.
 
 import { PLAYER, MANTLE, WATER } from '../shared/constants.js';
-import { V, columnBlocked } from '../shared/voxel.js';
+import { V, columnBlocked, rowsY } from '../shared/voxel.js';
 import { solidHit, boxTop } from '../shared/solids.js';
 import { PANE_GAP, paneStops, intactOn } from '../shared/glass.js';
-import { offSlab } from '../shared/slabs.js';
 import { shut } from './headroom.js';
 import { depthAt } from './swim.js';
 
@@ -37,7 +36,7 @@ function thingAt(world, h, x, z, under) {
   }
   const bed = world.bedAt(x, z);
   if (bed && bed.top > y + FIT) return { top: bed.top, box: null, bed: bed.s.id };
-  if (columnBlocked(world.vctx, x, z, offSlab(y) + PLAYER.STEP, y + PLAYER.HEIGHT)) return { top: world.supportHeight(x, z, y + MANTLE.MAX), box: null };
+  if (columnBlocked(world.vctx, x, z, rowsY(world.vctx, h.x, y, h.z) + PLAYER.STEP, y + PLAYER.HEIGHT)) return { top: world.supportHeight(x, z, y + MANTLE.MAX), box: null };
   return world.solidSpan(x, z, y + PLAYER.STEP, y + PLAYER.HEIGHT) || paneStops(world.vctx, h.x, h.z, x, z, y + FIT, y + PLAYER.HEIGHT) ? false : null;
 }
 // How high it is at (x, z), or null where that is not the same thing.
@@ -53,7 +52,7 @@ const heightOf = (h, low = false) => (h.crouch || low ? PLAYER.CROUCH_HEIGHT : P
 
 // Up beside the thing and over to `to`, for a body that high.
 function room(world, h, thing, to, high, body) {
-  if (!free(world, h.x, h.z, h.y + FIT, high + body, thing.box)) return false;
+  if (!free(world, h.x, h.z, rowsY(world.vctx, h.x, h.y, h.z) + FIT, high + body, thing.box)) return false;
   if (paneStops(world.vctx, h.x, h.z, to.x, to.z, high + FIT, high + body)) return false;
   const dx = to.x - h.x, dz = to.z - h.z, l = Math.hypot(dx, dz), n = Math.ceil((l + AHEAD) / 0.1);
   for (let i = 1; i <= n; i++) { const d = ((l + AHEAD) * i) / n / l; if (!free(world, h.x + dx * d, h.z + dz * d, high + FIT, high + body, thing.box)) return false; }
@@ -129,7 +128,7 @@ export function tickMantle(world, h, dt) {
   const next = placeAt(m, m.t / m.time + 1e-6), top = topAt(world, m, m.to.x, m.to.z, m.to.y);
   if (Math.hypot(h.x - m.at.x, h.y - m.at.y, h.z - m.at.z) > 0.3 || top === null || Math.abs(top - m.to.y) > 0.02
     || paneStops(world.vctx, h.x, h.z, next.x, next.z, next.y + FIT, next.y + heightOf(h, m.low))
-    || !free(world, next.x, next.z, next.y + FIT, next.y + heightOf(h, m.low), m.box)) {
+    || !free(world, next.x, next.z, rowsY(world.vctx, next.x, next.y, next.z) + FIT, next.y + heightOf(h, m.low), m.box)) {
     h.mantle = null;
     h.vy = 0; h.grounded = h.leapt = false;
     return false;

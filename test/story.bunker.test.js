@@ -14,7 +14,7 @@ const DRY = { wanderers: false, migration: false, water: false, populate: false 
 // ---- rock, hatches and ladders in a drawn building ----
 // 12 x 12 m: a cave with a rim of rock, one concrete room in its corner, open through both floors.
 function mine() {
-  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false }, seed = 1;
+  const terrain = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false }, seed = 1;
   const low = Array.from({ length: 12 }, (_, j) => Array.from({ length: 12 }, (_, i) => {
     if (i < 1 || j < 1 || i > 10 || j > 10) return 'r';
     if (i < 5 && j < 5) return i === 4 || j === 4 ? (i === 2 ? '.' : '#') : '.';

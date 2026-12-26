@@ -30,6 +30,11 @@ import {
   BODY_K,
   CRAWL_BODY_K,
   groundSupportY,
+  blockGroundY,
+  groundOf,
+  rowsY,
+  isGround,
+  solidPoint,
   makeVoxContext,
   buildingAtCell,
   buildingMaterialAt,
@@ -60,7 +65,7 @@ import { startMantle, tickMantle, netMantle } from './mantle.js';
 import { ITEMS, getItem, lootOf, ZOMBIE_DROPS } from '../shared/items.js';
 import { BUILD_RECIPES } from '../shared/recipes.js';
 import { StructMap } from './structMap.js';
-import { dist, dist2, applyDamage, pushFrom, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt } from './combat.js';
+import { dist, dist2, applyDamage, pushFrom, weaponFor, meleeHit, closestTarget, tryMove, bodyOpenAt, rowsOf } from './combat.js';
 import { spawnZombie, populateZombies, tickZombie } from './Zombie.js';
 import {
   maybeSpawnWanderer,
@@ -93,7 +98,7 @@ import * as yard from './yard.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
-import { SLAB, offSlab, slabKey, slabIn, slabTop } from '../shared/slabs.js';
+import { SLAB, slabKey, slabIn, slabTop } from '../shared/slabs.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
 import * as crew from './crew.js';
@@ -1035,7 +1040,7 @@ export class World {
   rowAt(x, z, y) { return this.structures.near(x, z).some((s) => s.long && s.type !== 'gate' && blocks(s) && fills(s, x, z) && this.sameFloor(s, y)); }
 
   // The height a placed structure stands at. Only those that are not on the ground carry one.
-  baseOf(s) { return s.y ?? groundSupportY(this.vctx, s.x, s.z); }
+  baseOf(s) { return s.y ?? groundOf(this.vctx, s); }
 
   // Is a body with its feet at `y` on the floor this structure stands on? Generous on purpose:
   // on a slope the two differ by a step or two, storeys are three metres apart.
@@ -1050,12 +1055,11 @@ export class World {
 
   underground(x, z, y) { return y !== undefined && y < groundSupportY(this.vctx, x, z) - 2; }
 
-  // 3D solidity test for projectiles: a building voxel at the point, or a placed
+  // 3D solidity test for projectiles: a building voxel at the point, the smooth ground, or a placed
   // structure occupying that cell within its height. `shot`: a bullet or bolt, which goes through
   // the meshes of a chain-link fence; grenades and rockets do not.
   solidPointAt(x, y, z, shot = false) {
-    const { gx, gy, gz } = cellOf(x, y, z);
-    if (solidVoxel(this.vctx, gx, gy, gz)) return true;
+    if (solidPoint(this.vctx, x, y, z)) return true;
     const dr = this.doorBlockingAt(x, z);
     if (dr && y >= dr.y && y <= dr.y + DOOR.HEIGHT) return true;
     const t = this.treeAt(x, z);
@@ -1200,7 +1204,7 @@ export class World {
             if (dw.axis === 'z') sx = 0; else sz = 0;
             mag *= 0.5;
           }
-          if (bodyOpenAt(this, e.x + sx * mag, e.z + sz * mag, e.crawl, e.y)) {
+          if (bodyOpenAt(this, e.x + sx * mag, e.z + sz * mag, e.crawl, rowsOf(this, e))) {
             e.x += sx * mag;
             e.z += sz * mag;
           }
@@ -1214,8 +1218,9 @@ export class World {
   // Are this body's FEET inside a solid voxel, i.e. is it embedded in the
   // ground rather than standing on it?
   buriedAt(x, y, z) {
-    const { gx, gy, gz } = cellOf(x, y + 0.05, z);
-    return solidVoxel(this.vctx, gx, gy, gz);
+    // the ground may be higher or lower than its block: the rows decide (voxel.js)
+    const { gx, gy, gz } = cellOf(x, y + 0.05, z), ci = columnInfo(this.vctx, gx, gz);
+    return solidVoxel(this.vctx, gx, isGround(ci, gx, gy, gz) ? Math.floor((rowsY(this.vctx, x, y, z) + 0.05) / V) : gy, gz);
   }
 
   // Nobody but a player stands on a box. Whoever is left on one (their player went) or in one (an old
@@ -1266,7 +1271,7 @@ export class World {
     // wall column would ladder up the wall one voxel per tick to the roof
     // (crawlers only need clearance for their low profile, e.g. inside a hole)
     const head = e.crawl ? ZOMBIE.CRAWL_HEIGHT : PLAYER.HEIGHT;
-    if (y > e.y + 0.01 && this.solidSpan(e.x, e.z, y + 0.05, y + head)) return;
+    if (y > e.y + 0.01 && this.solidSpan(e.x, e.z, rowsY(this.vctx, e.x, y, e.z) + 0.05, y + head)) return;
     e.y = y;
   }
 
@@ -1420,7 +1425,7 @@ export class World {
       const top = boxTop(box, h.x, h.z);
       if (was >= top - (h.leapt || box.kind !== 'car' && box.h > 1.2 ? 0.05 : PLAYER.STEP)) support = Math.max(support, top);
     }
-    if (support > was + 0.01 && !h.crouch && h.y <= support && mustDuck(this, h, offSlab(support))) h.crouch = true; // up into a window: handleInput has them stand up again
+    if (support > was + 0.01 && !h.crouch && h.y <= support && mustDuck(this, h, rowsY(this.vctx, h.x, support, h.z))) h.crouch = true; // up into a window: handleInput has them stand up again
     if (h.y <= support) { h.y = support; h.vy = 0; h.grounded = true; h.leapt = false; } // land / step-up
     else h.grounded = false;
   }
@@ -1511,7 +1516,7 @@ export class World {
     // and the feet because a crouched body gets no auto step-up. Leaving feet
     // at STEP would start the span above a 2-row hole and the player would
     // still be blocked by the very gap they are trying to use.
-    const y = offSlab(h.y); // 10 cm of pavement must not make a gap too low
+    const y = rowsOf(this, h); // 10 cm of pavement or a slope must not make a gap too low
     const feet = y + (h.crouch && !h.swim ? 0.05 : this._foothold(h));
     const head = y + (h.crouch ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT);
     const R = 0.3; // body radius kept clear of walls (> camera near-plane reach)
@@ -1541,7 +1546,7 @@ export class World {
   // is free to leave.
   _solidStops(h, x, z, head) {
     const b = this.solids.within(x, z, h.y, head);
-    if (!b || (b.top && head <= groundSupportY(this.vctx, x, z))) return false; // or in a tunnel under it
+    if (!b || (b.top && head <= blockGroundY(this.vctx, x, z))) return false; // or in a tunnel under it
     const top = boxTop(b, x, z), here = solidHit(b, h.x, h.z) ? boxTop(b, h.x, h.z) : null;
     const hold = h.leapt ? 0.05 : PLAYER.STEP; // (no leap from the bonnet into the windscreen either)
     if (here !== null) return h.y >= here - hold && h.y < top - hold;
@@ -1724,7 +1729,7 @@ export class World {
   // that still block movement forever. Returns true if something was damaged
   // (the caller spends the attack cooldown on it).
   zombieChew(z, target) {
-    const ay = (z.y ?? 0) + 1.1;
+    const zy = rowsOf(this, z) ?? 0, ay = zy + 1.1; // everything here is counted in rows
     let dx = target.x - z.x, dy = ((target.y ?? 0) + 1.1) - ay, dz = target.z - z.z;
     const d = Math.hypot(dx, dy, dz) || 1;
     dx /= d; dy /= d; dz /= d;
@@ -1734,7 +1739,7 @@ export class World {
     const glass = (x, zz) => {
       if (walled) return false;
       if (biteGlass(this, z, Math.floor(x / V), Math.floor(zz / V))) return true;
-      walled = buildingBlockedAt(this.vctx, x, zz, z.crawl ? CRAWL_BODY_K : BODY_K, z.y);
+      walled = buildingBlockedAt(this.vctx, x, zz, z.crawl ? CRAWL_BODY_K : BODY_K, zy);
       return false;
     };
     if (glass(z.x, z.z)) return true;
@@ -1780,14 +1785,14 @@ export class World {
     // reach through a hole still has the wall below it to eat.
     let hit = raycastVoxel(this.vctx, z.x, ay, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
     for (let k = z.crawl ? CRAWL_BODY_K : BODY_K; !hit && k >= 1; k--) {
-      hit = raycastVoxel(this.vctx, z.x, (z.y ?? 0) + (k - 0.5) * V, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
+      hit = raycastVoxel(this.vctx, z.x, zy + (k - 0.5) * V, z.z, dx, dy, dz, ZOMBIE.CHEW_RANGE);
     }
     if (!hit) return false;
     // lowest intact voxel of the blocking column within the body span — a
     // CRAWLING zombie only needs a low hole, so it stops after 2 rows instead
     // of eating a full stand-height breach (and never gnaws the lintel above
     // an already-open crawl hole)
-    const feetGy = Math.floor(((z.y ?? 0) + 0.05) / V);
+    const feetGy = Math.floor((zy + 0.05) / V);
     let gy = null;
     for (let k = feetGy; k <= feetGy + (z.crawl ? 1 : 3); k++) {
       if (solidVoxel(this.vctx, hit.gx, k, hit.gz)) { gy = k; break; }
@@ -1830,7 +1835,7 @@ export class World {
       const x = origin.x + ux * t, y = origin.y + uy * t, z = origin.z + uz * t;
       for (const s of near) {
         if (Math.abs(x - s.x) > 0.4 || Math.abs(z - s.z) > 0.4) continue;
-        const base = s.y ?? groundSupportY(this.vctx, s.x, s.z);
+        const base = this.baseOf(s);
         if (y < base || y > base + (STRUCT_HEIGHT[s.type] || 1)) continue;
         return s;
       }

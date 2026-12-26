@@ -10,7 +10,7 @@
 // model answers in 300 ms, in 30 s, or never.
 
 import { HORDE_LLM, ZOMBIE } from '../shared/constants.js';
-import { V, groundSupportY } from '../shared/voxel.js';
+import { V, blockGroundY } from '../shared/voxel.js';
 import { zombieName, leaderName } from '../shared/zombieNames.js';
 import { makeRng } from '../shared/worldgen.js';
 import { DEFAULT_MOVE } from './moveStyle.js';
@@ -466,8 +466,8 @@ export class HordeBrain {
         dig: true,
         from,
         to,
-        surfaceFrom: groundSupportY(this.world.vctx, from.x, from.z),
-        surfaceTo: groundSupportY(this.world.vctx, to.x, to.z),
+        surfaceFrom: blockGroundY(this.world.vctx, from.x, from.z),
+        surfaceTo: blockGroundY(this.world.vctx, to.x, to.z),
         hold: false,
       };
     }

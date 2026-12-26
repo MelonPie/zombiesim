@@ -4,6 +4,7 @@
 
 import { PLAYER, PROJECTILE, WATER } from '../shared/constants.js';
 import { waterTop } from '../shared/lakes.js';
+import { rowsY } from '../shared/voxel.js';
 import { shut, canStand } from './headroom.js';
 
 const { HIPS, FLOAT, SWIM } = WATER;
@@ -13,9 +14,12 @@ const SINK = 2;     // m/s: no faster than that down through water one can stand
 const NEAR = 0.15;  // m around the height one floats at: from there it is a calm glide
 const BANK = 0.8;   // m over the water: so high a rim one gets out over
 
+// The surface over feet at `y`. The ground may lie lower than the top of its block (smooth.js), and the water begins on
+// that top.
+const surfaceOver = (world, x, y, z) => { const top = waterTop(world.water, x, y + 0.05, z); return top ?? (world.water.size ? waterTop(world.water, x, rowsY(world.vctx, x, y, z) + 0.05, z) : null); };
 // Water over the feet, in metres.
 export function depthAt(world, x, y, z) {
-  const top = waterTop(world.water, x, y + 0.05, z);
+  const top = surfaceOver(world, x, y, z);
   return top === null ? 0 : top - y;
 }
 // What is left of anybody's speed that deep in it.
@@ -32,14 +36,14 @@ function bankAhead(world, h, top) {
   for (const d of [0.45, 0.8]) {
     const x = h.x + dx * d, z = h.z + dz * d, y = world.supportHeight(x, z, top + BANK);
     if (y <= h.y + PLAYER.STEP || y < top - 0.3) continue;
-    if (!shut(world, x, z, y + 0.05, y + PLAYER.HEIGHT) && !shut(world, h.x, h.z, h.y + PLAYER.STEP, y + PLAYER.HEIGHT - PLAYER.STEP)) return y;
+    if (!shut(world, x, z, rowsY(world.vctx, x, y, z) + 0.05, y + PLAYER.HEIGHT) && !shut(world, h.x, h.z, h.y + PLAYER.STEP, y + PLAYER.HEIGHT - PLAYER.STEP)) return y;
   }
   return null;
 }
 
 // Up and down in the water for a player, in place of jump and gravity. False: those hold as on land.
 export function tickSwim(world, h, dt) {
-  const top = waterTop(world.water, h.x, h.y + 0.05, h.z), was = h.swim;
+  const top = surfaceOver(world, h.x, h.y, h.z), was = h.swim;
   h.swim = false;
   if (top === null) { h.dive = false; return false; }
   if (h.leapt && h.vy > 0) return false; // on the way out

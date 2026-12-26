@@ -9,11 +9,13 @@ import { makeHuman } from '../server/Survivor.js';
 import { EXPLOSION } from '../shared/constants.js';
 import { LongSim } from '../server/longsim/Sim.js';
 import { SLAB, slabKey, slabIn, slabTop } from '../shared/slabs.js';
+import { openHeight } from '../shared/smooth.js';
 
-const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3, flat: 250 }, sea: false };
+const FLAT = { hill: { x: 0, z: 0, r: 300, h: 3.25, flat: 250 }, sea: false };
 const ROAD = { kind: 'asphalt', w: 6, walk: 2, p: [[-20, 0.1], [20, 0.1]] };
 const g = (surfaceVyTerrain(0, 0, 1, FLAT) + 1) * V; // the ground without a slab
 const flat = (o = {}) => makeVoxContext({ buildings: [], seed: 1, destroyed: new Set(), terrain: FLAT, lanes: [ROAD], ...o });
+const HOLE = g - V + 1 / 12; // the middle of a hole one block deep: its bottom is round (smooth.js)
 const cell = (v, x, z) => { const gx = Math.floor(x / V), gz = Math.floor(z / V); return { gx, gz, ci: columnInfo(v, gx, gz) }; };
 const near = (a, b, what = '') => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a} is not ${b}`);
 const ctxOf = (L) => makeVoxContext({ buildings: L.buildings, seed: L.seed, destroyed: new Set(), terrain: L.terrain, paint: L.paint, lanes: L.lanes });
@@ -58,7 +60,7 @@ test('dug up', () => {
 test('no block, no slab', () => {
   const v = flat(), { gx, gz, ci } = cell(v, 0.25, 4.25);
   v.destroyed.add(vkey(gx, ci.tVy, gz));
-  near(groundSupportY(v, 0.25, 4.25), g - V); assert.equal(slabIn(v, ci, gx, gz), false);
+  near(groundSupportY(v, 0.25, 4.25), HOLE); assert.equal(slabIn(v, ci, gx, gz), false);
 });
 
 test('a sliver over a block of the road goes with that block', () => {
@@ -72,7 +74,7 @@ test('a sliver over a block of the road goes with that block', () => {
       const x = gx * V + i, z = gz * V + j;
       if (!slabTop(v, ci, x, z)) continue;
       seen++; assert.equal(slabIn(v, ci, gx, gz), false);
-      v.destroyed.add(vkey(gx, ci.tVy, gz)); near(groundSupportY(v, x, z), g - V); v.destroyed.clear();
+      v.destroyed.add(vkey(gx, ci.tVy, gz)); assert.ok(groundSupportY(v, x, z) <= g - V / 2); v.destroyed.clear();
     }
   }
   assert.ok(seen > 10, `${seen} slivers`);
@@ -85,7 +87,7 @@ test('nothing painted: no slabs, and nothing asks for them', () => {
   }
 });
 
-test('not in houses, and the same height as the blocks say everywhere else', () => {
+test('not in houses, and the height of the ground everywhere else', () => {
   for (const [name, L] of [['survival 31802', generateWorld(31802)], ['survival 7', generateWorld(7)], ['village 5', generateVillageWorld(5)], ['horde', generateHordeWorld(7331)]]) {
     const v = ctxOf(L);
     for (const b of v.buildings) for (let i = 0; i < b.vox.nx; i++) for (let j = 0; j < b.vox.nz; j++) {
@@ -97,7 +99,7 @@ test('not in houses, and the same height as the blocks say everywhere else', () 
       const gx = Math.round(k / 131071), gz = k - gx * 131071, x = (gx + 0.5) * V, z = (gz + 0.5) * V, ci = columnInfo(v, gx, gz);
       assert.equal(ci.cover, cover);
       if (ci.b || !v.slabs) continue;
-      const f = v.slabs(x, z), at = supportY(v, x, z, (ci.tVy + 1) * V + 0.6) - (ci.tVy + 1) * V;
+      const f = v.slabs(x, z), at = supportY(v, x, z, (ci.tVy + 1) * V + 0.6) - openHeight(v, x, z);
       if (cover === 'paving' && f.s > 0.36) { paved++; near(at, SLAB, `${name}: ${x},${z}`); }
       if (cover === 'paving') assert.ok(f.s > -1e-6, `${name}: paved, but the line is elsewhere at ${x},${z}: ${f.s}`);
       if (cover === 'asphalt') { road++; near(at, 0, `${name}: road ${x},${z}`); }
@@ -122,7 +124,7 @@ test('five blows for the slab, then two for the earth', () => {
   assert.ok(w.destroyed.has(slab) && !w.destroyed.has(earth) && !w.voxHealth.size);
   assert.equal(w.damageSlab(gx, gz, 34), null, 'there is none any more');
   assert.equal(dig(w), `${earth}:damaged`); assert.equal(dig(w), `${earth}:broken`);
-  near(w.surfaceY(P.x, P.z), g - V);
+  near(w.surfaceY(P.x, P.z), HOLE);
 });
 
 test('a weapon that may not dig does nothing to a slab', () => {
@@ -142,7 +144,7 @@ test('out of a hole beside it one hits the earth, and what is undermined is gone
   const hit = () => w._damageAimedBlock({ x: 0.75, y: g - 0.2, z: 4.25 }, { x: -1, y: 0, z: 0 }, 2, 34);
   assert.equal(hit(), `${earth}:damaged`); assert.equal(w.voxHealth.get(slab), 116);
   assert.equal(hit(), `${earth}:broken`);
-  assert.ok(!w.voxHealth.has(slab)); assert.equal(slabIn(w.vctx, ci, gx, gz), false); near(w.surfaceY(P.x, P.z), g - V);
+  assert.ok(!w.voxHealth.has(slab)); assert.equal(slabIn(w.vctx, ci, gx, gz), false); near(w.surfaceY(P.x, P.z), HOLE);
 });
 
 test('a blast takes slab and earth in its core, and hits the slab first around it', () => {
@@ -193,7 +195,7 @@ test('an old save: what lies on a pavement is lifted onto the slab, once', () =>
   const look = () => [[...back.structures.values()].map((s) => (s.y === undefined ? null : +(s.y - g).toFixed(3))), [...back.droppedItems.values()].map((d) => +(d.y - g).toFixed(3)), +(h.y - g).toFixed(3)];
   const want = [[0.1, 0, 3, -2, 0, null], [0.4, 0.3, 3.3, -1.7, 0.4], 0.1];
   assert.deepEqual(look(), want);
-  near(back.surfaceY(P.x, P.z), g - V, 'no slab where it was dug out');
+  near(back.surfaceY(P.x, P.z), HOLE, 'no slab where it was dug out');
   back.liftOntoSlabs(); assert.deepEqual(look(), want, 'not again');
   const blows = []; back.damageSlab(hurt.gx, hurt.gz, 999);
   while (blows.at(-1) !== 'broken' && blows.length < 9) blows.push(back.damageVoxel(hurt.gx, hurt.ci.tVy, hurt.gz, 34));

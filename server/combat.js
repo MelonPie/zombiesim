@@ -2,6 +2,7 @@
 
 import { WEAPONS, LADDER } from '../shared/constants.js';
 import { wade } from './swim.js';
+import { rowsY } from '../shared/voxel.js';
 
 export function dist2(ax, az, bx, bz) {
   const dx = ax - bx;
@@ -27,18 +28,21 @@ export function bodyOpenAt(world, x, z, crawl = false, y = undefined) {
     !world.isSolid(x, z + BODY_R, crawl, false, y) && !world.isSolid(x, z - BODY_R, crawl, false, y);
 }
 
+// The height of a body's feet for whoever counts rows: isSolid, bodyOpenAt, the panes (voxel.js).
+export const rowsOf = (world, ent) => (ent.y === undefined || !world.vctx ? ent.y : rowsY(world.vctx, ent.x, ent.y, ent.z));
+
 // Move an entity toward (nx,nz) but slide along solid voxels: try the full move,
 // then X-only, then Z-only. The whole body must fit at the destination — except
 // when the CURRENT spot already violates that (e.g. entities persisted flush to
 // a wall), where a plain center test lets them slide/escape instead of freezing.
 // A crawling entity (ent.crawl) collides with its low profile.
 export function tryMove(world, ent, nx, nz) {
-  const crawl = !!ent.crawl;
-  const open = bodyOpenAt(world, ent.x, ent.z, crawl, ent.y)
-    ? (x, z) => bodyOpenAt(world, x, z, crawl, ent.y)
-    : world.isSolid(ent.x, ent.z, crawl, false, ent.y) && !world.isSolid(ent.x, ent.z, crawl, false, ent.y, true)
-      ? (x, z) => !world.isSolid(x, z, crawl, false, ent.y, true) // in the cell of a pane: always out of it
-      : (x, z) => !world.isSolid(x, z, crawl, false, ent.y);
+  const crawl = !!ent.crawl, y = rowsOf(world, ent);
+  const open = bodyOpenAt(world, ent.x, ent.z, crawl, y)
+    ? (x, z) => bodyOpenAt(world, x, z, crawl, y)
+    : world.isSolid(ent.x, ent.z, crawl, false, y) && !world.isSolid(ent.x, ent.z, crawl, false, y, true)
+      ? (x, z) => !world.isSolid(x, z, crawl, false, y, true) // in the cell of a pane: always out of it
+      : (x, z) => !world.isSolid(x, z, crawl, false, y);
   if (open(nx, nz)) { ent.x = nx; ent.z = nz; return; }
   if (open(nx, ent.z)) { ent.x = nx; return; }
   if (open(ent.x, nz)) { ent.z = nz; return; }

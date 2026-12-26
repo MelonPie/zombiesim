@@ -23,16 +23,16 @@ import {
   columnMaterialAt,
   windowWallColumn,
   perimeterColumn,
-  supportY,
-  groundSupportY,
+  blockSupportY,
+  blockGroundY,
+  rowsY,
   buildingAtCell,
   floorRows,
 } from '../shared/voxel.js';
-import { offSlab } from '../shared/slabs.js';
 import { durabilityOf } from '../shared/blocks.js';
-import { dist2, moveToward, tryMove, bodyOpenAt } from './combat.js';
+import { dist2, moveToward, tryMove, bodyOpenAt, rowsOf } from './combat.js';
 import { planGuess } from './planField.js';
-import { STOREY, ladderLinks, stairways, manyFloors, queues, floorsApart, mount, standAt, supportOf } from './floors.js';
+import { STOREY, ladderLinks, stairways, manyFloors, queues, floorsApart, mount, standOnBlock, blockSupportOf } from './floors.js';
 
 let WALK = V / ZOMBIE.CHASE_SPEED; // seconds to cross one open cell
 let CRAWL_T = V / ZOMBIE.CRAWL_SPEED; // seconds to crawl across one cell
@@ -195,7 +195,7 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   // looks free that a body only gets into, never past. Dear, not forbidden: somebody pressed into a
   // corner still has to be reached, and got out of one. (/longsim plans its nights without it.)
   const tight = !world.sim && feet >= 0 && feet <= 2 && !!ci.b?.vox.inner && !bodyOpenAt(bare, wx, wz, false, fromY);
-  const rowY = offSlab(fromY);
+  const rowY = fromY;
   // chew seconds of intact voxels in the vertical span [fromY+lo, fromY+hi]
   const spanChew = (lo, hi) => {
     let c = 0;
@@ -281,9 +281,14 @@ function cellEval(world, structMap, doorMap, doorwaySet, gx, gz, fromY) {
   const chew = baseChew || standChew > 0 || standGlass > 0;
   // stand height on arrival: normal step-up when open; a chewed-through cell
   // is entered at ~the height you chewed at
-  const standY = chew ? fromY : supportOf(world, wx, wz, fromY + PLAYER.STEP);
+  const standY = chew ? fromY : blockSupportOf(world, wx, wz, fromY + PLAYER.STEP);
   return { cost: standCost + (tight && !chew ? TIGHT : 0), chew, crawl: false, standY };
 }
+
+// A search goes from block to block, not over the smooth ground (smooth.js): whoever starts and what is looked for
+// come in through here, and the `y` of a waypoint is the top of a block.
+const feetOf = (world, ent) => (ent.y === undefined ? blockGroundY(world.vctx, ent.x, ent.z) : rowsY(world.vctx, ent.x, ent.y, ent.z));
+const goalRow = (world, tx, tz, ty) => (ty === undefined ? undefined : rowsY(world.vctx, tx, ty, tz));
 
 // Minimal binary min-heap on node.f (lazy deletion: stale entries skipped on pop).
 class Heap {
@@ -348,6 +353,7 @@ function reconstruct(node) {
 // blind wall-gnawing. Behavior therefore degrades door -> wall -> old blind
 // chew, never to freezing.
 export function findPath(world, ent, tx, tz, ty = undefined) {
+  ty = goalRow(world, tx, tz, ty);
   ({ x: tx, z: tz } = goalCell(world, tx, tz, ty));
   if (dist2(ent.x, ent.z, tx, tz) > farOf(world, ent) ** 2) return null;
   const structMap = structureCells(world);
@@ -388,6 +394,7 @@ export function findPath(world, ent, tx, tz, ty = undefined) {
 // (humanNav.js). Returns { path, done }: `done` false means the goal cannot be
 // reached and the path only leads as close as possible.
 export function findHumanPath(world, ent, tx, tz, ty = undefined) {
+  ty = goalRow(world, tx, tz, ty);
   ({ x: tx, z: tz } = goalCell(world, tx, tz, ty));
   if (dist2(ent.x, ent.z, tx, tz) > farOf(world, { kind: 'human' }) ** 2) return { path: null, done: false };
   const lanes = new Map(); // doorway cell -> door
@@ -405,7 +412,7 @@ export function findHumanPath(world, ent, tx, tz, ty = undefined) {
     // a slanted car's corner, a thin post (a street lamp) poke out between the points a body
     // is tested at, and between two cells of the path: keep off them
     if (world.town && world.structures.near(wx, wz).some((q) => THIN.has(q.type) && Math.abs(q.x - wx) < 0.62 && Math.abs(q.z - wz) < 0.62)) return { cost: Infinity };
-    const y = standAt(world, wx, wz, fromY);
+    const y = standOnBlock(world, wx, wz, fromY);
     const near = y === null ? null : world.solids?.tooNear(wx, wz, y, 0.45);
     if (y === null || fromY - y > SURVIVOR.MAX_DROP || (near && (near.kind === 'car' || !squeeze(world, wx, wz, y, doorless)))) return { cost: Infinity };
     if (world.rowAt?.(wx, wz, y)) return { cost: Infinity }; // a slit in the fence of story mode: no body gets through
@@ -449,10 +456,10 @@ function measure(world, way) {
 function floorPlan(world, ent, tx, tz, ty, zombie) {
   const links = ladderLinks(world);
   // up on a floor whose ladders are gone there is still the hatch to fall through
-  if (!manyFloors(world) && !(ent.y !== undefined && floorsApart(world, ent, { x: tx, y: ty, z: tz }) && ent.y > (ty ?? groundSupportY(world.vctx, tx, tz)))) return null;
-  const level = groundSupportY(world.vctx, tx, tz);
-  const goalY = ty === undefined ? level : supportY(world.vctx, tx, tz, ty + 0.3);
-  const startY = ent.y ?? groundSupportY(world.vctx, ent.x, ent.z);
+  if (!manyFloors(world) && !(ent.y !== undefined && floorsApart(world, ent, { x: tx, y: ty, z: tz }) && feetOf(world, ent) > (ty ?? blockGroundY(world.vctx, tx, tz)))) return null;
+  const level = blockGroundY(world.vctx, tx, tz);
+  const goalY = ty === undefined ? level : blockSupportY(world.vctx, tx, tz, ty + 0.3);
+  const startY = feetOf(world, ent);
   const speed = zombie ? LADDER.ZOMBIE_SPEED : LADDER.CLIMB_SPEED;
   const tgx = Math.floor(tx / V), tgz = Math.floor(tz / V), busy = queues(world, ent);
 
@@ -483,7 +490,7 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
     ends.push(a, b);
   }
   // ends that stand on the ground: where a way in from outside begins, whatever the slope
-  for (const e of ends) e.low = Math.abs(e.y - groundSupportY(world.vctx, (e.gx + 0.5) * V, (e.gz + 0.5) * V)) < STOREY;
+  for (const e of ends) e.low = Math.abs(e.y - blockGroundY(world.vctx, (e.gx + 0.5) * V, (e.gz + 0.5) * V)) < STOREY;
   const yard = !zombie && world.story?.yard(), way = yard ? yardWay(yard, octile) : undefined, apart = measure(world, way);
   const flat = (a, b) => apart(a.gx, a.gz, a.y, b.gx, b.gz, b.y) * WALK;
   const goal = { gx: tgx, gz: tgz, y: goalY };
@@ -508,7 +515,7 @@ function floorPlan(world, ent, tx, tz, ty, zombie) {
       edges.set(k, [...(edges.get(k) || []), ...out]);
     }
   }
-  const level0 = Math.abs(startY - groundSupportY(world.vctx, ent.x, ent.z)) < STOREY; // setting out from the ground
+  const level0 = Math.abs(startY - blockGroundY(world.vctx, ent.x, ent.z)) < STOREY; // setting out from the ground
   const rooms = planGuess(world, { x: ent.x, y: startY, z: ent.z }, { x: tx, y: goalY, z: tz }, way);
   const guess = (gx, gz, y) => {
     const direct = apart(gx, gz, y, tgx, tgz, goalY), known = rooms?.(gx, gz, y);
@@ -538,7 +545,7 @@ const SEARCH_COOLDOWN = 1.5; // s an entity waits after a budget-tripping search
 function searchPath(world, evalCell, ent, tx, tz, weight, maxNodes, floors) {
   const sx = Math.floor(ent.x / V), sz = Math.floor(ent.z / V);
   const tgx = Math.floor(tx / V), tgz = Math.floor(tz / V);
-  const startY = ent.y ?? groundSupportY(world.vctx, ent.x, ent.z);
+  const startY = feetOf(world, ent);
 
   const open = new Heap();
   const nodes = new Map(); // nodeKey -> node
@@ -721,7 +728,7 @@ export function followPath(world, z, dt, pace = 0) {
 // whose torso is still inside a crawl hole must keep crawling until it has
 // fully cleared the low section, or it wedges under the lintel.
 export function setCrawl(world, z, want) {
-  z.crawl = want || (!!z.crawl && !bodyOpenAt(world, z.x, z.z, false, z.y));
+  z.crawl = want || (!!z.crawl && !bodyOpenAt(world, z.x, z.z, false, rowsOf(world, z)));
 }
 
 // The chase-state movement step shared by ALL zombies (both modes):
@@ -792,9 +799,10 @@ export function chaseMove(world, z, target, dt) {
   // leads through it. A step to where there is room, and then a new way from there.
   if (stuck && z.stuckTime > 0.8 && world.town && !world.sim && !z.path?.[0]?.chew && !z.crawl && (world.solidAt(z.x, z.z, 0.9, z.y) || world.treeAt(z.x, z.z, 0.9))) {
     let best = null, bs = -Infinity;
+    const rows = rowsOf(world, z);
     for (const [dx, dz] of DIRS) {
       const l = Math.hypot(dx, dz), x = z.x + (dx / l) * 0.8, y = z.z + (dz / l) * 0.8;
-      if (!bodyOpenAt(world, z.x + (dx / l) * 0.2, z.z + (dz / l) * 0.2, false, z.y) || !bodyOpenAt(world, x, y, false, z.y)) continue;
+      if (!bodyOpenAt(world, z.x + (dx / l) * 0.2, z.z + (dz / l) * 0.2, false, rows) || !bodyOpenAt(world, x, y, false, rows)) continue;
       const s = (world.solidAt(x, y, 0.45, z.y) || world.treeAt(x, y, 0.48) ? -2 : 0) + (dx * gx + dz * gz) / l + Math.random() * 0.5;
       if (s > bs) { bs = s; best = { x, z: y, left: 0.4 }; }
     }
