@@ -2,6 +2,7 @@
 // the story is loaded; one with nothing but materials in it is a piece of furniture.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { STORIES } from '../shared/stories/index.js';
 import { generateStoryWorld, placeXYZ } from '../shared/worldgen.js';
 import { SEARCH } from '../shared/constants.js';
@@ -151,4 +152,13 @@ test('Miriam gives rounds and medkits, but no wood', () => {
   assert.deepEqual(w.globalInventory, {});
   const has = (id) => ammoCount(r.player, id);
   assert.deepEqual([has('bullet'), has('medkit')], [80, 2]);
+});
+
+// ---- the browser ----
+test('the page has no building screens, those of the other modes have', () => {
+  const parts = ['id="modebanner"', 'id="buildmenu"', 'id="towerpopup"', '<b>B</b> build'];
+  const of = (page) => { const html = readFileSync(new URL(`../client/${page}.html`, import.meta.url), 'utf8'); return parts.filter((p) => html.includes(p)); };
+  assert.deepEqual(of('story'), []);
+  assert.deepEqual(of('survival'), parts);
+  assert.deepEqual(of('llmzombie'), parts);
 });

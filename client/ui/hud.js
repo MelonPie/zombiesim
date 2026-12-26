@@ -142,7 +142,7 @@ export class HUD {
   }
 
   setBuildMode(on) {
-    this.bannerEl.classList.toggle('hidden', !on);
+    this.bannerEl?.classList.toggle('hidden', !on); // story.html has none
     this.crosshair.classList.toggle('hidden', on || this.downed);
   }
 

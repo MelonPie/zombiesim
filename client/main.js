@@ -80,15 +80,18 @@ const story = document.body.dataset.mode === 'story' ? new StoryUI(net, scene, c
   ear: () => { listen(); return ear; },
   engine: () => worldView.structures['st-generator']?.position, // stands there from the moment it is mended
 }) : null;
-const buildMenu = new BuildMenu(net, inventory);
+// A story has no build mode (#64): its page lacks the screens, and these three are null there.
+const buildMenu = story ? null : new BuildMenu(net, inventory);
 const craftMenu = new CraftMenu(net, inventory, { onClose: () => closeCrafting() });
 const benchLabel = new BenchLabel();
 let benches = new Map(); // id -> what lies on a workbench (S2C.STATE), see server/bench.js
 craftMenu.saving = () => { const p = entityView.getLocal()?.group.position; return p ? help(Object.values(worldView.structureData), p.x, p.z, 'cheaper') : 0; };
 const shards = splinters(scene);
-const placer = new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
-placer.body = () => entityView.getLocal()?.group.position;
-placer.onRefused = (why) => { hud.toast(why, '#e74c3c'); sfx.error(); };
+const placer = story ? null : new BuildPlacer(scene, buildCam, worldView, buildMenu, net, sfx);
+if (placer) {
+  placer.body = () => entityView.getLocal()?.group.position;
+  placer.onRefused = (why) => { hud.toast(why, '#e74c3c'); sfx.error(); };
+}
 const borders = new BaseBorders(scene, worldView);
 const gate = new AttackGate();
 const loot = new LootWindow(net, { onClose: () => releaseMouse() });
@@ -163,7 +166,7 @@ function surveySurvivors() {
   }
   return c;
 }
-const towerPanel = new TowerPanel(net, worldView, () => surveySurvivors().available);
+const towerPanel = story ? null : new TowerPanel(net, worldView, () => surveySurvivors().available);
 
 const game = {
   localId: null,
@@ -206,7 +209,7 @@ function setDead(on, text = '') {
     // caught you must survive (that is exactly when people file one)
     if (inventory.open) { inventory.toggle(); fps.setEnabled(true); }
     if (game.craftingOpen) closeCrafting();
-    if (towerPanel.open) towerPanel.close();
+    if (towerPanel?.open) towerPanel.close();
     if (game.buildMode) toggleBuildMode(); // its camera has no body to return to
     setFlashlight(false);
     hud.setPrompt('');
@@ -275,7 +278,7 @@ net.on(S2C.WELCOME, (m) => {
   inventory.setPlayer(m.playerInv);
   inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
-  buildMenu.bases = !!m.bases;
+  if (buildMenu) buildMenu.bases = !!m.bases;
   craftMenu.instant = !!m.instantCraft; // the horde: no work at the bench
   setDead(false); // a welcome always comes with a fresh, living body
   freshAir();
@@ -296,13 +299,13 @@ net.on(S2C.STATE, (m) => {
   hud.setSurvivors(surveySurvivors());
   if (m.wave) hud.setWave(m.wave); // horde mode wave counter
   handleEvents(m.events || []);
-  if (towerPanel.open) towerPanel.refresh();
+  if (towerPanel?.open) towerPanel.refresh();
   refreshBase();
 });
 
 net.on(S2C.WORLD, (m) => {
   worldView.applyWorld(m);
-  if (towerPanel.open) towerPanel.refresh();
+  if (towerPanel?.open) towerPanel.refresh();
   refreshBase();
 });
 
@@ -311,7 +314,7 @@ net.on(S2C.INVENTORY, (m) => {
   if (m.player) inventory.setPlayer(m.player);
   if (m.mags) inventory.setMags(m.mags);
   if (m.belt) inventory.setBelt(m.belt);
-  if (buildMenu.open) buildMenu.render();
+  if (buildMenu?.open) buildMenu.render();
   craftMenu.render();
 });
 
@@ -550,7 +553,7 @@ window.addEventListener('keydown', (e) => {
   switch (e.code) {
     case 'KeyI': toggleInventory(); break;
     case 'KeyM': toggleMap(); break;
-    case 'KeyB': toggleBuildMode(); break;
+    case 'KeyB': if (!story) toggleBuildMode(); break;
     case 'KeyV': fps.toggleView(); break;
     case 'KeyE': if (basePanel.open) basePanel.close(); else if (loot.open) loot.takeAll(); else doInteract(); break;
     case 'KeyF': toggleFlashlight(); break;
@@ -632,7 +635,7 @@ window.addEventListener('mousedown', (e) => {
   }
 });
 
-window.addEventListener('mouseup', (e) => { if (e.button === 0) placer.endDrag(); });
+window.addEventListener('mouseup', (e) => { if (e.button === 0) placer?.endDrag(); });
 
 // Mousewheel cycles the toolbelt (build mode keeps the wheel for camera zoom;
 // open panels keep it for scrolling). Ctrl+wheel while playing would browser-zoom
@@ -754,7 +757,7 @@ function closePanels() {
   if (bug.isOpen) bug.close();
   if (game.settingsOpen) closeSettings();
   chat.closeMenu();
-  if (towerPanel.open) towerPanel.close();
+  if (towerPanel?.open) towerPanel.close();
   if (game.buildMode) toggleBuildMode();
 }
 
@@ -943,7 +946,7 @@ function bestInteraction() {
     }
   }
   for (const [id, a] of entityView.animals) {
-    if (!a.dead) continue;
+    if (!a.dead || story) continue; // no use for meat and hide in a story
     const type = a.type === 'd' ? 'deer' : 'rabbit', p = a.group.position;
     consider(p.x, p.y + 0.3, p.z, `Hold <b>E</b> to cut up the ${type}`, () => startHold('cut', id, p, ANIMAL[type].cut, `Cutting up the ${type}…`));
   }

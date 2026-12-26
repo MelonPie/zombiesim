@@ -405,6 +405,10 @@ listed in `vite.config.js` `rollupOptions.input`).
 
   - *The world follows from the flags* (`dress`), so a checkpoint is a few lines of JSON. A
     change to the world that is not derived from a flag is gone after the next death.
+  - *No building, crafting or materials* (#64): `world.story` makes the server refuse them, the dead drop nothing and carcasses are
+    scenery. `server/story/stock.js` fills every container once, from `state.loot`, when the runner is made and not in `restore`, or
+    every death fills them again. What comes up empty is furniture: no prompt, no search. A new item of the category `material` is
+    thrown away in there by itself. In `client/main.js` `buildMenu`, `placer` and `towerPanel` are `null` in the story.
   - *Effects of a conversation count when it ends*; walking away halfway leaves the goal open.
   - *Never let a goal become impossible*: the caught one that gets shot is replaced, waves end
     after `STRAGGLERS`, a subject that broke out is followed by another, one find is enough.
