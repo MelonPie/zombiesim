@@ -14,3 +14,21 @@ with 40 of the dead against six people.
 | the same with 40 blasts there | 4.25 | 4.51 | 4.40 |
 
 `node scripts/battle.mjs 24 --squad 4 --zombies 18`, three times: 90, 92, 88 % obeyed, the rest own will, 0 % mistakes.
+
+# After it
+
+Old and new code at the same time, each on a core of its own, the cores swapped every round, so only the ratio counts.
+
+| | new / old |
+|---|---|
+| tick, Survival 31802 and 7 | 0.95 and 0.90, later 1.05 and 1.05 (4 rounds each, before the last saving) |
+| tick, horde hill in a wave | 1.01, 0.97 |
+| tick, Survival with 40 craters, three seeds | 1.04 |
+| a chunk | 1.04 |
+| a chunk with 40 craters around | 1.17 |
+
+- `battle.mjs`, three times: 89, 93, 91 % obeyed, the old code beside it 93, 91, 91 %.
+- `longsim.mjs 6`, seeds 21 to 32: 2 of 12 settlements lost and 13 people dead, the old code 3 of 12 and 32. Chance plays a large part in that.
+- Digging straight down from anywhere on a block: 7.9 blows for the first metre (5.0 before, the bottom of a hole is round), then 10.9 for
+  two more (10.2 before).
+- The world of prod (2281 blocks gone, 3165 worn, 38 people) loads, nobody is in the ground or over it.
