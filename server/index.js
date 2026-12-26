@@ -11,6 +11,7 @@ import { extname, join, normalize, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { NET, AUTOSAVE_INTERVAL, WORLD, ANIMAL } from '../shared/constants.js';
 import { C2S, S2C, encode, decode } from '../shared/protocol.js';
+import { renameBase } from './bases.js';
 import { World } from './World.js';
 import { makeHuman } from './Survivor.js';
 import { generateHordeWorld, generatePathDebugWorld, generateStoryWorld, PATHDEBUG_SCENARIOS, FLOOR_SCENARIOS } from '../shared/worldgen.js';
@@ -85,6 +86,7 @@ function actionDetail(msg) {
     case C2S.RECRUIT: return { survivorId: msg.survivorId };
     case C2S.USE_DOOR: return { doorId: msg.doorId };
     case C2S.USE: case C2S.SIT: return { structureId: msg.structureId };
+    case C2S.BASE_NAME: return { id: msg.id, name: String(msg.name).slice(0, 40) };
     case C2S.EAT: return { id: msg.id, zone: msg.zone };
     case C2S.HOLD: return { what: msg.what, id: msg.id };
     case C2S.HARVEST: return { structureId: msg.structureId };
@@ -94,7 +96,7 @@ function actionDetail(msg) {
 
 let snap;
 try { snap = await loadSnapshot(); } catch (e) { console.error(`[server] not started, the saved world is at risk: ${e.message}`); process.exit(1); }
-const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.survival, hunger: true, nights: true });
+const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.survival, hunger: true, nights: true, bases: true });
 if (snap) {
   world.applySnapshot(snap);
   for (const s of world._restoreSurvivors || []) {
@@ -816,6 +818,7 @@ function sendWelcome(room, ws, human) {
     playerInv: human.inventory || {},
     mags: human.mags || {},
     ...(w.opts.instantCraft ? { instantCraft: true } : {}),
+    ...(w.opts.bases ? { bases: true } : {}),
     inventions: installedDefs(), // recipes somebody applied to every mode on /longsim
   });
   // Current leader plans + the lobby chat so far, so a joining (or reloading)
@@ -940,6 +943,7 @@ wss.on('connection', async (ws, req) => {
         case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
         case C2S.HARVEST: w.handleHarvest(h, msg); break;
         case C2S.USE: w.handleUse(h, msg); break;
+        case C2S.BASE_NAME: renameBase(w, h, msg); break;
         case C2S.SIT: w.handleSit(h, msg); break;
         case C2S.EAT: w.handleEat(h, msg); break;
         case C2S.HOLD: w.handleHold(h, msg); break;

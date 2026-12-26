@@ -90,6 +90,8 @@ import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as bench from './bench.js';
 import * as yard from './yard.js';
+import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
+import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
 import { SLAB, offSlab, slabKey, slabIn, slabTop } from '../shared/slabs.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
@@ -1921,7 +1923,7 @@ export class World {
     if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const recipe = BUILD_RECIPES[msg.recipeId];
-    if (!recipe) return;
+    if (!recipe || (recipe.bases && !this.opts.bases)) return;
     if (recipe.structure === 'glass') { placeGlass(this, h, msg, recipe.cost); return; }
     // snap to the center of a voxel cell (matches the client ghost)
     const x = (Math.floor(msg.x / WORLD.GRID) + 0.5) * WORLD.GRID;
@@ -1934,6 +1936,10 @@ export class World {
     const over = recipe.ceiling && this.solids.at(x, z, 0, floor), half = NOT_SOLID[recipe.structure] ? 0 : structHalf(recipe.structure) - 0.02;
     if (this.waterAt(x, z) || (!over && this.isSolid(x, z, false, false, floor)) || (half > 0 && this.solids.meeting(x, z, half, half, floor)) || (lies && !this.bedFits(x, z, rot, floor))) {
       this.events.push({ kind: 'placeBlocked', target: h.id });
+      return;
+    }
+    if (recipe.structure === 'base' && baseInTheWay(this.structures.values(), x, z)) {
+      this.events.push({ kind: 'placeBlocked', target: h.id, reason: TOO_CLOSE });
       return;
     }
     // A ceiling fixture rides up to the underside of whatever roofs the cell —
@@ -1964,6 +1970,7 @@ export class World {
       hp: def?.health || 100,
       buildingId: b ? b.id : null,
       ...(y !== undefined ? { y } : {}),
+      ...(recipe.structure === 'base' ? { name: newBaseName(this) } : {}),
       ...(recipe.def ? { ...recordOf(recipe.def), fx: gameFx(recipe.def) } : {}), // applied to every mode on /longsim
     });
     this.events.push({ kind: 'place', structure: recipe.structure, x, z });

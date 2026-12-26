@@ -263,6 +263,7 @@ export const STRUCTURES = {
   tanglewire: { health: 100, half: 0.49, walk: true, hurts: 3 },
   spikewall: { health: 140, half: 0.49, height: 0.95 },
   campfire: { health: 80, half: 0.4, height: 0.6 }, // higher than a step, or one walks through the flames
+  base: { health: 200, half: 0.5, height: 1.1 }, // the marker of a base (shared/bases.js)
 
   // Only built by the settlers of /longsim (shared/longsimDefs.js). They stand on whole
   // metres, so neighbours close up without a slit. `opaque` blocks sight, except through

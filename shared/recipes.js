@@ -187,6 +187,8 @@ export const BUILD_RECIPES = {
     footprint: { w: 1, d: 1 },
   },
   campfire: { label: 'Campfire', cost: { wood: 6, metal: 2 }, structure: 'campfire', footprint: { w: 1, d: 1 }, about: 'cook raw meat on it; gives light' },
+  // `bases`: only where the world has them (opts.bases), which is Survival.
+  base: { label: 'Base', cost: { wood: 5, cloth: 2 }, structure: 'base', footprint: { w: 1, d: 1 }, about: 'makes the 25 m around it a base', bases: true },
   // Thought up by the survivors of the long time simulation (shared/yard.js has the effects).
   rainbarrel: { label: 'Rain Barrel', cost: { wood: 6, metal: 4 }, structure: 'rainbarrel', footprint: { w: 1, d: 1 }, about: 'fills slowly; drink from it to heal, gardens nearby grow faster' },
   compostbin: { label: 'Compost Bin', cost: { wood: 6, nails: 2, food: 3 }, structure: 'compostbin', footprint: { w: 1, d: 1 }, about: 'gardens nearby grow 25% faster' },
