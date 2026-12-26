@@ -3,7 +3,7 @@
 // snapshot). Usernames are unique — a name registered to one token can't be
 // claimed by another.
 
-import { writeFile, readFile, mkdir } from 'fs/promises';
+import { writeFile, readFile, mkdir, rename } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -33,23 +33,28 @@ export async function loadAccounts() {
   }
 }
 
-let saving = false, dirty = false;
-async function flush() {
-  if (saving) { dirty = true; return; }
-  saving = true;
-  try {
-    await mkdir(dirname(PATH), { recursive: true });
-    const out = {};
-    for (const [token, p] of profiles) out[token] = p;
-    await writeFile(PATH, JSON.stringify(out, null, 2), 'utf8');
-  } catch (e) {
-    console.warn('[accounts] save failed:', e.message);
-  } finally {
-    saving = false;
-    if (dirty) { dirty = false; flush(); }
-  }
+let writing = null, again = false;
+// Beside the old file and then in its place, or a server that is stopped meanwhile leaves half of one. What
+// is asked for during a write is written after it; the promise is over when that is done too.
+function flush() {
+  if (writing) { again = true; return writing; }
+  writing = (async () => {
+    do {
+      again = false;
+      try {
+        await mkdir(dirname(PATH), { recursive: true });
+        await writeFile(`${PATH}.tmp`, JSON.stringify(Object.fromEntries(profiles), null, 2), 'utf8');
+        await rename(`${PATH}.tmp`, PATH);
+      } catch (e) {
+        console.warn('[accounts] save failed:', e.message);
+      }
+    } while (again);
+    writing = null;
+  })();
+  return writing;
 }
-export function saveAccounts() { flush(); }
+// Over when everything is written: the shutdown waits for it.
+export const saveAccounts = () => flush();
 
 // Claim a profile for a token + requested name.
 //   existing token -> its profile (keeps stored name).

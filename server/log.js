@@ -6,7 +6,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = join(__dirname, '../data');
+const DATA_DIR = process.env.LOG_DIR || join(__dirname, '../data');
 const LOG_PATH = join(DATA_DIR, 'actions.log');
 const MAX_BYTES = 5 * 1024 * 1024; // rotate past 5 MB
 const RING = 40; // recent actions kept per player in memory

@@ -146,6 +146,15 @@ listed in `vite.config.js` `rollupOptions.input`).
     `h.dropped` has the landing look once more (a tree or a placed wall carries nobody).
   - A new body has no switches on, so `sendWelcome` tells the menu again.
 
+- **Start the map over** (#67) — in the Romero menu of Survival, `server/startOver.js`: the same map as new, or another seed.
+  - *`survivalRoom.world` is replaced*: never keep Survival's world in a variable of `index.js` past the boot.
+  - *`world.born` tells two worlds of the same seed apart* (saved, in the layout; missing = never started over). The page loads again
+    when it differs, and the explored map goes by it. Whatever a browser keeps per seed has to ask it too.
+  - *Whatever can fail comes before the exchange*: the layout is drawn in a worker (`layoutWorker.js`, 1 to 2 s no room has to wait for),
+    the old world saved and put aside in one turn (`exchangeSnapshot`). After that nothing may wait until everybody has a body.
+  - Belt, inventory and hunger come along, with the rounds in the guns (`unloadAll`); what lies on a bench or in the stash does not.
+  - `test/startOver.server.test.js` starts the real server: `WORLD_FILE`, `PLAYERS_FILE`, `LOG_DIR`, `STORY_DIR` and `LONGSIM_DIR` keep it off `data/`.
+
 - **Map (`M`)** — `client/ui/map.js` draws a muddy sheet of paper, grey except within
   `SIGHT` of the 8 m cells the player walked through (`client/ui/explored.js`). Client
   only: the layout is known to every client anyway, and the visited cells live in

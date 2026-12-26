@@ -9,15 +9,16 @@ const key = (cx, cz) => (cx + OFF) * OFF * 2 + cz + OFF;
 
 export class Explored {
   // store: localStorage or anything with getItem/setItem. A world with another seed
-  // than the stored one (a fresh horde run) starts with an empty map.
-  constructor(store, name, seed) {
-    this.store = store; this.name = name; this.seed = seed;
+  // than the stored one (a fresh horde run) starts with an empty map, and so does the same seed started
+  // over: `born` is its number (server/startOver.js), 0 or missing in what was stored before there was one.
+  constructor(store, name, seed, born = 0) {
+    this.store = store; this.name = name; this.seed = seed; this.born = born;
     this.cells = new Set();
     this.unsaved = false;
     this.last = null;
     try {
       const old = JSON.parse(store.getItem(name) || 'null');
-      if (old?.seed === seed && Array.isArray(old.cells)) {
+      if (old?.seed === seed && (old.born || 0) === born && Array.isArray(old.cells)) {
         for (const k of old.cells) if (Number.isInteger(k) && k >= 0 && k < (OFF * 2) ** 2) this.cells.add(k);
       }
     } catch { /* unreadable: an empty map */ }
@@ -51,7 +52,7 @@ export class Explored {
   save() {
     if (!this.unsaved) return;
     this.unsaved = false;
-    try { this.store.setItem(this.name, JSON.stringify({ seed: this.seed, cells: [...this.cells] })); } catch { /* storage full or blocked */ }
+    try { this.store.setItem(this.name, JSON.stringify({ seed: this.seed, ...(this.born ? { born: this.born } : {}), cells: [...this.cells] })); } catch { /* storage full or blocked */ }
   }
 }
 

@@ -42,9 +42,10 @@ export function handleChat(room, c, raw, tell, now = Date.now()) {
 export const chatHello = (room) => ({ full: true, lines: room.chat || [], cheats: null });
 
 // null: the menu is locked. `hunger`: does one get hungry; missing where nobody does.
+// `startOver`: can the map be started over (startOver.js); in Survival only.
 export function cheatState(room, c) {
   const h = room.world.humans.get(c.humanId);
-  return c.cheats ? { god: !!h?.god, fly: !!h?.fly, ...(room.world.opts.hunger ? { hunger: !h?.sated } : {}) } : null;
+  return c.cheats ? { god: !!h?.god, fly: !!h?.fly, ...(room.world.opts.hunger ? { hunger: !h?.sated } : {}), ...(room.persist ? { startOver: true } : {}) } : null;
 }
 
 export function handleCheat(room, c, h, action, tell) {

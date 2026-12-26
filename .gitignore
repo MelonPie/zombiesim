@@ -2,6 +2,7 @@ node_modules/
 dist/
 .claude/settings.local.json
 data/world.json
+data/world.*.json
 data/players.json
 data/reports/
 data/assetConfig.json

@@ -29,6 +29,17 @@ test('it survives a reload, but not another world or another player', () => {
   assert.equal(new Explored(s, 'b', 1).cells.size, 0);
 });
 
+test('the same map started over is unknown again, and a map from before there were numbers is kept', () => {
+  const s = store(), a = new Explored(s, 'a', 1);
+  a.visit(0, 0); a.save();
+  assert.equal(new Explored(s, 'a', 1, 0).cells.size, 1);
+  const b = new Explored(s, 'a', 1, 77);
+  assert.equal(b.cells.size, 0);
+  b.visit(50, 50); b.save();
+  assert.equal(new Explored(s, 'a', 1, 77).cells.size, 1);
+  assert.equal(new Explored(s, 'a', 1, 78).cells.size, 0);
+});
+
 test('broken or blocked storage only means an empty map', () => {
   for (const junk of ['{', '[]', '{"seed":1,"cells":[null,-5,"x",1.5]}', '{"seed":1}']) {
     const s = store(); s.setItem('a', junk);

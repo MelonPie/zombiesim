@@ -158,6 +158,7 @@ export class World {
     const layout = opts.layout || generateWorld(seed);
     this.layout = layout;
     this.seed = layout.seed;
+    this.born = opts.born || 0; // tells worlds of the same seed apart; 0 for one that was never started over (startOver.js)
     this.cities = layout.cities;
     this.buildings = layout.buildings;
     this.globalInventory = {}; // materialId -> qty
@@ -2481,6 +2482,7 @@ export class World {
   netLayout() {
     return {
       seed: this.seed,
+      ...(this.born ? { born: this.born } : {}),
       cities: this.cities,
       terrain: this.layout.terrain,
       trees: this.layout.trees,
@@ -2571,6 +2573,7 @@ export class World {
     return {
       map: MAP_VERSION, // reset.js
       seed: this.seed,
+      ...(this.born ? { born: this.born } : {}),
       dayOrigin: this.dayOrigin,
       ...(this.opts.hunger ? { hunger: 1 } : {}), // the cans were counted, see applySnapshot
       globalInventory: this.globalInventory,
@@ -2590,6 +2593,7 @@ export class World {
 
   applySnapshot(snap) {
     if (!snap) return;
+    this.born = snap.born || 0;
     if (snap.dayOrigin) this.dayOrigin = snap.dayOrigin;
     this.globalInventory = snap.globalInventory || {};
     // Before players got hungry the gardens filled the stash day and night: with 1.8 million cans

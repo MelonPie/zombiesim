@@ -45,6 +45,9 @@ function unload(h, id) {
   giveGear(h, WEAPONS[id].ammo, rounds);
 }
 
+// The rounds in all their guns, back among their things.
+export function unloadAll(h) { for (const id of Object.keys(h.mags || {})) unload(h, id); }
+
 const usable = (h, id) => {
   const w = WEAPONS[id];
   if (!w) return false;
@@ -85,7 +88,7 @@ export function healSelf(world, h) {
 // A player whose body died takes over `body`. Their own things come along, and what
 // the crew member was carrying joins them: nothing handed out is ever lost.
 export function inheritGear(dead, body) {
-  for (const id of Object.keys(body.mags || {})) unload(body, id);
+  unloadAll(body);
   const inv = dead.inventory || {};
   for (const [id, qty] of gearList(body)) inv[id] = (inv[id] || 0) + qty;
   body.belt = dead.belt; // the account's own objects: changes persist

@@ -12,10 +12,16 @@ export async function takeSnapshot(path, version, today = new Date().toISOString
   let snap;
   try { snap = JSON.parse(await readFile(path, 'utf8')); } catch (e) { throw new Error(`${path} cannot be read (${e.message}). It was left as it is: repair it or move it away.`); }
   if (snap?.map === version) return snap;
+  const to = await putAside(path, today);
+  console.log(`[persistence] the saved world is of an older map (${snap?.map ?? 1}, now ${version}): kept as ${to}, a new one begins`);
+  return null;
+}
+
+// Gives the save at `path` a name of its own, which it returns.
+export async function putAside(path, today = new Date().toISOString().slice(0, 10)) {
   const name = basename(path, '.json');
   let to = join(dirname(path), `${name}.${today}.json`);
   for (let n = 2; existsSync(to); n++) to = join(dirname(path), `${name}.${today}-${n}.json`);
   await rename(path, to);
-  console.log(`[persistence] the saved world is of an older map (${snap?.map ?? 1}, now ${version}): kept as ${basename(to)}, a new one begins`);
-  return null;
+  return basename(to);
 }

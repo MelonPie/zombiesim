@@ -75,7 +75,7 @@ export class Net {
   beltMove(from, to, qty) { this.send(C2S.BELT_MOVE, { from, to, qty }); }
   equip(slot) { this.send(C2S.EQUIP, { slot }); }
   chat(text) { this.send(C2S.CHAT, { text }); }
-  cheat(action) { this.send(C2S.CHEAT, { action }); }
+  cheat(action, more = {}) { this.send(C2S.CHEAT, { action, ...more }); }
   reload() { this.send(C2S.RELOAD, {}); }
   pickupArrow(projectileId) { this.send(C2S.PICKUP_ARROW, { projectileId }); }
   dropItem(from) { this.send(C2S.DROP_ITEM, { from }); }

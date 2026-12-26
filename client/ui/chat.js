@@ -7,7 +7,7 @@ const KEEP = 50; // lines
 
 const CHEATS = [
   ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''],
-  ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'],
+  ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'], ['startOver', 'Start the map over…'],
 ];
 
 const el = (tag, props = {}, ...kids) => {
@@ -50,14 +50,40 @@ export class Chat {
     this.cheatButtons = {};
     for (const [action, label] of CHEATS) {
       const b = el('button', { textContent: label });
-      b.addEventListener('click', () => { b.blur(); net.cheat(action); });
+      b.addEventListener('click', () => { b.blur(); if (action === 'startOver') this.over.show(); else net.cheat(action); });
       this.menu.append((this.cheatButtons[action] = b));
     }
+    this.over = this._startOver();
     this.menu.append(
+      this.over.box,
       el('p', { className: 'set-hint', textContent: 'Day, night and killed zombies change the world for everyone in it.' }),
       el('div', { className: 'set-buttons' }, el('button', { textContent: 'Close', onclick: () => this.closeMenu() })),
     );
     root.append(this.box, this.btn, this.menu);
+  }
+
+  // Not one click: which map, and the word (server/startOver.js asks for both again).
+  _startOver() {
+    const o = { map: null, sent: false, maps: {} };
+    const ready = () => !!o.map && !o.sent && o.input.value === 'RESET';
+    const draw = () => { o.go.disabled = !ready(); for (const [k, b] of Object.entries(o.maps)) b.classList.toggle('on', k === o.map); };
+    const go = () => { if (!ready()) return; o.sent = true; draw(); this.net.cheat('startOver', { map: o.map, word: o.input.value }); };
+    o.box = el('div', { className: 'cheat-over hidden' }, el('p', { textContent: 'For everybody: what was built, dug and stored is gone. Players keep what they carry.' }));
+    for (const [k, label] of [['same', 'Same map, as new'], ['other', 'Another map']]) {
+      o.maps[k] = el('button', { textContent: label });
+      o.maps[k].addEventListener('click', () => { o.map = k; draw(); o.input.focus(); });
+    }
+    o.input = el('input', { type: 'text', maxLength: 10, placeholder: 'Type RESET to confirm', autocomplete: 'off' });
+    o.input.addEventListener('input', draw);
+    o.input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); else if (e.key === 'Escape') this.closeMenu(); });
+    o.go = el('button', { className: 'cheat-go', textContent: 'Start over' });
+    o.go.addEventListener('click', go);
+    o.box.append(o.maps.same, o.maps.other, o.input, o.go);
+    o.again = () => { o.sent = false; draw(); };
+    o.hide = () => { o.map = null; o.input.value = ''; o.box.classList.add('hidden'); o.again(); };
+    o.show = () => { if (o.box.classList.contains('hidden')) o.box.classList.remove('hidden'); else o.hide(); };
+    draw();
+    return o;
   }
 
   focus() { this.input.focus(); }
@@ -73,15 +99,17 @@ export class Chat {
     if (!this.menuOpen) return;
     this.menuOpen = false;
     this.menu.classList.add('hidden');
+    this.over.hide();
     this.onBlur();
   }
 
-  // { lines: [{ name, text }], full, notice, cheats: { god, fly, hunger? } | null, done }
+  // { lines: [{ name, text }], full, notice, cheats: { god, fly, hunger?, startOver? } | null, done, failed }
   apply(msg) {
     if (msg.full) this.lines.replaceChildren();
-    for (const l of msg.lines || []) this._add(el('b', { textContent: l.name + ': ' }), l.text, l.name === this.net.name ? 'own' : '');
+    for (const l of msg.lines || []) this._add(l.name ? el('b', { textContent: l.name + ': ' }) : null, l.text, !l.name ? 'notice' : l.name === this.net.name ? 'own' : ''); // no name: the game says it
     if (msg.notice) this._add(null, msg.notice, 'notice');
     if (msg.done) this.toast(msg.done, '#2ecc71');
+    if (msg.failed) { this.toast(msg.failed, '#e74c3c'); this.over.again(); }
     if (msg.cheats === undefined) return;
     this.btn.classList.toggle('hidden', !msg.cheats);
     if (!msg.cheats) this.closeMenu();
@@ -94,6 +122,7 @@ export class Chat {
       b.textContent = `Hunger: ${hunger ? 'on' : 'OFF'}`;
       b.classList.toggle('on', hunger === false);
       b.classList.toggle('hidden', hunger === undefined);
+      this.cheatButtons.startOver.classList.toggle('hidden', !msg.cheats.startOver);
     }
   }
 

@@ -28,9 +28,9 @@ import {
   assignStructure,
   unassignStructure,
 } from './Player.js';
-import { DEBUG } from '../shared/constants.js';
 import { modeOf } from './modes.js';
-import { loadSnapshot, saveSnapshot } from './persistence.js';
+import { loadSnapshot, saveSnapshot, storeSnapshot } from './persistence.js';
+import { startOver, busy, survivalWorld, furnishDebug, newSeed } from './startOver.js';
 import { logAction, recentFor } from './log.js';
 import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts } from './accounts.js';
 import { pageOf } from './pages.js';
@@ -80,6 +80,7 @@ function actionDetail(msg) {
     case C2S.CRAFT: return { recipeId: msg.recipeId, count: msg.count, benchId: msg.benchId };
     case C2S.BENCH_CANCEL: case C2S.BENCH_TAKE: return { id: msg.id };
     case C2S.PLACE: return { recipeId: msg.recipeId, x: msg.x, z: msg.z };
+    case C2S.CHEAT: return { action: String(msg.action).slice(0, 20), ...(msg.map ? { map: String(msg.map).slice(0, 20) } : {}) };
     case C2S.EQUIP: return { slot: msg.slot };
     case C2S.GARRISON: return { structureId: msg.structureId, action: msg.action };
     case C2S.STATION: return { survivorId: msg.survivorId, buildingId: msg.buildingId };
@@ -96,7 +97,8 @@ function actionDetail(msg) {
 
 let snap;
 try { snap = await loadSnapshot(); } catch (e) { console.error(`[server] not started, the saved world is at risk: ${e.message}`); process.exit(1); }
-const world = new World(snap?.seed ?? (Date.now() % 100000) + WORLD.SEED_DEFAULT, { animals: ANIMAL.COUNT.survival, hunger: true, nights: true, bases: true });
+// Only until the port opens: afterwards it is `survivalRoom.world`, which can be started over.
+const world = survivalWorld(snap?.seed ?? newSeed());
 if (snap) {
   world.applySnapshot(snap);
   for (const s of world._restoreSurvivors || []) {
@@ -115,11 +117,7 @@ if (snap) {
 const longsim = new SimManager({ readCfg: () => readLlmConfig() });
 await longsim.boot();
 
-if (DEBUG) {
-  world.placeDebugStructures();
-  world.spawnDebugSurvivors(3);
-  console.log('[server] DEBUG: pre-placed buildables + survivors around the first spawn building');
-}
+furnishDebug(world);
 
 // ---- HTTP server: static client (dist/) + health check ----
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -587,6 +585,7 @@ httpServer.listen(PORT, () => {
 });
 
 let connSeq = 0;
+let leaving = false; // shutting down
 
 // ---- rooms: one independent World + its connected clients each ----
 // 'survival' is the persistent open world. 'horde' is the /llmzombie wave arena:
@@ -885,7 +884,7 @@ wss.on('connection', async (ws, req) => {
     const c = room.world.layout.course;
     body = observer(room.world, connId, c.spawn.x + 6, c.spawn.z);
   } else {
-    body = joinWorld(world, connId, profile);
+    body = joinWorld(room.world, connId, profile);
   }
   body.username = profile.username;
   room.clients.set(connId, { ws, humanId: body.id, ip, token, mode, username: profile.username });
@@ -940,6 +939,10 @@ wss.on('connection', async (ws, req) => {
           saveBelt(c?.token, h.belt, h.inventory, h.hunger);
           break;
         case C2S.CHEAT:
+          if (msg.action === 'startOver') {
+            if (!leaving) startOver(room, c, msg, { tell, saveBelt, welcome: (o, b) => sendWelcome(room, o.ws, b), profileOf: (t) => claim(t).profile });
+            break;
+          }
           handleCheat(room, c, h, msg.action, tell);
           if (msg.action === 'gear' && room.persist) saveBelt(c?.token, h.belt, h.inventory, h.hunger);
           break;
@@ -1143,6 +1146,7 @@ setInterval(() => {
 
 // ---- autosave (survival only; the horde arena is never persisted) ----
 setInterval(() => {
+  const { world } = survivalRoom;
   saveSnapshot(world);
   // persist each connected player's belt to their account
   for (const c of survivalRoom.clients.values()) {
@@ -1172,17 +1176,17 @@ setInterval(() => {
   });
 }, 1000);
 
-let leaving = false;
 const shutdown = async () => {
   if (leaving) return;
   leaving = true;
   console.log('\n[server] saving + shutting down...');
+  await busy()?.catch(() => {}); // the map is being started over: which world is it?
+  const { world } = survivalRoom;
   for (const c of survivalRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
     if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger);
   }
-  saveAccounts();
-  await Promise.all([saveSnapshot(world), longsim.shutdown()]);
+  await Promise.all([saveAccounts(), storeSnapshot(world).catch((e) => console.warn('[persistence] failed to save snapshot:', e.message)), longsim.shutdown()]);
   process.exit(0);
 };
 process.on('SIGINT', shutdown);

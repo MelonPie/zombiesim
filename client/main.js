@@ -264,9 +264,9 @@ net.on(S2C.WELCOME, (m) => {
   entityView.setLocalId(m.id);
   entityView.setSeed(m.seed);
   setDayPhase(m.dayPhase); // time of day is the server's — a fresh run starts in the morning
-  // a different seed means a brand-new world (horde arena reset after a game
-  // over) — WorldView can't rebuild in place, so reload the page cleanly
-  if (worldView.buildingList.length && worldView.seed !== m.seed) {
+  // a different seed or number means a brand-new world (horde arena reset after a game
+  // over, the map of Survival started over) — WorldView can't rebuild in place, so reload the page cleanly
+  if (worldView.buildingList.length && (worldView.seed !== m.seed || (worldView.layout.born || 0) !== (m.layout.born || 0))) {
     location.reload();
     return;
   }
