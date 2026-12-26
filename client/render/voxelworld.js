@@ -6,10 +6,12 @@ import {
   columnInfo,
   columnMaterialAt,
   isGround,
+  BEDROCK_Y,
 } from '@shared/voxel.js';
 import { CRACK_STAGES, crackStage } from '@shared/blocks.js';
 import { coverIndex, coverField } from '@shared/covers.js';
 import { WATER } from '@shared/constants.js';
+import { rawHeight, openHeight } from '@shared/smooth.js';
 import { buildGlass, geometryOf, glassMaterials } from './glass.js';
 import { getAtlas, getWaterNormal } from './textures.js';
 import { slabKey, slabIn, IN } from '@shared/slabs.js';
@@ -22,6 +24,7 @@ const WATER_TOP_VY = Math.floor(WATER.LEVEL / V); // the water table; ponds in b
 
 // Chunked renderer for the global voxel world (ground + buildings in one grid).
 // Chunks stream in around the player and remesh when their voxels change.
+const BANK = 3; // cells the water reaches under a bank at most (see _shores)
 const CHUNK = 16; // columns per chunk side (8 m)
 const RENDER_RADIUS = 10; // chunks (~80 m; keep scene fog ending inside this)
 // Meshing is synchronous main-thread work, so it is budgeted in TIME, not in
@@ -350,6 +353,7 @@ export class ChunkedVoxelWorld {
 
     const crack = { p: [], n: [], u: [] };
     const water = { p: [], n: [], u: [] };
+    if (this.water.size) this._shores(water, cx, cz, digFloor);
     const stages = cracks();
     // nobody sees the ground under a whole slab
     const hidden = this.vctx.slabs && ((dx, dz) => { const ci = cols[(dz + 1) * N + dx + 1]; return ci.cover === 'paving' && this.vctx.slabs.cell(gx0 + dx, gz0 + dz) >= IN && slabIn(this.vctx, ci, gx0 + dx, gz0 + dz); });
@@ -396,13 +400,13 @@ export class ChunkedVoxelWorld {
 
     const hpOf = (gx, gz) => this.health.get(slabKey(cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gx, gz));
     const slabs = buildSlabs(this.vctx, (gx, gz) => cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gx0, gz0, CHUNK, this.health.size ? (gx, gz) => crackStage(hpOf(gx, gz) ?? 1) > 0 : null);
-    const paving = layerOf('paving'), { p: top, i: tris } = slabs.tops, first = earth.p.length / 3;
+    const paving = layerOf('paving'), { p: top, n: up, i: tris } = slabs.tops, first = earth.p.length / 3;
     for (let i = 0; i < top.length; i++) earth.p.push(top[i]);
-    for (let i = 0; i < top.length; i += 3) { earth.n.push(0, 127, 0, 0); earth.lay.push(paving, -1, -1, 0); }
+    for (let i = 0; i < top.length; i += 3) { earth.n.push(Math.round(up[i] * 127), Math.round(up[i + 1] * 127), Math.round(up[i + 2] * 127), 0); earth.lay.push(paving, -1, -1, 0); }
     for (let i = 0; i < tris.length; i++) earth.i.push(first + tris[i]);
-    for (const { gx, gz, y, polys } of slabs.cracks) {
+    for (const { gx, gz, polys } of slabs.cracks) {
       const r = stages[crackStage(hpOf(gx, gz))];
-      for (const poly of polys) for (let i = 1; i < poly.length - 1; i++) for (const { x, z } of [poly[0], poly[i], poly[i + 1]]) {
+      for (const poly of polys) for (let i = 1; i < poly.length - 1; i++) for (const { x, y, z } of [poly[0], poly[i], poly[i + 1]]) {
         crack.p.push(x, y + 0.004, z); crack.n.push(0, 1, 0);
         crack.u.push(r.u0 + (r.u1 - r.u0) * (x / V - gx), r.v0 + (r.v1 - r.v0) * (z / V - gz));
       }
@@ -454,6 +458,32 @@ export class ChunkedVoxelWorld {
       ch.frames = new THREE.Mesh(geometryOf(frames), mats.frame);
       ch.frames.receiveShadow = true;
       this.scene.add(ch.frames);
+    }
+  }
+
+  // A bank slopes and the water ends at blocks, which would leave a rim of air: its top goes on under the bank, one cell,
+  // and one more for every cell whose ground is lower than the water, up to BANK of them.
+  _shores(bucket, cx, cz, digFloor) {
+    const { vctx } = this, gx0 = cx * CHUNK, gz0 = cz * CHUNK, S = CHUNK + 2 * BANK, tops = new Map(); // column -> [row, height] of open water
+    for (let dz = -BANK; dz < CHUNK + BANK; dz++) for (let dx = -BANK; dx < CHUNK + BANK; dx++) {
+      const gx = gx0 + dx, gz = gz0 + dz, from = Math.min(Math.floor(rawHeight(vctx, gx, gz) / V) + 1, digFloor);
+      for (let gy = this.waterTop; gy >= from; gy--) { const f = this.water.get(vkey(gx, gy, gz)); if (f) { tops.set((dz + BANK) * S + dx + BANK, [gy, (gy + f / WATER.MAX) * V]); break; } }
+    }
+    if (!tops.size) return;
+    let edge = [...tops];
+    const under = new Map(tops), low = Math.floor(BEDROCK_Y / V);
+    for (let step = 0; step < BANK; step++) {
+      const next = [];
+      for (const [at, [gy, y]] of edge) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const dx = (at % S) + i - BANK, dz = Math.floor(at / S) + j - BANK, k = (dz + BANK) * S + dx + BANK;
+        if (dx < -BANK || dz < -BANK || dx >= CHUNK + BANK || dz >= CHUNK + BANK || under.has(k)) continue;
+        const gx = gx0 + dx, gz = gz0 + dz, ci = columnInfo(vctx, gx, gz);
+        if (gy <= low || ci.b || gy > ci.tVy || vctx.destroyed.has(vkey(gx, gy, gz))) continue;
+        under.set(k, null);
+        if (dx >= 0 && dz >= 0 && dx < CHUNK && dz < CHUNK) { const x0 = gx * V, z0 = gz * V; pushQuad(bucket, [x0, y, z0], [x0, y, z0 + V], [x0 + V, y, z0 + V], [x0 + V, y, z0], [0, 1, 0]); }
+        if (openHeight(vctx, (gx + 0.5) * V, (gz + 0.5) * V) < y) next.push([k, [gy, y]]);
+      }
+      edge = next;
     }
   }
 

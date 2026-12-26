@@ -135,6 +135,27 @@ test('no more triangles than it takes', () => {
   assert.equal(g.i.length / 3, 2 * N * N); assert.equal(g.p.length / 3, 4 * N * N);
 });
 
+test('no rim of air along a shore', () => {
+  const w = worldOf('survival 31802'), v = w.vctx, L = w.layout;
+  for (const [what, at] of [['lake', L.terrain.land.lakes[0]], ['pond', L.terrain.basins[0]]]) {
+    const W = new ChunkedVoxelWorld({ add() {}, remove() {} }, v, w.water), sheets = new Map(), cs = new Set();
+    for (let a = 0; a < 6.28; a += 0.05) cs.add(`${Math.floor((at.x + Math.cos(a) * at.rx) / 8)},${Math.floor((at.z + Math.sin(a) * at.rz) / 8)}`);
+    for (const k of [...cs]) { const ch = {}, [cx, cz] = k.split(',').map(Number); W._buildChunk(ch, cx, cz); const p = ch.water?.geometry.attributes.position, n = ch.water?.geometry.attributes.normal; for (let i = 0; i < (p?.count || 0); i += 6) if (n.getY(i) > 0.5) { const id = [Math.floor((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3 / V), Math.floor((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3 / V)].join(); assert.ok(!sheets.has(id), `${what}: two sheets over ${id}`); sheets.set(id, p.getY(i)); } }
+    let shore = 0;
+    for (const [k, fill] of w.water) {
+      const [gx, gy, gz] = k.split(',').map(Number); if (w.water.has(vkey(gx, gy + 1, gz))) continue;
+      for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = gx + i, z = gz + j; if (!cs.has(`${Math.floor(x / N)},${Math.floor(z / N)}`) || w.water.has(vkey(x, gy, z))) continue;
+        if (buildingAtCell(v, x, z)) { assert.ok(!sheets.has(`${x},${z}`)); continue; }
+        if (!solidVoxel(v, x, gy, z)) continue;
+        shore++; assert.ok(Math.abs(sheets.get(`${x},${z}`) - (gy + fill / 8) * V) < 1e-4, `${what}: no water under the bank at ${x},${z}`);
+      }
+    }
+    assert.ok(shore > 40, `${what}: ${shore}`);
+    for (const [k, y] of sheets) { const [gx, gz] = k.split(',').map(Number); assert.ok(solidVoxel(v, gx, Math.floor(y / V - 1e-6), gz) || w.water.has(vkey(gx, Math.floor(y / V - 1e-6), gz)), `${what}: water over nothing at ${k}`); }
+  }
+});
+
 test('a block dug in a corner of four chunks makes all of them anew', () => {
   const v = flatCtx(), W = new ChunkedVoxelWorld({ add() {}, remove() {} }, v);
   for (const k of ['-1,-1', '0,-1', '-1,0', '0,0', '1,0']) W.chunks.set(k, { dirty: false });

@@ -518,6 +518,7 @@ function heightOn(vctx, ci, gx, gy, gz, x, z) {
   const block = (gy + 1) * V;
   if (vctx.smooth.off || !isGround(ci, gx, gy, gz)) return block;
   const top = gy === ci.tVy;
+  if (top && slabTop(vctx, ci, x, z)) return openHeight(vctx, x, z); // it carries, though the block under it is worn
   if (!touchedAt(vctx, gx, gz)) return top ? openHeight(vctx, x, z) : block;
   if (columnSolid(vctx, ci, gx, gy + 1, gz)) return block;
   // under a floor that is gone the earth ends flat, as drawn
