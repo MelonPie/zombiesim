@@ -3,6 +3,7 @@
 
 import '../ui/devbar.js'; // tab bar + 🐞 button (load once, no <script> tag in the HTML)
 import { publicUrl } from '../publicUrl.js';
+import { GROUPS } from './groups.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 const API = `${BASE}music-config`;
@@ -23,7 +24,7 @@ function row(id, title, about, ...rest) {
   radios.set(id, radio);
   // the player stays outside the label, or ▶ would choose the track
   choices.append(make('div', { className: 'track' },
-    make('label', {}, radio, make('span', {}, make('b', { textContent: title }), make('span', { textContent: about }))), ...rest));
+    make('label', {}, radio, make('span', {}, make('b', { textContent: title }), ...(about ? [make('span', { textContent: about })] : []))), ...rest));
 }
 function check(id) {
   for (const [key, radio] of radios) {
@@ -59,19 +60,25 @@ async function json(url) {
   return r.json();
 }
 
+function track(t) {
+  const audio = make('audio', { controls: true, preload: 'none', src: publicUrl(`music/${t.file}`) });
+  audio.setAttribute('aria-label', t.title);
+  audio.addEventListener('play', () => { for (const a of players) if (a !== audio) a.pause(); });
+  players.push(audio);
+  const length = `${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, '0')}`;
+  row(t.id, t.title, t.about,
+    make('a', { className: 'by', href: t.source, target: '_blank', rel: 'noopener noreferrer', textContent: t.creator }),
+    make('span', { className: 'length', textContent: length }), audio);
+}
+
 async function load() {
   let tracks;
   try { tracks = await json(publicUrl('music/credits.json')); } catch { say('Could not load the list of tracks.', 'err'); return; }
-  for (const t of tracks) {
-    const audio = make('audio', { controls: true, preload: 'none', src: publicUrl(`music/${t.file}`) });
-    audio.setAttribute('aria-label', t.title);
-    audio.addEventListener('play', () => { for (const a of players) if (a !== audio) a.pause(); });
-    players.push(audio);
-    const length = `${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, '0')}`;
-    row(t.id, t.title, t.about,
-      make('a', { className: 'by', href: t.source, target: '_blank', rel: 'noopener noreferrer', textContent: t.creator }),
-      make('span', { className: 'length', textContent: length }), audio);
+  for (const g of GROUPS) {
+    choices.append(make('h2', { textContent: g.title }));
+    for (const t of tracks) if (t.group === g.id) track(t);
   }
+  choices.append(make('h2', { textContent: 'Or' }));
   row('random', 'A different one each visit', 'Never the same twice in a row');
   row('none', 'No music', 'The menu is silent, and so its switch is gone');
   try {

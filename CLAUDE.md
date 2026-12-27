@@ -14,9 +14,10 @@ listed in `vite.config.js` `rollupOptions.input`).
   hunger are Survival's. A new page needs its name in `server/pages.js` besides `vite.config.js`; an unknown address
   leads to the menu. The backgrounds are `client/public/menu/*.webp`, taken from the game.
 
-- **Music of the menu** (`/music`, #62) — the only music in the game. `client/public/music/credits.json` is the list of tracks for
+- **Music of the menu** (`/music`, #62) — the only music in the game: 21 tracks. `client/public/music/credits.json` is the list of them for
   the menu, `/music`, `/credits` and `CREDITS.md` (`node scripts/credits.mjs`). A new track is an mp3 plus an entry there: a licence that
-  allows passing it on, -21.4 LUFS by one fixed gain, never `loudnorm` (it flattens the build-up).
+  allows passing it on, -21.4 LUFS by one fixed gain, never `loudnorm` (it flattens the build-up),
+  and a `group`, the heading it stands under on `/music` (`client/music/groups.js`; a track without one is not shown there).
   - The choice counts for everybody: `server/music.js`, `data/musicConfig.json`; `/music-config` also picks the track to play.
   - *The menu asks for it last of all* and never waits for it. `client/menu/music.js` tries at once, then with every press until the
     browser lets it; switched off (`zs_menu_music`, per browser) no track is loaded.

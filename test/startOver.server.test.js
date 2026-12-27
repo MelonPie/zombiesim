@@ -46,7 +46,7 @@ test('everybody is in the new world, and it is the one saved from then on', asyn
     await until(() => b.got.welcome.length === 3, 'the other map');
     const last = b.got.welcome[2]; assert.notEqual(last.seed, was.seed);
     b.send('input', { seq: 1 });
-    const late = player(port, 'Cleo'); await until(() => late.got.welcome.length, 'somebody who joins later');
+    const late = player(port, 'Cleo'); await until(() => late.got.welcome.length && late.got.chat.length, 'somebody who joins later'); // the chat is a message of its own
     assert.equal(late.got.welcome[0].layout.born, last.layout.born);
     assert.ok(late.got.chat[0].lines.some((l) => l.text.startsWith('Ann started')));
     await s.stop();

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PATH = join(__dirname, '../data/musicConfig.json');
-const DEFAULT = 'post-rock-trailer';
+const DEFAULT = 'left-unsaid';
 
 export const TRACKS = JSON.parse(readFileSync(join(__dirname, '../client/public/music/credits.json'), 'utf8'));
 

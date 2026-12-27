@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { TRACKS, validChoice, pick, readChoice, writeChoice } from '../server/music.js';
 import { rangeOf } from '../server/range.js';
 import { MenuMusic } from '../client/menu/music.js';
+import { GROUPS } from '../client/music/groups.js';
 
 const DIR = new URL('../client/public/music/', import.meta.url);
 const file = () => join(mkdtempSync(join(tmpdir(), 'music-')), 'musicConfig.json');
@@ -21,24 +22,28 @@ test('every track is credited, and every credit has its track', () => {
   }
 });
 
+test('every track stands under one of the headings of /music, and no heading is empty', () => {
+  assert.deepEqual([...new Set(TRACKS.map((t) => t.group))].sort(), GROUPS.map((g) => g.id).sort());
+});
+
 test('what can be chosen', () => {
-  for (const c of ['dust', 'random', 'none']) assert.ok(validChoice(c));
-  for (const c of ['', 'nope', '../x', null, 5, {}, ['dust']]) assert.ok(!validChoice(c));
+  for (const c of ['bones', 'random', 'none']) assert.ok(validChoice(c));
+  for (const c of ['', 'nope', '../x', null, 5, {}, ['bones']]) assert.ok(!validChoice(c));
 });
 
 test('the track to play', () => {
-  assert.equal(pick('dust'), 'dust');
+  assert.equal(pick('bones'), 'bones');
   assert.equal(pick('none'), null);
-  for (let i = 0; i < 20; i++) assert.notEqual(pick('random', 'dust', () => i / 20), 'dust');
+  for (let i = 0; i < 20; i++) assert.notEqual(pick('random', 'bones', () => i / 20), 'bones');
   assert.ok(pick('random', undefined, () => 0.999));
 });
 
 test('the choice is kept; rubbish in the file means the default', async () => {
   const p = file();
-  assert.equal(await readChoice(p), 'post-rock-trailer');
+  assert.equal(await readChoice(p), 'left-unsaid');
   await writeChoice('none', p);
   assert.equal(await readChoice(p), 'none');
-  for (const s of ['{', 'null', '{"choice":"gone"}']) { writeFileSync(p, s); assert.equal(await readChoice(p), 'post-rock-trailer'); }
+  for (const s of ['{', 'null', '{"choice":"gone"}', '{"choice":"dust"}']) { writeFileSync(p, s); assert.equal(await readChoice(p), 'left-unsaid'); }
 });
 
 test('a part of a file', () => {
