@@ -57,12 +57,24 @@ Without `opts.bases` that module answers with `world.globalInventory`, so the ot
   `E` takes it *(mine)*.
 - **Bench jobs**: what cancelling gives back to the stash goes to the bench's base; where that is not possible it lies beside the bench *(mine)*.
 - **Today's stash** (on prod 13 kinds, none over 99) stays in the save as "waiting" and goes into the first base that has
-  room, in parts if need be. Nothing is deleted *(mine)*.
+  room, in parts if need be. Nothing is deleted *(mine)*. It keeps its key in the save (`globalInventory`), so the code
+  before still reads it. As long as something waits, the marker's menu lists it and says "search furniture in the area or build a
+  chest" *(mine, 2026-12-27)*: "Base 1" on prod has no storage before its fridge and cupboard are searched.
 - **"Get starting gear"** gives weapons and materials to the player, once per life (kept with the account, cleared by
-  dying), and fills no stash. The cheat of the same kind also gives to the player, as often as one likes *(mine)*.
+  dying), and fills no stash. The cheat of the same kind also gives to the player, as often as one likes *(mine)*. Both fill up
+  to the amounts of today (99 of each material) and never add to them: one keeps everything when dying, so every death would
+  otherwise be worth another 99 *(mine, 2026-12-27)*.
 - **The hand cart** and other loot bonuses count only for containers nobody has ever put anything into, and never for what
   comes out of the shared half. Otherwise putting in and taking out multiplies things.
 - **"Loot nearby"**: crew leave searched containers inside a base alone, and the piles of a spilled chest too *(mine)*.
+- **Whose place counts** *(mine, 2026-12-27)*: for whatever a player does, where the player stands, also when the bench or the
+  thing being built is on the other side of the border. So page and server agree with one question. For crew helping
+  themselves, gardens and cancelled jobs it is where the crate, rack, garden or bench stands.
+- **More in it than it has places** *(mine, 2026-12-27)*: what a search turned up always stays; nothing more goes in until there is room.
+- **Emptied furniture** inside an area still has its `E`, to put something in. Outside it is mere furniture, as today.
+- **Start over** (#67) *(mine, 2026-12-27)*: chests, piles and what is waiting go with the old world, as the stash does today.
+- **Carrying stays unlimited** in this card (Alex, 2026-12-27), and one keeps everything when dying. Until there is a limit, a
+  card of its own, chests are mostly for sharing.
 
 ## Card 3, #69: survivors belong to a base (after #63)
 
