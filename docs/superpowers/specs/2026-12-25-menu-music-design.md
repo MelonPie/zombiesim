@@ -62,3 +62,42 @@ Tab "🎵 Music" in the debug bar.
 ## Left to the builder
 
 Styles of page and switch, in keeping with `/llm` and the menu.
+
+# Round 2: other tracks (2026-12-27)
+
+Alex, after the review: everything works, but the tracks do not fit. Only Left Unsaid stays; 20 others come in that catch
+two things: the supermarket scene of 28 Days Later ("A.M. 180" by Grandaddy: bright toy synth over fuzzy guitar) and the
+main theme of 7 Days to Die (players say the old one was close to John Murphy's 28 Days Later theme: starts quietly, keeps
+building).
+
+**Approaches:** Alex picks from a listening page first, or all 20 go in and Alex listens on `/music`. Alex wants the second:
+the titles alone say nothing.
+
+**Done, in the repo:** the 20 mp3 files and their entries in `client/public/music/credits.json`, each with
+`group`: `slow` (12) or `supermarket` (8). CC-BY or CC0, licences read on 2026-12-27. 128 kbit/s, one fixed gain
+each to -21.8 LUFS. Nobody has listened to them yet; they were picked by genre and by measuring build-up, tempo and brightness.
+
+**To build:**
+
+1. Remove `post-rock-trailer`, `lovely-apocalypse`, `dust` and `against-time`: mp3 and entry. Left Unsaid gets `group: 'slow'`.
+   21 tracks are left. Run `node scripts/credits.mjs`.
+2. `DEFAULT` in `server/music.js` is `left-unsaid`. A saved choice that names a removed track already falls back to it.
+3. `/music` shows the tracks under two headings, the two choices without a track below them:
+
+```
+ SLOW AND BUILDING
+ (•) Left Unsaid (edit)              Soularflair   4:22  [▶ ───────]
+ ( ) Shape of a Gun (Instrumental)   Nihilore      5:21  [▶ ───────]
+ ...
+ SUPERMARKET
+ ( ) Enthusiast                      Tours         2:51  [▶ ───────]
+ ...
+ ( ) A different one each visit
+ ( ) No music
+```
+
+4. `test/music.test.js` uses `dust` and `post-rock-trailer`: take tracks that exist. Every track has one of the two groups.
+5. The notes on the menu music in `CLAUDE.md`: number of tracks, `group`.
+
+**Stays as it is:** the switch in the menu, fading, looping, one choice for everybody, nothing loads before ▶.
+**Would be a failure:** the menu loads more than the one track it plays.
