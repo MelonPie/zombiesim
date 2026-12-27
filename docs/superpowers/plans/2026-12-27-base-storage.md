@@ -45,7 +45,7 @@
   - `EMPTY`, a Stash that holds nothing and takes nothing, for callers without a base
 - `c.stored: true` on a container somebody put something into, saved beside `searched`
 
-- [ ] **Step 1: Tests** in `test/stash.test.js`, helpers as in `test/bases.test.js`; one furnished building of `generateSurvival`'s world or containers pushed into a test building:
+- [ ] **Step 1: Tests** in `test/stash.test.js`, helpers as in `test/bases.test.js`; one furnished building of `generateWorld` (`shared/survival.js`) or containers pushed into a test building:
   - `places`: `placesUsed([['wood', 100], ['rifle', 2]]) === 4`; `roomFor([['wood', 90]], 1, 'wood') === 9`; `roomFor([['rifle', 3]], 2, 'wood') === 0`; `placesOf('car') === 12`, `placesOf('desk') === 6`.
   - `what counts`: a searched cupboard inside counts, one not searched does not, one 13 m away does not, a chest does, the boot of a car (`wx/wz`) does; upstairs counts as well.
   - `putting in`: wood goes to the chest where wood lies though another is nearer; without any, to the nearest; 24 places full: `put` returns the rest; two chests with one place each take 198 wood of 250 and return 52.
@@ -84,12 +84,12 @@
 
 ### Task 3: Nothing gets lost
 
-**Files:** Modify `server/stash.js`, `server/World.js` (`StructMap.delete`, `dropFrom`, garden tick, `handleHarvest`, `netWorld`, `snapshot`, `applySnapshot`), `server/bench.js` (`cancel`), `server/Player.js` (`grantDebugLoadout`), `server/accounts.js`, `server/index.js` (`STARTER_GEAR`, death), `server/survivorAI.js`. Test `test/stash.test.js`
+**Files:** Modify `server/stash.js`, `server/structMap.js` (`delete`), `server/World.js` (`dropFrom`, garden tick, `handleHarvest`, `netWorld`, `snapshot`, `applySnapshot`), `server/bench.js` (`cancel`), `server/Player.js` (`grantDebugLoadout`), `server/accounts.js`, `server/index.js` (`STARTER_GEAR`, death), `server/survivorAI.js`. Test `test/stash.test.js`
 
 **Interfaces:** Produces `settleWaiting(world)`, called once a second; `dropFrom(s, id, n, { keep })`; `d.keep: true` on a dropped item: saved, and left alone by looting crew; `s.cans` on a garden (in `netWorld` when above 0); event `starterGear` `{ target, ok }`; `profile.geared`
 
 - [ ] **Step 1: Tests**
-  - `a chest spills`: with 3 kinds, by `damageStructure`, by a blast and by `structures.delete`: 3 piles with the full amounts, `keep` set, none within a wall, more than 150 things lying about or not. After a save and load they lie there, and ten new drops have ids of their own.
+  - `a chest spills`: with 3 kinds, by `zombieChew`, by a blast and by `structures.delete`: 3 piles with the full amounts, `keep` set, none within a wall, more than 150 things lying about or not. After a save and load they lie there, and ten new drops have ids of their own.
   - `clear() spills nothing`.
   - `the marker falls`: chests keep everything, `stashAt` is null; a new marker over them has it all.
   - `waiting`: a save with `{ metal: 99, medkit: 3, bat: 1 }` and a base without stores: nothing is usable, `viewOf(...).waiting` has them; after a fridge there is searched, all is in it and `globalInventory` is empty. With one free place the first kind goes in, the rest waits and is still there after a save.
