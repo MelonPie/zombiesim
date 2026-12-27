@@ -78,14 +78,41 @@ Without `opts.bases` that module answers with `world.globalInventory`, so the ot
 
 ## Card 3, #69: survivors belong to a base (after #63)
 
-- **Order wheel**: "Work at the base", the base both stand in, else the nearest. Without any base they say so.
+Talked through again on 2026-12-27 against the code of #63. Alex picked "never taken over" and approach 1.
+
+**Approaches.** 1. **The base is remembered on the survivor, beside the order. Picked by Alex.** At home means: a base and no
+order, which is what idle crew are already, so benches, beds and strolling carry over with other limits. 2. An order like
+"patrol": somebody has only one, so "Follow me" would erase the base, and beds and benches skip whoever has an order. 3. A list on
+the marker: survivors get new ids at every restart, so it would point at nobody.
+
+- **Order wheel**: "Work at the base", only in worlds with bases. Which one: the base both stand in, else their own, else the
+  nearest. Without any base they say so and keep the order they had.
 - **It lasts** until another order. "Follow me" keeps them on the list as "away", and the same slice sends them home;
-  every other order ends it *(mine)*. It is saved. Taken over by a player, or dead, they are off the list.
-- **There** they work by themselves at every bench in the area, however far (without a base: within 25 m, as now), sleep
-  in a bed of the area, stroll inside it, fight what they see and come back.
-- **Tower and garden posts** inside the area count as stationed there *(mine)*.
-- **The menu lists them**: name, health, what they are doing, or "away".
-- The marker gone, they have no base and no order, and stay where they are *(mine)*.
+  every other order ends it *(mine)*. It is saved, and is still right after a restart.
+- **Never taken over by a player**: whoever joins or has died gets a crew member without a base, else a new body in a safe
+  house, as today without crew. The list only changes by an order, a death, or the marker falling.
+- **There** they work by themselves at every bench in the area, however far, and at none outside. They sleep in a bed of the area and
+  stroll inside it. Crew without a base stay as they are: benches and beds within 25 m, those of a base too.
+- **Fights**: they fight what they see, chase no further than 14 m (`LEASH`) past the edge of the area, and come back.
+  Calls for help are answered as today.
+- **The way home** may be longer than the 70 m a path search reaches. Then it goes along the roads (`layout.streets`, as `streets.js`
+  does for `/longsim`), the last part by path search. Whoever cannot get in tries again later and never stands still for good.
+- **The leader they follow leaves the game**: with a base they walk home, without one they wait there as today.
+- **Tower and garden posts**: "Assign" at one inside a base takes somebody of that base first, then somebody without a base, who
+  then belongs to it. At one outside only people without a base. Never somebody of another base. Taken off the post they stay with
+  the base. The number of people available in that panel goes by the same rule.
+- **Posts survive a restart.** Today they do not: the tower keeps an old id, shows 1 / 1 and nobody is there. The post is saved with
+  the survivor and joined up on loading; a post whose keeper is not found is free, in saves from before too.
+- **The menu lists them**: name, health, what they are doing ("Greta · 80 / 100 · working at the bench"), those following a player last
+  and as "away". Empty: "Nobody works here yet". It keeps up while it is open. Names only as text nodes.
+- **The marker gone**, they have no base. Whoever was at home has no order and stays there, whoever follows goes on following
+  *(mine)*. This happens at once, however the marker went, since a later structure may get the same id.
+
+**Not in it:** repairs and gardening (#70), storage (#68), more slices or assigning from the menu, `/longsim`, horde, story.
+
+**How to tell it works:** a survivor sent home finishes jobs at two benches at opposite ends of the area, leaves one outside alone, and
+lies down in a bed of the area at night. Followed away 150 m and sent home, they arrive. Joining and dying leave the list as it
+is. After a restart list and posts are the same. With the marker destroyed nobody is stuck. Horde and story show no new slice.
 
 ## Card 4, #70: they repair and tend gardens (after #69)
 
