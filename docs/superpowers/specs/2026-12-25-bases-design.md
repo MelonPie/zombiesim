@@ -73,7 +73,7 @@ Without `opts.bases` that module answers with `world.globalInventory`, so the ot
 - **More in it than it has places** *(mine, 2026-12-27)*: what a search turned up always stays; nothing more goes in until there is room.
 - **Emptied furniture** inside an area still has its `E`, to put something in. Outside it is mere furniture, as today.
 - **Start over** (#67) *(mine, 2026-12-27)*: chests, piles and what is waiting go with the old world, as the stash does today.
-- **Carrying stays unlimited** in this card (Alex, 2026-12-27), and one keeps everything when dying. Until there is a limit, a
+- **Carrying stays unlimited** in this card (Alex, 2026-12-27), and one keeps everything when dying. Until there is a limit (#75), a
   card of its own, chests are mostly for sharing.
 
 ## Card 3, #69: survivors belong to a base (after #63)
