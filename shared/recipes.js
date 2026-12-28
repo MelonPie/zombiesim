@@ -1,5 +1,5 @@
 // Crafting (weapons/ammo/tools) and building (structures) recipes.
-// cost is a map of materialId -> qty pulled from the GLOBAL inventory.
+// cost is a map of materialId -> qty, paid from one's own things first, then from the stash (server/stash.js).
 // `output` is the item id produced (for craftables) or structure type (for buildables).
 
 // Craftables are made at a workbench. `work` is how many seconds one person works on a piece there
@@ -189,6 +189,7 @@ export const BUILD_RECIPES = {
   campfire: { label: 'Campfire', cost: { wood: 6, metal: 2 }, structure: 'campfire', footprint: { w: 1, d: 1 }, about: 'cook raw meat on it; gives light' },
   // `bases`: only where the world has them (opts.bases), which is Survival.
   base: { label: 'Base', cost: { wood: 5, cloth: 2 }, structure: 'base', footprint: { w: 1, d: 1 }, about: 'makes the 25 m around it a base', bases: true },
+  chest: { label: 'Chest', cost: { wood: 8, nails: 4 }, structure: 'chest', footprint: { w: 1, d: 1 }, about: 'holds 24 stacks; in the area of a base everybody draws on it', bases: true },
   // Thought up by the survivors of the long time simulation (shared/yard.js has the effects).
   rainbarrel: { label: 'Rain Barrel', cost: { wood: 6, metal: 4 }, structure: 'rainbarrel', footprint: { w: 1, d: 1 }, about: 'fills slowly; drink from it to heal, gardens nearby grow faster' },
   compostbin: { label: 'Compost Bin', cost: { wood: 6, nails: 2, food: 3 }, structure: 'compostbin', footprint: { w: 1, d: 1 }, about: 'gardens nearby grow 25% faster' },

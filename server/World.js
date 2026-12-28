@@ -98,6 +98,7 @@ import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as bench from './bench.js';
 import * as yard from './yard.js';
+import { stashAt, stashOf, gridOf, plainStash, asked, EMPTY } from './stash.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
@@ -339,7 +340,7 @@ export class World {
   }
 
   addMaterial(id, qty) {
-    this.globalInventory[id] = (this.globalInventory[id] || 0) + qty;
+    plainStash(this.globalInventory).put(id, qty);
     // no dirty flag: the inventory has its own diff broadcast (index.js), and
     // netWorld doesn't serialize it — setting dirty here just re-sent the full
     // structural world (all buildings + destroyed voxels) on every material gain
@@ -353,15 +354,17 @@ export class World {
   }
 
   // Recipe costs draw from the player's private inventory FIRST, then the
-  // shared global stash — affordable whenever the combined amounts suffice.
+  // stash of where they stand (stash.js) — affordable whenever the combined amounts suffice.
   canAffordCombined(h, cost) {
+    const stash = stashOf(this, h) || EMPTY;
     for (const [id, qty] of Object.entries(cost)) {
-      if (((h.inventory?.[id] || 0) + (this.globalInventory[id] || 0)) < qty) return false;
+      if ((h.inventory?.[id] || 0) + stash.count(id) < qty) return false;
     }
     return true;
   }
 
   payCostCombined(h, cost) {
+    const stash = stashOf(this, h) || EMPTY;
     for (const [id, qty] of Object.entries(cost)) {
       let need = qty;
       const own = h.inventory?.[id] || 0;
@@ -371,10 +374,7 @@ export class World {
         if (h.inventory[id] <= 0) delete h.inventory[id];
         need -= take;
       }
-      if (need > 0) {
-        this.globalInventory[id] = (this.globalInventory[id] || 0) - need;
-        if (this.globalInventory[id] <= 0) delete this.globalInventory[id];
-      }
+      if (need > 0) stash.take(id, need);
     }
     this.pushBeltUpdate(h);
   }
@@ -2169,45 +2169,45 @@ export class World {
 
   handleBeltMove(h, msg) {
     if (h.dead) return;
-    const { from, to } = msg;
-    if (from?.zone === 'crew' || to?.zone === 'crew') { crew.moveGear(this, h, msg); return; }
-    // zones: 'belt' (equip slots), 'player' (private map), 'global' (shared map).
-    // Global changes need no dirty flag — index.js diff-broadcasts the global
-    // inventory every tick; belt + player ride the targeted update below.
-    const mapFor = (zone) => (zone === 'global' ? this.globalInventory
-      : zone === 'player' ? (h.inventory = h.inventory || {}) : null);
-    const fromMap = mapFor(from.zone);
-    const toMap = mapFor(to.zone);
+    const { from, to } = msg, qty = asked(msg.qty);
+    if (!from || !to) return;
+    if (from.zone === 'crew' || to.zone === 'crew') { crew.moveGear(this, h, msg); return; }
+    // zones: 'belt' (equip slots), 'player' (private map), 'global' (the stash of where they stand).
+    // The stash needs no dirty flag — index.js compares it every tick; belt + player ride the
+    // targeted update below. What does not fit into the stash stays where it was.
+    const gridFor = (zone) => (zone === 'global' ? gridOf(this, h)
+      : zone === 'player' ? plainStash(h.inventory = h.inventory || {}) : null);
+    const slotOk = (i) => Number.isInteger(i) && i >= 0 && i < h.belt.length;
+    const fromGrid = gridFor(from.zone);
+    const toGrid = gridFor(to.zone);
+    if ((from.zone === 'belt' && !slotOk(from.index)) || (to.zone === 'belt' && !slotOk(to.index))) return;
     if (from.zone === 'belt' && to.zone === 'belt') {
       const tmp = h.belt[from.index];
       h.belt[from.index] = h.belt[to.index];
       h.belt[to.index] = tmp;
-    } else if (fromMap && to.zone === 'belt') {
-      // take a stack from a map zone into the slot it was dropped on
-      const id = from.id;
-      const have = fromMap[id] || 0;
-      if (have <= 0) return;
-      const moved = putInSlot(h, to.index, id, Math.min(have, msg.qty || have));
+    } else if (fromGrid && to.zone === 'belt') {
+      // take a stack from a grid into the slot it was dropped on
+      const moved = putInSlot(h, to.index, from.id, Math.min(fromGrid.count(from.id), qty));
       if (!moved) return;
-      fromMap[id] -= moved;
-      if (fromMap[id] <= 0) delete fromMap[id];
-    } else if (from.zone === 'belt' && toMap) {
+      fromGrid.take(from.id, moved);
+    } else if (from.zone === 'belt' && toGrid) {
       const slot = h.belt[from.index];
       if (!slot) return;
-      toMap[slot.id] = (toMap[slot.id] || 0) + slot.qty;
-      h.belt[from.index] = null;
-    } else if (fromMap && toMap && fromMap !== toMap) {
-      // player <-> global transfer (donate / take back)
-      const id = from.id;
-      const have = fromMap[id] || 0;
-      if (have <= 0) return;
-      const moveQty = Math.min(have, msg.qty || have);
-      fromMap[id] -= moveQty;
-      if (fromMap[id] <= 0) delete fromMap[id];
-      toMap[id] = (toMap[id] || 0) + moveQty;
+      const left = toGrid.put(slot.id, slot.qty);
+      if (left) { slot.qty = left; this.noRoom(h); } else h.belt[from.index] = null;
+    } else if (fromGrid && toGrid && from.zone !== to.zone) {
+      // player <-> stash (donate / take back)
+      const n = Math.min(fromGrid.count(from.id), qty);
+      if (!(n > 0)) return;
+      const left = toGrid.put(from.id, n);
+      if (left) this.noRoom(h);
+      fromGrid.take(from.id, n - left);
     }
     this.pushBeltUpdate(h);
   }
+
+  // The stash took only a part of it, or nothing.
+  noRoom(h) { this.events.push({ kind: 'noRoom', target: h.id }); }
 
   handleEquip(h, msg) {
     if (h.dead) return;
@@ -2230,12 +2230,12 @@ export class World {
     this.events.push({ kind: 'pickup', item: 'arrow', target: h.id });
   }
 
-  // Drop an item from the belt or the global inventory into the world in front
+  // Drop an item from the belt, the own inventory or the stash into the world in front
   // of the player, where anyone can pick it up.
   handleDropItem(h, msg) {
     if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
-    const from = msg.from || {};
+    const from = msg.from || {}, n = asked(from.qty);
     let itemId = null, qty = 0;
     if (from.zone === 'belt') {
       const slot = h.belt[from.index];
@@ -2244,17 +2244,9 @@ export class World {
       h.belt[from.index] = null;
       this.pushBeltUpdate(h);
     } else if (from.zone === 'global') {
-      const have = this.globalInventory[from.id] || 0;
-      if (have <= 0) return;
-      itemId = from.id; qty = Math.min(have, from.qty || have);
-      this.globalInventory[from.id] -= qty;
-      if (this.globalInventory[from.id] <= 0) delete this.globalInventory[from.id];
+      itemId = from.id; qty = gridOf(this, h).take(from.id, n);
     } else if (from.zone === 'player') {
-      const have = h.inventory?.[from.id] || 0;
-      if (have <= 0) return;
-      itemId = from.id; qty = Math.min(have, from.qty || have);
-      h.inventory[from.id] -= qty;
-      if (h.inventory[from.id] <= 0) delete h.inventory[from.id];
+      itemId = from.id; qty = plainStash(h.inventory || {}).take(from.id, n);
       this.pushBeltUpdate(h);
     } else return;
     if (!getItem(itemId) || qty <= 0) return;
@@ -2553,7 +2545,7 @@ export class World {
       buildings[b.id] = {
         safety: b.safety,
         containers: b.containers.map((c) => ({
-          id: c.id, searched: !!c.searched,
+          id: c.id, searched: !!c.searched, ...(c.stored ? { stored: true } : {}),
           ...(this.containerItems.get(c.id)?.length ? { items: this.containerItems.get(c.id) } : {}),
         })),
       };
@@ -2610,6 +2602,7 @@ export class World {
         const c = b.containers.find((c) => c.id === cs.id);
         if (!c) continue;
         c.searched = !!(cs.searched ?? cs.looted); // `looted`: saves from before loot windows
+        if (cs.stored) c.stored = true;
         if (Array.isArray(cs.items)) this.containerItems.set(c.id, cs.items);
       }
     }

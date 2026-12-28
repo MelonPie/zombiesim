@@ -15,6 +15,7 @@ import { BENCH, isBench, splitCost, times } from '../shared/bench.js';
 import { help, cheaper } from '../shared/yard.js';
 import { addToBelt } from './Survivor.js';
 import { dist2 } from './combat.js';
+import { stashAt, stashOf, EMPTY } from './stash.js';
 
 const FRESH = 0.5; // s after which somebody no longer counts as working
 const EPS = 1e-6; // a second of ticks is not quite a second
@@ -57,7 +58,7 @@ export function startCraft(world, h, msg) {
   const cost = cheaper(recipe.cost, help(world.structures.values(), h.x, h.z, 'cheaper')), all = times(cost, n);
   if (!world.canAffordCombined(h, all)) { tell(world, h, 'cantAfford', { recipe: msg.recipeId }); return; }
   const paid = { own: {}, stash: {} };
-  for (const [id, q] of Object.entries(splitCost(all, h.inventory, world.globalInventory))) { if (q.takeOwn) paid.own[id] = q.takeOwn; if (q.takeStash) paid.stash[id] = q.takeStash; }
+  for (const [id, q] of Object.entries(splitCost(all, h.inventory, (stashOf(world, h) || EMPTY).all()))) { if (q.takeOwn) paid.own[id] = q.takeOwn; if (q.takeStash) paid.stash[id] = q.takeStash; }
   world.payCostCombined(h, all);
   const { item, qty } = recipe.output;
   if (world.opts.instantCraft) hand(world, h, item, qty * n);
@@ -143,8 +144,9 @@ export function cancel(world, h, s) {
   const payer = [...world.humans.values()].find((o) => o.controller && whoIs(o) === job.by);
   for (const [id, n] of Object.entries(unfinished(job))) {
     const stash = Math.min(n, job.paid.stash[id] || 0), own = n - stash;
-    if (stash) world.addMaterial(id, stash);
-    if (own) { if (payer) world.addPlayerMaterial(payer, id, own); else world.addMaterial(id, own); }
+    if (own && payer) world.addPlayerMaterial(payer, id, own);
+    const back = stash + (payer ? 0 : own);
+    if (back) (stashAt(world, s.x, s.z) || EMPTY).put(id, back);
   }
   world.benchHands.delete(s.id);
   tidy(world, s);

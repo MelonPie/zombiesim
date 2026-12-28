@@ -8,6 +8,7 @@ import { HUNGER, CROP } from '../shared/constants.js';
 import { ITEMS } from '../shared/items.js';
 import { help } from '../shared/yard.js';
 import { ammoCount, consumeAmmo } from './Survivor.js';
+import { stashOf, gridOf, plainStash, EMPTY } from './stash.js';
 
 const plays = (h) => h.controller && !h.spectator && !h.dead && h.hp > 0;
 export const isWeak = (world, h) => !!world.opts.hunger && !!h.controller && h.hunger < HUNGER.WEAK;
@@ -43,22 +44,20 @@ export function maySprint(world, h, dt) {
   return true;
 }
 
-const spend = (items, id) => { if (--items[id] <= 0) delete items[id]; };
-
 // Eat one piece. `zone` is the grid whose button was pressed, and nothing is taken from anywhere else:
-// 'player' the own inventory (not the belt, that grid does not show it), 'global' the stash. Without
+// 'player' the own inventory (not the belt, that grid does not show it), 'global' the stash (stash.js). Without
 // one: off the belt, out of the own inventory, then out of the stash. True if eaten.
 export function eat(world, h, id, zone) {
   if (!world.opts.hunger || h.dead || h.hp <= 0 || h.attackCd > 0) return false;
   if (id === 'rawmeat') { tell(world, h, 'mustCook'); return false; }
   const def = typeof id === 'string' && Object.hasOwn(ITEMS, id) ? ITEMS[id] : null;
   if (!def?.feeds) return false;
-  const grid = zone === 'player' ? h.inventory : zone === 'global' ? world.globalInventory : null;
+  const grid = zone === 'player' ? plainStash(h.inventory || {}) : zone === 'global' ? gridOf(world, h) : null, from = grid || stashOf(world, h) || EMPTY;
   const own = !grid && ammoCount(h, id) > 0;
-  if (!own && !((grid || world.globalInventory)[id] > 0)) return false;
+  if (!own && !from.count(id)) return false;
   if (h.hunger >= HUNGER.FULL && !(def.heal && h.hp < h.maxHp)) { tell(world, h, 'full'); return false; }
   if (own) consumeAmmo(h, id, 1);
-  else spend(grid || world.globalInventory, id);
+  else from.take(id, 1);
   const more = 1 + help(world.structures.values(), h.x, h.z, 'cook') / 100; // a smokehouse nearby
   const fed = def.feeds * more, healed = Math.min((def.heal || 0) * more, h.maxHp - h.hp);
   h.hunger = Math.min(100, h.hunger + fed);

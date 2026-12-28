@@ -73,13 +73,17 @@ function take(w, h, c, itemId) {
   let taken = itemId === null ? items : items.filter(([id]) => id === itemId);
   if (!taken.length) return;
   w.containerItems.set(c.id, items.filter((i) => !taken.includes(i)));
-  const cart = h.controller && (h.inventory?.handcart > 0 || (h.belt || []).some((s) => s?.id === 'handcart'));
-  const more = h.controller ? Math.max(cart ? CART_BONUS : 0, owns(h, 'carry') * 0.02) : 0;
+  const cart = h.controller && !c.stored && (h.inventory?.handcart > 0 || (h.belt || []).some((s) => s?.id === 'handcart'));
+  const more = h.controller && !c.stored ? Math.max(cart ? CART_BONUS : 0, owns(h, 'carry') * 0.02) : 0;
   // a quarter more fits on a cart; the fraction is a matter of luck
   if (more) taken = taken.map(([id, n]) => [id, isMaterial(id) ? Math.floor(n * (1 + more) + Math.random()) : n]);
   for (const [id, qty] of taken) w.addPlayerMaterial(h, id, qty);
   w.events.push({ kind: 'scavenge', containerId: c.id, loot: taken, by: h.id });
   if (!itemsOf(w, c).length) w.dirty = true; // now empty: the prompt goes for everyone
+  refreshContainer(w, c);
+}
+// What is in it has changed: everybody with its loot window open sees that.
+export function refreshContainer(w, c) {
   for (const [id, o] of w.openContainers) {
     const viewer = o.c === c && w.humans.get(id);
     if (viewer) show(w, viewer, c);

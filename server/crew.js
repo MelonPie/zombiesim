@@ -7,6 +7,7 @@
 import { canTalk, startTalk, endTalk, setOrder } from './survivorAI.js';
 import { gearList, giveGear, takeGear } from './survivorGear.js';
 import { ammoCount, putInSlot } from './Survivor.js';
+import { gridOf, plainStash, asked } from './stash.js';
 
 export function talk(world, player, msg) {
   const h = world.humans.get(msg.survivorId);
@@ -35,8 +36,8 @@ export function closeBag(world, player) { world.crewViewers.delete(player.id); }
 export function moveGear(world, player, msg) {
   const h = world.humans.get(world.crewViewers.get(player.id));
   if (!h || !canTalk(world, player, h)) return;
-  const { from, to } = msg;
-  const maps = { player: player.inventory || (player.inventory = {}), global: world.globalInventory };
+  const { from, to } = msg, most = asked(msg.qty);
+  const gridFor = (zone) => (zone === 'global' ? gridOf(world, player) : zone === 'player' ? plainStash(player.inventory || (player.inventory = {})) : null);
   if (to.zone === 'crew') {
     let id, qty;
     if (from.zone === 'belt') {
@@ -45,22 +46,22 @@ export function moveGear(world, player, msg) {
       ({ id, qty } = s);
       player.belt[from.index] = null;
       if (player.reload?.weapon === id) player.reload = null;
-    } else if (maps[from.zone]) {
+    } else {
       id = from.id;
-      qty = Math.min(maps[from.zone][id] || 0, msg.qty || Infinity);
-      if (!(qty > 0)) return;
-      maps[from.zone][id] -= qty;
-      if (maps[from.zone][id] <= 0) delete maps[from.zone][id];
-    } else return;
+      qty = gridFor(from.zone)?.take(id, most);
+      if (!qty) return;
+    }
     giveGear(h, id, qty);
   } else if (from.zone === 'crew' && to.zone === 'belt') {
-    const qty = putInSlot(player, to.index, from.id, Math.min(ammoCount(h, from.id), msg.qty || Infinity));
+    const qty = putInSlot(player, to.index, from.id, Math.min(ammoCount(h, from.id), most));
     if (!qty) return;
     takeGear(h, from.id, qty);
-  } else if (from.zone === 'crew' && maps[to.zone]) {
-    const qty = takeGear(h, from.id, msg.qty || Infinity);
-    if (!qty) return;
-    maps[to.zone][from.id] = (maps[to.zone][from.id] || 0) + qty;
+  } else if (from.zone === 'crew' && gridFor(to.zone)) {
+    const n = Math.min(ammoCount(h, from.id), most);
+    if (!(n > 0)) return;
+    const left = gridFor(to.zone).put(from.id, n); // that stays with them
+    if (left) world.noRoom(player);
+    if (left < n) takeGear(h, from.id, n - left);
   } else return;
   h.lookIn = 0; // have a look at what they've been given
   world.pushBeltUpdate(player);

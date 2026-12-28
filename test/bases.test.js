@@ -8,10 +8,10 @@ import { renameBase } from '../server/bases.js';
 import { makeHuman } from '../server/Survivor.js';
 
 const make = (more = {}) => new World(7, { layout: generateBattleWorld(7), wanderers: false, migration: false, water: false, populate: false, bases: true, ...more });
-const player = (w, x = 20, z = 20) => { const h = makeHuman(w, { x, z, faction: true }); h.controller = 'c1'; w.groundEntity(h); return h; };
+const player = (w, x = 20, z = 20) => { const h = makeHuman(w, { x, z, faction: true }); h.controller = 'c1'; h.inventory = {}; w.groundEntity(h); return h; };
 const stand = (w, h, x, z) => { h.x = x; h.z = z; h.y = undefined; w.groundEntity(h); };
 const build = (w, h, id, x, z) => {
-  for (const [m, n] of Object.entries(BUILD_RECIPES[id].cost)) w.globalInventory[m] = (w.globalInventory[m] || 0) + n;
+  for (const [m, n] of Object.entries(BUILD_RECIPES[id].cost)) h.inventory[m] = (h.inventory[m] || 0) + n; // one builds from what one carries
   const had = new Set(w.structures.keys());
   w.handlePlace(h, { recipeId: id, x, z });
   return [...w.structures.values()].find((s) => !had.has(s.id));
@@ -20,10 +20,10 @@ const all = (w) => w.structures.values();
 
 test('a marker makes a base', () => {
   const w = make(), h = player(w);
-  w.globalInventory = {};
+  h.inventory = {};
   const b = build(w, h, 'base', 24, 20);
   assert.equal(b.type, 'base'); assert.equal(b.name, 'Base 1'); assert.equal(b.hp, 200);
-  assert.ok(!w.globalInventory.wood && !w.globalInventory.cloth, 'paid');
+  assert.ok(!h.inventory.wood && !h.inventory.cloth, 'paid');
   assert.deepEqual(BUILD_RECIPES.base.cost, { wood: 5, cloth: 2 });
   assert.equal(baseAt(all(w), b.x + 12.4, b.z), b);
   assert.equal(baseAt(all(w), b.x + 12.4, b.z + 12.4), b, 'a square, not a circle');
@@ -33,9 +33,9 @@ test('a marker makes a base', () => {
 test('areas may touch, not overlap', () => {
   assert.ok(!basesOverlap({ x: 0, z: 0 }, { x: 25, z: 0 }) && basesOverlap({ x: 0, z: 0 }, { x: 24.5, z: 24.5 }));
   const w = make(), h = player(w), a = build(w, h, 'base', 24, 20);
-  stand(w, h, a.x + 24.5, a.z + 2); w.globalInventory = {};
+  stand(w, h, a.x + 24.5, a.z + 2); h.inventory = {};
   assert.equal(build(w, h, 'base', a.x + 24.5, a.z), undefined);
-  assert.deepEqual(w.globalInventory, { wood: 5, cloth: 2 }, 'nothing paid');
+  assert.deepEqual(h.inventory, { wood: 5, cloth: 2 }, 'nothing paid');
   assert.ok(w.events.some((e) => e.kind === 'placeBlocked' && e.target === h.id && e.reason === 'Too close to another base'));
   assert.equal(build(w, h, 'base', a.x + 25, a.z)?.name, 'Base 2');
 });
@@ -67,9 +67,9 @@ test('renaming', () => {
 
 test('only where there are bases', () => {
   const w = make({ bases: false }), h = player(w);
-  w.globalInventory = {};
+  h.inventory = {};
   assert.equal(build(w, h, 'base', 24, 20), undefined);
-  assert.deepEqual(w.globalInventory, { wood: 5, cloth: 2 });
+  assert.deepEqual(h.inventory, { wood: 5, cloth: 2 });
 });
 
 test('it survives a save', () => {

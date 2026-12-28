@@ -9,6 +9,7 @@ import { dist, dist2 } from './combat.js';
 import { addToBelt, ammoCount } from './Survivor.js';
 import { isWeak } from './hunger.js';
 import { giveGear, equipBest } from './survivorGear.js';
+import { stashAt, stashOf, EMPTY } from './stash.js';
 
 const WEAR = 5; // what a zombie on a trap costs it a second
 const RING_EVERY = 25; // s between two alarms
@@ -93,28 +94,24 @@ function alarm(world) {
   }
 }
 
-function fromStash(world, id, n) {
-  const got = Math.min(n, world.globalInventory[id] || 0);
-  if (got > 0 && (world.globalInventory[id] -= got) <= 0) delete world.globalInventory[id];
-  return got;
-}
-
-// Survivors near a crate or a rack look after themselves, out of the shared stash.
+// Survivors near a crate or a rack look after themselves, out of the stash of where it stands.
 function crew(world) {
   for (const s of world.structures.values()) {
     if (!isCrate(s) && s.type !== 'weaponrack') continue;
+    const stash = stashAt(world, s.x, s.z);
+    if (!stash) continue;
     for (const h of world.humans.values()) {
       if (h.controller || !h.faction || !h.belt || !alive(h) || h.spectator || dist(h.x, h.z, s.x, s.z) > HELP_RANGE) continue;
       const armed = h.belt.find((b) => b && WEAPONS[b.id])?.id;
       if (s.type === 'weaponrack') {
         if (armed) continue;
-        const id = ARMS.find((w) => world.globalInventory[w] > 0 && (WEAPONS[w].type === 'melee' || world.globalInventory[WEAPONS[w].ammo] > 0));
-        if (id && fromStash(world, id, 1)) { giveGear(h, id, 1); equipBest(h); }
+        const id = ARMS.find((w) => stash.count(w) && (WEAPONS[w].type === 'melee' || stash.count(WEAPONS[w].ammo)));
+        if (id && stash.take(id, 1)) { giveGear(h, id, 1); equipBest(h); }
         continue;
       }
       const ammo = h.belt.map((b) => b && WEAPONS[b.id]?.ammo).find((a) => a && a !== 'grenade' && a !== 'rocket');
       if (!ammo || ammoCount(h, ammo) >= 12) continue;
-      const n = fromStash(world, ammo, 30);
+      const n = stash.take(ammo, 30);
       if (n) { giveGear(h, ammo, n); h.lookIn = 0; }
     }
   }
@@ -125,6 +122,7 @@ export function use(world, h, msg) {
   const s = world.structures.get(msg.structureId);
   if (!s || h.dead || h.attackCd > 0 || dist2(h.x, h.z, s.x, s.z) > (PLAYER.INTERACT_RANGE * 1.2) ** 2 || !world.atHand(h, world.baseOf(s))) return;
   const tell = (kind, more = {}) => world.events.push({ kind, target: h.id, ...more });
+  const stash = isCrate(s) || s.type === 'weaponrack' ? stashOf(world, h) || EMPTY : null;
   if (s.type === 'rainbarrel') {
     if ((s.water || 0) < BARREL.CUP) { tell('barrelEmpty'); return; }
     const filled = fill(world, h, s);
@@ -139,15 +137,15 @@ export function use(world, h, msg) {
   } else if (isCrate(s)) {
     const all = [...(h.belt || []).filter(Boolean).map((b) => b.id), ...Object.keys(h.inventory || {})], got = [];
     for (const a of new Set(all.map((id) => WEAPONS[id]?.ammo).filter((x) => x && x !== 'grenade'))) {
-      const stack = getItem(a)?.stack || 60, n = fromStash(world, a, Math.max(0, stack - ammoCount(h, a)));
+      const stack = getItem(a)?.stack || 60, n = stash.take(a, Math.max(0, stack - ammoCount(h, a)));
       if (n) { hand(world, h, a, n); got.push([a, n]); }
     }
     h.attackCd = 0.3;
     tell('refill', { got });
   } else if (s.type === 'weaponrack') {
     const has = (id) => h.inventory?.[id] > 0 || h.belt.some((b) => b?.id === id);
-    const id = ARMS.find((w) => world.globalInventory[w] > 0 && !has(w));
-    if (id) { fromStash(world, id, 1); hand(world, h, id, 1); }
+    const id = ARMS.find((w) => stash.count(w) && !has(w));
+    if (id) { stash.take(id, 1); hand(world, h, id, 1); }
     h.attackCd = 0.3;
     tell('refill', { got: id ? [[id, 1]] : [] });
   }
