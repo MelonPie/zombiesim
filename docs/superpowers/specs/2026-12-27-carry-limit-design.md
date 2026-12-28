@@ -82,8 +82,10 @@ One function answers how many pieces of an item fit (belt and inventory), and wh
 
 ## Starting gear
 
-"Get starting gear" (once per life, #68) fills each material up to one carried stack instead of 99, still no food, as far as there is
-room. The Romero menu still fills up to 99 and may go over the limit.
+**Changed on 2026-12-28 (Alex):** it is a debug feature. The button "Get starting gear" leaves the inventory, and the gear is only in the
+Romero menu, as often as one likes. There it fills up to 99 as today and may go over the limit. With the button go its message
+(`STARTER_GEAR`), its event and "once per life" (`geared`, `claimGear`, `clearGeared`); a `geared` in an old account is ignored.
+Nobody is stranded: a fresh body still brings pistol, 48 bullets, bat, pickaxe and two torches (`spawnFreshBody`), which go into the empty inventory.
 
 ## The page
 
@@ -93,7 +95,23 @@ cell moves that cell's amount. The other half and other modes look as before. Bu
 **Changed on 2026-12-28 (#80, #82, Alex):** every grid is 8 x 5 squares and one's own things stay where one puts them
 (`2026-12-28-inventory-squares-design.md`). With the limit the first two rows are open (16 places), a hand cart opens the third (24), the
 rest look locked. So arranging by hand is there, against "Not in it" above; amounts still decide what fits. An amount over several
-places has several squares: `h.squares` then holds an id more than once. What is over the limit needs a place to be seen: settle it in the plan.
+places has several squares: `h.squares` then holds an id more than once.
+
+**What is over the limit (Alex, 2026-12-28)** lies on the locked squares, marked red. One can use it, drop it or store it, but put nothing
+there; if it is more than 40 squares hold, the grid grows by rows. As soon as there is room it moves to the open rows by itself. The same when
+a cart is gone and things lay in the third row: first into free open squares, only the rest stays red.
+
+## Checked against the code on 2026-12-28 (#68, #69 are Done, #82 is not built)
+
+The design holds. For the plan, to be written once #82 is Done:
+
+- `addToBelt` and `putInSlot` (`server/Survivor.js`) go by `stack` and know no world, `plainStash` (`server/stash.js`) has no limit. The horde,
+  the story and `/longsim` use the same functions and must stay as they are.
+- Ways that give something: `addPlayerMaterial`, `giveGear`, and every caller of `addToBelt`: bench, hunting, yard, garden, strawberries, arrows, things on the ground.
+- `payCostCombined` and `takeGear` only take. `handleBeltMove` already leaves with the giver what `put` returns.
+- Dying: `inheritGear` in `tickRoom` (`server/index.js`) is where the inventory comes along today; `joinWorld` uses it too and must not leave a bundle.
+- `moveTo` of #82 finds a square by its item. With an item on several squares the message has to name the square it came from.
+- #70 (repairs, gardens) and #77 may be built before this: look at the garden again then.
 
 ## Left to the builder
 
