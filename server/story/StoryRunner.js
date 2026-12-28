@@ -13,6 +13,7 @@
 // `gone: true`: no longer played. A saved goal is a number, so its place in the list stays taken.
 // `shut` on a goal: the shutter of the laboratory is down meanwhile, `by` stands guard in front of it
 // and does not stroll, `in` is behind it and stays there (_shutter).
+// `observer` on a trial: who watches it, and is therefore there (awaited).
 // An object stays when it is used up (`leaves`) or not needed (`off`, for the desk of the trials),
 // each with the look it has then.
 // Effects are at effects(); the two large ones: `flight: { n, total, lift }` begins the
@@ -41,7 +42,7 @@ import { ceilingY, groundSupportY } from '../../shared/voxel.js';
 import { STORY_SIZES, storyBox } from '../../shared/solids.js';
 import { goalCell } from '../solids.js';
 
-export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35, TRIPS: 2 };
+export const STORY = { REACH: 2.8, TALK: 4, BACK_AFTER: 4, STRAGGLERS: 100, GET_UP: 12, STROLL: 1.35, TRIPS: 2, NEAR: 3, LOST: 2 };
 
 export const freshState = (story) => ({
   v: 1, story: story.id, ch: 0, goal: 0, flags: {}, trust: {}, bag: {}, got: {}, notes: [], tools: {}, worn: 0,
@@ -218,7 +219,10 @@ export class StoryRunner {
       this.state.ch++; this.state.goal = 0;
       for (const [id, p] of Object.entries(this.people)) {
         const place = this.chapter.people[id];
-        if (place || p.follows) { p.home = this.spot(place || this.story.cast[id].home); p.order = { type: 'post', ...p.home }; p.rest = 4 + Math.random() * 10; }
+        if (place || p.follows) {
+          p.home = this.spot(place || this.story.cast[id].home); p.rest = 4 + Math.random() * 10;
+          if (this.unseen(p)) this._place(p); else { p.order = { type: 'post', ...p.home, calm: true }; p.away = 0; p.late = 0; }
+        }
         p.follows = false;
       }
       this.begin();
@@ -231,7 +235,10 @@ export class StoryRunner {
     this.talk = null; this.using = null;
     this.lift.locked = g.kind === 'hold' || !!this.flight;
     if (g.kind === 'hold') this.lift.jump('up'); // or they would have a second way down
-    if (g.who) this.people[g.who].order = { type: 'post', ...this.people[g.who].home }; // whoever is wanted can be found
+    for (const id of this.awaited()) { // home already before anybody needs them there
+      const p = this.people[id], far = (e) => dist2(e.x, e.z, p.home.x, p.home.z) > STORY.NEAR ** 2 || Math.abs(e.y - p.home.y) > 1;
+      if (!p.convoy && p.order?.type === 'post' && (far(p) || far(p.order))) { p.order = { type: 'post', ...p.home, calm: true }; p.away = 0; }
+    }
     if (g.kind === 'hold') for (const p of Object.values(this.people)) p.order = { type: 'post', ...p.home };
     // those who will lead it wait beside the cage, out of the way of the levers
     for (const [id, place] of [['emre', 'cagefront'], ['henning', 'cageside']]) {
@@ -252,11 +259,47 @@ export class StoryRunner {
   _shutter(shut) {
     if (shut && this.lock.lab) for (const [id, p] of Object.entries(this.people)) {
       if (id !== shut.by && id !== shut.in && !this._inLab(p)) continue;
-      stopWalking(p);
-      Object.assign(p, { x: p.home.x, y: p.home.y, z: p.home.z, climb: null, away: 0, order: { type: 'post', ...p.home } });
+      this._place(p);
     }
     this.lock.shutter(!shut);
   }
+  _place(p) {
+    stopWalking(p);
+    Object.assign(p, { x: p.home.x, y: p.home.y, z: p.home.z, climb: null, away: 0, late: undefined, order: { type: 'post', ...p.home, calm: true } });
+  }
+
+  // Whoever this goal needs, and whoever is needed next in this chapter: a `who`, or the `observer` of a trial.
+  awaited() {
+    const out = new Set(), goals = this.chapter.goals;
+    for (let i = this.state.goal; i < goals.length; i++) {
+      const g = goals[i], id = g.gone || !this.cond(g.if) ? null : g.who || g.observer;
+      if (id) out.add(id);
+      if (id && i > this.state.goal) break;
+    }
+    return out;
+  }
+
+  // The player sees neither `p` nor the place it belongs to, wherever they look.
+  unseen(p) {
+    const h = this.player;
+    if (p.knocked || p.convoy || p.downUntil > this.world.time) return false;
+    if (!h || h.dead) return true;
+    const eye = h.y + 1.6, hidden = (b) => {
+      const d = Math.hypot(b.x - h.x, b.z - h.z) || 1, sx = ((b.z - h.z) / d) * 0.4, sz = (-(b.x - h.x) / d) * 0.4;
+      return [[0, 1.7], [1, 1], [-1, 1]].every(([k, up]) => this.world.losBlocked(h.x, eye, h.z, b.x + k * sx, b.y + up, b.z + k * sz));
+    };
+    return hidden(p) && hidden(p.home);
+  }
+
+  // Needed, but still on the way since the chapter began: there as soon as the player has lost sight of them.
+  _late(p, dt) {
+    if (p.late === undefined) return;
+    if (dist2(p.x, p.z, p.home.x, p.home.z) < STORY.NEAR ** 2 && Math.abs(p.y - p.home.y) < 1) { p.late = undefined; return; }
+    if (!this.awaited().has(p.cast) || this.talk?.who === p.cast) return;
+    p.late = this.unseen(p) ? p.late + dt : 0;
+    if (p.late >= STORY.LOST) this._place(p);
+  }
+
   _inLab(p) { return Math.abs(p.y - this.lock.places.lab.y) < 2 && p.x > 17 && p.z < SHUTTER.z + 0.8; }
 
   complete() {
@@ -477,7 +520,7 @@ export class StoryRunner {
     for (const p of Object.values(this.people)) {
       if (p.knocked && !p.outUntil) p.outUntil = p.downUntil = w.time + STORY.GET_UP;
       if (p.outUntil && w.time > p.outUntil) { p.knocked = false; p.outUntil = 0; p.hp = p.maxHp * 0.6; }
-      if (p.order?.type === 'post' && !p.convoy) this._live(p, dt);
+      if (p.order?.type === 'post' && !p.convoy) { this._late(p, dt); this._live(p, dt); }
     }
     if (this.lead?.tick(dt)) this._delivered();
     if (!h || h.dead || !w.humans.has(h.id)) {
@@ -530,6 +573,7 @@ export class StoryRunner {
   _live(p, dt) {
     const o = p.order, g = this.goal, w = this.world;
     if (this.flight) return;
+    if (g.kind !== 'hold') o.calm = true; // only a siege is worth running for
     if (this.talk?.who === p.cast) { // stay and look at whoever is talking
       if (!o.still) p.order = { type: 'post', x: p.x, y: p.y, z: p.z, calm: true, still: true, face: this.player };
       return;
@@ -541,7 +585,7 @@ export class StoryRunner {
     if (dist2(p.x, p.z, o.x, o.z) > 1.2 ** 2 && !p.nav?.blocked && (p.away = (p.away || 0) + dt) < 60) return; // on the way
     if ((p.rest -= dt) > 0) return;
     p.rest = 5 + Math.random() * 11; p.away = 0; o.trip = false;
-    const wanted = g.who === p.cast, haunts = (this.story.haunts?.[p.cast] || []).filter((k) => g.shut?.in !== p.cast || this._inLab(this.at(k)));
+    const wanted = this.awaited().has(p.cast), haunts = (this.story.haunts?.[p.cast] || []).filter((k) => g.shut?.in !== p.cast || this._inLab(this.at(k)));
     let trip = false, mid = wanted || g.kind === 'hold' ? p.home : { x: p.x, y: p.y, z: p.z };
     if (!wanted && g.kind !== 'hold' && haunts.length && Math.random() < 0.45 && Object.values(this.people).filter((q) => this.onTrip(q)).length < STORY.TRIPS) {
       mid = this.at(haunts[Math.floor(Math.random() * haunts.length)]); trip = true;

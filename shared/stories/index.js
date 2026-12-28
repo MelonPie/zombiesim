@@ -39,6 +39,7 @@ export function check(s) {
       if (g.from) place(g.from, at);
       if (g.steps) for (const k of ['up', 'gates', 'run']) if (!g.steps[k]) bad.push(`${at}: no text for the step "${k}"`);
       if (g.shut) for (const who of [g.shut.by, g.shut.in]) if (!s.cast[who]) bad.push(`${at}: unknown "${who}"`);
+      if (g.kind === 'trial' && !s.cast[g.observer]) bad.push(`${at}: nobody observes`);
       if (g.kind === 'talk') { node(g.node, at); reached.add(g.node); if (!s.cast[g.who]) bad.push(`${at}: unknown "${g.who}"`); }
       if ((g.kind === 'use' || g.kind === 'find') && !s.objects[g.object]) bad.push(`${at}: no object "${g.object}"`);
       if (g.kind === 'hold') for (const w of g.waves) for (const p of w.from) place(p, at);
