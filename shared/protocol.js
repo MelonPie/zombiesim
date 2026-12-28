@@ -7,7 +7,7 @@ export const C2S = {
   SEARCH: 'search', // { buildingId, containerId, quick } start (hold) searching a container
   SEARCH_STOP: 'searchStop', // { } let go of E before it was done
   TAKE: 'take', // { containerId, itemId } or { containerId, all: true } out of the open loot window
-  CLOSE_CONTAINER: 'closeContainer', // { } loot window closed
+  CLOSE_CONTAINER: 'closeContainer', // { } loot window or open chest closed
   RECRUIT: 'recruit', // { survivorId }
   CREW_TALK: 'crewTalk', // { survivorId, open } hold a survivor's attention (wheel open) / let go
   CREW_ORDER: 'crewOrder', // { survivorId, order: follow|stay|patrol|loot|guard }
@@ -48,7 +48,8 @@ export const S2C = {
   STATE: 'state', // { players, zombies, survivors, projectiles } per-tick dynamic state
   WORLD: 'world', // { buildings, structures } structural changes (placed/safety/searched)
   WATER: 'water', // { changes: [[vkey, fill]] } water deltas (fill 0 = cell removed)
-  INVENTORY: 'inventory', // { global, belt, player } (belt + private player inv only to owner)
+  INVENTORY: 'inventory', // { global, belt, player } (belt + private player inv only to owner); in Survival instead of `global` alone
+  // what viewOf of server/stash.js says, to each player: { global, base: { id, name }|null, store: { id, type }|null, places: { used, total }|null, waiting? }
   CREW_BAG: 'crewBag', // { survivorId, items: [[id, qty]] | null } the open bag (null = out of reach)
   BATTLE: 'battle', // /battle telemetry: plans, posts, chats, who obeys (server/battle.js)
   LONGSIM: 'longsim', // /longsim: run, people, stores, ideas, new log rows (server/longsim/manager.js)

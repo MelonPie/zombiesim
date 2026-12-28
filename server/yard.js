@@ -9,7 +9,7 @@ import { dist, dist2 } from './combat.js';
 import { addToBelt, ammoCount } from './Survivor.js';
 import { isWeak } from './hunger.js';
 import { giveGear, equipBest } from './survivorGear.js';
-import { stashAt, stashOf, EMPTY } from './stash.js';
+import { stashAt, stashOf, openStore, EMPTY } from './stash.js';
 
 const WEAR = 5; // what a zombie on a trap costs it a second
 const RING_EVERY = 25; // s between two alarms
@@ -117,13 +117,14 @@ function crew(world) {
   }
 }
 
-// E on a barrel, a crate or a rack.
+// E on a barrel, a crate, a rack or a chest.
 export function use(world, h, msg) {
   const s = world.structures.get(msg.structureId);
   if (!s || h.dead || h.attackCd > 0 || dist2(h.x, h.z, s.x, s.z) > (PLAYER.INTERACT_RANGE * 1.2) ** 2 || !world.atHand(h, world.baseOf(s))) return;
   const tell = (kind, more = {}) => world.events.push({ kind, target: h.id, ...more });
   const stash = isCrate(s) || s.type === 'weaponrack' ? stashOf(world, h) || EMPTY : null;
-  if (s.type === 'rainbarrel') {
+  if (s.type === 'chest') openStore(world, h, s.id);
+  else if (s.type === 'rainbarrel') {
     if ((s.water || 0) < BARREL.CUP) { tell('barrelEmpty'); return; }
     const filled = fill(world, h, s);
     if (filled) { world.dirty = true; h.attackCd = 0.4; tell('filled', { cups: filled }); return; }

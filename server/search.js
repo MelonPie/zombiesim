@@ -18,6 +18,7 @@ import { PLAYER, SEARCH } from '../shared/constants.js';
 import { isMaterial } from '../shared/items.js';
 import { CART_BONUS } from '../shared/yard.js';
 import { owns } from './yard.js';
+import { openStore, closeStore, tickStores, inStorage, isOpenStore } from './stash.js';
 
 const itemsOf = (w, c) => w.containerItems.get(c.id) || [];
 const isEmpty = (w, c) => (!!c.searched || w.containerItems.has(c.id)) && !itemsOf(w, c).length;
@@ -29,7 +30,7 @@ function inReach(w, h, b, c) {
 
 // Doors stand open while someone looks inside, and for good once it is empty. With
 // things left in it, it shuts again (report pnr2s).
-const isOpen = (w, c) => !!c.searched && (!itemsOf(w, c).length || [...w.openContainers.values()].some((o) => o.c === c));
+const isOpen = (w, c) => !!c.searched && (!itemsOf(w, c).length || isOpenStore(w, c.id) || [...w.openContainers.values()].some((o) => o.c === c));
 
 const show = (w, h, c) => w.containerUpdates.set(h.id, { containerId: c.id, items: itemsOf(w, c).map((i) => [...i]) });
 
@@ -42,7 +43,9 @@ export function startSearch(w, h, msg) {
   if (h.dead) return;
   const b = w.buildings[msg.buildingId];
   const c = b?.containers.find((x) => x.id === msg.containerId);
-  if (!c || isEmpty(w, c) || !inReach(w, h, b, c)) return;
+  if (!c || !inReach(w, h, b, c)) return;
+  if (h.controller && inStorage(w, b, c)) { openStore(w, h, c.id); return; } // storage of a base, empty or not
+  if (isEmpty(w, c)) return;
   const s = { b, c, t: SEARCH.TIME, quick: !!msg.quick };
   if (c.searched) finish(w, h, s); else w.searches.set(h.id, s);
 }
@@ -62,6 +65,7 @@ function finish(w, h, { b, c, quick }) {
     w.dirty = true;
   }
   if (quick) { take(w, h, c, null); return; }
+  closeStore(w, h);
   w.openContainers.set(h.id, { b, c });
   w.dirty = true;
   show(w, h, c);
@@ -99,6 +103,7 @@ export function takeFromContainer(w, h, msg) {
 
 // Per tick: run the timers, and drop anyone who died, left or walked off.
 export function tickSearches(w, dt) {
+  tickStores(w);
   for (const [id, s] of w.searches) {
     const h = w.humans.get(id);
     if (!h || h.dead || !inReach(w, h, s.b, s.c)) { w.searches.delete(id); continue; }
@@ -121,5 +126,6 @@ export function closeContainer(w, humanId) {
 export function leaveContainers(w, h) {
   w.searches.delete(h.id);
   closeContainer(w, h.id);
+  closeStore(w, h);
   w.containerUpdates.delete(h.id);
 }

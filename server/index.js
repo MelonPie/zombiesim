@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 import { NET, AUTOSAVE_INTERVAL, WORLD, ANIMAL } from '../shared/constants.js';
 import { C2S, S2C, encode, decode } from '../shared/protocol.js';
 import { renameBase } from './bases.js';
+import { viewOf } from './stash.js';
 import { World } from './World.js';
 import { makeHuman } from './Survivor.js';
 import { generateHordeWorld, generatePathDebugWorld, generateStoryWorld, PATHDEBUG_SCENARIOS, FLOOR_SCENARIOS } from '../shared/worldgen.js';
@@ -812,7 +813,7 @@ function sendWelcome(room, ws, human) {
     layout: w.netLayout(),
     world: w.netWorld(),
     water: w.netWater(), // full water state once; afterwards deltas only
-    global: w.globalInventory,
+    global: w.opts.bases ? {} : w.globalInventory, // with bases the next INVENTORY says what is there
     belt: human.belt,
     playerInv: human.inventory || {},
     mags: human.mags || {},
@@ -823,8 +824,9 @@ function sendWelcome(room, ws, human) {
   // Current leader plans + the lobby chat so far, so a joining (or reloading)
   // player doesn't stare at empty panels until the next wave.
   if (room.brain) send(ws, S2C.HORDE, room.brain.snapshot());
-  // a new body has none of the switches of the old one: the menu has to show that
   const c = [...room.clients.values()].find((o) => o.ws === ws);
+  if (c) c.sentView = null;
+  // a new body has none of the switches of the old one: the menu has to show that
   if (c?.cheats) send(ws, S2C.CHAT, { cheats: cheatState(room, c) });
 }
 
@@ -1101,10 +1103,19 @@ function tickRoom(room, dt) {
   }
 
   // broadcast structural changes + global inventory when changed
-  const invStr = JSON.stringify(w.globalInventory);
-  if (invStr !== room.lastInv) {
-    room.lastInv = invStr;
-    broadcastRoom(room, S2C.INVENTORY, { global: w.globalInventory });
+  if (w.opts.bases) { // each hears of what is stored where they stand
+    for (const c of room.clients.values()) {
+      const h = w.humans.get(c.humanId);
+      if (!h) continue;
+      const view = JSON.stringify(viewOf(w, h));
+      if (view !== c.sentView) { c.sentView = view; send(c.ws, S2C.INVENTORY, JSON.parse(view)); }
+    }
+  } else {
+    const invStr = JSON.stringify(w.globalInventory);
+    if (invStr !== room.lastInv) {
+      room.lastInv = invStr;
+      broadcastRoom(room, S2C.INVENTORY, { global: w.globalInventory });
+    }
   }
   if (w.dirty) {
     broadcastRoom(room, S2C.WORLD, w.netWorld(true));

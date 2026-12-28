@@ -6,11 +6,12 @@ import { generateBattleWorld } from '../shared/worldgen.js';
 import { BUILD_RECIPES } from '../shared/recipes.js';
 import { getItem } from '../shared/items.js';
 import { placesOf, placesUsed, roomFor } from '../shared/stores.js';
-import { stashAt, stashOf, storesOf } from '../server/stash.js';
+import { stashAt, stashOf, storesOf, openStore, viewOf } from '../server/stash.js';
 import { makeHuman, addToBelt, ammoCount } from '../server/Survivor.js';
 import { startSearch, takeFromContainer } from '../server/search.js';
 import { put as putJob, cancel } from '../server/bench.js';
 import * as yard from '../server/yard.js';
+import { setOrder } from '../server/survivorAI.js';
 
 const make = (more = {}) => new World(7, { layout: generateBattleWorld(7), wanderers: false, migration: false, water: false, populate: false, bases: true, ...more });
 const player = (w, x = 20, z = 20, conn = 'c1') => { const h = makeHuman(w, { x, z, faction: true }); h.controller = conn; h.inventory = {}; w.groundEntity(h); return h; };
@@ -185,4 +186,67 @@ test('a chest is built, and saved with what is in it', () => {
   const v = make(), g = container(v, 'fridge', 24, 20, null, { id: f.id }); v.applySnapshot(JSON.parse(JSON.stringify(w.snapshot())));
   assert.deepEqual(v.structures.get(c.id).items, [['wood', 5]]); assert.deepEqual(v.containerItems.get(g.id), [['food', 3]]); assert.equal(g.stored, true);
   assert.ok(!JSON.stringify(w.netWorld()).includes('"items"')); assert.ok(BUILD_RECIPES.chest.bases);
+});
+
+// ---- one store by itself ----
+
+test('E on a chest opens that one, anywhere', () => {
+  const w = make(), h = player(w), c = chest(w, 21, 20, [['wood', 5]]), other = chest(w, 22, 22, [['metal', 5]]);
+  w.handleUse(h, { structureId: c.id });
+  assert.deepEqual(viewOf(w, h), { global: { wood: 5 }, base: null, store: { id: c.id, type: 'chest' }, places: { used: 1, total: 24 } });
+  w.handleBeltMove(h, { from: { zone: 'global', id: 'wood' }, to: { zone: 'player' } }); assert.equal(h.inventory.wood, 5);
+  // walking off closes it
+  stand(w, h, 24.5, 20); w.tickSearches(0.1); assert.equal(viewOf(w, h).store, null); assert.deepEqual(viewOf(w, h).global, {});
+  assert.equal(openStore(w, h, c.id), false, 'from 3.5 m away');
+  for (const end of [() => { h.dead = true; }, () => w.structures.delete(c.id), () => w.leaveContainers(h), () => w.handleCloseContainer(h)]) {
+    h.dead = false; stand(w, h, 20, 20); if (!w.structures.has(c.id)) w.structures.set(c.id, c);
+    assert.ok(openStore(w, h, c.id)); assert.ok(w.openStores.has(h.id)); end(); w.tickSearches(0.1); assert.ok(!w.openStores.has(h.id), String(end));
+  }
+  h.dead = false; assert.ok(openStore(w, h, c.id)); assert.ok(openStore(w, h, other.id)); assert.equal(viewOf(w, h).store.id, other.id);
+  assert.equal(openStore(w, h, 'nope'), false);
+});
+
+test('searched furniture in a base opens as a store, elsewhere as today', () => {
+  const w = make(), h = player(w), f = container(w, 'fridge', 21, 20, [['food', 3]]), empty = container(w, 'drawer', 20, 21, []), b = base(w);
+  startSearch(w, h, at(w, f)); assert.equal(w.openStores.get(h.id), f.id); assert.ok(!w.openContainers.size);
+  startSearch(w, h, at(w, empty)); assert.equal(w.openStores.get(h.id), empty.id);
+  assert.deepEqual(viewOf(w, h).store, { id: empty.id, type: 'drawer' }); assert.deepEqual(viewOf(w, h).base, { id: b.id, name: 'Base 1' });
+  const fresh = container(w, 'crate', 19, 20, null); startSearch(w, h, at(w, fresh)); w.tickSearches(9);
+  assert.equal(w.openContainers.get(h.id)?.c, fresh); assert.ok(!w.openStores.has(h.id), 'the first search ends in the loot window');
+  // the marker falls while it is open
+  startSearch(w, h, at(w, f)); w.structures.delete(b.id); w.tickSearches(0.1); assert.ok(!w.openStores.has(h.id));
+  startSearch(w, h, at(w, f)); assert.equal(w.openContainers.get(h.id)?.c, f);
+  w.handleCloseContainer(h); startSearch(w, h, at(w, empty)); assert.ok(!w.openContainers.size && !w.openStores.size);
+});
+
+test('an open store is what "global" means, though the base has more', () => {
+  const w = make({ hunger: true }), h = player(w), c = chest(w, 21, 20, [['knife', 24]]), d = chest(w, 21, 21.5, [['food', 4]]); base(w);
+  h.inventory = { wood: 9 }; openStore(w, h, c.id);
+  const put = () => w.handleBeltMove(h, { from: { zone: 'player', id: 'wood' }, to: { zone: 'global' } });
+  put(); assert.equal(h.inventory.wood, 9); assert.ok(!d.items.some(([i]) => i === 'wood'));
+  h.hunger = 10; w.handleEat(h, { id: 'food', zone: 'global' }); assert.deepEqual(d.items, [['food', 4]]);
+  assert.ok(w.canAffordCombined(h, { food: 4 }), 'building means the whole base');
+  openStore(w, h, d.id); put(); assert.deepEqual(d.items, [['food', 4], ['wood', 9]]);
+});
+
+test('the loot window follows what others do', () => {
+  const w = make(), a = player(w), b = player(w, 21, 21, 'c2'), f = container(w, 'fridge', 21, 20, null); base(w);
+  startSearch(w, a, at(w, f)); w.tickSearches(9); w.containerItems.set(f.id, [['food', 3]]); w.containerUpdates.clear();
+  w.handleBeltMove(b, { from: { zone: 'global', id: 'food' }, to: { zone: 'player' } });
+  assert.deepEqual(w.containerUpdates.get(a.id), { containerId: f.id, items: [] });
+  takeFromContainer(w, a, { containerId: f.id, itemId: 'food' }); assert.ok(!a.inventory.food); assert.equal(b.inventory.food, 3);
+});
+
+test('crew told to loot leave the stores of a base alone', () => {
+  const w = make(), h = player(w), c = makeHuman(w, { x: 21, z: 21, faction: true }); base(w); c.inventory = {}; w.groundEntity(c);
+  const full = container(w, 'fridge', 22, 22, [['food', 3]]), fresh = container(w, 'crate', 18, 20, null);
+  setOrder(w, h, c, 'loot'); assert.equal(c.order?.type, 'loot');
+  for (let t = 0; t < 40 && c.order.type === 'loot'; t += 0.1) w.tick(0.1);
+  assert.ok(fresh.searched); assert.deepEqual(w.containerItems.get(full.id), [['food', 3]]); assert.equal(c.order.type, 'stay');
+});
+
+test('what waits is shown in the base only', () => {
+  const w = make(), h = player(w); w.globalInventory = { metal: 99 }; base(w);
+  assert.deepEqual(viewOf(w, h).waiting, { metal: 99 }); assert.deepEqual(viewOf(w, h).global, {}); assert.equal(stashOf(w, h).count('metal'), 0);
+  stand(w, h, 40, 20); assert.deepEqual(viewOf(w, h), { global: {}, base: null, store: null, places: null });
 });

@@ -98,7 +98,7 @@ import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as bench from './bench.js';
 import * as yard from './yard.js';
-import { stashAt, stashOf, gridOf, plainStash, asked, EMPTY } from './stash.js';
+import { stashAt, stashOf, closeStore, gridOf, plainStash, asked, EMPTY } from './stash.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
@@ -173,6 +173,7 @@ export class World {
     // searching containers (search.js documents these)
     this.searches = new Map();
     this.openContainers = new Map();
+    this.openStores = new Map(); // one chest by itself (stash.js)
     this.containerItems = new Map();
     this.containerUpdates = new Map();
     this.benchHands = new Map(); // who works at which bench (bench.js)
@@ -1927,7 +1928,7 @@ export class World {
   handleSearch(h, msg) { if (!h.mantle) startSearch(this, h, msg); }
   handleSearchStop(h) { this.searches.delete(h.id); }
   handleTake(h, msg) { if (!h.mantle) takeFromContainer(this, h, msg); }
-  handleCloseContainer(h) { closeContainer(this, h.id); }
+  handleCloseContainer(h) { closeContainer(this, h.id); closeStore(this, h); }
   tickSearches(dt) { tickSearches(this, dt); }
   leaveContainers(h) { leaveContainers(this, h); stopHold(this, h); }
   handleHold(h, msg) { if (!h.mantle) startHold(this, h, msg); }

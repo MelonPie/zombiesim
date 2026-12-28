@@ -21,6 +21,7 @@ import { magRounds, usesMag, ammoCount, equippedWeaponId } from './Survivor.js';
 import { walkTo, stopWalking } from './humanNav.js';
 import { equipBest, healSelf } from './survivorGear.js';
 import { startSearch } from './search.js';
+import { inStorage } from './stash.js';
 import { smash, handOf } from './glass.js';
 import { besideOf, shotStopped } from './solids.js';
 import { getUp } from './seats.js';
@@ -594,7 +595,7 @@ function lootTarget(world, h) {
   for (const b of Object.values(world.buildings)) {
     if (dist2(o.x, o.z, b.pos.x, b.pos.z) > (SURVIVOR.LOOT_RADIUS + 20) ** 2) continue;
     for (const c of b.containers) {
-      if (world.containerState(c).empty) continue;
+      if (world.containerState(c).empty || inStorage(world, b, c)) continue; // what a base holds is not loot
       const p = world._containerWorld(b, c);
       offer(c.id, p, { b, c });
     }

@@ -11,13 +11,18 @@
 // Whose place counts: for what a player does, where the player stands (`stashOf`); for crew helping
 // themselves, gardens and cancelled jobs, where the crate, rack, garden or bench stands (`stashAt`).
 //
+// One store can be open by itself (E on it): then it is what a message means by 'global', for eating, dropping, moving
+// and the crew's bags. Building and crafting always mean the whole base.
+//
+//   world.openStores   human id -> store id
 //   s.items     what is in a chest, [[itemId, qty]], saved with the structure and never sent with it
 //   c.stored    somebody has put something into this container: the hand cart adds nothing to it any more
 
+import { PLAYER } from '../shared/constants.js';
 import { baseAt, inBase } from '../shared/bases.js';
 import { placesOf, placesUsed, roomFor } from '../shared/stores.js';
 import { dist2 } from './combat.js';
-import { addUp, refreshContainer } from './search.js';
+import { addUp, refreshContainer, closeContainer } from './search.js';
 
 // A count in a plain map, whatever a message asks for.
 const own = (map, id) => (typeof id === 'string' && Object.hasOwn(map, id) && map[id] > 0 ? map[id] : 0);
@@ -110,5 +115,61 @@ export function stashAt(w, x, z) {
 }
 // What this body may use where it stands. The one place that decides it (crews of players, #76).
 export const stashOf = (w, h) => stashAt(w, h.x, h.z);
-// The grid a message calls 'global'.
-export const gridOf = (w, h) => stashOf(w, h) || EMPTY;
+// The grid a message calls 'global': the open store, else all of the base.
+export function gridOf(w, h) {
+  const open = openOf(w, h);
+  return open ? stashOver(w, null, [open]) : stashOf(w, h) || EMPTY;
+}
+
+// ---- one store by itself ----
+
+// Does this container of a building belong to a base? Then crew leave it alone and E opens it as a store.
+export function inStorage(w, b, c) {
+  if (!w.opts.bases || !c.searched) return false;
+  const p = w._containerWorld(b, c);
+  return !!baseAt(w.structures.values(), p.x, p.z);
+}
+
+// A chest anywhere, a searched container only while it belongs to a base.
+function storeById(w, id) {
+  const s = w.structures.get(id);
+  if (s) return s.type === 'chest' && w.opts.bases ? chestStore(w, s) : null;
+  for (const b of Object.values(w.buildings)) for (const c of b.containers) if (c.id === id) return inStorage(w, b, c) ? containerStore(w, b, c, w._containerWorld(b, c)) : null;
+  return null;
+}
+const inReach = (w, h, s) => dist2(h.x, h.z, s.x, s.z) <= PLAYER.INTERACT_RANGE ** 2 * 1.5
+  && w.atHand(h, s.structure ? w.baseOf(s.structure) : w._containerWorld(s.building, s.container).y);
+
+const openOf = (w, h) => (w.openStores.has(h.id) ? storeById(w, w.openStores.get(h.id)) : null);
+export const isOpenStore = (w, id) => { for (const v of w.openStores.values()) if (v === id) return true; return false; };
+
+export function openStore(w, h, id) {
+  const s = h.dead || !h.controller ? null : storeById(w, id);
+  if (!s || !inReach(w, h, s)) return false;
+  closeContainer(w, h.id);
+  closeStore(w, h);
+  w.openStores.set(h.id, id);
+  if (s.container) w.dirty = true; // its door stands open
+  return true;
+}
+export function closeStore(w, h) { if (w.openStores.delete(h.id)) w.dirty = true; }
+
+// Per tick: whoever died, left or walked off has it open no longer, nor has anybody one that is gone.
+export function tickStores(w) {
+  for (const id of w.openStores.keys()) {
+    const h = w.humans.get(id), s = h && !h.dead && openOf(w, h);
+    if (!s || !inReach(w, h, s)) closeStore(w, { id });
+  }
+}
+
+// What the page of this player shows (S2C.INVENTORY). Nobody outside hears what a base holds.
+export function viewOf(w, h) {
+  const stash = stashOf(w, h), base = stash?.base, open = openOf(w, h), shown = open ? stashOver(w, null, [open]) : stash;
+  return {
+    global: shown ? shown.all() : {},
+    base: base ? { id: base.id, name: base.name } : null,
+    store: open ? { id: open.id, type: open.type } : null,
+    places: shown ? shown.places() : null,
+    ...(base && Object.keys(w.globalInventory).length ? { waiting: w.globalInventory } : {}),
+  };
+}

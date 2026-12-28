@@ -65,7 +65,6 @@ async function exchange(room, c, map, { tell, welcome, profileOf, saveBelt, path
   for (const o of room.clients.values()) { const h = old.humans.get(o.humanId); if (h) unloadAll(h); } // the rounds in a gun are not kept with the account
   keep();
   room.world = fresh;
-  room.lastInv = JSON.stringify(fresh.globalInventory);
   const text = `${c.username || 'Somebody'} started the map over: ${MAPS[map]}.`, line = { name: '', text };
   room.chat = [...(room.chat || []), line].slice(-CHAT.HISTORY); // the page loads again and reads it from there
   for (const [connId, o] of room.clients) {
