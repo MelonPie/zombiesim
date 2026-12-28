@@ -16,6 +16,7 @@ export const BARK_VOICES = { female: 'af_bella', male: 'am_michael' };
 // list complete.
 export const BARKS = [
   'Help!', 'Coming!', 'Right behind you.', "I'll hold here.", "I'll keep an eye out.", "I'll see what I can find.",
+  "I'll work at the base.", 'There is no base to work at.',
   "I'll guard this place.", 'There is no building here to guard.', "There's nothing left here.",
 ];
 

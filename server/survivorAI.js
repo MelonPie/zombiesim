@@ -27,8 +27,9 @@ import { besideOf, shotStopped } from './solids.js';
 import { getUp } from './seats.js';
 import { goToBed, staysInBed } from './bedtime.js';
 import { goToBench } from './benchwork.js';
+import { homeOf, chooseBase } from './stationed.js';
 
-export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard'];
+export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard', 'base'];
 
 const LOOK_EVERY = 0.25; // s between looks around
 const CALL_TIME = 3; // s a call for help stands after the last reason for it
@@ -78,18 +79,26 @@ export function setOrder(world, player, h, type) {
     building = nearestBuilding(world, h.x, h.z, 15);
     if (!building) { say(world, h, 'There is no building here to guard.'); return false; }
   }
+  let base = homeOf(world, h);
+  if (type === 'base') {
+    if (!world.opts.bases) return false;
+    base = chooseBase(world, player, h);
+    if (!base) { say(world, h, 'There is no base to work at.'); return false; }
+  } else if (type !== 'follow') base = null; // whoever follows still belongs to it
   leavePost(world, h);
   stopWalking(h);
   world.searches.delete(h.id);
+  h.homeBase = base?.id ?? null;
   h.order = { type, x: h.x, y: h.y, z: h.z };
   if (type === 'follow') h.order.leader = identity(player);
   if (type === 'loot') h.order.skip = [];
   if (building) { h.stationedBuilding = building.id; h.order = null; h.wanderTimer = 0; }
+  if (type === 'base') { h.order = null; h.wanderTimer = 0; }
   h.greetAt = world.time + SURVIVOR.GREET_PAUSE;
   endTalk(h);
   say(world, h, {
     follow: 'Right behind you.', stay: "I'll hold here.", patrol: "I'll keep an eye out.",
-    loot: "I'll see what I can find.", guard: "I'll guard this place.",
+    loot: "I'll see what I can find.", guard: "I'll guard this place.", base: "I'll work at the base.",
   }[type]);
   world.dirty = true;
   return true;
@@ -537,6 +546,7 @@ function holdPost(world, h, threat, dt) {
 const ACTIONS = {
   follow(world, h, dt) {
     const p = leaderOf(world, h);
+    if (!p && homeOf(world, h)) { h.order = null; return; } // they left: home
     if (!p) { h.order = { type: 'stay', x: h.x, y: h.y, z: h.z }; return; } // they left: wait here
     // fan out behind the leader instead of queueing on one spot
     const crew = [...world.humans.values()].filter((f) => alive(f) && f.order?.type === 'follow' && f.order.leader === h.order.leader);
@@ -557,6 +567,7 @@ const ACTIONS = {
   patrol(world, h, dt) { stroll(world, h, h.order, SURVIVOR.PATROL_AREA, 5 + Math.random() * 4, dt); },
 
   guard(world, h) { h.order = null; }, // kept as stationedBuilding
+  base(world, h) { h.order = null; }, // kept as homeBase
 
   job(world, h, dt) { world.sim?.work(h, dt); }, // the settlers' work (longsim/jobs.js)
 

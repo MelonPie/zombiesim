@@ -39,6 +39,7 @@ export function makeHuman(world, opts = {}) {
     wx: opts.x || 0,
     wz: opts.z || 0,
     homeBuilding: opts.homeBuilding || null,
+    homeBase: opts.homeBase || null, // the base they belong to, to be read through homeOf (stationed.js)
     order: opts.order || null, // { type, x, z, leader? } from the wheel (survivorAI.js)
   };
   world.humans.set(id, h);

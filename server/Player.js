@@ -8,13 +8,14 @@ import { getItem } from '../shared/items.js';
 import { dist2, bodyOpenAt } from './combat.js';
 import { inheritGear, strip } from './survivorGear.js';
 import { stopFlying } from './fly.js';
+import { freeCrew } from './stationed.js';
 
 // A player steps into a crew member's body: whatever it was told to do ends.
 function takeOver(world, h, connId) {
   const post = h.stationedStructure && world.structures.get(h.stationedStructure);
   if (post) post.garrison = null;
   Object.assign(h, {
-    controller: connId, order: null, stationedStructure: null, stationedBuilding: null,
+    controller: connId, order: null, stationedStructure: null, stationedBuilding: null, homeBase: null,
     talkTo: null, greetUntil: 0, helping: null, foe: null, fleeing: false, nav: null, bed: null,
   });
   world.searches.delete(h.id);
@@ -43,14 +44,11 @@ export function leaveBody(h, world) {
 }
 
 // Pick a body for a newly connected browser:
-//   1. take over an unclaimed faction survivor, else
+//   1. take over an unclaimed faction survivor who belongs to no base, else
 //   2. spawn a fresh survivor in a guaranteed-safe building.
 export function claimBody(world, connId, newcomer = false) {
-  for (const h of world.humans.values()) {
-    if (h.faction && !h.controller && !h.dead) {
-      return takeOver(world, h, connId);
-    }
-  }
+  const h = freeCrew(world);
+  if (h) return takeOver(world, h, connId);
   return spawnFreshBody(world, connId, newcomer);
 }
 
@@ -102,12 +100,8 @@ export function spawnHordeBody(world, connId) {
 export function rebindOnDeath(world, connId, deadHuman) {
   // free the dead body (it is removed from the world)
   world.humans.delete(deadHuman.id);
-  // try an existing unclaimed faction survivor
-  for (const h of world.humans.values()) {
-    if (h.faction && !h.controller && !h.dead) {
-      return takeOver(world, h, connId);
-    }
-  }
+  const h = freeCrew(world);
+  if (h) return takeOver(world, h, connId);
   return spawnFreshBody(world, connId);
 }
 
@@ -154,7 +148,7 @@ export function station(world, h, survivorId, buildingId) {
   if (!s || !s.faction || s.controller) return false;
   const b = world.buildings[buildingId];
   if (!b) return false;
-  s.order = null; // a post replaces whatever they were told before
+  s.order = s.homeBase = null; // a post replaces whatever they were told before
   s.stationedBuilding = buildingId;
   s.wx = b.pos.x;
   s.wz = b.pos.z;

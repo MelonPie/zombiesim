@@ -100,6 +100,7 @@ import * as bench from './bench.js';
 import * as yard from './yard.js';
 import { stashAt, stashOf, closeStore, settleWaiting, spillChest, gridOf, plainStash, asked, EMPTY } from './stash.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
+import { homeOf } from './stationed.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
 import { SLAB, slabKey, slabIn } from '../shared/slabs.js';
@@ -2385,6 +2386,7 @@ export class World {
         ...(h.controller ? {} : {
           mind: h.mind || 'idle',
           ...(h.order ? { order: h.order.type } : {}),
+          ...(homeOf(this, h) ? { base: h.homeBase } : {}),
           ...(h.callUntil > this.time ? { call: 1 } : {}),
           ...(h.downUntil - GET_UP > this.time || h.asleep ? { down: 1 } : {}), // knocked over, or in bed
           ...(this.time - (h.struckAt ?? -9) < 0.45 && !h.shooting ? { hit: 1 } : {}),
