@@ -153,7 +153,7 @@ listed in `vite.config.js` `rollupOptions.input`).
     when it differs, and the explored map goes by it. Whatever a browser keeps per seed has to ask it too.
   - *Whatever can fail comes before the exchange*: the layout is drawn in a worker (`layoutWorker.js`, 1 to 2 s no room has to wait for),
     the old world saved and put aside in one turn (`exchangeSnapshot`). After that nothing may wait until everybody has a body.
-  - Belt, inventory and hunger come along, with the rounds in the guns (`unloadAll`); what lies on a bench or in the stash does not.
+  - Belt, inventory and hunger come along, with the rounds in the guns (`unloadAll`); what lies on a bench, in chests, in spilled piles or still waits (`globalInventory`) does not.
   - `test/startOver.server.test.js` starts the real server: `WORLD_FILE`, `PLAYERS_FILE`, `LOG_DIR`, `STORY_DIR` and `LONGSIM_DIR` keep it off `data/`.
 
 - **Map (`M`)** — `client/ui/map.js` draws a muddy sheet of paper, grey except within
@@ -289,7 +289,7 @@ listed in `vite.config.js` `rollupOptions.input`).
 - **Hunger** (`server/hunger.js`, numbers in `HUNGER`) — only players of Survival (`opts.hunger`): not on the
   horde hill (no food there), not in the story (it must stay winnable). Kept with the account. Below 25 nothing
   heals by itself: every new way to heal has to ask `isWeak`. Food is what has `feeds` in `shared/items.js`. Gardens
-  there make a can in 200 s and only while somebody plays; day and night they had once filled the stash
+  there make a can in 200 s and only while somebody plays; day and night they had once filled the old stash
   with 1.8 million (cut to 20 when a save without the mark `hunger` is loaded). The settlers of `/longsim`
   have a hunger of their own in `Sim.js`, with the same field name `h.hunger`.
   The switch in the Romero menu (#66) is `h.sated`, on the body like `h.god` and gone with it; the menu gets `hunger` only where there is any.
@@ -357,7 +357,18 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *The border* (`client/render/baseBorder.js`) is a flat band because the camera of build mode looks straight down. It is drawn anew
     when the bases change or build mode opens, not when somebody digs.
   - A red ghost never asks the server, so the placer says why itself (`why`, `onRefused` in `building.js`).
-  - The stash is still one for the whole world until #68, and nobody belongs to a base until #69.
+  - *Storage* (#68): what one builds, crafts, eats and refills with comes from the chests (`s.items`) and searched containers
+    (`containerItems`) in the area. `server/stash.js` is the only way to it, in every mode; without `opts.bases` it answers with
+    `world.globalInventory`. In Survival that is only what is left of the old stash: it waits there (`settleWaiting`) until a base has room.
+  - *Whose place counts*: for a player where the player stands (`stashOf`, the one place that says who may), for crew at a crate, gardens
+    and cancelled jobs where the thing stands (`stashAt`). Both can be null. `put` returns what did not fit: the giver keeps it.
+  - *Contents go to one player at a time* (`viewOf`, in S2C.INVENTORY), never into WORLD, STATE or WELCOME.
+  - `world.openStores`: one chest opened with `E` is what a message means by the grid `'global'`; building and crafting still mean the whole base.
+  - `c.stored`: somebody put something into that container, so no loot bonus any more, or a hand cart would multiply it.
+  - `d.keep`: piles of a gone chest and what a cancelled job could not store. They are saved, and looting crew leave them alone. Other
+    dropped things are not saved. A garden without room keeps up to `CROP.CANS` cans (`s.cans`).
+  - The starting gear only fills up what one carries, once a life (`geared` of the account); the cheat as often as one likes.
+  - Nobody belongs to a base until #69.
 
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
@@ -970,7 +981,7 @@ listed in `vite.config.js` `rollupOptions.input`).
     `world.benchHands`, never saved. A job carries its price and what it gives, so it outlives its recipe.
   - *Every way a bench goes has to be `structures.delete`*: that drops what lies on it (`benchGone`). `clear` is for loading and drops nothing.
   - What a player finishes goes to them, what others finish lies on the bench (`out`). Cancelling gives the payer theirs back, found by
-    account name; whoever is not there, to the stash.
+    account name; whoever is not there, to the stash of the bench's place (Bases).
   - *A new recipe needs `work`* and a picture: `node scripts/item-icons.mjs <item>`, then its name in `ICONS`; without one it shows its colour.
   - The crew (`server/benchwork.js`): work comes last before going to bed. A bench is no box of `solids`, `standAt` finds the place beside it.
     A bench they cannot reach they leave alone for a minute. No zombie minds the hammering.
@@ -983,7 +994,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   `server/yard.js`, numbers in `STRUCTURES`, prices in `BUILD_RECIPES` (entries with
   `about`) and the hand cart in `CRAFT_RECIPES`, looks in `client/render/settlement.js`
   (`KEPT`). Where an effect made no sense for a player it got a sibling that does: tool rack
-  and shed save material, not work; the stash is shared, so ammo crate and
+  and shed save material, not work; the stash is shared (in Survival by whoever is in the base), so ammo crate and
   weapon rack hand out of it and crew help themselves; the cart brings home more loot.
   Two of the same never add up. The rain barrel fills by itself (there is no rain) and is
   the only one shared as a structure with the settlement of `/longsim`, where people get

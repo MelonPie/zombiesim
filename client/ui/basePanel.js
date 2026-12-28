@@ -1,9 +1,10 @@
 // The menu of a base's marker (#63): its name, which anybody may change, and how far it reaches.
-// `sections` is where storage (#68) and people (#69) go. Names are untrusted: they only ever get
+// `sections` holds the storage (#68), people (#69) go there too. Names are untrusted: they only ever get
 // into the page as the value of the input, or through `esc` where a prompt is made of markup.
 
 import { BASE } from '@shared/bases.js';
 import { PLAYER } from '@shared/constants.js';
+import { getItem } from '@shared/items.js';
 
 const MARKS = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => MARKS[c]);
@@ -34,7 +35,8 @@ export class BasePanel {
     const save = el('button', { textContent: 'Save' }), close = el('button', { textContent: 'Close' });
     save.addEventListener('click', () => this._save());
     close.addEventListener('click', () => this.close());
-    this.sections = el('div', { className: 'bp-sections' });
+    this.storage = el('div', { className: 'bp-storage' });
+    this.sections = el('div', { className: 'bp-sections' }, this.storage);
     this.panel = el('div', { id: 'basepanel', className: 'hidden' },
       el('h3', { textContent: 'Base' }),
       el('div', { className: 'bp-name' }, this.input, save),
@@ -61,6 +63,16 @@ export class BasePanel {
     if (this.input.value === this.name) this.input.value = record.name;
     this.name = record.name;
     this.old = null;
+  }
+
+  // How full the storage of the base is, and what is left of the stash from before (server/stash.js).
+  setStorage({ places, waiting }) {
+    const line = (textContent) => el('div', { textContent });
+    this.storage.replaceChildren(...[
+      places && line(places.total ? `Storage: ${places.used} of ${places.total} places` : 'No storage yet'),
+      waiting && line(`Waiting for room: ${Object.entries(waiting).map(([id, n]) => `${n} ${getItem(id)?.name || id}`).join(', ')}`),
+      waiting && line('Search furniture in the area or build a chest'),
+    ].filter(Boolean));
   }
 
   close() {

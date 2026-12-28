@@ -17,6 +17,7 @@ class Node {
   set className(v) { v.split(' ').forEach((c) => this.classList.add(c)); }
   set innerHTML(v) { throw new Error(`markup: ${v}`); }
   append(...e) { this.children.push(...e); }
+  replaceChildren(...e) { this.children = e; }
   addEventListener(kind, f) { (this.on[kind] ||= []).push(f); }
   fire(kind, more = {}) { const e = { stopped: 0, stopPropagation() { this.stopped++; }, preventDefault() {}, ...more }; for (const f of this.on[kind] || []) f(e); return e; }
   blur() {}
@@ -77,4 +78,13 @@ test('news of the name come in, but not over what is being typed', () => {
   p.refresh({ ...base, name: 'Farm' }, 1); assert.equal(input.value, ' Mill   Road', 'the server has not answered yet');
   p.refresh({ ...base, name: 'Mill Road' }, 1); assert.equal(input.value, 'Mill Road');
   p.close(); p.show({ ...base, name: 'Two' }); assert.equal(input.value, 'Two');
+});
+
+test('storage: how full it is, and what still waits for room', () => {
+  const { p } = setUp(), text = () => { const all = (n) => (typeof n === 'string' ? n : (n.textContent || '') + n.children.map(all).join('|')); return all(p.sections); };
+  p.setStorage({ places: { used: 13, total: 48 } });
+  assert.match(text(), /13 of 48 places/); assert.doesNotMatch(text(), /Waiting|Search furniture/);
+  p.setStorage({ places: { used: 0, total: 0 }, waiting: { metal: 99, medkit: 3 } });
+  assert.match(text(), /Waiting for room: 99 Metal, 3 Medkit/); assert.match(text(), /Search furniture in the area or build a chest/);
+  p.setStorage({ places: null }); assert.doesNotMatch(text(), /places|Waiting/);
 });

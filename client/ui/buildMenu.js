@@ -40,7 +40,7 @@ export class BuildMenu {
       const item = document.createElement('div');
       item.className = 'bm-item' + (!afford ? ' cant' : '') + (this.selected === id ? ' selected' : '');
       const costStr = Object.entries(r.cost).map(([m, n]) => `${m} ${n}`).join(', ');
-      item.innerHTML = `<div>${r.label}</div><div class="cost">${costStr}</div>${r.about ? `<div class="cost about">${r.about}</div>` : ''}`;
+      item.innerHTML = `<div>${r.label}</div><div class="cost">${costStr}</div>${r.about ? `<div class="cost about">${this.bases ? r.about.replace('the shared stash', 'the base') : r.about}</div>` : ''}`;
       item.addEventListener('click', () => {
         this.selected = this.selected === id ? null : id;
         this.render();

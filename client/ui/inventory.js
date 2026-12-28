@@ -9,13 +9,15 @@ import { WEAPONS } from '@shared/constants.js';
 export class Inventory {
   constructor(net) {
     this.net = net;
-    this.global = {}; // id -> qty (shared stash, visible to everyone)
+    this.global = {}; // id -> qty: the stash everybody shares, in Survival what the base or the open chest holds
+    this.view = null; // Survival: whose it is and how full (viewOf in server/stash.js)
     this.player = {}; // id -> qty (private, only this player sees it)
     this.belt = []; // slots: null | {id, qty}
     this.mags = {}; // weapon id -> rounds loaded in its magazine
     this.equipped = -1;
     this.panel = document.getElementById('inventory');
     this.globalGrid = document.getElementById('global-grid');
+    this.globalCol = this.globalGrid?.parentElement;
     this.playerGrid = document.getElementById('player-grid');
     this.beltGrid = document.getElementById('belt-grid');
     this.quickbar = document.getElementById('quickbar');
@@ -75,6 +77,23 @@ export class Inventory {
     this.renderIfOpen();
   }
 
+  // Survival: the right half is there only in a base or with a chest open. A name is text, never markup.
+  setView(view) {
+    this.view = view;
+    this.setGlobal(view.global);
+    if (!this.dragging) this._renderHead();
+  }
+
+  _renderHead() {
+    const v = this.view;
+    if (!v) return;
+    this.globalCol.classList.toggle('hidden', !v.base && !v.store);
+    if (!v.base && !v.store) return;
+    const small = document.createElement('small'), type = v.store?.type;
+    small.textContent = ` ${v.places.used} of ${v.places.total} places`;
+    this.globalCol.querySelector('h3').replaceChildren(type ? type[0].toUpperCase() + type.slice(1) : v.base.name, small);
+  }
+
   setPlayer(p) {
     this.player = p || {};
     if (this.dragging) { this._deferred = true; return; }
@@ -114,6 +133,7 @@ export class Inventory {
   render() {
     // The panel shows the private player inventory + the shared global stash;
     // the tool belt is the always-visible quickbar (drag items down onto it).
+    this._renderHead();
     this._renderMapGrid(this.playerGrid, this.player, 'player');
     this._renderMapGrid(this.globalGrid, this.global, 'global');
     if (this.crew) this._renderMapGrid(this.crewGrid, this.crew.items, 'crew');
@@ -198,6 +218,7 @@ export class Inventory {
     if (this._deferred) {
       this._deferred = null;
       this.renderQuickbar();
+      this._renderHead();
       this.renderIfOpen();
     }
   }
@@ -254,6 +275,7 @@ export class Inventory {
     if (this._deferred) {
       this._deferred = null;
       this.renderQuickbar();
+      this._renderHead();
       this.renderIfOpen();
     }
   }

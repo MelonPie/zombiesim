@@ -42,6 +42,7 @@ import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
 import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK, BREATH } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
+import { baseAt } from '@shared/bases.js';
 import { seatOf, placesOf, standsBack } from '@shared/seats.js';
 import { sleepDark } from './ui/sleep.js';
 
@@ -135,6 +136,30 @@ function refreshBase() {
 function releaseMouse() {
   if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !basePanel.open && !chat.typing && !chat.menuOpen && !story?.panel) fps.setEnabled(true);
 }
+// A chest or searched furniture opened with E: the inventory with only that on the right (server/stash.js).
+let storeOpen = null; // its id, while this page shows it
+let storeShut = null; // the one closed here, until the server has heard of it
+function showStore(id) {
+  if (id !== storeShut) storeShut = null;
+  if (id === storeOpen || (id && id === storeShut)) return;
+  if (!id) { // closed by the server: walked off, or it is gone. If we closed it, storeOpen is null already
+    storeOpen = null;
+    if (inventory.open && !inventory.crew) { inventory.toggle(); releaseMouse(); }
+    return;
+  }
+  if (game.dead || game.craftingOpen || game.buildMode || game.settingsOpen || basePanel.open || wheel.open) { net.closeContainer(); return; }
+  storeOpen = id;
+  map.close();
+  loot.close();
+  if (!inventory.open) inventory.toggle();
+  fps.setEnabled(false);
+}
+function closeStore() {
+  if (!storeOpen) return;
+  storeShut = storeOpen;
+  storeOpen = null;
+  net.closeContainer();
+}
 function closeBag() {
   if (!inventory.crew) return;
   net.crewTalk(inventory.crew.id, false);
@@ -205,6 +230,7 @@ function setDead(on, text = '') {
     wheel.close();
     basePanel.close();
     inventory.setCrew(null);
+    storeOpen = null;
     loot.close(false); // the server dropped us from it already
     // close the gameplay panels only — a bug report being typed when the wave
     // caught you must survive (that is exactly when people file one)
@@ -245,7 +271,7 @@ function toggleFlashlight() {
     // distinguish "you own one, it's just in the stash" from "you have none"
     hud.toast(
       (inventory.global?.flashlight || 0) > 0
-        ? 'Your flashlight is in the stash — take it with you (I)'
+        ? `Your flashlight is in the ${game.bases ? 'base' : 'stash'} — take it with you (I)`
         : 'You need a flashlight — craft one at a workbench',
       '#e74c3c',
     );
@@ -275,7 +301,8 @@ net.on(S2C.WELCOME, (m) => {
   entityView.setCullDistance(drawDist);
   worldView.applyWorld(m.world);
   worldView.setWater(m.water);
-  inventory.setGlobal(m.global);
+  game.bases = !!m.bases;
+  if (m.bases) { inventory.setView({ global: {}, base: null, store: null, places: null }); storeOpen = null; craftMenu.setStashName('Base'); } else inventory.setGlobal(m.global);
   inventory.setPlayer(m.playerInv);
   inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
@@ -311,7 +338,7 @@ net.on(S2C.WORLD, (m) => {
 });
 
 net.on(S2C.INVENTORY, (m) => {
-  if (m.global) inventory.setGlobal(m.global);
+  if (m.global && game.bases) { inventory.setView(m); basePanel.setStorage(m); showStore(m.store?.id || null); } else if (m.global) inventory.setGlobal(m.global);
   if (m.player) inventory.setPlayer(m.player);
   if (m.mags) inventory.setMags(m.mags);
   if (m.belt) inventory.setBelt(m.belt);
@@ -449,6 +476,8 @@ function handleEvents(events) {
       case 'noMeat': if (e.target === game.localId) { stopSearch(); hud.toast('You have no raw meat with you', '#999'); sfx.error(); } break;
       case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
       case 'weak': if (e.target === game.localId) { hud.toast('You are getting weak. Eat something.', '#e74c3c'); sfx.error(); } break;
+      case 'starterGear': if (e.target === game.localId) { if (e.ok) hud.toast('Starting gear added', '#2ecc71'); else { hud.toast('Only once per life', '#999'); sfx.error(); } } break;
+      case 'noRoom': if (e.target === game.localId) { hud.toast('There is no room for all of it', '#e74c3c'); sfx.error(); } break;
       case 'noSeat': if (e.target === game.localId) { hud.toast(e.lie ? 'There is no room to lie down' : 'No room to sit there', '#999'); sfx.error(); } break;
       case 'noHeadroom': if (e.target === game.localId) hud.toast('No room to stand up', '#999'); break;
       case 'needFood': if (e.target === game.localId) { hud.toast('You need food first.', '#e74c3c'); sfx.error(); } break;
@@ -474,7 +503,7 @@ function handleEvents(events) {
         }
         break;
       case 'harvest':
-        if (e.target === game.localId) { hud.toast(`Harvested ${e.qty} strawberries`, '#2ecc71'); sfx.scavenge(); }
+        if (e.target === game.localId) { hud.toast(e.item === 'food' ? `Took ${e.qty} ${e.qty > 1 ? 'cans' : 'can'}` : `Harvested ${e.qty} strawberries`, '#2ecc71'); sfx.scavenge(); }
         break;
       case 'eat': {
         const heal = e.item === 'medkit' ? () => sfx.heal() : () => sfx.eat();
@@ -494,7 +523,7 @@ function handleEvents(events) {
       case 'barrelEmpty': if (e.target === game.localId) { hud.toast('The barrel is empty', '#999'); sfx.error(); } break;
       case 'refill':
         if (e.target !== game.localId) break;
-        if (e.got.length) { hud.toast(`Took ${e.got.map(([id, n]) => (n > 1 ? `${n} ${id}s` : id)).join(', ')}`, '#2ecc71'); sfx.pickup(); } else { hud.toast('Nothing you need in the shared stash', '#999'); sfx.error(); }
+        if (e.got.length) { hud.toast(`Took ${e.got.map(([id, n]) => (n > 1 ? `${n} ${id}s` : id)).join(', ')}`, '#2ecc71'); sfx.pickup(); } else { hud.toast(game.bases ? 'Nothing you need in this base' : 'Nothing you need in the shared stash', '#999'); sfx.error(); }
         break;
       case 'alarm': {
         const p = entityView.getLocal()?.group.position;
@@ -556,7 +585,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyM': toggleMap(); break;
     case 'KeyB': if (!story) toggleBuildMode(); break;
     case 'KeyV': fps.toggleView(); break;
-    case 'KeyE': if (basePanel.open) basePanel.close(); else if (loot.open) loot.takeAll(); else doInteract(); break;
+    case 'KeyE': if (basePanel.open) basePanel.close(); else if (loot.open) loot.takeAll(); else if (storeOpen) toggleInventory(); else doInteract(); break;
     case 'KeyF': toggleFlashlight(); break;
     case 'KeyG': if (!story) doStation(); break;
     case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
@@ -704,7 +733,7 @@ function toggleInventory() {
   loot.close();
   basePanel.close();
   if (game.buildMode || game.craftingOpen) return;
-  if (inventory.open) closeBag();
+  if (inventory.open) { closeBag(); closeStore(); }
   inventory.toggle();
   fps.setEnabled(!inventory.open);
 }
@@ -753,6 +782,7 @@ function closePanels() {
   wheel.close();
   basePanel.close();
   closeBag();
+  closeStore();
   if (inventory.open) { inventory.toggle(); fps.setEnabled(true); }
   if (game.craftingOpen) closeCrafting();
   if (bug.isOpen) bug.close();
@@ -791,8 +821,7 @@ bug.setScreenshotSource(() => { renderFrame(); return captureCanvas(canvas); });
 
 // absent on llmzombie.html — the horde arena has a fixed starter kit
 document.getElementById('starter-gear')?.addEventListener('click', () => {
-  net.send(C2S.STARTER_GEAR, {});
-  hud.toast('Starting gear added', '#2ecc71');
+  net.send(C2S.STARTER_GEAR, {}); // answered with the event `starterGear`
 });
 
 // ---- settings (draw distance) ----
@@ -899,6 +928,7 @@ const USABLE = {
   rainbarrel: (cups) => (cups ? `<b>E</b> Drink (${cups} of 10 cups)` : 'Rain barrel: empty, it fills slowly'),
   ammocrate: () => '<b>E</b> Take ammunition',
   weaponrack: () => '<b>E</b> Take a weapon',
+  chest: () => '<b>E</b> Open chest',
 };
 function bestInteraction() {
   const me = entityView.getLocal();
@@ -929,10 +959,11 @@ function bestInteraction() {
     if (b && looksAt(p) > 0.85) out[had].d *= squarely(looksAt(p));
   };
   for (const o of story?.things() || []) consider(o.x, o.y + 0.9, o.z, o.label, o.run, 2.8);
+  const bases = game.bases ? Object.values(worldView.structureData).filter((s) => s.type === 'base') : [];
   for (const cp of worldView.containerList) {
     const bv = worldView.buildings[cp.buildingId];
     const state = bv?.containers[cp.id]?.userData;
-    if (state?.empty) continue;
+    if (state?.empty && !baseAt(bases, cp.x, cp.z)) continue; // in a base there is room in it
     consider(cp.x, cp.y, cp.z, state?.searched ? `<b>E</b> Open ${cp.type}` : `Hold <b>E</b> to search ${cp.type}`,
       () => startSearch(cp, !state?.searched));
   }
@@ -980,9 +1011,9 @@ function bestInteraction() {
         consider(p.x, mesh.position.y + 0.6, p.z, lie ? '<b>E</b> Lie down' : '<b>E</b> Sit down', () => net.sit(id));
         if (out.length > had) out[had].d += standsBack(seatOf(worldView.structureData[id]), straight);
       }
-    } else if (mesh.userData.type === 'garden' && mesh.userData.crop >= CROP.STAGES - 1) {
-      const id = mesh.userData.id;
-      consider(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, '<b>E</b> Harvest strawberries', () => net.harvest(id), CROP.HARVEST_RANGE);
+    } else if (mesh.userData.type === 'garden' && (mesh.userData.crop >= CROP.STAGES - 1 || worldView.structureData[mesh.userData.id]?.cans)) {
+      const id = mesh.userData.id, ripe = mesh.userData.crop >= CROP.STAGES - 1, { cans } = worldView.structureData[id];
+      consider(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, ripe ? '<b>E</b> Harvest strawberries' : `<b>E</b> Take ${cans} ${cans > 1 ? 'cans' : 'can'}`, () => net.harvest(id), CROP.HARVEST_RANGE);
     }
   }
   for (const [id, e] of entityView.humans) {

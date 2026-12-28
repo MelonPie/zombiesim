@@ -5,7 +5,7 @@ import { BENCH, ICONS, splitCost, mostOf, categoryOf } from '@shared/bench.js';
 import { publicUrl } from '../publicUrl.js';
 
 // The menu of a workbench (#48): what can be made there, with pictures, and beside it what the chosen one
-// takes, from one's own things and from the shared stash. "Start work" puts the job on the bench
+// takes, from one's own things and from the stash (in Survival that of the base one stands in). "Start work" puts the job on the bench
 // (server/bench.js); in the horde (`instant`) the item is there at once and the menu stays open.
 //
 // It is built once and then only updated: the numbers change while it is open, and a button that is
@@ -26,10 +26,13 @@ export function itemPicture(id) {
 export class CraftMenu {
   constructor(net, inventory, { instant = false, onClose = () => {} } = {}) {
     Object.assign(this, { net, inv: inventory, instant, onClose, benchId: null, tab: 'all', selected: null, count: 1 });
+    this.stashName = 'Stash'; // what the shared part is called: setStashName
     this.saving = () => 0; // % less material where the player stands (tool rack and shed)
     this.cells = new Map(); // recipe id -> its cell in the grid
     this._build();
   }
+
+  setStashName(name) { this.stashName = this.stashHead.textContent = name; }
 
   get open() { return this.benchId !== null; }
 
@@ -46,7 +49,7 @@ export class CraftMenu {
     const right = el('div', 'cm-details');
     this.title = el('h2'); this.sub = el('div', 'cm-sub'); this.about = el('div', 'cm-about');
     const table = el('table'), head = el('tr');
-    for (const t of ['Material', 'Need', 'Yours', 'Stash', 'Takes']) head.append(el('th', '', t));
+    for (const t of ['Material', 'Need', 'Yours', 'Stash', 'Takes']) { const th = el('th', '', t); head.append(th); if (t === 'Stash') this.stashHead = th; }
     this.rows = el('tbody'); const thead = el('thead'); thead.append(head); table.append(thead, this.rows);
     const foot = el('div', 'cm-foot'), step = el('div', 'cm-count');
     this.less = el('button', '', '−'); this.number = el('span'); this.more = el('button', '', '+');
@@ -114,7 +117,7 @@ export class CraftMenu {
     this.about.textContent = r.about || '';
     this.rows.textContent = '';
     for (const [id, s] of Object.entries(splitCost(Object.fromEntries(Object.entries(cost).map(([k, v]) => [k, v * n])), own, stash))) {
-      const row = el('tr', s.short ? 'short' : ''), takes = [s.takeOwn && `${s.takeOwn} yours`, s.takeStash && `${s.takeStash} stash`].filter(Boolean).join(' + ');
+      const row = el('tr', s.short ? 'short' : ''), takes = [s.takeOwn && `${s.takeOwn} yours`, s.takeStash && `${s.takeStash} ${this.stashName.toLowerCase()}`].filter(Boolean).join(' + ');
       for (const t of [itemName(id), s.need, s.own, s.stash, s.short ? `${s.short} short` : takes]) row.append(el('td', '', String(t)));
       this.rows.append(row);
     }
