@@ -27,7 +27,8 @@ import { besideOf, shotStopped } from './solids.js';
 import { getUp } from './seats.js';
 import { goToBed, staysInBed } from './bedtime.js';
 import { goToBench } from './benchwork.js';
-import { homeOf, chooseBase } from './stationed.js';
+import { BASE, pastEdge } from '../shared/bases.js';
+import { homeOf, atHome, isThere, chooseBase } from './stationed.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard', 'base'];
 
@@ -246,7 +247,7 @@ function pickFoe(world, h, weapon) {
     if (!forFriend) {
       if (!mine && d > 4 && d > (gun ? SURVIVOR.ENGAGE_RANGE : SURVIVOR.MELEE_ENGAGE)) return;
       // a shot from the post is fine, running off after it is not
-      if (!gun && !mine && anchor && dist(z.x, z.z, anchor.x, anchor.z) > SURVIVOR.LEASH) return;
+      if (!gun && !mine && anchor && (anchor.type === 'base' ? pastEdge(anchor, z.x, z.z) : dist(z.x, z.z, anchor.x, anchor.z)) > SURVIVOR.LEASH) return;
     }
     const score = d + (taken.get(z.id) || 0) * 3.5 - (mine ? 3 : 0) - (h.foe === z.id ? 1.5 : 0);
     if (score < bs) { bs = score; best = z.id; }
@@ -256,19 +257,21 @@ function pickFoe(world, h, weapon) {
   return best;
 }
 
-// What they were told to hold, which fights must not drag them away from.
+// What they were told to hold, which fights must not drag them away from: for whoever is at home the marker of the base,
+// where the leash is measured from the edge of the area.
 function anchorOf(world, h) {
   const st = h.stationedStructure && world.structures.get(h.stationedStructure);
   if (st) return { x: st.x, z: st.z };
   if (h.stationedBuilding && world.buildings[h.stationedBuilding]) return world.buildings[h.stationedBuilding].pos;
   if (h.order?.type === 'follow') return leaderOf(world, h);
-  return h.order && h.order.type !== 'loot' ? h.order : null;
+  return h.order ? (h.order.type !== 'loot' ? h.order : null) : homeOf(world, h);
 }
 
 // ---- the tick -----------------------------------------------------------------------
 
 export function tickHuman(world, h, dt) {
   if (h.dead || h.hp <= 0 || h.controller || h.frozen) return;
+  homeOf(world, h); // the marker gone, they forget it at once: its id may be given again
   if (h.attackCd > 0) h.attackCd -= dt;
   if (h.seat) { // in bed they look about like everybody else
     h.lookIn = (h.lookIn ?? 0) - dt;
@@ -323,7 +326,9 @@ export function tickHuman(world, h, dt) {
   if (goToBench(world, h, dt)) return;
   if (goToBed(world, h, dt)) return;
   h.mind = 'idle';
-  stroll(world, h, { x: h.x, y: h.y, z: h.z }, 10, 3 + Math.random() * 4, dt);
+  const base = atHome(world, h);
+  if (base && isThere(base, h)) stroll(world, h, { x: base.x, z: base.z }, BASE.SIZE / 2 - 1, 3 + Math.random() * 4, dt);
+  else stroll(world, h, { x: h.x, y: h.y, z: h.z }, 10, 3 + Math.random() * 4, dt);
 }
 
 function nearestSeen(world, h) {

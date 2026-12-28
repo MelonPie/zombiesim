@@ -6,7 +6,12 @@ import { makeHuman } from '../server/Survivor.js';
 import { claimBody, rebindOnDeath, station, assignStructure, unassignStructure } from '../server/Player.js';
 import { setOrder } from '../server/survivorAI.js';
 import { homeOf, atHome, restoreSurvivors } from '../server/stationed.js';
-import { mayStaff } from '../shared/bases.js';
+import { mayStaff, inBase } from '../shared/bases.js';
+import { put } from '../server/bench.js';
+import { fixture } from '../server/furnish.js';
+import { inBed } from '../server/seats.js';
+import { turnClock } from '../server/night.js';
+import { spawnZombie } from '../server/Zombie.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
 
 const DT = 1 / 15;
@@ -136,4 +141,71 @@ test('saved and loaded', () => {
 test('a post from an old save: free, and nobody wrong on it', () => {
   const w = make(), t = tower(w, 5, 5), h = crew(w, 2, 2, { name: 'Old' });
   for (const id of ['h3', h.id]) { t.garrison = id; const { v, by } = reload(w); assert.equal(v.structures.get(t.id).garrison, null); assert.equal(by('Old').stationedStructure ?? null, null); }
+});
+
+// ---- life in the area ----
+
+const bench = (w, x, z, work = 5) => { const s = { id: `b${x},${z}`, type: 'bench', x, z, rot: 0, hp: 150, buildingId: null }; w.structures.set(s.id, s); put(w, s, { what: 'bullets', name: 'Bullets', gives: ['bullet', 12], cost: { metal: 2 }, count: 1, work, by: 'x', paid: { own: {}, stash: { metal: 2 } } }); return s; };
+const done = (s) => !s.work.jobs.length;
+const zombie = (w, x, z, more = {}) => { const q = spawnZombie(w, null, x, z); w.groundEntity(q); return Object.assign(q, more); };
+const armed = { belt: [{ id: 'bat', qty: 1 }, null, null, null, null, null, null, null] };
+
+test('they work at every bench of the area, at none outside', () => {
+  const w = make(), b = base(w, 0, 0), one = bench(w, -11, -11), two = bench(w, 11, 11), out = bench(w, 14, 0);
+  crew(w, 10, 0, { homeBase: b.id });
+  assert.ok(run(w, 90, () => done(one) && done(two)) !== null, 'both are done');
+  run(w, 20); assert.equal(out.work.jobs[0].points, 0);
+});
+test('a bench at the very edge is no reason to walk to and fro', () => {
+  const w = make(), b = base(w, 0, 0), s = bench(w, 12.4, 0, 20), h = crew(w, 5, 0, { homeBase: b.id });
+  for (const [x, z] of [[11.2, 0], [12.4, 1.2], [12.4, -1.2], [11.2, 1], [11.2, -1]]) w.structures.set(`w${x},${z}`, { id: `w${x},${z}`, type: 'wall', x, z, rot: 0, hp: 1e9 });
+  assert.ok(run(w, 45, () => done(s)) !== null, `${h.mind} at ${h.x}, ${h.z}`);
+});
+test('somebody of another base nearby does not keep them from it', () => {
+  const w = make(), a = base(w, 0, 0), b = base(w, 25, 0), s = bench(w, 12, 0);
+  for (const z of [-1, 0, 1]) crew(w, 14, z, { homeBase: b.id });
+  const h = crew(w, -11, 0, { homeBase: a.id }); let came = false;
+  assert.ok(run(w, 60, () => { came ||= h.mind === 'bench'; return done(s); }) !== null); assert.ok(came, 'their own worker did it');
+});
+test('without a base they still go to the benches of one', () => {
+  const w = make(); base(w, 0, 0); const s = bench(w, 0, 5); crew(w, 18, 0);
+  assert.ok(run(w, 40, () => done(s)) !== null);
+});
+test('a bed of the area', () => {
+  const w = make({ nights: true }), b = base(w, 0, 0); turnClock(w, 0.9);
+  fixture(w, 'bed', 11, 10, { id: 'in' }); fixture(w, 'bed', -14, -11, { id: 'out' });
+  const h = crew(w, -11, -11, { homeBase: b.id });
+  assert.ok(Math.hypot(11 - h.x, 10 - h.z) > 30);
+  assert.ok(run(w, 60, () => inBed(w, h)) !== null); assert.equal(h.seat.id, 'in');
+  run(w, 5); assert.ok(inBed(w, h));
+});
+test('they stroll inside, and get about', () => {
+  const w = make(), b = base(w, 0, 0), h = crew(w, 11, 11, { homeBase: b.id }); let far = 0;
+  run(w, 120, () => { assert.ok(inBase(b, h.x, h.z), `${h.x}, ${h.z}`); assert.equal(h.mind, 'idle'); far = Math.max(far, Math.hypot(h.x - 11, h.z - 11)); });
+  assert.ok(far > 8, `${far} m`);
+});
+test('they come back from a fight', () => {
+  const w = make(), b = base(w, 0, 0), h = crew(w, 12, 0, { homeBase: b.id, ...armed }), z = zombie(w, 20.5, 0);
+  assert.ok(run(w, 40, () => !w.zombies.has(z.id) || z.hp <= 0) !== null, 'it is fought');
+  assert.ok(run(w, 30, () => inBase(b, h.x, h.z) && h.mind === 'idle') !== null);
+});
+test('nobody is charged at far out', () => {
+  for (const [x, charged] of [[25, true], [28, false]]) { // the edge is at 12.5, the leash 14
+    const w = make(), b = base(w, 0, 0), h = crew(w, x - 6, 0, { homeBase: b.id, ...armed }), z = zombie(w, x, 0);
+    Object.defineProperty(z, 'target', { get: () => null, set() {} }); // after nobody
+    let went = false;
+    run(w, 1.5, () => { Object.assign(z, { x, z: 0 }); if (h.mind === 'fight') went = true; });
+    assert.equal(went, charged, `zombie at ${x}`);
+  }
+});
+test('the marker goes', () => {
+  const w = make({ nights: true }), b = base(w, 0, 0); turnClock(w, 0.9);
+  fixture(w, 'bed', 5, 5, { id: 'bed' });
+  const s = bench(w, -5, 0, 500), p = boss(w, 0, 9), hs = [crew(w, 6, 3, { homeBase: b.id }), crew(w, -6, 1, { homeBase: b.id }), crew(w, 1, 9, { homeBase: b.id, order: { type: 'follow', leader: 'Ann' } })];
+  hs[0].noBench = new Map([[s.id, 1e12]]);
+  assert.ok(run(w, 30, () => inBed(w, hs[0]) && hs[1].mind === 'bench') !== null);
+  w.structures.delete(b.id);
+  run(w, 30);
+  assert.deepEqual(hs.map((h) => h.homeBase), [null, null, null]);
+  assert.ok(['idle', 'bench', 'bed'].includes(hs[0].mind) && ['idle', 'bench', 'bed'].includes(hs[1].mind)); assert.equal(hs[2].order.type, 'follow'); assert.ok(p.hp > 0);
 });

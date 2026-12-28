@@ -9,8 +9,9 @@ import { besideOf } from './solids.js';
 import { take, taken, inBed } from './seats.js';
 import { isNight } from './night.js';
 import { dist } from './combat.js';
+import { inReach } from './stationed.js';
 
-const NEAR = 25; // m they go for a bed
+const NEAR = 25; // m they go for a bed; whoever has a base looks in all of its area instead
 const PATIENCE = 40; // s of walking before they give one up
 const LOOK_EVERY = 1; // s between looks for a free one
 
@@ -20,11 +21,11 @@ const walking = (world, h) => !!h.bed && world.time - h.bed.at < 1;
 
 // The nearest bed nobody has and nobody is on the way to.
 function freeBed(world, h) {
-  let best = null, bd = NEAR;
+  let best = null, bd = Infinity;
   for (const s of world.structures.values()) {
     if (s.type !== 'bed') continue;
     const d = dist(h.x, h.z, s.x, s.z);
-    if (d >= bd || h.noBed?.has(s.id) || taken(world, s.id, 0)) continue;
+    if (d >= bd || !inReach(world, h, s, NEAR) || h.noBed?.has(s.id) || taken(world, s.id, 0)) continue;
     if ([...world.humans.values()].some((o) => o !== h && !o.controller && !o.dead && o.bed?.id === s.id && walking(world, o))) continue;
     bd = d; best = s;
   }

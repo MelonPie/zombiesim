@@ -2,8 +2,8 @@
 // whoever has a base and nothing else to do is at home, works, sleeps and strolls there. Never read the field, ask
 // `homeOf`: the marker may be gone, and a later structure may have the same id.
 
-import { baseAt, inBase, mayStaff } from '../shared/bases.js';
-import { dist2 } from './combat.js';
+import { baseAt, inBase, pastEdge, mayStaff } from '../shared/bases.js';
+import { dist, dist2 } from './combat.js';
 import { makeHuman } from './Survivor.js';
 
 // The marker of the base somebody belongs to, or null.
@@ -17,6 +17,17 @@ export function homeOf(world, h) {
 
 // The same, but only while nothing calls them elsewhere: no order, no post.
 export const atHome = (world, h) => (h.order || h.stationedStructure || h.stationedBuilding ? null : homeOf(world, h));
+
+// Whoever is this little outside is still there: one stands beside a bench or bed at the very edge, not in it.
+const VERGE = 2; // m
+export const isThere = (base, h) => pastEdge(base, h.x, h.z) <= VERGE;
+
+// Is the bench or bed `s` for them? With a base all of its area and nothing else, as long as they are there
+// themselves; without one what is nearer than `range`.
+export function inReach(world, h, s, range) {
+  const base = homeOf(world, h);
+  return base ? inBase(base, s.x, s.z) && isThere(base, h) : dist(h.x, h.z, s.x, s.z) < range;
+}
 
 // Which one is meant by "Work at the base": the one both stand in, else their own, else the nearest.
 export function chooseBase(world, player, h) {

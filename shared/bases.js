@@ -7,7 +7,9 @@ export const BASE = { SIZE: 25, NAME: 24 }; // m a side; characters
 
 const off = (a, x, z) => Math.max(Math.abs(a.x - x), Math.abs(a.z - z));
 
-export const inBase = (base, x, z) => off(base, x, z) <= BASE.SIZE / 2;
+// How far outside of the area a place is, 0 or less inside.
+export const pastEdge = (base, x, z) => off(base, x, z) - BASE.SIZE / 2;
+export const inBase = (base, x, z) => pastEdge(base, x, z) <= 0;
 export const basesOverlap = (a, b) => off(a, b.x, b.z) < BASE.SIZE; // they may touch
 
 function find(structures, fits) {

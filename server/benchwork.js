@@ -4,6 +4,7 @@
 
 import { SURVIVOR, structHalf } from '../shared/constants.js';
 import { BENCH, isBench } from '../shared/bench.js';
+import { inReach } from './stationed.js';
 import { work, workersAt, swing } from './bench.js';
 import { walkTo, stopWalking } from './humanNav.js';
 import { bodyOpenAt, dist } from './combat.js';
@@ -18,17 +19,17 @@ const onIt = (world, h) => !!h.bench && world.time - h.bench.at < 1;
 const barred = (world, h, s) => h.noBench?.get(s.id) > world.time;
 const crewOf = (world, h) => [...world.humans.values()].filter((o) => o !== h && !o.controller && o.faction && !o.dead && o.hp > 0);
 
-// The nearest one with a place left for them, unless somebody closer has nothing to do either.
+// The nearest one within reach with a place left for them, unless somebody closer has nothing to do either (and would come).
 function findBench(world, h) {
-  let best = null, bd = BENCH.CREW_RANGE, others = null;
+  let best = null, bd = Infinity, others = null;
   for (const s of world.structures.values()) {
     if (!isBench(s) || !s.work?.jobs.length) continue;
     const d = dist(h.x, h.z, s.x, s.z);
-    if (d >= bd || barred(world, h, s)) continue;
+    if (d >= bd || barred(world, h, s) || !inReach(world, h, s, BENCH.CREW_RANGE)) continue;
     others ||= crewOf(world, h);
     const there = new Set([...workersAt(world, s), ...others.filter((o) => o.bench?.id === s.id && onIt(world, o)).map((o) => o.id)]);
     for (const [id, q] of world.holds) if (q.what === 'bench' && q.id === s.id) there.add(id);
-    const closer = others.filter((o) => (o.mind || 'idle') === 'idle' && !o.order && !o.stationedBuilding && !o.stationedStructure && !barred(world, o, s) && dist(o.x, o.z, s.x, s.z) < d);
+    const closer = others.filter((o) => (o.mind || 'idle') === 'idle' && !o.order && !o.stationedBuilding && !o.stationedStructure && !barred(world, o, s) && dist(o.x, o.z, s.x, s.z) < d && inReach(world, o, s, BENCH.CREW_RANGE));
     if (there.size + closer.length >= BENCH.HANDS) continue;
     bd = d; best = s;
   }
