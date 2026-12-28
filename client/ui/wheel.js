@@ -63,7 +63,7 @@ export class OrderWheel {
         + `<text class="icon" x="${x}" y="${y - 6}">${o.icon}</text><text x="${x}" y="${+y + 20}">${o.label}</text>`
         + (n > 1 ? `<text class="key" x="${x}" y="${+y + 36}">${i + 1}</text>` : '<text class="key" x="' + x + '" y="' + (+y + 36) + '">E</text>') + '</g>';
     }).join('');
-    this.el.innerHTML = `<svg viewBox="0 0 380 380">${slices}<circle class="hub" cx="${C}" cy="${C}" r="${INNER - 4}"/></svg>`
+    this.el.innerHTML = `<svg viewBox="0 0 380 380"${n > 6 ? ' class="many"' : ''}>${slices}<circle class="hub" cx="${C}" cy="${C}" r="${INNER - 4}"/></svg>`
       + '<div class="hub-text"><b></b><span></span><span></span></div>';
     const [name, doing, hp] = this.el.querySelectorAll('.hub-text > *');
     name.textContent = data.name || 'Survivor';

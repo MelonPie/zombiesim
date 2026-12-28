@@ -368,7 +368,15 @@ listed in `vite.config.js` `rollupOptions.input`).
   - `d.keep`: piles of a gone chest and what a cancelled job could not store. They are saved, and looting crew leave them alone. Other
     dropped things are not saved. A garden without room keeps up to `CROP.CANS` cans (`s.cans`).
   - The starting gear only fills up what one carries, once a life (`geared` of the account); the cheat as often as one likes.
-  - Nobody belongs to a base until #69.
+  - *Its people* (#69): `h.homeBase` beside `h.order`, and no order itself. At home (`atHome`) is a base, no order and no post. Read it
+    through `homeOf` (`server/stationed.js`) only, which forgets it once the marker is gone. A new order has to say whether it
+    ends it: "Follow me" keeps it, all others do. People of a base are never taken over by a player (`freeCrew`).
+  - *They reach what stands in the area, at any distance, and nothing outside* (`inReach`); without a base it is 25 m, those of bases too.
+    "There" goes 2 m past the edge (`isThere`), because one stands beside a bench and not in it.
+  - *The way home* is `server/homeward.js`: the roads (`longsim/streets.js`), stretches of 40 m off them, a rest after 20 s without
+    headway. On it the shove of whoever is stuck goes in short steps (`humanNav.js`), or it carries them through a placed wall.
+  - *Posts are joined up on loading* (`restoreSurvivors`), because survivors get new ids; `garrison` in a save says nothing. Who may
+    be put on one: `mayStaff`, asked by the panel as well.
 
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
