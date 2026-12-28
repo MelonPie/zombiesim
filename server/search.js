@@ -59,6 +59,7 @@ export function addUp(rolled) {
 
 function finish(w, h, { b, c, quick }) {
   w.searches.delete(h.id);
+  if (!h.controller && inStorage(w, b, c)) return; // somebody was quicker, and it is a base's now
   if (!c.searched) {
     c.searched = true;
     if (!w.containerItems.has(c.id)) w.containerItems.set(c.id, addUp(w._rollLoot(c.type)));

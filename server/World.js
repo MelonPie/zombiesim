@@ -2260,7 +2260,7 @@ export class World {
     const from = msg.from || {}, n = asked(from.qty);
     let itemId = null, qty = 0;
     if (from.zone === 'belt') {
-      const slot = h.belt[from.index];
+      const slot = Number.isInteger(from.index) ? h.belt[from.index] : null;
       if (!slot) return;
       itemId = slot.id; qty = slot.qty;
       h.belt[from.index] = null;
@@ -2603,7 +2603,7 @@ export class World {
       glass: saveGlass(this.vctx),
       water: this.waterSnapshot(),
       doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
-      dropped: [...this.droppedItems.values()].filter((d) => d.keep),
+      ...(this.opts.bases ? { dropped: [...this.droppedItems.values()].filter((d) => d.keep) } : {}),
     };
   }
 

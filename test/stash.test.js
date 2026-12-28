@@ -150,7 +150,7 @@ test('bad messages move nothing', () => {
     for (const qty of [-5, 1.5, NaN, '3', 0]) { w.handleBeltMove(h, { from: { zone: from, id: 'wood' }, to: { zone: to, index: 3 }, qty }); w.handleDropItem(h, { from: { zone: from, id: 'wood', qty } }); }
     for (const id of ['__proto__', 'nothing', 7, undefined, {}, 'constructor']) { w.handleBeltMove(h, { from: { zone: from, id }, to: { zone: to, index: 3 } }); w.handleDropItem(h, { from: { zone: from, id } }); }
   }
-  for (const index of [99, -1, '0', 'x', undefined]) { w.handleBeltMove(h, { from: { zone: 'belt', index: 0 }, to: { zone: 'belt', index } }); w.handleBeltMove(h, { from: { zone: 'belt', index }, to: { zone: 'global' } }); }
+  for (const index of [99, -1, '0', 'x', 'length', undefined]) { w.handleDropItem(h, { from: { zone: 'belt', index } }); w.handleBeltMove(h, { from: { zone: 'belt', index: 0 }, to: { zone: 'belt', index } }); w.handleBeltMove(h, { from: { zone: 'belt', index }, to: { zone: 'global' } }); }
   for (const m of [{}, { from: {} }, { from: { zone: 'global' }, to: null }]) w.handleBeltMove(h, m);
   assert.equal(JSON.stringify([h.inventory, h.belt, sums(w)]), before); assert.equal(h.belt.length, 8);
   w.handleBeltMove(h, { from: { zone: 'global', id: 'wood' }, to: { zone: 'player' }, qty: 1e9 });
@@ -287,6 +287,13 @@ test('crew told to loot leave the piles of a chest', () => {
   const k = chest(w, 23, 20, [['wood', 5]]); w.structures.delete(k.id); w.dropFrom({ x: 19, z: 21 }, 'nails', 4);
   setOrder(w, h, c, 'loot'); for (let t = 0; t < 30 && c.order.type === 'loot'; t += 0.1) w.tick(0.1);
   assert.deepEqual(piles(w).map((d) => d.itemId), ['wood']); assert.equal(ammoCount(c, 'nails'), 4);
+});
+
+test('crew who finish a search after a player leave what is the base\'s now', () => {
+  const w = make(), h = player(w), c = makeHuman(w, { x: 21, z: 21, faction: true }); base(w); c.inventory = {}; w.groundEntity(c);
+  const f = container(w, 'fridge', 21, 20, null);
+  startSearch(w, c, { ...at(w, f), quick: true }); f.searched = true; w.containerItems.set(f.id, [['food', 3]]); w.tickSearches(9);
+  assert.deepEqual(w.containerItems.get(f.id), [['food', 3]]); assert.equal(stashOf(w, h).count('food'), 3);
 });
 
 test('the marker falls: chests keep all, and a new marker has it again', () => {

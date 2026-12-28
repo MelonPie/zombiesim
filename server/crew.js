@@ -41,7 +41,7 @@ export function moveGear(world, player, msg) {
   if (to.zone === 'crew') {
     let id, qty;
     if (from.zone === 'belt') {
-      const s = player.belt[from.index];
+      const s = Number.isInteger(from.index) ? player.belt[from.index] : null;
       if (!s) return;
       ({ id, qty } = s);
       player.belt[from.index] = null;
