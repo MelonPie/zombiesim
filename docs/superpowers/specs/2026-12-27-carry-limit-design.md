@@ -90,6 +90,11 @@ room. The Romero menu still fills up to 99 and may go over the limit.
 The own half of the inventory shows a cell per place, 45 wood as 20, 20 and 5, and "11 of 16" in the heading; red when over. Dragging one
 cell moves that cell's amount. The other half and other modes look as before. Building and crafting count sums, as before.
 
+**Changed on 2026-12-28 (#80, #82, Alex):** every grid is 8 x 5 squares and one's own things stay where one puts them
+(`2026-12-28-inventory-squares-design.md`). With the limit the first two rows are open (16 places), a hand cart opens the third (24), the
+rest look locked. So arranging by hand is there, against "Not in it" above; amounts still decide what fits. An amount over several
+places has several squares: `h.squares` then holds an id more than once. What is over the limit needs a place to be seen: settle it in the plan.
+
 ## Left to the builder
 
 Names, messages, the look of the backpack (made in code, no credits), the order of tests. Sizes and the 16 places are numbers in one place each.
