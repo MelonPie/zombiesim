@@ -370,6 +370,7 @@ net.on(S2C.WELCOME, (m) => {
 net.on(S2C.WATER, (m) => worldView.applyWaterChanges(m.changes));
 net.on(S2C.STATE, (m) => {
   m.players = m.players.filter((p) => Math.abs(p.hp) < 1e8); // not the ones who only watch
+  entityView.pace = now.run?.speed || 1;
   entityView.applyState(m);
   for (const e of m.events || []) {
     if (e.kind === 'say') entityView.say(e.id, e.text);

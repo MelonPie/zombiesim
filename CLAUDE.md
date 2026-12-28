@@ -467,6 +467,9 @@ listed in `vite.config.js` `rollupOptions.input`).
     scenery. `server/story/stock.js` fills every container once, from `state.loot`, when the runner is made and not in `restore`, or
     every death fills them again. What comes up empty is furniture: no prompt, no search. A new item of the category `material` is
     thrown away in there by itself. In `client/main.js` `buildMenu`, `placer` and `towerPanel` are `null` in the story.
+  - *Whoever a goal needs is there before* (#71): `awaited()` is this goal and the next one that needs somebody (`who`, or
+    `observer` on a trial), worked out anew from the flags; a new kind of goal that needs a person gives it a `who`. At a new
+    chapter `unseen` decides between being put in place and walking. Only `hold`, the flight and danger make people run.
   - *Effects of a conversation count when it ends*; walking away halfway leaves the goal open.
   - *Never let a goal become impossible*: the caught one that gets shot is replaced, waves end
     after `STRAGGLERS`, a subject that broke out is followed by another, one find is enough.

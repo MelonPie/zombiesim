@@ -82,6 +82,7 @@ export class EntityView {
     // death event right behind it can claim the rig (see _claimCorpse)
     this.retired = new Map(); // id -> entry
     this.localId = null;
+    this.pace = 1; // fast forward (/longsim): how many ticks an update covers, runners go 4 m in 16
     this.seed = 1337;
     this.cullDist = 80; // matches the draw-distance setting (fog hides them anyway)
   }
@@ -321,7 +322,9 @@ export class EntityView {
       entry.target.y = e.y ?? this.groundY(e.x, e.z);
       entry.target.z = e.z;
       entry.target.yaw = e.yaw;
-      this._fly(entry, e, Math.hypot(sdx, sdz, rose) > (e.fly ? 8 : 3));
+      const far = Math.hypot(sdx, sdz, rose) > Math.max(e.fly ? 8 : 3, this.pace / 2);
+      this._fly(entry, e, far);
+      if (far) entry.group.position.set(e.x, entry.target.y, e.z); // put somewhere else: not a glide through the walls (#71)
       // whoever loses health flinches, whatever it was (report f2ru8)
       if (e.hp < entry.data.hp) entry.character?.flinch((entry.data.hp - e.hp) / (e.maxHp ?? ZOMBIE.MAX_HEALTH));
       entry.data = e;
