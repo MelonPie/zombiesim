@@ -76,7 +76,11 @@ One function answers how many pieces of an item fit (belt and inventory), and wh
 - **The map (`M`)** marks one's own bundles, also where one has not been. Whose it is goes by the account, never by the token in a
   message: the server tells each player which are theirs.
 - Names are untrusted text: text nodes only.
-- **The new body**: what a crew member taken over had joins the now empty inventory. What does not fit lies at the feet, saved. The same when joining.
+- **A new life begins with an empty inventory (Alex, 2026-12-28).** Only the belt comes along. A fresh body brings no kit, and what a crew
+  member taken over had does not go into the inventory: it lies at the feet as a bundle, saved, so nothing is lost *(mine)*.
+- **Joining** is no new life: belt and inventory of the account as before, and what a crew member taken over had joins them, the rest at the feet.
+  The kit of `spawnFreshBody` (pistol, 48 bullets, bat, pickaxe, two torches) is only for somebody's very first start *(mine)*; today every
+  fresh body brings another one, on dying and on joining.
 - Leaving the game drops nothing: belt and inventory stay with the account.
 - **Start over** (#67): bundles go with the old world.
 
@@ -85,7 +89,6 @@ One function answers how many pieces of an item fit (belt and inventory), and wh
 **Changed on 2026-12-28 (Alex):** it is a debug feature. The button "Get starting gear" leaves the inventory, and the gear is only in the
 Romero menu, as often as one likes. There it fills up to 99 as today and may go over the limit. With the button go its message
 (`STARTER_GEAR`), its event and "once per life" (`geared`, `claimGear`, `clearGeared`); a `geared` in an old account is ignored.
-Nobody is stranded: a fresh body still brings pistol, 48 bullets, bat, pickaxe and two torches (`spawnFreshBody`), which go into the empty inventory.
 
 ## The page
 
