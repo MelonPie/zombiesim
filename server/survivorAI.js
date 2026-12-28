@@ -7,6 +7,7 @@
 //   talk   a player stopped them, or has their wheel / bag open
 //   post / order   tower, guard, follow, stay, patrol, loot
 //   home   on the way to the base they belong to (homeward.js)
+//   mend   something damaged in the area of their base (upkeep.js)
 //   bench  an unfinished job within reach (benchwork.js)
 //   bed    at night, in Survival: a free bed close by (bedtime.js)
 //   idle   stroll about
@@ -31,6 +32,7 @@ import { goToBed, staysInBed } from './bedtime.js';
 import { goToBench } from './benchwork.js';
 import { BASE, pastEdge } from '../shared/bases.js';
 import { goHome } from './homeward.js';
+import { keepUp } from './upkeep.js';
 import { homeOf, atHome, isThere, chooseBase } from './stationed.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard', 'base'];
@@ -328,6 +330,7 @@ export function tickHuman(world, h, dt) {
   if (h.order) { h.mind = h.order.type; ACTIONS[h.order.type](world, h, dt); return; }
   const base = atHome(world, h);
   if (base && goHome(world, h, base, dt)) return;
+  if (base && !threat && isThere(base, h) && keepUp(world, h, base, dt)) return;
   if (goToBench(world, h, dt)) return;
   if (goToBed(world, h, dt)) return;
   h.mind = 'idle';

@@ -1,0 +1,147 @@
+// The people of a base mend what is damaged there and tend its gardens (server/upkeep.js, #70).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../server/World.js';
+import { makeHuman } from '../server/Survivor.js';
+import { setOrder } from '../server/survivorAI.js';
+import { spawnZombie } from '../server/Zombie.js';
+import { put } from '../server/bench.js';
+import { fixture } from '../server/furnish.js';
+import { damagedIn, fullHp } from '../server/upkeep.js';
+import { V, vkey, columnInfo } from '../shared/voxel.js';
+import { slabKey } from '../shared/slabs.js';
+import { durabilityOf } from '../shared/blocks.js';
+import { UPKEEP } from '../shared/bases.js';
+import { generateSurvivorWorld } from '../shared/worldgen.js';
+
+const DT = 1 / 15;
+const make = (more = {}) => new World(7, { layout: generateSurvivorWorld(7, 't', !!more.house), wanderers: false, migration: false, water: false, populate: false, bases: true, ...more });
+const crew = (w, x, z, more = {}) => { const h = makeHuman(w, { name: `C${w.humans.size}`, x, z, faction: true, hp: 100 }); w.groundEntity(h); return Object.assign(h, more); };
+const base = (w, x, z, id = `m${x},${z}`) => { w.structures.set(id, { id, type: 'base', name: id, x, z, rot: 0, hp: 200, buildingId: null }); return w.structures.get(id); };
+const thing = (w, type, x, z, hp, more = {}) => { const s = { id: `${type}${x},${z}`, type, x, z, rot: 0, hp, buildingId: null, ...more }; w.structures.set(s.id, s); return s; };
+const run = (w, s, each) => { for (let t = 0; t < s; t += DT) { w.tick(DT); w.events.length = 0; if (each?.(t)) return t; } return null; };
+const bench = (w, x, z, work = 5) => { const s = thing(w, 'bench', x, z, 150); put(w, s, { what: 'bullets', name: 'Bullets', gives: ['bullet', 12], cost: { metal: 2 }, count: 1, work, by: 'x', paid: { own: {}, stash: { metal: 2 } } }); return s; };
+const keys = (w, b) => damagedIn(w, b).map((p) => p.key).sort();
+const at = (h) => h.mind === 'mend';
+// The test house stands on 14 x 12 m round (0, 0), its door in the wall towards +z.
+const house = (w) => Object.values(w.buildings)[0];
+const hurt = (w, gx, gy, gz, part = 0.5) => { const k = vkey(gx, gy, gz), ci = columnInfo(w.vctx, gx, gz); assert.ok(ci); w.voxHealth.set(k, durabilityOf('wood') * part); return k; };
+// A block of the wall towards -z, `i` columns from its corner and `k` rows over the floor.
+const inWall = (w, i, k, part) => { const v = house(w).vox; return hurt(w, v.gx0 + i, v.baseVy + k, v.gz0, part); };
+const doorOf = (w) => [...w.doors.values()][0];
+// Path searches for a piece, not those for a stroll.
+const searches = (w, h) => { const c = { n: 0 }; let left = 0; Object.defineProperty(w, 'humanPathBudget', { get: () => left, set: (v) => { if (v === left - 1 && h.mend) c.n++; left = v; } }); return c; };
+// One of the dead that stays where it is, after `target` or idle.
+const pinned = (w, x, z, target) => { const q = spawnZombie(w, null, x, z); w.groundEntity(q); for (const [k, v] of Object.entries({ x, z, target, state: target ? 'chase' : 'idle' })) Object.defineProperty(q, k, { get: () => v, set() {} }); return q; };
+
+// ---- what is damaged ----
+
+test('what counts as damaged', () => {
+  const w = make({ house: true }), b = base(w, 0, 0), v = house(w).vox;
+  const wall = inWall(w, 6, 2), floor = hurt(w, v.gx0 + 5, v.baseVy, v.gz0 + 5, 0.3), d = doorOf(w), p = thing(w, 'wall', 3, 9, 100);
+  d.hp = 50; b.hp = 100;
+  assert.deepEqual(keys(w, b), [`d:${d.id}`, `s:${b.id}`, `s:${p.id}`, `v:${wall}`, `v:${floor}`].sort());
+  // none of these
+  thing(w, 'wall', 13, 9, 100); thing(w, 'wall', -3, 9, 300); w.destroyed.add(inWall(w, 12, 2)); w.voxHealth.delete(vkey(v.gx0 + 12, v.baseVy + 2, v.gz0));
+  hurt(w, 4, columnInfo(w.vctx, 4, 20).tVy, 20); // earth
+  w.voxHealth.set(slabKey(columnInfo(w.vctx, 6, 20), 6, 20), 20); // where a slab would be
+  for (const [i, type] of ['streetlamp', 'bed', 'prop'].entries()) { fixture(w, type, -8 + i * 2, 9, { id: `f${i}` }); w.structures.get(`f${i}`).hp /= 2; }
+  inWall(w, 10, v.ny - 1); // the roof: nobody reaches it
+  assert.equal(damagedIn(w, b).length, 5);
+  d.broken = true; assert.equal(damagedIn(w, b).length, 4);
+  const far = base(w, 40, 0); assert.deepEqual(keys(w, far), []);
+});
+test('full health', () => {
+  const s = (type, more) => fullHp({ type, ...more });
+  assert.deepEqual([s('wall'), s('garden'), s('base'), s('wall', { maxHp: 40 })], [300, 100, 200, 40]);
+  const w = make(), b = base(w, 0, 0); thing(w, 'garden', 5, 5, 100); assert.deepEqual(keys(w, b), []);
+});
+
+// ---- mending ----
+
+test('a wall, a door and a placed wall are whole again', () => {
+  const w = make({ house: true }), b = base(w, 0, 0), h = crew(w, 2, 2, { homeBase: b.id, inventory: { wood: 7 } });
+  const k = inWall(w, 6, 2), hole = inWall(w, 8, 2), d = doorOf(w), p = thing(w, 'wall', 3, 9, 150);
+  w.voxHealth.delete(hole); w.destroyed.add(hole); d.hp = 50; w.globalInventory.wood = 9;
+  assert.ok(run(w, 180, () => !damagedIn(w, b).length) !== null, JSON.stringify(keys(w, b)));
+  assert.ok(!w.voxHealth.has(k)); assert.equal(d.hp, 150); assert.equal(p.hp, 300); assert.ok(w.destroyed.has(hole));
+  assert.equal(h.inventory.wood, 7); assert.equal(w.globalInventory.wood, 9);
+});
+test('5 hp a second', () => {
+  const w = make(), b = base(w, 0, 0), p = thing(w, 'wall', 5, 0, 200); crew(w, 4, 0, { homeBase: b.id });
+  run(w, 5, () => p.hp > 200); const t = run(w, 40, () => p.hp >= 300) + 2; // the first ten have taken two seconds
+  assert.ok(t > 18 && t < 22, `${t} s`); assert.equal(p.hp, 300);
+});
+test('one person per piece', () => {
+  const w = make(), b = base(w, 0, 0), one = thing(w, 'wall', 5, 0, 100), hs = [crew(w, 3, 2, { homeBase: b.id }), crew(w, 3, -2, { homeBase: b.id })];
+  let most = 0; run(w, 10, () => { most = Math.max(most, hs.filter(at).length); }); assert.equal(most, 1);
+  const two = thing(w, 'wall', 5, 6, 100), first = [];
+  run(w, 25, (t) => { if (t < 4) return; assert.deepEqual(hs.map(at), [true, true]); const now = hs.map((h) => h.mend.key); if (!first.length) first.push(...now); assert.deepEqual(now, first); });
+  assert.deepEqual([...first].sort(), [`s:${one.id}`, `s:${two.id}`]);
+});
+test('two blocks side by side: they do not stand in each other', () => {
+  const w = make({ house: true }), b = base(w, 0, 0), hs = [crew(w, 0, -3, { homeBase: b.id }), crew(w, 1, -3, { homeBase: b.id })];
+  inWall(w, 12, 2, 0.05); inWall(w, 13, 2, 0.05);
+  run(w, 14, (t) => { if (t > 6) { assert.ok(hs.every(at)); assert.ok(Math.hypot(hs[0].x - hs[1].x, hs[0].z - hs[1].z) > 0.6); } });
+});
+test('not under the teeth', () => {
+  for (const awake of [true, false]) {
+    const w = make({ house: true }), b = base(w, 0, 0), h = crew(w, 0, -3, { homeBase: b.id }), k = inWall(w, 12, 2, 0.1), hp = w.voxHealth.get(k);
+    const z = pinned(w, -1, -8.5, awake ? h.id : null);
+    run(w, 10, () => { assert.ok(!h.seen?.length); if (awake) assert.ok(!at(h)); });
+    if (!awake) { assert.ok(w.voxHealth.get(k) > hp, 'one that stands idle does not count'); continue; }
+    assert.equal(w.voxHealth.get(k), hp);
+    w.zombies.delete(z.id); assert.ok(run(w, 5, () => at(h)) !== null);
+  }
+});
+test('they rest while they see one', () => {
+  const w = make(), b = base(w, 0, 0), h = crew(w, 5, 0, { homeBase: b.id }), p = thing(w, 'wall', 4, 0, 100), saw = [];
+  pinned(w, 19, 0, null);
+  run(w, 12, () => { assert.notEqual(h.mind, 'fight'); if (h.seen?.length) { saw.push(p.hp); assert.ok(!at(h)); } });
+  assert.ok(saw.length > 15 && saw[0] === 100, `${saw.length}`);
+});
+test('gone meanwhile', () => {
+  const w = make({ house: true }), b = base(w, 0, 0), h = crew(w, 0, -3, { homeBase: b.id }), k = inWall(w, 12, 2, 0.05);
+  run(w, 6); assert.ok(at(h)); const [x, y, z] = k.split(',').map(Number); w.damageVoxel(x, y, z, 1e9);
+  assert.ok(run(w, 1, () => !at(h)) !== null); run(w, 5); assert.ok(w.destroyed.has(k) && !w.voxHealth.has(k));
+  const v = make(), c = base(v, 0, 0), g = crew(v, 4, 0, { homeBase: c.id }), p = thing(v, 'wall', 5, 0, 50);
+  run(v, 4); assert.ok(at(g)); v.structures.delete(p.id);
+  assert.ok(run(v, 1, () => !at(g)) !== null); run(v, 3); assert.ok(!v.structures.has(p.id));
+});
+test('the roof', () => {
+  const w = make({ house: true }), b = base(w, 0, 9), v = house(w).vox, s = bench(w, 5, 9, 5), h = crew(w, 3, 9, { homeBase: b.id }), c = searches(w, h);
+  for (let i = 0; i < 60; i++) hurt(w, v.gx0 + 2 + (i % 20), v.baseVy + v.ny - 1, v.gz0 + v.nz - 3 - Math.floor(i / 20));
+  assert.ok(run(w, 20, () => { assert.ok(!at(h)); return !s.work.jobs.length; }) !== null); assert.equal(c.n, 0);
+});
+test('shut in', () => {
+  const w = make(), b = base(w, 0, 0), h = crew(w, -5, 0, { homeBase: b.id }), p = thing(w, 'wall', 6, 0, 100), c = searches(w, h);
+  for (let i = -4; i <= 4; i++) for (const [x, z] of [[6 + i, -4], [6 + i, 4], [2, i], [10, i]]) if (!w.structures.has(`wall${x},${z}`)) thing(w, 'wall', x, z, 300, { long: 1 });
+  let last = 0; run(w, 45, (t) => { if (at(h)) last = t; });
+  assert.ok(c.n >= 1 && c.n <= 3, `${c.n} searches`); assert.ok(last < 42); assert.equal(p.hp, 100);
+  const t0 = last; run(w, 12); assert.ok(!at(h)); assert.ok(run(w, 60, () => at(h)) !== null, `tried again after ${t0}`);
+});
+test('few messages', () => {
+  const w = make(), b = base(w, 0, 0); thing(w, 'wall', 5, 0, 10); crew(w, 4, 0, { homeBase: b.id });
+  run(w, 2); let n = 0; run(w, 20, () => { if (w.dirty) n++; w.dirty = false; });
+  assert.ok(n >= 8 && n <= 12, `${n}`);
+});
+test('only at home', () => {
+  const cases = { 'no base': {}, stay: { order: { type: 'stay', x: 4, z: 0 } }, post: { post: true }, 'no bases here': { opts: { bases: false }, out: true } };
+  for (const [why, { order, post, out }] of Object.entries(cases)) {
+    const w = make(out ? { bases: false } : {}), b = out ? null : base(w, 0, 0), p = thing(w, 'wall', 5, 0, 100), h = crew(w, 4, 0, { homeBase: why === 'no base' || out ? null : b.id, ...(order ? { order } : {}) });
+    if (post) { const t = thing(w, 'tower', 3, 4, 200, { garrison: h.id }); h.stationedStructure = t.id; }
+    run(w, 8, () => assert.ok(!at(h), why)); assert.equal(p.hp, 100, why);
+  }
+});
+test('called away', () => {
+  const w = make(), b = base(w, 0, 0), h = crew(w, 4, 0, { homeBase: b.id }), p = thing(w, 'wall', 5, 0, 100), boss = crew(w, 3, 2, { controller: 'c1', username: 'Ann', homeBase: null });
+  h.greetAt = 1e9; run(w, 6); assert.ok(at(h) && p.hp > 100); const hp = p.hp;
+  assert.ok(setOrder(w, boss, h, 'follow')); run(w, DT / 2); assert.equal(h.mind, 'follow'); run(w, 5); assert.equal(p.hp, hp);
+});
+test('a way that leads far out of the area is not begun over and over', () => {
+  // the wall of the house towards -z lies on the edge, a row of placed walls forces them round the outside
+  const w = make({ house: true }), b = base(w, 0, 6.2), h = crew(w, 0, 8, { homeBase: b.id }), k = inWall(w, 14, 2);
+  for (let x = -6; x <= 6; x++) thing(w, 'wall', x, -3.4, 300, { long: 1 });
+  let begun = 0, was = false; run(w, 90, () => { if (at(h) && !was) begun++; was = at(h); });
+  assert.ok(begun <= 3 || !w.voxHealth.has(k), `${begun} times`);
+});

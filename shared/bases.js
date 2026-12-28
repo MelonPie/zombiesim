@@ -23,3 +23,7 @@ export const baseInTheWay = (structures, x, z) => find(structures, (s) => basesO
 // May somebody who belongs to the base `homeId` (or to none) be put on a post? `base`: the one the post stands in, or
 // null. Nobody is taken from another base. Asked by the server and by the panel that counts who is available.
 export const mayStaff = (base, homeId) => !homeId || homeId === base?.id;
+
+// What its people do for it by themselves (server/upkeep.js, #70): hp a second, m over their feet they reach, m a zombie
+// has to be away from the piece, s of work at a garden, s until it is due again, s that work counts.
+export const UPKEEP = { HP: 5, REACH: 2.5, AWAY: 8, TEND: 10, ROUND: 120, CARE: 150 };
