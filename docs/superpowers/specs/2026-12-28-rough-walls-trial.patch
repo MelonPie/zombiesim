@@ -1,0 +1,206 @@
+--- a/client/render/tiles.js
++++ b/client/render/tiles.js
+@@ -10,7 +10,10 @@
+ export const layerOf = (name) => LAYERS.indexOf(name);
+ 
+ // CC0 photos (ambientCG) that take the place of what is drawn once they are there.
+-const PHOTOS = { grass: 'grass.jpg', earth: 'dirt.jpg', wood: 'planks.jpg' };
++const PHOTOS = { grass: 'grass.jpg', earth: 'dirt.jpg', wood: 'planks.jpg', concrete: 'drawn.jpg' };
++let rockH = null; // TRIAL
++const ROCK = 'rock';
++if (ROCK) PHOTOS.rock = ROCK + '.png';
+ 
+ const rng = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+ const rgb = (c, a = 1) => `rgba(${c.map((v) => Math.max(0, Math.min(255, Math.round(v)))).join(',')},${a})`;
+@@ -82,9 +85,8 @@
+   }],
+   paving: [[96, 92, 85], (g, r) => { courses(g, r, 5, 10, 1.5, toned([150, 146, 138], 0.9, 0.18)); specks(g, r, 9000, [146, 142, 134], 46, 1.6); blobs(g, r, 16, 70, 0.08); }], // slabs of 40 x 20 cm
+   brick: [[168, 157, 140], (g, r) => { courses(g, r, 12, 24, 1.2, toned([146, 74, 54], 0.78, 0.36)); specks(g, r, 6000, [120, 70, 52], 60, 1.4); }],
+-  concrete: [[130, 132, 130], (g, r) => { // the marks of the boards it was cast in, a metre apart
++  concrete: [[130, 132, 130], (g, r) => {
+     specks(g, r, 12000, [130, 132, 130], 36, 2); blobs(g, r, 26, 100, 0.12);
+-    g.fillStyle = 'rgba(48,50,50,0.35)'; g.fillRect(0, 0, S, 2); g.fillRect(0, S / 2, S, 2);
+   }],
+   rock: [[112, 107, 100], (g, r) => { // facets of many tones, no straight lines, or it reads as planks
+     for (let i = 0; i < 700; i++) {
+@@ -136,6 +138,7 @@
+   tex.anisotropy = 8;
+   tex.needsUpdate = true;
+   const base = import.meta.env.BASE_URL || '/';
++  const hp = !ROCK ? null : new Promise((done) => { const img = new Image(); img.onload = () => { const g = canvas(); g.drawImage(img, 0, 0, S, S); const d = g.getImageData(0, 0, S, S).data; rockH = new Float32Array(S * S).map((_, i) => d[i * 4] / 255 * 34); done(); }; img.src = `${base}textures/${ROCK}-h.png`; });
+   ready = Promise.all(Object.entries(PHOTOS).map(([name, file]) => new Promise((done) => {
+     const img = new Image();
+     img.onload = () => { const g = canvas(); g.drawImage(img, 0, 0, S, S); put(name, g); done(); };
+@@ -145,6 +148,52 @@
+   return tex;
+ }
+ 
++// TRIAL: relief, worked out from the pictures. rg = slope, b = how deep in a joint (1 = not at all)
++export const WOOD_OFF = [3, 88, 8, 91, 10, 87, 20, 102, 20, 107, 1, 88, 5, 132];
++let nrm = null;
++export function reliefTexture() {
++  const src = tileTexture().image.data, out = new Uint8Array(S * S * 4 * LAYERS.length).fill(128);
++  const blur = (a, q) => { // box, wraps, twice
++    let b = a;
++    for (let k = 0; k < 2; k++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
++      const c = new Float32Array(S * S);
++      for (let j = 0; j < S; j++) { const at = (i) => { i = (i + S * 4) % S; return dx ? j * S + i : i * S + j; };
++        let sum = 0; for (let i = -q; i <= q; i++) sum += b[at(i)];
++        for (let i = 0; i < S; i++) { c[at(i)] = sum / (2 * q + 1); sum += b[at(i + q + 1)] - b[at(i - q)]; } }
++      b = c;
++    }
++    return b;
++  };
++  const dist = (v, m) => { v = ((v % m) + m) % m; return Math.min(v, m - v); };
++  for (const [l, name] of LAYERS.entries()) {
++    const lum = new Float32Array(S * S);
++    for (let i = 0; i < S * S; i++) { const o = (l * S * S + i) * 4; lum[i] = (src[o] * .3 + src[o + 1] * .6 + src[o + 2] * .1) / 255; }
++    const low = blur(lum, 7), grain = { wood: 11, brick: 5, concrete: 5, paving: 4, rock: 10 }[name] ?? 4;
++    const joint = (x, y) => { // px to the nearest joint
++      if (name === 'wood') { const h = S / 14, r = Math.floor(y / h) % 14; return Math.min(dist(y, h), dist(x - WOOD_OFF[r], S / 3)); }
++      const c = { brick: [12, 24], paving: [5, 10] }[name];
++      if (c) { const w = S / c[0], h = S / c[1], r = Math.floor(y / h); return Math.min(dist(y, h), dist(x - (r % 2) * w / 2, w)); }
++      return 99;
++    };
++    const depth = { wood: 0.8, brick: 3, paving: 2.4, concrete: 2 }[name] ?? 0, wide = { wood: 1.5, brick: 3.2, paving: 3.5, concrete: 3 }[name] ?? 1;
++    const h = new Float32Array(S * S), cav = new Float32Array(S * S);
++    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
++      const i = y * S + x, q = Math.min(1, Math.max(0, (joint(x + .5, y + .5) - .6) / wide)), up = q * q * (3 - 2 * q);
++      cav[i] = up; h[i] = (lum[i] - low[i]) * grain * up + depth * up;
++    }
++    if (name === 'rock' && rockH) { const q = blur(rockH, 1); for (let i = 0; i < S * S; i++) h[i] = q[i] * .8; }
++    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
++      const o = (l * S * S + y * S + x) * 4, a = (u, v) => h[((v + S) % S) * S + (u + S) % S];
++      const put = (d) => Math.max(0, Math.min(255, Math.round(128 + d * 60)));
++      out[o] = put((a(x + 1, y) - a(x - 1, y)) / 2); out[o + 1] = put((a(x, y + 1) - a(x, y - 1)) / 2); out[o + 2] = Math.round(cav[y * S + x] * 255);
++    }
++  }
++  const t = nrm ?? (nrm = new THREE.DataArrayTexture(out, S, S, LAYERS.length));
++  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
++  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
++  return t;
++}
++
+ // Resolves once the photos are in their layers, or have failed to load.
+ export function tilesReady() {
+   tileTexture();
+--- a/client/render/blockMaterial.js
++++ b/client/render/blockMaterial.js
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three';
+-import { layerOf, tileTexture } from './tiles.js';
++import { layerOf, tileTexture, reliefTexture, WOOD_OFF } from './tiles.js';
++export const trial = { relief: { value: 0 }, vary: { value: 0 }, spec: { value: 1 } };
+ 
+ // The material of all blocks: a MeshStandardMaterial whose colour comes from the layers of tiles.js by the
+ // place in the world. What the mesher (voxelworld.js) hands it per corner, the same for a whole face but
+@@ -16,6 +17,12 @@
+ flat out vec4 vLay; out highp vec2 vEdge; out highp vec4 vMark; out highp vec3 vAt; out vec3 vFace;`;
+ 
+ const FRAGMENT = `
++#define WOOD ${layerOf('wood')}.
++#define BRICK ${layerOf('brick')}.
++#define PAVING ${layerOf('paving')}.
++#define CONCRETE ${layerOf('concrete')}.
++#define ROCK ${layerOf('rock')}.
++#define HARD (${is('l', 'wood', 'brick', 'paving', 'concrete', 'rock')})
+ precision highp sampler2DArray;
+ uniform sampler2DArray tiles;
+ flat in vec4 vLay; in highp vec2 vEdge; in highp vec4 vMark; in highp vec3 vAt; in vec3 vFace;
+@@ -24,15 +31,55 @@
+   highp vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+ }
++uniform sampler2DArray bumps; uniform float relief, vary, spec;
++const float WOFF[14] = float[14](0.01172, 0.34375, 0.03125, 0.35547, 0.03906, 0.33984, 0.07812, 0.39844, 0.07812, 0.41797, 0.00391, 0.34375, 0.01953, 0.51562);
++vec3 slope; // of the relief, in the world, added up over the sides
++vec4 bump4; // what layer() found
++// moves p into another board, brick or slab of the picture, and says which one this is
++highp vec2 piece(float l, inout highp vec2 p) {
++  highp vec2 id;
++  if (l == WOOD) {
++    highp float r = floor(p.y * 7.); int k = int(mod(r, 14.));
++    id = vec2(floor((p.x - WOFF[k]) * 1.5), r);
++    float h = hash2(id * .37 + 3.1); int to = int(floor(h * 14.));
++    p += vec2(WOFF[to] - WOFF[k] + floor(hash2(id * .71 + 9.) * 3.) / 1.5, float(to - k) / 7.);
++  } else if (l == BRICK) { highp float r = floor(p.y * 12.); id = vec2(floor(p.x * 6. - mod(r, 2.) * .5), r); }
++  else if (l == PAVING) { highp float r = floor(p.y * 5.); id = vec2(floor(p.x * 2.5 - mod(r, 2.) * .5), r); }
++  else id = vec2(0.);
++  return id;
++}
+ // textureGrad throughout: inside of a branch there are no derivatives
+ vec3 layer(float l, highp vec2 p, highp vec2 dx, highp vec2 dy, float big) {
++  highp vec2 at = p; highp vec2 id = vec2(0.);
++  if (vary > 0.) id = piece(l, p);
+   vec3 c = textureGrad(tiles, vec3(p / 2., l), dx / 2., dy / 2.).rgb;
++  bump4 = relief > 0. ? textureGrad(bumps, vec3(p / 2., l), dx / 2., dy / 2.) : vec4(.5, .5, 1., 0.);
++  p = at;
++  float R = relief * .55, V = vary * .6;
++  bump4.rg = mix(vec2(.502), bump4.rg, .55);
++  if (vary > 0. && HARD) {
++    float t = hash2(id * .53 + 17.), warm = hash2(id * .29 + 5.) - .5;
++    float worn = step(.86, hash2(id * .83 + 2.)); // one in seven is darker, older
++    float some = l == CONCRETE || l == ROCK ? 0. : l == PAVING ? .6 : 1.;
++    c *= 1. + V * some * ((t - .5) * .34 - worn * .2);
++    c *= 1. + V * some * warm * vec3(.10, 0., -.14);
++    float stain = smoothstep(.52, .8, soft(p * .45 + 40.) * .7 + soft(p * 1.9 + 11.) * .3);
++    c *= 1. - V * .32 * stain;
++  }
++  if (relief > 0. && HARD) c *= mix(1., mix(.5, 1., bump4.b), min(1., R));
+   if (${is('l', 'grass', 'earth', 'asphalt', 'gravel', 'rock')}) { // no pattern in it: a second look, turned and scaled, hides the repeat
+     float k = smoothstep(.35, .65, soft(p * .55 + 7.));
+     mat2 r = mat2(.8, .6, -.6, .8) * .365;
++    if (l == ROCK && relief > 0. && k > 0.) bump4.rg = mix(bump4.rg, .502 + .55 * (textureGrad(bumps, vec3(r * p + .37, l), r * dx, r * dy).rg - .502) * mat2(.8, .6, -.6, .8), k); // TURN
+     if (k > 0.) c = mix(c, textureGrad(tiles, vec3(r * p + .37, l), r * dx, r * dy).rgb, k);
+   }
+-  if (${is('l', 'asphalt', 'concrete')}) {
++  if (l == CONCRETE) { // the same picture once more, elsewhere and larger, and patches of either
++    float k = smoothstep(.42, .58, soft(p * .6 + 21.) * .7 + soft(p * 3.1) * .3);
++    if (k > 0.) c = mix(c, textureGrad(tiles, vec3(p * .31 + .43, l), dx * .31, dy * .31).rgb, k);
++    float crack = smoothstep(.62, .72, soft(p * .23 + 3.));
++    if (crack > 0.) c *= 1. - .55 * crack * (1. - textureGrad(tiles, vec3(p / 5., ${layerOf('cracks')}.), dx / 5., dy / 5.).r) * soft(p * 2.3);
++  }
++  if (${is('l', 'asphalt')}) {
+     float k = smoothstep(.3, .5, soft(p * .13 + 3.));
+     if (k > 0.) c *= mix(1., textureGrad(tiles, vec3(p / 7., ${layerOf('cracks')}.), dx / 7., dy / 7.).r, k);
+   }
+@@ -53,9 +100,10 @@
+ }
+ vec3 look(float l) {
+   vec3 c = vec3(0.);
+-  if (side.y > 0.) c += side.y * layer(l, vAt.xz, atX.xz, atY.xz, bigAt(vAt.xz));
+-  if (side.x > 0.) c += side.x * layer(l, vAt.zy, atX.zy, atY.zy, bigAt(vAt.zy));
+-  if (side.z > 0.) c += side.z * layer(l, vAt.xy, atX.xy, atY.xy, bigAt(vAt.xy));
++  slope = vec3(0.);
++  if (side.y > 0.) { c += side.y * layer(l, vAt.xz, atX.xz, atY.xz, bigAt(vAt.xz)); vec2 b = (bump4.rg - .502) * 255. / 60.; slope += side.y * vec3(b.x, 0., b.y); }
++  if (side.x > 0.) { c += side.x * layer(l, vAt.zy, atX.zy, atY.zy, bigAt(vAt.zy)); vec2 b = (bump4.rg - .502) * 255. / 60.; slope += side.x * vec3(0., b.y, b.x); }
++  if (side.z > 0.) { c += side.z * layer(l, vAt.xy, atX.xy, atY.xy, bigAt(vAt.xy)); vec2 b = (bump4.rg - .502) * 255. / 60.; slope += side.z * vec3(b.x, b.y, 0.); }
+   return c;
+ }
+ // hard things keep a crisp edge, what grows or rolls about does not
+@@ -92,18 +140,23 @@
+     float a = inside(vMark.z - abs(vMark.x), wm.x) * inside(vMark.w - abs(vMark.y), wm.y) * min(1., 2. * vMark.z / wm.x);
+     if (a > 0.) c = mix(c, look(${layerOf('line')}.), a);
+   }
++  if (!(${is('vLay.x', 'wood', 'brick', 'paving', 'concrete', 'rock')})) slope = vec3(0.);
++  slope *= relief * (1. - smoothstep(.008, .04, px));
+   diffuseColor.rgb *= c;
+ }`;
+ 
+ export function blockMaterial(params) {
+   const mat = new THREE.MeshStandardMaterial(params);
+   mat.onBeforeCompile = (sh) => {
+-    sh.uniforms.tiles = { value: tileTexture() };
++    sh.uniforms.tiles = { value: tileTexture() }; sh.uniforms.bumps = { value: reliefTexture() }; Object.assign(sh.uniforms, trial);
+     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${VERTEX}`)
+       .replace('#include <begin_vertex>', `#include <begin_vertex>
+   vLay = lay; vEdge = edge; vMark = mark;
+   vAt = position; vFace = normal; // chunks stand at the origin`);
+-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT}`).replace('#include <map_fragment>', COLOUR);
++    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT}`).replace('#include <map_fragment>', COLOUR)
++      .replace('#include <normal_fragment_maps>', `{ vec3 N = normalize(vFace); vec3 g = slope - N * dot(slope, N); normal = normalize((viewMatrix * vec4(normalize(N - g), 0.)).xyz); }`)
++      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
++  material.specularColor *= spec; material.specularF90 *= spec;`);
+   };
+   mat.customProgramCacheKey = () => 'blocks';
+   return mat;
