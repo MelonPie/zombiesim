@@ -101,3 +101,37 @@ each to -21.8 LUFS. Nobody has listened to them yet; they were picked by genre a
 
 **Stays as it is:** the switch in the menu, fading, looping, one choice for everybody, nothing loads before ▶.
 **Would be a failure:** the menu loads more than the one track it plays.
+
+# Round 3: two tracks, an honest switch (2026-12-28)
+
+Alex, after the review: only Left Unsaid and Who Will Listen on a Dying Planet? stay. And on the first visit no music
+played, only after switching it off and on again.
+
+**Why it was silent (read in the code, not reproduced):** the browser refuses sound before the first press, and the switch
+said "♪ Music on" all the same. A first click on the switch counted as "off", the second one started the music.
+
+**Approaches:** A, the switch says that it waits, and a click on it starts the music. B, a title screen "Press any key" in
+front of the menu: everybody hears music, but one more press per visit. Alex picked A.
+
+**To build:**
+
+1. Reproduce it first, in a fresh browser profile with the usual autoplay block (no flag that lifts it): load the menu, first
+   click on the switch. If the first click elsewhere on the page stays silent as well, that is a second bug: find it.
+2. The switch (`client/menu/music.js`, `client/menu/main.js`) has three states:
+   - `♪ Click for music`: switched on, but the browser refused. The first press that counts, anywhere on the page, the switch
+     included, starts the music. The switch must not turn it off in that state, nor write `zs_menu_music`.
+   - `♪ Music on`: a click turns it off.
+   - `♪ Music off`: a click turns it on.
+   The label follows by itself when the music starts through a press elsewhere, and after the browser's back button.
+   One click gives several events (`pointerup`, `click`): they must not start the music and turn it off again at once.
+   This replaces "A click on the switch itself never starts the music first" of the first round.
+3. Only `left-unsaid` and `who-will-listen` stay in `client/public/music/`: the other 19 mp3 files and entries go. Then
+   `node scripts/credits.mjs`. A saved choice that names a removed track already falls back to Left Unsaid.
+4. `/music` shows the two tracks without headings, the two other choices below them. `client/music/groups.js` and `group` in
+   `credits.json` go.
+5. `test/music.test.js`: other track names, no groups, tests for the three states (one for a first click on the switch).
+6. The notes on the menu music in `CLAUDE.md`: number of tracks, no `group`, the three states.
+
+**Stays as it is:** fading, looping, one choice for everybody, "A different one each visit" (the two take turns), "No music",
+Left Unsaid as the default, only the track that plays is loaded, switched off none.
+**Not wanted:** a title screen in front of the menu. Whoever clicks straight on a mode hears nothing, that is accepted.
