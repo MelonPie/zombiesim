@@ -100,7 +100,8 @@ const barred = (list, world, p) => list?.get(p.key) > world.time;
 const awake = (world) => [...world.zombies.values()].filter((z) => !z.dead && z.hp > 0 && (z.target || (z.state && z.state !== 'idle')));
 const teethNear = (p, zombies) => zombies.some((z) => dist2(z.x, z.z, p.x, p.z) < UPKEEP.AWAY ** 2);
 
-// The nearest cell somebody can stand in and reach the piece from, or null.
+const TAKEN = 'taken';
+// The nearest cell somebody can stand in and reach the piece from, null if there is none, `TAKEN` if others are in the way for now.
 function standAt(world, h, base, p) {
   const reach = p.half + 1.3, n = Math.ceil(reach / V), cx = Math.floor(p.x / V), cz = Math.floor(p.z / V), cells = [];
   for (let gx = cx - n; gx <= cx + n; gx++) for (let gz = cz - n; gz <= cz + n; gz++) {
@@ -112,15 +113,17 @@ function standAt(world, h, base, p) {
   cells.sort((a, b) => a.d - b.d);
   const taken = [];
   for (const o of world.humans.values()) if (o !== h) for (const q of [o.mend, o.bench]) if (fresh(world, q)) taken.push(q);
+  let none = null;
   for (const { x, z, gx, gz } of cells) {
-    if (taken.some((q) => dist(q.x, q.z, x, z) < 0.8)) continue;
     const y = world.supportHeight(x, z, p.y + 0.3), b = buildingAtCell(world.vctx, gx, gz);
     if (p.y - y > UPKEEP.REACH || (b && y > topFloor(b) + 0.6)) continue;
     if (!bodyOpenAt(world, x, z, false, rowsY(world.vctx, x, y, z)) || world.solids.tooNear(x, z, y, 0.35)) continue;
     const dx = p.x - x, dy = p.y - y - 1.2, dz = p.z - z, hit = raycastVoxel(world.vctx, x, y + 1.2, z, dx, dy, dz, Math.hypot(dx, dy, dz));
-    if (p.block ? hit?.vkey === p.block : !hit) return { x, z, y };
+    if (p.block ? hit?.vkey !== p.block : hit) continue;
+    if (!taken.some((q) => dist(q.x, q.z, x, z) < 0.8)) return { x, z, y };
+    none = TAKEN;
   }
-  return null;
+  return none;
 }
 
 function choose(world, h, base) {
@@ -135,6 +138,7 @@ function choose(world, h, base) {
     if (teethNear(p, zombies)) continue;
     if (!tries--) return null;
     const at = standAt(world, h, base, p);
+    if (at === TAKEN) continue;
     if (at) return { key: p.key, piece: p, ...at, since: world.time, at: world.time, there: false, points: 0 };
     bar((world.noMend ||= new Map()), world, p.key); // nobody can
   }

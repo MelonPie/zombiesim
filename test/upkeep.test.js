@@ -87,6 +87,13 @@ test('two blocks side by side: they do not stand in each other', () => {
   inWall(w, 12, 2, 0.05); inWall(w, 13, 2, 0.05);
   run(w, 14, (t) => { if (t > 6) { assert.ok(hs.every(at)); assert.ok(Math.hypot(hs[0].x - hs[1].x, hs[0].z - hs[1].z) > 0.6); } });
 });
+test('a piece whose only place is taken is not given up for everybody', () => {
+  // two damaged walls at the end of a lane one body wide: whoever is second waits for the first, and then does the other
+  const w = make(), b = base(w, 0, 0), one = thing(w, 'wall', 5, 0, 250), two = thing(w, 'wall', 5, 0.7, 250), hs = [crew(w, 3, 0.3, { homeBase: b.id }), crew(w, 1, 0.3, { homeBase: b.id })];
+  for (let x = 1.5; x <= 7; x += 0.5) for (const z of [-1, 1.75]) thing(w, 'wall', x, z, 300);
+  for (const z of [-1, -0.4, 0.3, 1, 1.75]) thing(w, 'wall', 6, z, 300);
+  assert.ok(run(w, 45, () => one.hp === 300 && two.hp === 300) !== null, `${one.hp} ${two.hp} ${hs.map((h) => h.mind)}`);
+});
 test('not under the teeth', () => {
   for (const awake of [true, false]) {
     const w = make({ house: true }), b = base(w, 0, 0), h = crew(w, 0, -3, { homeBase: b.id }), k = inWall(w, 12, 2, 0.1), hp = w.voxHealth.get(k);
