@@ -86,9 +86,8 @@ One function answers how many pieces of an item fit (belt and inventory), and wh
 
 ## Starting gear
 
-**Changed on 2026-12-28 (Alex):** it is a debug feature. The button "Get starting gear" leaves the inventory, and the gear is only in the
-Romero menu, as often as one likes. There it fills up to 99 as today and may go over the limit. With the button go its message
-(`STARTER_GEAR`), its event and "once per life" (`geared`, `claimGear`, `clearGeared`); a `geared` in an old account is ignored.
+A debug feature (Alex, 2026-12-28): the button in the inventory goes with #83, a card of its own. Here only this counts: the Romero menu
+still fills up to 99 and may go over the limit.
 
 ## The page
 
