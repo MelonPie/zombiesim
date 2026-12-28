@@ -14,7 +14,6 @@ a { color: #6ec6e7; }
 .hint.ok { color: #6ee7a0; }
 
 .card { background: #1b1f24; border: 1px solid #2a2f36; border-radius: 6px; max-width: 900px; margin-bottom: 14px; }
-.card h2 { margin: 0; padding: 16px 16px 8px; font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: #8a95a1; border-bottom: 1px solid #23282e; }
 .track { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 0 16px; border-bottom: 1px solid #23282e; }
 .track:last-child { border-bottom: 0; }
 .track.on { background: #18202a; }

@@ -109,13 +109,11 @@ async function music() {
     audio.loop = true;
     audio.src = publicUrl(`music/${play}.mp3`);
     const m = new MenuMusic({ audio, store: localStorage, page: window, button });
-    const label = () => { button.textContent = m.on ? '♪ Music on' : '♪ Music off'; };
-    button.addEventListener('click', () => { m.toggle(); label(); });
-    label();
-    button.hidden = false;
+    button.addEventListener('click', () => m.click());
     addEventListener('pagehide', () => audio.pause());
     addEventListener('pageshow', (e) => { if (e.persisted) m.start(); }); // the browser's back button
-    m.start();
+    m.start(); // writes on the switch as well
+    button.hidden = false;
   } catch { /* a menu without music */ }
 }
 

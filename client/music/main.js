@@ -3,7 +3,6 @@
 
 import '../ui/devbar.js'; // tab bar + 🐞 button (load once, no <script> tag in the HTML)
 import { publicUrl } from '../publicUrl.js';
-import { GROUPS } from './groups.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 const API = `${BASE}music-config`;
@@ -74,11 +73,7 @@ function track(t) {
 async function load() {
   let tracks;
   try { tracks = await json(publicUrl('music/credits.json')); } catch { say('Could not load the list of tracks.', 'err'); return; }
-  for (const g of GROUPS) {
-    choices.append(make('h2', { textContent: g.title }));
-    for (const t of tracks) if (t.group === g.id) track(t);
-  }
-  choices.append(make('h2', { textContent: 'Or' }));
+  for (const t of tracks) track(t);
   row('random', 'A different one each visit', 'Never the same twice in a row');
   row('none', 'No music', 'The menu is silent, and so its switch is gone');
   try {
