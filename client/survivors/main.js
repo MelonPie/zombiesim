@@ -47,7 +47,7 @@ function thought(p, all) {
   const doing = {
     idle: 'nothing to do', talk: 'listening to you', fight: 'fighting a zombie', angry: 'defending against a player', down: 'knocked over', flee: 'badly hurt, falling back',
     help: p.helping ? `helping ${name(p.helping)}` : 'helping', follow: 'following you', stay: 'holding position',
-    patrol: 'patrolling', loot: 'looking for loot', guard: 'guarding the building', tower: 'manning the tower', bench: 'working at the bench',
+    patrol: 'patrolling', loot: 'looking for loot', guard: 'guarding the building', tower: 'manning the tower', bench: 'working at the bench', mend: 'repairing', garden: 'tending the garden',
   }[p.mind] || p.mind;
   return (p.call ? 'calling for help, ' : '') + doing + (p.reload ? ', reloading' : '');
 }

@@ -377,6 +377,13 @@ listed in `vite.config.js` `rollupOptions.input`).
     "There" goes 2 m past the edge (`isThere`), because one stands beside a bench and not in it.
   - *The way home* is `server/homeward.js`: the roads (`longsim/streets.js`), stretches of 40 m off them, a rest after 20 s without
     headway. On it the shove of whoever is stuck goes in short steps (`humanNav.js`), or it carries them through a placed wall.
+  - *They keep it up* (#70, `server/upkeep.js`): whoever is at home mends what is damaged (blocks of houses, doors, what people built; 5 hp a
+    second, no material), then goes round the gardens, then bench, bed, strolling. What was begun is finished first. Nothing gone is rebuilt.
+    - Ask `fullHp` how much a structure had: what people place carries no `maxHp`. Something new in an area that must not be mended needs
+      `town` or a line in `damagedIn`.
+    - Health is given in steps of 10 hp, because every change sends the whole structural message to everybody.
+    - `s.care` of a garden is a countdown (saved) and no time of day: `world.time` begins anew after a restart.
+    - What is higher than 2.5 m over every floor is left out of the list, or a roof hit by a rocket used up the five places a look tries.
   - *Posts are joined up on loading* (`restoreSurvivors`), because survivors get new ids; `garrison` in a save says nothing. Who may
     be put on one: `mayStaff`, asked by the panel as well.
 

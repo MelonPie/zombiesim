@@ -15,7 +15,7 @@ const DOING = {
   follow: 'following', stay: 'holding here', patrol: 'patrolling', loot: 'looting', guard: 'guarding a building',
   tower: 'manning a tower', idle: 'no orders', talk: 'listening', fight: 'fighting', help: 'helping', angry: 'defending against a player', down: 'knocked over', flee: 'falling back', bench: 'working at the bench',
 };
-const AT_BASE = { idle: 'at the base', home: 'on the way home', bed: 'in bed' };
+const AT_BASE = { idle: 'at the base', home: 'on the way home', bed: 'in bed', mend: 'repairing', garden: 'tending the garden' };
 
 // What one can tell them; `bases`: this world has bases (Survival).
 export const optionsFor = (data, bases) => (!data.faction ? STRANGER : bases ? [...CREW, BASE] : CREW);

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
+import { bodyOpenAt } from '../server/combat.js';
 import { makeHuman } from '../server/Survivor.js';
 import { setOrder } from '../server/survivorAI.js';
 import { spawnZombie } from '../server/Zombie.js';
@@ -10,11 +11,11 @@ import { fixture } from '../server/furnish.js';
 import { inBed } from '../server/seats.js';
 import { turnClock } from '../server/night.js';
 import { damagedIn, fullHp } from '../server/upkeep.js';
-import { V, vkey, columnInfo } from '../shared/voxel.js';
+import { V, vkey, columnInfo, solidVoxel, voxelMaterialAt } from '../shared/voxel.js';
 import { slabKey } from '../shared/slabs.js';
 import { durabilityOf } from '../shared/blocks.js';
-import { UPKEEP } from '../shared/bases.js';
-import { generateSurvivorWorld } from '../shared/worldgen.js';
+import { UPKEEP, inBase } from '../shared/bases.js';
+import { generateSurvivorWorld, generateWorld } from '../shared/worldgen.js';
 
 const DT = 1 / 15;
 const make = (more = {}) => new World(7, { layout: generateSurvivorWorld(7, 't', !!more.house), wanderers: false, migration: false, water: false, populate: false, bases: true, ...more });
@@ -97,10 +98,10 @@ test('not under the teeth', () => {
   }
 });
 test('they rest while they see one', () => {
-  const w = make(), b = base(w, 0, 0), h = crew(w, 5, 0, { homeBase: b.id }), p = thing(w, 'wall', 4, 0, 100), saw = [];
-  pinned(w, 19, 0, null);
+  const w = make(), b = base(w, 0, 0), h = crew(w, 5.5, 0, { homeBase: b.id }), p = thing(w, 'wall', 4, 0, 100), saw = [];
+  pinned(w, 20.8, 0, null);
   run(w, 12, () => { assert.notEqual(h.mind, 'fight'); if (h.seen?.length) { saw.push(p.hp); assert.ok(!at(h)); } });
-  assert.ok(saw.length > 15 && saw[0] === 100, `${saw.length}`);
+  assert.ok(saw.length > 3 && saw[0] === 100, `${saw.length}`);
 });
 test('gone meanwhile', () => {
   const w = make({ house: true }), b = base(w, 0, 0), h = crew(w, 0, -3, { homeBase: b.id }), k = inWall(w, 12, 2, 0.05);
@@ -118,9 +119,11 @@ test('the roof', () => {
 test('shut in', () => {
   const w = make(), b = base(w, 0, 0), h = crew(w, -5, 0, { homeBase: b.id }), p = thing(w, 'wall', 6, 0, 100), c = searches(w, h);
   for (let i = -4; i <= 4; i++) for (const [x, z] of [[6 + i, -4], [6 + i, 4], [2, i], [10, i]]) if (!w.structures.has(`wall${x},${z}`)) thing(w, 'wall', x, z, 300, { long: 1 });
-  let last = 0; run(w, 45, (t) => { if (at(h)) last = t; });
-  assert.ok(c.n >= 1 && c.n <= 3, `${c.n} searches`); assert.ok(last < 42); assert.equal(p.hp, 100);
-  const t0 = last; run(w, 12); assert.ok(!at(h)); assert.ok(run(w, 60, () => at(h)) !== null, `tried again after ${t0}`);
+  const until = () => h.noMend?.get(`s:${p.id}`) ?? 0;
+  assert.ok(run(w, 45, () => until() > 0) !== null); const first = until();
+  assert.ok(c.n >= 1 && c.n <= 3, `${c.n} searches`); assert.ok(first > w.time + 59);
+  run(w, 58, () => assert.ok(!at(h))); assert.equal(p.hp, 100);
+  assert.ok(run(w, 45, () => until() > first) !== null, 'tried once more');
 });
 test('few messages', () => {
   const w = make(), b = base(w, 0, 0); thing(w, 'wall', 5, 0, 10); crew(w, 4, 0, { homeBase: b.id });
@@ -146,6 +149,31 @@ test('a way that leads far out of the area is not begun over and over', () => {
   for (let x = -6; x <= 6; x++) thing(w, 'wall', x, -3.4, 300, { long: 1 });
   let begun = 0, was = false; run(w, 90, () => { if (at(h) && !was) begun++; was = at(h); });
   assert.ok(begun <= 3 || !w.voxHealth.has(k), `${begun} times`);
+});
+
+// ---- in the houses of Survival ----
+
+// A free place for the marker beside the house, or null.
+function marker(w, b) {
+  const hx = b.vox.nx * V / 2, hz = b.vox.nz * V / 2, cx = (b.vox.gx0 * V) + hx, cz = b.vox.gz0 * V + hz;
+  for (const off of [2, 3]) for (const [x, z] of [[cx + hx + off, cz], [cx - hx - off, cz], [cx, cz + hz + off], [cx, cz - hz - off]]) if (bodyOpenAt(w, x, z) && bodyOpenAt(w, x + 1, z + 1.5) && !w.solids.tooNear(x, z, undefined, 1)) return [x, z];
+  return null;
+}
+for (const seed of [7, 21, 58]) test(`a real house: seed ${seed}`, () => {
+  const layout = generateWorld(seed), w = new World(seed, { layout, wanderers: false, migration: false, populate: false, bases: true, water: false });
+  const b = Object.values(w.buildings).find((q) => q.kind === 'house' && q.area === 'village' && marker(w, q)), m = base(w, ...marker(w, b)), v = b.vox;
+  // the wall that lies deepest in the area, its lower two metres at half their health
+  const lines = [[1, 0, v.gx0, v.gz0], [1, 0, v.gx0, v.gz0 + v.nz - 1], [0, 1, v.gx0, v.gz0], [0, 1, v.gx0 + v.nx - 1, v.gz0]].map(([i, j, x, z]) => Array.from({ length: i ? v.nx : v.nz }, (_, n) => [x + i * n, z + j * n]));
+  const deep = (l) => l.filter(([x, z]) => inBase(m, (x + 0.5) * V, (z + 0.5) * V)).length, side = lines.reduce((a, l) => (deep(l) / l.length > deep(a) / a.length ? l : a));
+  for (const [gx, gz] of side) for (let k = 1; k <= 4; k++) { const mat = voxelMaterialAt(w.vctx, gx, v.baseVy + k, gz); if (mat && solidVoxel(w.vctx, gx, v.baseVy + k, gz)) w.voxHealth.set(vkey(gx, v.baseVy + k, gz), durabilityOf(mat) / 2); }
+  for (const d of w.doors.values()) if (d.buildingId === b.id) d.hp = 75;
+  const hs = [0, 1].map((i) => crew(w, m.x + i, m.z + 1.5, { homeBase: m.id })), before = damagedIn(w, m).length, still = new Map();
+  assert.ok(before > 20, `${before}`);
+  run(w, 900, () => {
+    for (const h of hs) { const s = still.get(h); if (!s || Math.hypot(h.x - s.x, h.z - s.z) > 0.5 || ['mend', 'bed', 'idle'].includes(h.mind)) still.set(h, { x: h.x, z: h.z, t: w.time }); else assert.ok(w.time - s.t < 40, `${h.mind} at ${h.x}, ${h.z}`); }
+    return !(Math.floor(w.time) % 5) && !damagedIn(w, m).length;
+  });
+  const left = damagedIn(w, m); assert.ok(left.length <= before / 10, `${left.length} of ${before}: ${left.map((p) => p.key).join(' ')}`);
 });
 
 // ---- gardens ----

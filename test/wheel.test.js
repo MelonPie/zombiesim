@@ -22,6 +22,7 @@ test('what somebody is doing', () => {
   const says = {
     following: { base: 's', order: 'follow', mind: 'follow' }, 'at the base': { base: 's' }, 'on the way home': { base: 's', mind: 'home' }, 'in bed': { base: 's', mind: 'bed' },
     'working at the bench': { base: 's', mind: 'bench' }, fighting: { base: 's', mind: 'fight' }, 'manning a tower': { base: 's', tower: 't', mind: 'tower' },
+    repairing: { base: 's', mind: 'mend' }, 'tending the garden': { base: 's', mind: 'garden' },
     'no orders': {}, 'guarding a building': { stationed: 'b', mind: 'guard' }, 'holding here': { order: 'stay', mind: 'fight' },
   };
   for (const [text, d] of Object.entries(says)) assert.equal(doingOf(crew(d)), text, JSON.stringify(d));

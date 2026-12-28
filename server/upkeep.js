@@ -97,10 +97,8 @@ const fresh = (world, q) => !!q && world.time - q.at < 1;
 const barred = (list, world, p) => list?.get(p.key) > world.time;
 
 // A zombie close to the piece. One that stands idle in the house next door does not count.
-const teethNear = (world, p) => {
-  for (const z of world.zombies.values()) if (!z.dead && z.hp > 0 && (z.target || (z.state && z.state !== 'idle')) && dist2(z.x, z.z, p.x, p.z) < UPKEEP.AWAY ** 2) return true;
-  return false;
-};
+const awake = (world) => [...world.zombies.values()].filter((z) => !z.dead && z.hp > 0 && (z.target || (z.state && z.state !== 'idle')));
+const teethNear = (p, zombies) => zombies.some((z) => dist2(z.x, z.z, p.x, p.z) < UPKEEP.AWAY ** 2);
 
 // The nearest cell somebody can stand in and reach the piece from, or null.
 function standAt(world, h, base, p) {
@@ -131,9 +129,10 @@ function choose(world, h, base) {
   const open = (list) => list.filter((p) => p.due() && !claimed.has(p.key) && !barred(h.noMend, world, p) && !barred(world.noMend, world, p))
     .map((p) => ({ p, d: dist2(h.x, h.z, p.x, p.z) })).sort((a, b) => a.d - b.d);
   const { damaged, gardens } = known(world, base);
+  const zombies = awake(world);
   let tries = TRIES;
   for (const { p } of [...open(damaged), ...open(gardens)]) {
-    if (teethNear(world, p)) continue;
+    if (teethNear(p, zombies)) continue;
     if (!tries--) return null;
     const at = standAt(world, h, base, p);
     if (at) return { key: p.key, piece: p, ...at, since: world.time, at: world.time, there: false, points: 0 };
@@ -167,8 +166,7 @@ export function keepUp(world, h, base, dt) {
     h.mend = m;
   }
   const m = h.mend, p = m.piece;
-  if (!p.due()) return drop(h);
-  if (teethNear(world, p)) return drop(h);
+  if (!p.due() || teethNear(p, awake(world))) return drop(h);
   m.at = world.time; m.out = pastEdge(base, h.x, h.z) > STRAY;
   h.mind = p.garden ? 'garden' : 'mend';
   // (pushed aside a little they go on)
