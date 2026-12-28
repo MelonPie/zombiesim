@@ -7,7 +7,7 @@
 //   talk   a player stopped them, or has their wheel / bag open
 //   post / order   tower, guard, follow, stay, patrol, loot
 //   home   on the way to the base they belong to (homeward.js)
-//   mend   something damaged in the area of their base (upkeep.js)
+//   mend / garden   something damaged in the area of their base, or a garden there (upkeep.js)
 //   bench  an unfinished job within reach (benchwork.js)
 //   bed    at night, in Survival: a free bed close by (bedtime.js)
 //   idle   stroll about

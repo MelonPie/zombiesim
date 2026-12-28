@@ -7,6 +7,8 @@ import { setOrder } from '../server/survivorAI.js';
 import { spawnZombie } from '../server/Zombie.js';
 import { put } from '../server/bench.js';
 import { fixture } from '../server/furnish.js';
+import { inBed } from '../server/seats.js';
+import { turnClock } from '../server/night.js';
 import { damagedIn, fullHp } from '../server/upkeep.js';
 import { V, vkey, columnInfo } from '../shared/voxel.js';
 import { slabKey } from '../shared/slabs.js';
@@ -144,4 +146,68 @@ test('a way that leads far out of the area is not begun over and over', () => {
   for (let x = -6; x <= 6; x++) thing(w, 'wall', x, -3.4, 300, { long: 1 });
   let begun = 0, was = false; run(w, 90, () => { if (at(h) && !was) begun++; was = at(h); });
   assert.ok(begun <= 3 || !w.voxHealth.has(k), `${begun} times`);
+});
+
+// ---- gardens ----
+
+const garden = (w, x, z, more = {}) => thing(w, 'garden', x, z, 100, more);
+const tends = (h) => h.mind === 'garden';
+
+test('a round', () => {
+  const w = make(), b = base(w, 0, 0), g = garden(w, 5, 5), h = crew(w, 3, 1, { homeBase: b.id });
+  let spent = 0, began = null, done = null, again = null;
+  run(w, 600, (t) => {
+    if (tends(h) && h.mend?.there && done === null) spent += DT;
+    if (tends(h)) began ??= t;
+    if (done === null && g.care) { done = t; assert.ok(g.care > UPKEEP.CARE - 1); }
+    else if (done !== null) { if (tends(h) && t > done + 1) again ??= t - done; assert.ok(g.care > 0, `ran out at ${t}`); }
+  });
+  assert.ok(began < 3); assert.ok(spent > 9 && spent < 11, `${spent} s`); assert.ok(again >= UPKEEP.ROUND && again < UPKEEP.CARE, `again after ${again} s`);
+});
+test('as with a gardener', () => {
+  const cans = (how, s) => {
+    const w = make({ hunger: true }), b = base(w, 0, 0), g = garden(w, 5, 5), c = thing(w, 'chest', -5, -5, 120, { items: [] });
+    crew(w, 20, 20, { controller: 'c1', username: 'Ann', god: true });
+    if (how.includes('people')) crew(w, 3, 1, { homeBase: b.id });
+    if (how.includes('post')) { const k = crew(w, 5, 7.5, { homeBase: b.id, stationedStructure: g.id }); g.garrison = k.id; }
+    if (how.includes('care')) g.care = 1e9;
+    run(w, s); return [(c.items.find((i) => i?.[0] === 'food') || [0, 0])[1], g.growth];
+  };
+  assert.equal(cans('people', 310)[0], 3); assert.equal(cans('post', 310)[0], 3); assert.equal(cans('post people care', 310)[0], 3); assert.equal(cans('', 210)[0], 1);
+  const slow = cans('', 40)[1]; for (const how of ['care', 'post', 'post care']) assert.ok(Math.abs(cans(how, 40)[1] - 2 * slow) < 0.5, how);
+});
+test('not where a gardener is posted', () => {
+  const w = make(), b = base(w, 0, 0), g = garden(w, 5, 5), h = crew(w, 3, 1, { homeBase: b.id }), k = crew(w, 5, 7.5, { homeBase: b.id, stationedStructure: g.id }); g.garrison = k.id;
+  run(w, 20, () => assert.ok(!tends(h))); assert.equal(g.care, undefined);
+});
+test('gardens before the bench', () => {
+  const w = make(), b = base(w, 0, 0), s = bench(w, -5, 0, 500), h = crew(w, -3, 0, { homeBase: b.id }); run(w, 5); assert.equal(h.mind, 'bench');
+  const g = garden(w, 5, 5); assert.ok(run(w, 30, () => g.care > 0) !== null); const p = s.work.jobs[0].points; run(w, 20); assert.ok(s.work.jobs[0].points > p + 5);
+});
+test('repairs before gardens, but what was begun is finished', () => {
+  const w = make(), b = base(w, 0, 0), g = garden(w, 5, 5), p = thing(w, 'wall', -5, 0, 280), h = crew(w, 3, 1, { homeBase: b.id });
+  run(w, 60, () => { assert.ok(!tends(h) || p.hp === 300); return g.care > 0; }); assert.ok(g.care > 0);
+  const v = make(), c = base(v, 0, 0), f = garden(v, 5, 5), e = crew(v, 3, 1, { homeBase: c.id }); run(v, 6); assert.ok(tends(e) && e.mend.there);
+  const q = thing(v, 'wall', -5, 0, 200); run(v, 20, () => { if (!f.care) assert.ok(tends(e)); return f.care > 0; }); assert.ok(f.care > 0); assert.equal(q.hp, 200); assert.ok(run(v, 5, () => at(e)) !== null);
+});
+test('two people, two gardens', () => {
+  const w = make(), b = base(w, 0, 0), a = garden(w, 5, 5), c = garden(w, -5, 5); for (const x of [-1, 1]) crew(w, x, 0, { homeBase: b.id });
+  run(w, 20); assert.ok(a.care > 0 && c.care > 0);
+});
+test('the strawberries stay', () => {
+  const w = make(), b = base(w, 0, 0), g = garden(w, 5, 5, { crop: 3, growth: 150 }); crew(w, 3, 1, { homeBase: b.id });
+  run(w, 30); assert.ok(g.care > 0); assert.equal(g.crop, 3);
+});
+test('after a restart', () => {
+  const w = make(); base(w, 0, 0); garden(w, 5, 5, { care: 150 }); w.time = 5000;
+  const v = make(); v.applySnapshot(JSON.parse(JSON.stringify(w.snapshot()))); const g = [...v.structures.values()].find((s) => s.type === 'garden');
+  run(v, 148); assert.ok(g.care > 0); run(v, 4); assert.ok(!('care' in g));
+});
+test('outside a base, and among the settlers of /longsim', () => {
+  const w = make(), b = base(w, 0, 0), g = garden(w, 16, 0); crew(w, 5, 0, { homeBase: b.id }); crew(w, 18, 3); run(w, 30); assert.ok(!('care' in g));
+  const v = make(), f = garden(v, 5, 5); v.sim = { tickGarden() {} }; v.tickStructures(1); v.sim = null; assert.ok(!('care' in f));
+});
+test('at night', () => {
+  const w = make({ nights: true }), b = base(w, 0, 0); turnClock(w, 0.9); fixture(w, 'bed', 0, -5, { id: 'bed' }); const h = crew(w, 2, -4, { homeBase: b.id });
+  assert.ok(run(w, 30, () => inBed(w, h)) !== null); const g = garden(w, 5, 5); run(w, 20, () => assert.ok(inBed(w, h))); assert.ok(!g.care);
 });

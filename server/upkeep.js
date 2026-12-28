@@ -1,6 +1,7 @@
 // Whoever is at home in a base mends what is damaged in its area (#70): blocks of houses, doors and what people built.
-// It takes time and no material, one person per piece, and what is destroyed stays destroyed. Built like
-// benchwork.js: look once a second, walk, work, and leave alone for a minute what cannot be reached.
+// It takes time and no material, one person per piece, and what is destroyed stays destroyed. With nothing to mend they
+// go round the gardens: `s.care` counts down the seconds in which one yields as with a gardener (World.tickStructures).
+// Built like benchwork.js: look once a second, walk, work, and leave alone for a minute what cannot be reached.
 
 import { STRUCTURES, DOOR, SURVIVOR, structHalf } from '../shared/constants.js';
 import { UPKEEP, inBase, pastEdge } from '../shared/bases.js';
@@ -71,11 +72,22 @@ export function damagedIn(world, base) {
 // Half way up, but no higher than one hammers. What hangs on a wall or ceiling is worked on where it is.
 const handsAt = (world, s) => world.baseOf(s) + (s.wall || s.type === 'lamp' ? 0 : Math.min(0.6, (STRUCTURES[s.type]?.height ?? 1.2) / 2));
 
-const lists = new WeakMap(); // marker -> { at, damaged }
+// The gardens of the area, for a round. Nobody harvests: ripe strawberries wait for a player.
+function gardensIn(world, base) {
+  const out = [];
+  for (const s of world.structures.values()) {
+    if (s.type !== 'garden' || !inBase(base, s.x, s.z)) continue;
+    const due = () => world.structures.get(s.id) === s && !s.garrison && (s.care || 0) <= UPKEEP.CARE - UPKEEP.ROUND;
+    out.push({ key: `g:${s.id}`, x: s.x, y: handsAt(world, s), z: s.z, half: structHalf(s.type), garden: s, due });
+  }
+  return out;
+}
+
+const lists = new WeakMap(); // marker -> { at, damaged, gardens }
 function known(world, base) {
   let l = lists.get(base);
-  if (!l || !(world.time - l.at < KEEP)) lists.set(base, (l = { at: world.time, damaged: damagedIn(world, base) }));
-  return l.damaged;
+  if (!l || !(world.time - l.at < KEEP)) lists.set(base, (l = { at: world.time, damaged: damagedIn(world, base), gardens: gardensIn(world, base) }));
+  return l;
 }
 
 // ---- who does it, and from where ----
@@ -116,10 +128,11 @@ function standAt(world, h, base, p) {
 function choose(world, h, base) {
   const claimed = new Set();
   for (const o of world.humans.values()) if (o !== h && fresh(world, o.mend)) claimed.add(o.mend.key);
-  const all = known(world, base).filter((p) => p.due() && !claimed.has(p.key) && !barred(h.noMend, world, p) && !barred(world.noMend, world, p))
+  const open = (list) => list.filter((p) => p.due() && !claimed.has(p.key) && !barred(h.noMend, world, p) && !barred(world.noMend, world, p))
     .map((p) => ({ p, d: dist2(h.x, h.z, p.x, p.z) })).sort((a, b) => a.d - b.d);
+  const { damaged, gardens } = known(world, base);
   let tries = TRIES;
-  for (const { p } of all) {
+  for (const { p } of [...open(damaged), ...open(gardens)]) {
     if (teethNear(world, p)) continue;
     if (!tries--) return null;
     const at = standAt(world, h, base, p);
@@ -157,7 +170,7 @@ export function keepUp(world, h, base, dt) {
   if (!p.due()) return drop(h);
   if (teethNear(world, p)) return drop(h);
   m.at = world.time; m.out = pastEdge(base, h.x, h.z) > STRAY;
-  h.mind = 'mend';
+  h.mind = p.garden ? 'garden' : 'mend';
   // (pushed aside a little they go on)
   if (!(m.there && dist(h.x, h.z, m.x, m.z) < 0.9) && !walkTo(world, h, m.x, m.z, SURVIVOR.MOVE_SPEED, dt, 0.35, m.y)) {
     if (m.there) { m.there = false; m.since = world.time; }
@@ -166,6 +179,11 @@ export function keepUp(world, h, base, dt) {
   m.there = true;
   stopWalking(h);
   h.yaw = Math.atan2(p.x - h.x, p.z - h.z);
+  if (p.garden) {
+    m.points += dt; // here seconds, lost when they are called away
+    if (m.points >= UPKEEP.TEND - EPS) { p.garden.care = UPKEEP.CARE; h.mend = null; h.mendLook = 0; }
+    return true;
+  }
   m.points += UPKEEP.HP * dt;
   const n = Math.min(STEP, p.missing());
   if (m.points >= n - EPS) { p.heal(n); m.points -= n; }

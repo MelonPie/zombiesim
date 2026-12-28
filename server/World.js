@@ -757,10 +757,13 @@ export class World {
         const def = STRUCTURES.garden;
         const b = s.buildingId ? this.buildings[s.buildingId] : null;
         const safe = !b || b.safety === 'safe';
-        // a tended garden (assigned survivor) produces twice as fast
+        // a tended garden produces twice as fast: a survivor posted there, or the people of a base on their rounds
+        // (upkeep.js). A countdown, because `time` begins anew after a restart
+        const tended = !!s.garrison || s.care > 0;
+        if (s.care > 0 && (s.care -= dt) <= 0) delete s.care;
         const hungry = this.opts.hunger; // there a can is a meal: few of them, and none for an empty world
         if (hungry && !(played ??= somebodyPlays(this))) s.timer -= dt;
-        const interval = hungry ? (s.garrison ? HUNGER.GARDEN_TENDED : HUNGER.GARDEN) : s.garrison ? def.tickInterval * 0.5 : def.tickInterval;
+        const interval = hungry ? (tended ? HUNGER.GARDEN_TENDED : HUNGER.GARDEN) : tended ? def.tickInterval * 0.5 : def.tickInterval;
         if (safe && s.timer >= interval) {
           s.timer = 0;
           if (this._yield(s, def.foodPerTick)) this.events.push({ kind: 'gardenProduce', x: s.x, z: s.z });
@@ -768,7 +771,7 @@ export class World {
         // strawberries ripen on the same plot; the stage is what the client
         // renders, so only a stage change is worth a structural broadcast
         if (safe && (s.crop || 0) < CROP.STAGES - 1) {
-          s.growth = (s.growth || 0) + dt * (s.garrison ? 2 : 1) * (1 + help(this.structures.values(), s.x, s.z, 'grow') / 100);
+          s.growth = (s.growth || 0) + dt * (tended ? 2 : 1) * (1 + help(this.structures.values(), s.x, s.z, 'grow') / 100);
           const stage = Math.min(CROP.STAGES - 1,
             Math.floor(s.growth / (CROP.GROW_TIME / (CROP.STAGES - 1))));
           if (stage !== (s.crop || 0)) { s.crop = stage; this.dirty = true; }
