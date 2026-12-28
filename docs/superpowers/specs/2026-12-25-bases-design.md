@@ -116,12 +116,31 @@ is. After a restart list and posts are the same. With the marker destroyed nobod
 
 ## Card 4, #70: they repair and tend gardens (after #69)
 
-- **Repair**: whatever is damaged but still stands inside the area: walls of houses, doors, what people built. What is
-  destroyed stays destroyed; no panes, no street furniture, no earth. Survival has no repairing today, this is new.
-- It costs time, no material, and rests while they see a zombie *(mine)*. 5 hp a second, one person per piece *(mine)*.
+Talked through again on 2026-12-28 against the code of #69. Alex agreed to all of it, the calls marked *(mine)* included.
+
+**Approaches.** 1. **A step of its own beside the bench work. Picked**: walking, giving up and "one person per piece" are there already.
+2. An order "maintain": an order ends being at home, so benches and beds would stop. 3. The repair job of `/longsim`: it hangs on
+that mode's material, outline and planning.
+
+- **Who**: people at home in a base, inside its area. Nobody else, and in no other mode.
+- **Repair**: whatever is damaged but still stands inside the area: blocks of houses (floors too), doors, what people built. What is
+  destroyed stays destroyed; no panes, no street furniture (nor the beds and furniture houses came with), no earth, no pavement.
+- It costs time, no material. 5 hp a second, one person per piece *(mine)*.
+- **Not under the teeth** *(mine)*: they rest while they see a zombie, and nobody works on a piece with one within 8 m of it, seen or not.
+  The dead that stand idle in a house next door do not count, or their neighbours would never repair anything.
+- **Only what they can reach** *(mine)*: up to 2.5 m over the floor or ground they stand on. Damaged roofs stay as they are.
 - **Gardens**: a round every two minutes, ten seconds each; a garden seen to in that time yields as with a posted
-  gardener, twice as much. Both together do not add up *(mine)*.
-- **Order** *(mine)*: repairs, benches, gardens, bed at night, strolling. What cannot be reached is left alone for a minute, as with benches.
+  gardener, twice as much. Both together do not add up *(mine)*. A garden with a gardener is left out.
+- **Ripe strawberries wait for a player** *(mine)*: harvested by survivors they would feed more than two players per garden.
+- **Order** *(mine)*: repairs, gardens, benches, bed at night, strolling. Gardens before benches, or a long job would keep somebody alone
+  from ever getting there. What was begun is finished first. Whoever is in bed stays there: at night the gardens may fall back to their usual pace.
+- What cannot be reached is left alone for a minute, as with benches *(mine)*.
+- Wheel and menu say "repairing" and "tending the garden" *(mine)*.
+- **Known and accepted**: one person at home keeps about ten gardens at double, so a gardener's post pays only outside a base or at night.
+
+**How to tell it works:** a gnawed wall, a door and a placed wall in the area are whole again after a while, a hole is still a hole, and a damaged
+wall outside is untouched. With a zombie at the wall nobody hammers. A garden gives a can every 100 s in place of 200. A lone
+survivor with a long job at the bench still sees to the garden.
 
 ## Left to the builder
 
