@@ -567,7 +567,6 @@ const ACTIONS = {
   patrol(world, h, dt) { stroll(world, h, h.order, SURVIVOR.PATROL_AREA, 5 + Math.random() * 4, dt); },
 
   guard(world, h) { h.order = null; }, // kept as stationedBuilding
-  base(world, h) { h.order = null; }, // kept as homeBase
 
   job(world, h, dt) { world.sim?.work(h, dt); }, // the settlers' work (longsim/jobs.js)
 

@@ -31,6 +31,7 @@ import {
 } from './Player.js';
 import { modeOf } from './modes.js';
 import { loadSnapshot, saveSnapshot, storeSnapshot } from './persistence.js';
+import { restoreSurvivors } from './stationed.js';
 import { startOver, busy, survivalWorld, furnishDebug, newSeed } from './startOver.js';
 import { logAction, recentFor } from './log.js';
 import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts, claimGear, clearGeared } from './accounts.js';
@@ -102,13 +103,7 @@ try { snap = await loadSnapshot(); } catch (e) { console.error(`[server] not sta
 const world = survivalWorld(snap?.seed ?? newSeed());
 if (snap) {
   world.applySnapshot(snap);
-  for (const s of world._restoreSurvivors || []) {
-    makeHuman(world, {
-      x: s.x, z: s.z, faction: true, hp: s.hp,
-      stationedBuilding: s.stationedBuilding, belt: s.belt, name: s.name,
-      inventory: s.inventory, order: s.order,
-    }).mags = s.mags || {};
-  }
+  restoreSurvivors(world);
   console.log(`[server] loaded snapshot (seed ${world.seed})`);
 } else {
   console.log(`[server] fresh world (seed ${world.seed})`);

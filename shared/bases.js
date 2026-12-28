@@ -17,3 +17,7 @@ function find(structures, fits) {
 export const baseAt = (structures, x, z) => find(structures, (s) => inBase(s, x, z));
 // The base a new marker at this place would run into.
 export const baseInTheWay = (structures, x, z) => find(structures, (s) => basesOverlap(s, { x, z }));
+
+// May somebody who belongs to the base `homeId` (or to none) be put on a post? `base`: the one the post stands in, or
+// null. Nobody is taken from another base. Asked by the server and by the panel that counts who is available.
+export const mayStaff = (base, homeId) => !homeId || homeId === base?.id;

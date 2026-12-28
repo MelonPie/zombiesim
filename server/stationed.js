@@ -2,8 +2,9 @@
 // whoever has a base and nothing else to do is at home, works, sleeps and strolls there. Never read the field, ask
 // `homeOf`: the marker may be gone, and a later structure may have the same id.
 
-import { baseAt } from '../shared/bases.js';
+import { baseAt, inBase, mayStaff } from '../shared/bases.js';
 import { dist2 } from './combat.js';
+import { makeHuman } from './Survivor.js';
 
 // The marker of the base somebody belongs to, or null.
 export function homeOf(world, h) {
@@ -35,4 +36,53 @@ export function chooseBase(world, player, h) {
 export function freeCrew(world) {
   for (const h of world.humans.values()) if (h.faction && !h.controller && !h.dead && !homeOf(world, h)) return h;
   return null;
+}
+
+// ---- posts: a tower or a garden, one person each ----
+
+export const ASSIGNABLE = new Set(['tower', 'garden']);
+
+// Who goes to the post `st`: somebody at home in the base it stands in, else somebody without a base, else one of
+// that base who follows a player.
+export function forPost(world, st) {
+  const base = baseAt(world.structures.values(), st.x, st.z);
+  let best = null, least = 3;
+  for (const h of world.humans.values()) {
+    if (!h.faction || h.controller || h.dead || h.stationedStructure) continue;
+    const home = homeOf(world, h);
+    if (!mayStaff(base, home?.id)) continue;
+    const rank = !home ? 1 : h.order ? 2 : 0;
+    if (rank < least) { least = rank; best = h; }
+  }
+  return best;
+}
+
+// Whoever mans a post inside a base and belongs to none belongs to that one: on being put there, and when the
+// marker is built round them.
+export function adopt(world, base) {
+  if (!base) return;
+  for (const s of world.structures.values()) {
+    const h = s.garrison && inBase(base, s.x, s.z) && world.humans.get(s.garrison);
+    if (h && !homeOf(world, h)) h.homeBase = base.id;
+  }
+}
+
+// ---- saves ----
+
+// The survivors of a loaded world. They get new ids, so the posts are joined up again; one whose keeper is not
+// found is free, in saves from before `post` as well.
+export function restoreSurvivors(world) {
+  for (const s of world.structures.values()) if (s.garrison) s.garrison = null;
+  for (const s of world._restoreSurvivors || []) {
+    const h = makeHuman(world, {
+      x: s.x, z: s.z, faction: true, hp: s.hp,
+      stationedBuilding: s.stationedBuilding, belt: s.belt, name: s.name,
+      inventory: s.inventory, order: s.order, homeBase: s.homeBase,
+    });
+    h.mags = s.mags || {};
+    const post = world.structures.get(s.post);
+    if (!ASSIGNABLE.has(post?.type) || post.garrison) continue;
+    post.garrison = h.id;
+    h.stationedStructure = post.id;
+  }
 }

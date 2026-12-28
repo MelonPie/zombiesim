@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../server/World.js';
 import { makeHuman } from '../server/Survivor.js';
-import { claimBody, rebindOnDeath, station } from '../server/Player.js';
+import { claimBody, rebindOnDeath, station, assignStructure, unassignStructure } from '../server/Player.js';
 import { setOrder } from '../server/survivorAI.js';
-import { homeOf, atHome } from '../server/stationed.js';
+import { homeOf, atHome, restoreSurvivors } from '../server/stationed.js';
+import { mayStaff } from '../shared/bases.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
 
 const DT = 1 / 15;
@@ -84,4 +85,55 @@ test('nobody of a base is taken over', () => {
     assert.notEqual(body, h); if (o) assert.equal(body, o);
     assert.equal(body.controller, 'c2'); assert.equal(h.controller, null); assert.equal(h.homeBase, b.id); assert.equal(body.homeBase, null);
   }
+});
+
+// ---- posts and saves ----
+
+const tower = (w, x, z, type = 'tower') => { const s = { id: `t${x},${z}`, type, x, z, rot: 0, hp: 200, buildingId: null }; w.structures.set(s.id, s); return s; };
+
+test('whose people may be put on a post', () => {
+  const b = { id: 'a' };
+  assert.deepEqual([mayStaff(b, 'a'), mayStaff(b, 'b'), mayStaff(b, null), mayStaff(null, 'a'), mayStaff(null, undefined)], [true, false, true, false, true]);
+});
+
+test('who is put on a post', () => {
+  const w = make(), a = base(w, 0, 0), b = base(w, 40, 0), p = boss(w, 3, 0), t = tower(w, 5, 5);
+  const ofB = crew(w, 6, 5, { homeBase: b.id }), free = crew(w, 7, 5), away = crew(w, 8, 5, { homeBase: a.id, order: { type: 'follow', leader: 'Ann' } }), home = crew(w, 9, 5, { homeBase: a.id });
+  for (const who of [home, free, away]) {
+    assert.ok(assignStructure(w, p, t.id)); assert.equal(t.garrison, who.id); assert.equal(who.homeBase, a.id); assert.equal(who.stationedStructure, t.id); assert.equal(who.order, null);
+    unassignStructure(w, t.id); assert.equal(who.homeBase, a.id, 'taken off the post they stay'); w.humans.delete(who.id);
+  }
+  assert.equal(assignStructure(w, p, t.id), false); assert.equal(ofB.stationedStructure ?? null, null);
+  const out = tower(w, 20, 20); assert.equal(assignStructure(w, p, out.id), false, 'outside nobody of a base');
+  const one = crew(w, 19, 20); assert.ok(assignStructure(w, p, out.id)); assert.equal(out.garrison, one.id); assert.equal(one.homeBase, null);
+});
+
+test('a marker built round a manned tower', () => {
+  const w = make(), p = boss(w, 3, 0, { inventory: { wood: 50, cloth: 50 } }), t = tower(w, 8, 0), far = tower(w, 30, 0), g = crew(w, 8, 0), f = crew(w, 30, 0);
+  assert.ok(assignStructure(w, p, t.id) && assignStructure(w, p, far.id));
+  w.handlePlace(p, { recipeId: 'base', x: 5, z: 0 });
+  const b = [...w.structures.values()].find((s) => s.type === 'base');
+  assert.equal(g.homeBase, b.id); assert.equal(f.homeBase, null);
+});
+
+const reload = (w) => {
+  const v = make(); v.applySnapshot(JSON.parse(JSON.stringify(w.snapshot())));
+  const had = new Set(v.humans.keys()); makeHuman(v, { x: 30, z: 30 }); restoreSurvivors(v);
+  return { v, by: (name) => [...v.humans.values()].find((h) => !had.has(h.id) && h.name === name) };
+};
+test('saved and loaded', () => {
+  const w = make(), a = base(w, 0, 0), p = boss(w, 3, 0), t = tower(w, 5, 5), gone = base(w, 60, 0);
+  crew(w, 9, 5, { name: 'Gun', homeBase: a.id, mags: { pistol: 4 } }); assert.ok(assignStructure(w, p, t.id));
+  crew(w, 2, 2, { name: 'Fol', homeBase: a.id, order: { type: 'follow', x: 1, z: 1, leader: 'Ann' } });
+  crew(w, 2, 4, { name: 'None' }); crew(w, 2, 6, { name: 'Lost', homeBase: gone.id }); w.structures.delete(gone.id);
+  const { v, by } = reload(w), gun = by('Gun');
+  assert.equal(gun.homeBase, a.id); assert.equal(gun.stationedStructure, t.id); assert.deepEqual(gun.mags, { pistol: 4 });
+  assert.equal(v.structures.get(t.id).garrison, gun.id); assert.notEqual(gun.id, t.garrison, 'the ids are new ones');
+  assert.equal(by('Fol').homeBase, a.id); assert.equal(by('Fol').order.leader, 'Ann');
+  assert.equal(by('None').homeBase, null); assert.equal(by('Lost').homeBase, null);
+  run(v, 1); assert.equal(v.structures.get(t.id).garrison, gun.id);
+});
+test('a post from an old save: free, and nobody wrong on it', () => {
+  const w = make(), t = tower(w, 5, 5), h = crew(w, 2, 2, { name: 'Old' });
+  for (const id of ['h3', h.id]) { t.garrison = id; const { v, by } = reload(w); assert.equal(v.structures.get(t.id).garrison, null); assert.equal(by('Old').stationedStructure ?? null, null); }
 });

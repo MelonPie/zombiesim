@@ -100,7 +100,7 @@ import * as bench from './bench.js';
 import * as yard from './yard.js';
 import { stashAt, stashOf, closeStore, settleWaiting, spillChest, gridOf, plainStash, asked, EMPTY } from './stash.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
-import { homeOf } from './stationed.js';
+import { homeOf, adopt } from './stationed.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
 import { SLAB, slabKey, slabIn } from '../shared/slabs.js';
@@ -2014,6 +2014,7 @@ export class World {
       ...(recipe.structure === 'base' ? { name: newBaseName(this) } : {}),
       ...(recipe.def ? { ...recordOf(recipe.def), fx: gameFx(recipe.def) } : {}), // applied to every mode on /longsim
     });
+    if (recipe.structure === 'base') adopt(this, this.structures.get(id));
     this.events.push({ kind: 'place', structure: recipe.structure, x, z });
     this.dirty = true;
   }
@@ -2584,6 +2585,7 @@ export class World {
           id: h.id, name: h.name, x: at.x, z: at.z, hp: h.hp, maxHp: h.maxHp,
           stationedBuilding: h.stationedBuilding, belt: h.belt, faction: true,
           inventory: h.inventory, mags: h.mags, order: savedOrder(h),
+          ...(homeOf(this, h) ? { homeBase: h.homeBase } : {}), ...(h.stationedStructure ? { post: h.stationedStructure } : {}),
         });
       }
     }
@@ -2660,7 +2662,7 @@ export class World {
       if (n >= dropSeq) dropSeq = n + 1;
     }
     this.settleOnGround();
-    // survivors restored in index.js (needs makeHuman wiring)
+    // made into people by restoreSurvivors (stationed.js)
     this._restoreSurvivors = snap.survivors || [];
   }
 }

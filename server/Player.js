@@ -8,7 +8,8 @@ import { getItem } from '../shared/items.js';
 import { dist2, bodyOpenAt } from './combat.js';
 import { inheritGear, strip } from './survivorGear.js';
 import { stopFlying } from './fly.js';
-import { freeCrew } from './stationed.js';
+import { freeCrew, forPost, adopt, ASSIGNABLE } from './stationed.js';
+import { baseAt } from '../shared/bases.js';
 
 // A player steps into a crew member's body: whatever it was told to do ends.
 function takeOver(world, h, connId) {
@@ -157,16 +158,11 @@ export function station(world, h, survivorId, buildingId) {
   return true;
 }
 
-// Assign the first available faction survivor to a tower or garden (cap 1 each).
-// "Available" = faction, not player-controlled, not already stationed at a structure.
-const ASSIGNABLE = new Set(['tower', 'garden']);
+// Assign a faction survivor to a tower or garden (cap 1 each); `forPost` says whom.
 export function assignStructure(world, h, structureId) {
   const st = world.structures.get(structureId);
   if (!st || !ASSIGNABLE.has(st.type) || st.garrison) return false;
-  let survivor = null;
-  for (const s of world.humans.values()) {
-    if (s.faction && !s.controller && !s.dead && !s.stationedStructure) { survivor = s; break; }
-  }
+  const survivor = forPost(world, st);
   if (!survivor) return false;
   st.garrison = survivor.id;
   survivor.order = null;
@@ -174,6 +170,7 @@ export function assignStructure(world, h, structureId) {
   survivor.stationedBuilding = null; // a structure post overrides a building post
   survivor.wx = st.x;
   survivor.wz = st.z;
+  adopt(world, baseAt(world.structures.values(), st.x, st.z));
   world.events.push({ kind: 'garrison', structureId, survivorId: survivor.id, by: h.id });
   world.dirty = true;
   return true;
