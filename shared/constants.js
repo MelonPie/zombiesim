@@ -325,6 +325,7 @@ export const CROP = {
   HEAL: 12, // hp restored per berry eaten
   EAT_TIME: 0.8, // s between bites
   HARVEST_RANGE: 3.4, // reach to the plot centre (the soil is 3 m wide)
+  CANS: 10, // cans that wait at a plot nobody's stash takes them from (Survival)
 };
 
 // Medkit — the one consumable that works on someone ELSE. Aim at a hurt ally

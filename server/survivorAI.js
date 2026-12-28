@@ -600,7 +600,7 @@ function lootTarget(world, h) {
       offer(c.id, p, { b, c });
     }
   }
-  for (const it of world.droppedItems.values()) offer(it.id, it, { item: it.id });
+  for (const it of world.droppedItems.values()) if (!it.keep) offer(it.id, it, { item: it.id });
   return best;
 }
 

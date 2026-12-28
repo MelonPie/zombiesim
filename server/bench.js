@@ -146,7 +146,8 @@ export function cancel(world, h, s) {
     const stash = Math.min(n, job.paid.stash[id] || 0), own = n - stash;
     if (own && payer) world.addPlayerMaterial(payer, id, own);
     const back = stash + (payer ? 0 : own);
-    if (back) (stashAt(world, s.x, s.z) || EMPTY).put(id, back);
+    const left = (stashAt(world, s.x, s.z) || EMPTY).put(id, back);
+    if (left) world.dropFrom(s, id, left, { keep: true }); // no base there, or no room
   }
   world.benchHands.delete(s.id);
   tidy(world, s);

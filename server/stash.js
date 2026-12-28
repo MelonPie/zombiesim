@@ -173,3 +173,33 @@ export function viewOf(w, h) {
     ...(base && Object.keys(w.globalInventory).length ? { waiting: w.globalInventory } : {}),
   };
 }
+
+// ---- nothing gets lost ----
+
+// What is left of the stash from before goes into the first base that has room, as much as fits. Once a second.
+export function settleWaiting(w) {
+  const left = w.globalInventory;
+  if (!w.opts.bases || !Object.keys(left).length) return;
+  for (const b of w.structures.values()) {
+    if (b.type !== 'base') continue;
+    const stash = stashOver(w, b, storesOf(w, b));
+    for (const [id, n] of Object.entries(left)) { const rest = stash.put(id, n); if (rest > 0) left[id] = rest; else delete left[id]; }
+  }
+}
+
+// A chest is gone: what was in it lies round its place, a pile of each kind, until somebody takes it.
+const RING = 0.6; // m
+export function spillChest(w, s) {
+  if (s.type !== 'chest' || !w.opts.bases || !s.items) return;
+  const y = w.baseOf(s), taken = new Set(), n = Math.max(8, s.items.length);
+  for (const [id, qty] of addUp(s.items)) {
+    let at = { x: s.x, z: s.z };
+    for (let i = 0; i < n; i++) {
+      const p = { x: s.x + Math.sin((i * 2 * Math.PI) / n) * RING, z: s.z + Math.cos((i * 2 * Math.PI) / n) * RING };
+      if (taken.has(i) || w.isSolid(p.x, p.z, false, false, y)) continue;
+      taken.add(i); at = p; break;
+    }
+    w.dropFrom({ ...at, y: s.y }, id, qty, { keep: true });
+  }
+  delete s.items;
+}

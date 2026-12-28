@@ -98,7 +98,7 @@ import { startHold, stopHold, tickHolds } from './hunting.js';
 import { populateAnimals, tickAnimals, noise, netAnimals, saveAnimals, loadAnimals } from './animals.js';
 import * as bench from './bench.js';
 import * as yard from './yard.js';
-import { stashAt, stashOf, closeStore, gridOf, plainStash, asked, EMPTY } from './stash.js';
+import { stashAt, stashOf, closeStore, settleWaiting, spillChest, gridOf, plainStash, asked, EMPTY } from './stash.js';
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { newBaseName } from './bases.js';
 import { help, BARREL } from '../shared/yard.js';
@@ -483,6 +483,7 @@ export class World {
 
     // containers being searched / loot windows
     this.tickSearches(dt);
+    if (this.opts.bases && (this._settleT = (this._settleT || 0) + dt) >= 1) { this._settleT = 0; settleWaiting(this); }
     tickHolds(this, dt);
     crew.tickCrew(this);
 
@@ -761,8 +762,7 @@ export class World {
         const interval = hungry ? (s.garrison ? HUNGER.GARDEN_TENDED : HUNGER.GARDEN) : s.garrison ? def.tickInterval * 0.5 : def.tickInterval;
         if (safe && s.timer >= interval) {
           s.timer = 0;
-          this.addMaterial('food', def.foodPerTick);
-          this.events.push({ kind: 'gardenProduce', x: s.x, z: s.z });
+          if (this._yield(s, def.foodPerTick)) this.events.push({ kind: 'gardenProduce', x: s.x, z: s.z });
         }
         // strawberries ripen on the same plot; the stage is what the client
         // renders, so only a stage change is worth a structural broadcast
@@ -774,6 +774,15 @@ export class World {
         }
       }
     }
+  }
+
+  // Food from a garden goes to the stash of its place. Without one, or without room, it waits there (`s.cans`),
+  // `CROP.CANS` at most. False if nothing came of it.
+  _yield(s, n) {
+    const had = s.cans || 0, cans = Math.min(Math.max(had, CROP.CANS), (stashAt(this, s.x, s.z) || EMPTY).put('food', had + n));
+    if (cans) s.cans = cans; else delete s.cans;
+    if (cans !== had) this.dirty = true;
+    return cans !== had || !cans;
   }
 
   inSafeArea(x, z) {
@@ -1871,12 +1880,13 @@ export class World {
     if (this.sleepers) for (const z of this.zombies.values()) if (!z.climb && z.y - this.supportHeight(z.x, z.z, z.y + 0.02) > 0.02) this.groundEntity(z);
   }
 
-  // Something that was on a structure lies on the ground there.
-  dropFrom(s, itemId, qty) {
+  // Something that was on a structure lies on the ground there. `keep`: it is somebody's, so it is saved and crew
+  // told to loot leave it alone.
+  dropFrom(s, itemId, qty, { keep = false } = {}) {
     const at = this.dropSpot(s.x, s.z, s.y), y = (s.y !== undefined ? this.supportHeight(at.x, at.z, s.y) : groundSupportY(this.vctx, at.x, at.z)) + 0.3;
     const id = `d${dropSeq++}`;
     this.droppedItems.set(id, {
-      id, itemId, qty, x: +at.x.toFixed(2), y: +y.toFixed(2), z: +at.z.toFixed(2),
+      id, itemId, qty, x: +at.x.toFixed(2), y: +y.toFixed(2), z: +at.z.toFixed(2), ...(keep ? { keep } : {}),
     });
   }
 
@@ -1946,6 +1956,7 @@ export class World {
   handleBenchCancel(h, msg) { const s = !h.dead && !h.mantle && bench.benchAt(this, h, msg.id); if (s) bench.cancel(this, h, s); }
   handleBenchTake(h, msg) { const s = !h.dead && !h.mantle && bench.benchAt(this, h, msg.id); if (s) bench.take(this, h, s); }
   benchGone(s) { if (s.work) bench.spillBench(this, s); }
+  chestGone(s) { spillChest(this, s); }
 
   handlePlace(h, msg) {
     if (this.story) return; // a story has no building (#64)
@@ -2085,14 +2096,24 @@ export class World {
   }
 
   // Pick the ripe strawberries off a garden plot (E). The plot goes back to
-  // bare soil and starts growing again.
+  // bare soil and starts growing again. The cans that wait there come along.
   handleHarvest(h, msg) {
     if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const s = this.structures.get(msg.structureId);
     if (!s || s.type !== 'garden') return;
-    if ((s.crop || 0) < CROP.STAGES - 1) return; // not ripe yet
+    const ripe = (s.crop || 0) >= CROP.STAGES - 1;
+    if (!ripe && !s.cans) return;
     if (dist2(h.x, h.z, s.x, s.z) > CROP.HARVEST_RANGE * CROP.HARVEST_RANGE || !this.atHand(h, this.baseOf(s))) return;
+    if (s.cans) {
+      const cans = s.cans, over = addToBelt(h, 'food', cans, getItem('food'));
+      if (over > 0) this.addPlayerMaterial(h, 'food', over);
+      delete s.cans;
+      this.dirty = true;
+      this.pushBeltUpdate(h);
+      this.events.push({ kind: 'harvest', item: 'food', qty: cans, target: h.id, x: s.x, z: s.z });
+    }
+    if (!ripe) return;
     const qty = CROP.YIELD_MIN + Math.floor(Math.random() * (CROP.YIELD_MAX - CROP.YIELD_MIN + 1));
     const leftover = addToBelt(h, 'strawberry', qty, getItem('strawberry'));
     if (leftover > 0) this.addPlayerMaterial(h, 'strawberry', leftover); // belt full -> your inventory
@@ -2433,6 +2454,7 @@ export class World {
         garrison: s.garrison || null,
         ...(s.town ? { town: true } : {}), // stood there from the start: not on the map as something people built
         ...(s.crop ? { crop: s.crop } : {}), // garden: strawberry growth stage
+        ...(s.cans ? { cans: s.cans } : {}), // garden: food that waits there
         ...(s.open ? { open: true } : {}), // gate
         ...(s.water !== undefined ? { fill: Math.floor(s.water / BARREL.CUP) } : {}), // rain barrel: cups in it
         ...(s.post ? { post: true } : {}),
@@ -2581,6 +2603,7 @@ export class World {
       glass: saveGlass(this.vctx),
       water: this.waterSnapshot(),
       doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
+      dropped: [...this.droppedItems.values()].filter((d) => d.keep),
     };
   }
 
@@ -2629,6 +2652,11 @@ export class World {
       if (d) { d.open = ds.open; d.hp = ds.hp; d.broken = ds.broken; }
     }
     loadAnimals(this, snap.animals);
+    for (const d of snap.dropped || []) {
+      this.droppedItems.set(d.id, d);
+      const n = parseInt(String(d.id).slice(1), 10);
+      if (n >= dropSeq) dropSeq = n + 1;
+    }
     this.settleOnGround();
     // survivors restored in index.js (needs makeHuman wiring)
     this._restoreSurvivors = snap.survivors || [];

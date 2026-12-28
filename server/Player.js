@@ -2,7 +2,8 @@
 // survivors, and rebinding to a new body on death.
 
 import { PLAYER, MATERIALS, DEBUG, HUNGER } from '../shared/constants.js';
-import { makeHuman, newBelt, addToBelt } from './Survivor.js';
+import { makeHuman, newBelt, addToBelt, ammoCount } from './Survivor.js';
+import { stashOf } from './stash.js';
 import { getItem } from '../shared/items.js';
 import { dist2, bodyOpenAt } from './combat.js';
 import { inheritGear, strip } from './survivorGear.js';
@@ -110,28 +111,27 @@ export function rebindOnDeath(world, connId, deadHuman) {
   return spawnFreshBody(world, connId);
 }
 
-// Debug: stock the shared inventory with all materials and put every weapon +
-// ammo into the player's belt so everything is testable immediately.
+// The starting gear: every weapon with ammunition on the belt, and 99 of each material. With bases (Survival) all of
+// it goes to the player and only fills up what they carry; else the materials go to the stash of the world.
 export function grantDebugLoadout(world, h) {
-  for (const m of MATERIALS) {
-    if (m === 'food') continue; // one has to find something to eat
-    world.globalInventory[m] = Math.max(world.globalInventory[m] || 0, 99);
-  }
+  const own = !!world.opts.bases, give = (id, most) => {
+    if (own) { const n = most - ammoCount(h, id); if (n > 0) world.addPlayerMaterial(h, id, n); return; }
+    const stash = stashOf(world, h), n = most - stash.count(id);
+    if (n > 0) stash.put(id, n);
+  };
   // belt (8 slots): the new guns READY TO FIRE (ammo must be in the belt),
-  // plus pickaxe/rpg and a stack of torches; crossbow/bat/arrows wait in global
-  for (const id of ['pistol', 'rifle', 'pickaxe', 'rpg']) {
-    if (!h.belt.some((s) => s && s.id === id)) addToBelt(h, id, 1, getItem(id));
-  }
-  if (!h.belt.some((s) => s && s.id === 'torch')) addToBelt(h, 'torch', 5, getItem('torch'));
-  addToBelt(h, 'bullet', 60, getItem('bullet'));
-  addToBelt(h, 'grenade', 5, getItem('grenade'));
-  addToBelt(h, 'rocket', 20, getItem('rocket'));
-  world.globalInventory.crossbow = Math.max(world.globalInventory.crossbow || 0, 1);
-  world.globalInventory.arrow = Math.max(world.globalInventory.arrow || 0, 50);
-  world.globalInventory.knuckles = Math.max(world.globalInventory.knuckles || 0, 1);
-  world.globalInventory.bat = Math.max(world.globalInventory.bat || 0, 1);
-  world.globalInventory.flashlight = Math.max(world.globalInventory.flashlight || 0, 1);
-  world.globalInventory.medkit = Math.max(world.globalInventory.medkit || 0, 3);
+  // plus pickaxe/rpg and a stack of torches; crossbow/bat/arrows wait in the grid
+  const toBelt = (id, n) => {
+    const some = own ? n - ammoCount(h, id) : n;
+    if (!(some > 0)) return;
+    const left = addToBelt(h, id, some, getItem(id));
+    if (own && left > 0) world.addPlayerMaterial(h, id, left);
+  };
+  for (const id of ['pistol', 'rifle', 'pickaxe', 'rpg']) if (!h.belt.some((s) => s?.id === id)) toBelt(id, 1);
+  if (!h.belt.some((s) => s?.id === 'torch')) toBelt('torch', 5);
+  toBelt('bullet', 60); toBelt('grenade', 5); toBelt('rocket', 20);
+  for (const m of MATERIALS) if (m !== 'food') give(m, 99); // one has to find something to eat
+  for (const [id, n] of [['crossbow', 1], ['arrow', 50], ['knuckles', 1], ['bat', 1], ['flashlight', 1], ['medkit', 3]]) give(id, n);
   world.dirty = true;
 }
 

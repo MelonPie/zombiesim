@@ -33,7 +33,7 @@ import { modeOf } from './modes.js';
 import { loadSnapshot, saveSnapshot, storeSnapshot } from './persistence.js';
 import { startOver, busy, survivalWorld, furnishDebug, newSeed } from './startOver.js';
 import { logAction, recentFor } from './log.js';
-import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts } from './accounts.js';
+import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts, claimGear, clearGeared } from './accounts.js';
 import { pageOf } from './pages.js';
 import { pick, readChoice, validChoice, writeChoice } from './music.js';
 import { rangeOf } from './range.js';
@@ -936,8 +936,11 @@ wss.on('connection', async (ws, req) => {
         case C2S.PICKUP_ITEM: w.handlePickupItem(h, msg); break;
         case C2S.STARTER_GEAR:
           if (!room.persist) break; // arena kit is fixed — no debug loadout
+          if (h.dead || h.hp <= 0) break;
+          if (!claimGear(c?.token)) { w.events.push({ kind: 'starterGear', target: h.id, ok: false }); break; }
           grantDebugLoadout(w, h);
           w.pushBeltUpdate(h);
+          w.events.push({ kind: 'starterGear', target: h.id, ok: true });
           saveBelt(c?.token, h.belt, h.inventory, h.hunger);
           break;
         case C2S.CHEAT:
@@ -1041,6 +1044,7 @@ function tickRoom(room, dt) {
         send(c0.ws, S2C.DEATH, dead.diedOf ? { cause: dead.diedOf } : {});
         if (room.persist) {
           const { ws } = c0;
+          clearGeared(c0.token); // a new life
           const newBody = rebindOnDeath(w, connId, dead);
           w.leaveCrew(dead);
           inheritGear(dead, newBody); // own gear comes along, the crew member's is added

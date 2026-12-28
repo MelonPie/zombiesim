@@ -6,11 +6,13 @@ import { generateBattleWorld } from '../shared/worldgen.js';
 import { BUILD_RECIPES } from '../shared/recipes.js';
 import { getItem } from '../shared/items.js';
 import { placesOf, placesUsed, roomFor } from '../shared/stores.js';
-import { stashAt, stashOf, storesOf, openStore, viewOf } from '../server/stash.js';
+import { stashAt, stashOf, storesOf, openStore, viewOf, settleWaiting } from '../server/stash.js';
 import { makeHuman, addToBelt, ammoCount } from '../server/Survivor.js';
 import { startSearch, takeFromContainer } from '../server/search.js';
-import { put as putJob, cancel } from '../server/bench.js';
+import { put as putJob } from '../server/bench.js';
 import * as yard from '../server/yard.js';
+import { grantDebugLoadout } from '../server/Player.js';
+import { MATERIALS } from '../shared/constants.js';
 import { setOrder } from '../server/survivorAI.js';
 
 const make = (more = {}) => new World(7, { layout: generateBattleWorld(7), wanderers: false, migration: false, water: false, populate: false, bases: true, ...more });
@@ -249,4 +251,98 @@ test('what waits is shown in the base only', () => {
   const w = make(), h = player(w); w.globalInventory = { metal: 99 }; base(w);
   assert.deepEqual(viewOf(w, h).waiting, { metal: 99 }); assert.deepEqual(viewOf(w, h).global, {}); assert.equal(stashOf(w, h).count('metal'), 0);
   stand(w, h, 40, 20); assert.deepEqual(viewOf(w, h), { global: {}, base: null, store: null, places: null });
+});
+
+// ---- nothing gets lost ----
+
+const piles = (w) => [...w.droppedItems.values()];
+const THREE = [['wood', 250], ['rifle', 2], ['medkit', 1]];
+test('a chest that goes spills a pile of each kind, and those are saved', () => {
+  const ways = {
+    delete: (w, c) => w.structures.delete(c.id),
+    blast: (w, c) => { for (let i = 0; i < 9 && w.structures.has(c.id); i++) w.explode(c.x + 0.8, w.baseOf(c) + 0.4, c.z); },
+    beside: (w, c) => { place(w, 'wall', c.x + 0.8, c.z); place(w, 'wall', c.x, c.z + 0.8); w.structures.delete(c.id); },
+    crowd: (w, c) => { for (let i = 0; i < 160; i++) w.dropFrom(c, 'nails', 1); w.structures.delete(c.id); },
+  };
+  for (const [how, go] of Object.entries(ways)) {
+    const w = make(), h = player(w), c = chest(w, 22, 20, THREE.map((i) => [...i])); base(w); go(w, c);
+    assert.ok(!w.structures.has(c.id), how);
+    const lie = piles(w).filter((d) => d.itemId !== 'nails');
+    assert.deepEqual(lie.map((d) => [d.itemId, d.qty]), THREE, how);
+    for (const d of lie) { assert.ok(d.keep); assert.ok(Math.hypot(d.x - 22, d.z - 20) < 1.2, how); assert.ok(!w.isSolid(d.x, d.z, false, false, d.y - 0.3), `${how}: in a wall`); }
+    const v = reload(w); assert.deepEqual(piles(v).map((d) => [d.id, d.itemId, d.qty]), lie.map((d) => [d.id, d.itemId, d.qty]));
+    for (let i = 0; i < 10; i++) v.dropFrom({ x: 30, z: 30 }, 'nails', 1);
+    assert.equal(v.droppedItems.size, 13); assert.equal(new Set(piles(v).map((d) => d.id)).size, 13);
+    w.handlePickupItem(h, { id: lie[0].id }); assert.equal(ammoCount(h, 'wood'), 250);
+  }
+});
+
+test('loading and emptying the map spills nothing; an empty chest neither', () => {
+  const w = make(); chest(w, 22, 20, [['wood', 5]]); w.structures.clear(); assert.equal(w.droppedItems.size, 0);
+  const c = chest(w, 22, 20); w.structures.delete(c.id); assert.equal(w.droppedItems.size, 0);
+});
+
+test('crew told to loot leave the piles of a chest', () => {
+  const w = make(), h = player(w), c = makeHuman(w, { x: 21, z: 21, faction: true }); c.inventory = {}; w.groundEntity(c);
+  const k = chest(w, 23, 20, [['wood', 5]]); w.structures.delete(k.id); w.dropFrom({ x: 19, z: 21 }, 'nails', 4);
+  setOrder(w, h, c, 'loot'); for (let t = 0; t < 30 && c.order.type === 'loot'; t += 0.1) w.tick(0.1);
+  assert.deepEqual(piles(w).map((d) => d.itemId), ['wood']); assert.equal(ammoCount(c, 'nails'), 4);
+});
+
+test('the marker falls: chests keep all, and a new marker has it again', () => {
+  const w = make(), h = player(w), b = base(w), c = chest(w, 22, 20, [['wood', 5]]);
+  w.structures.delete(b.id); assert.equal(stashOf(w, h), null); assert.deepEqual(c.items, [['wood', 5]]); assert.equal(w.droppedItems.size, 0);
+  base(w, 25, 22, 'Base 2'); assert.equal(stashOf(w, h).count('wood'), 5);
+});
+
+test('the old stash waits for room', () => {
+  const old = { metal: 99, medkit: 3, bat: 1 }, w = make(), h = player(w); base(w); w.globalInventory = { ...old };
+  const f = container(w, 'fridge', 22, 20, null);
+  settleWaiting(w); assert.deepEqual(w.globalInventory, old); assert.deepEqual(viewOf(w, h).waiting, old); assert.ok(!w.canAffordCombined(h, { metal: 1 }));
+  f.searched = true; w.containerItems.set(f.id, []);
+  for (let t = 0; t < 1.5; t += 0.1) w.tick(0.1);
+  assert.deepEqual(w.globalInventory, {}); assert.deepEqual(stashOf(w, h).all(), old); assert.equal(viewOf(w, h).waiting, undefined); assert.ok(f.stored);
+  // one free place
+  const v = make(), g = player(v), c = chest(v, 22, 20, [['knife', 23]]); base(v); v.globalInventory = { ...old }; settleWaiting(v);
+  assert.deepEqual(c.items, [['knife', 23], ['metal', 99]]); assert.deepEqual(v.globalInventory, { medkit: 3, bat: 1 });
+  const u = reload(v); assert.deepEqual(u.globalInventory, { medkit: 3, bat: 1 }); settleWaiting(u); assert.deepEqual(u.globalInventory, { medkit: 3, bat: 1 });
+  assert.equal(stashOf(v, g).count('metal'), 99);
+  const x = make({ bases: false }); x.globalInventory = { ...old }; base(x); chest(x, 22, 20); settleWaiting(x); assert.deepEqual(x.globalInventory, old);
+});
+
+test('gardens fill the base, or wait to be emptied', () => {
+  const w = make({ hunger: false }), h = player(w), g = place(w, 'garden', 24, 20), grow = (n) => { for (let i = 0; i < n; i++) { g.timer = 1e6; w.tick(0.05); } };
+  grow(3); assert.equal(g.cans, 3); assert.equal(w.netWorld().structures.find((s) => s.id === g.id).cans, 3); assert.deepEqual(w.globalInventory, {});
+  grow(12); assert.equal(g.cans, 10);
+  g.crop = 3; stand(w, h, 22, 20); w.handleHarvest(h, { structureId: g.id });
+  assert.equal(ammoCount(h, 'food'), 10); assert.ok(ammoCount(h, 'strawberry') > 0); assert.ok(!g.cans && !g.crop);
+  w.handleHarvest(h, { structureId: g.id }); assert.equal(ammoCount(h, 'food'), 10);
+  assert.deepEqual(said(w, 'harvest').map((e) => e.item).sort(), ['food', 'strawberry']);
+});
+
+test('cans that waited go into the base once it has room', () => {
+  const w = make(), g = place(w, 'garden', 24, 20, { cans: 4 }), h = player(w); base(w); const c = chest(w, 22, 24, [['knife', 24]]);
+  const grow = () => { g.timer = 1e6; w.tick(0.05); };
+  grow(); assert.equal(g.cans, 5); c.items = []; grow(); assert.ok(!g.cans); assert.deepEqual(c.items, [['food', 6]]);
+  assert.equal(stashOf(w, h).count('food'), 6);
+});
+
+test('what cancelling gives back goes to the base of the bench, or lies beside it', () => {
+  const job = (by) => ({ what: 'bat', name: 'Bat', gives: ['bat', 1], cost: { wood: 5, nails: 4 }, count: 2, work: 20, by, paid: { own: { wood: 3 }, stash: { wood: 7, nails: 8 } } });
+  const run = (setup) => { const w = make(), s = place(w, 'bench', 31, 20), h = player(w, 33.3, 20); h.username = 'Ann'; h.inventory = {}; const c = setup(w); putJob(w, s, job('Ann')); w.handleBenchCancel(h, { id: s.id }); return { w, h, c }; };
+  const a = run((w) => { base(w); return chest(w, 22, 20); });
+  assert.deepEqual(a.h.inventory, { wood: 3 }); assert.deepEqual(a.c.items, [['wood', 7], ['nails', 8]]); assert.equal(a.w.droppedItems.size, 0);
+  for (const setup of [() => null, (w) => { base(w); return chest(w, 22, 20, [['knife', 24]]); }]) {
+    const { w, h } = run(setup); assert.deepEqual(h.inventory, { wood: 3 }); assert.deepEqual(piles(w).map((d) => [d.itemId, d.qty, d.keep]), [['wood', 7, true], ['nails', 8, true]]);
+  }
+});
+
+test('starting gear fills up what one carries, and no store', () => {
+  const w = make(), h = player(w); base(w); const c = chest(w, 22, 20); h.inventory = { wood: 120, metal: 30 };
+  for (let i = 0; i < 3; i++) {
+    grantDebugLoadout(w, h);
+    for (const m of MATERIALS) assert.equal(ammoCount(h, m), m === 'wood' ? 120 : m === 'food' ? 0 : 99, m);
+    assert.deepEqual(['bullet', 'grenade', 'rocket', 'arrow', 'medkit', 'crossbow', 'bat', 'flashlight', 'pistol', 'torch'].map((id) => ammoCount(h, id)), [60, 5, 20, 50, 3, 1, 1, 1, 1, 5]);
+  }
+  assert.ok(!c.items); assert.deepEqual(w.globalInventory, {});
 });
