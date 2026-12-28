@@ -94,7 +94,10 @@ function step(world, h, tx, tz, speed, dt, stop, ty = undefined) {
   nav.stuck = Math.hypot(h.x - px, h.z - pz) < speed * dt * 0.25 ? nav.stuck + dt : 0;
   if (nav.stuck > 1.5) { // wedged against something the grid does not know about
     const a = Math.random() * Math.PI * 2;
-    moveToward(world, h, h.x + Math.sin(a), h.z + Math.cos(a), speed, dt * 4);
+    // (at a run one such step is longer than a placed wall is thick. Whoever stands outside of a walled base would be
+    // through it in seconds, so on the way home it is four short ones; everywhere else as it always was)
+    const n = h.mind === 'home' ? 4 : 1, tox = h.x + Math.sin(a), toz = h.z + Math.cos(a);
+    for (let i = 0; i < n; i++) moveToward(world, h, tox, toz, speed, (dt * 4) / n);
     nav.path = null; nav.check = 0; nav.noLane = world.time + 4;
   }
   return false;

@@ -6,6 +6,8 @@
 //   help   a friend in sight is calling
 //   talk   a player stopped them, or has their wheel / bag open
 //   post / order   tower, guard, follow, stay, patrol, loot
+//   home   on the way to the base they belong to (homeward.js)
+//   bench  an unfinished job within reach (benchwork.js)
 //   bed    at night, in Survival: a free bed close by (bedtime.js)
 //   idle   stroll about
 //
@@ -28,6 +30,7 @@ import { getUp } from './seats.js';
 import { goToBed, staysInBed } from './bedtime.js';
 import { goToBench } from './benchwork.js';
 import { BASE, pastEdge } from '../shared/bases.js';
+import { goHome } from './homeward.js';
 import { homeOf, atHome, isThere, chooseBase } from './stationed.js';
 
 export const ORDERS = ['follow', 'stay', 'patrol', 'loot', 'guard', 'base'];
@@ -323,10 +326,11 @@ export function tickHuman(world, h, dt) {
   if (talk(world, h)) { h.mind = 'talk'; return; }
   if (h.stationedStructure || h.stationedBuilding) { if (post(world, h, dt)) return; }
   if (h.order) { h.mind = h.order.type; ACTIONS[h.order.type](world, h, dt); return; }
+  const base = atHome(world, h);
+  if (base && goHome(world, h, base, dt)) return;
   if (goToBench(world, h, dt)) return;
   if (goToBed(world, h, dt)) return;
   h.mind = 'idle';
-  const base = atHome(world, h);
   if (base && isThere(base, h)) stroll(world, h, { x: base.x, z: base.z }, BASE.SIZE / 2 - 1, 3 + Math.random() * 4, dt);
   else stroll(world, h, { x: h.x, y: h.y, z: h.z }, 10, 3 + Math.random() * 4, dt);
 }
