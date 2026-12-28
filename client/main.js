@@ -22,7 +22,7 @@ import { BARK_VOICES } from '@shared/voicelines.js';
 import { modelFor } from './render/assetConfig.js';
 import { chooseStory } from './story/select.js';
 import { LootWindow } from './ui/loot.js';
-import { OrderWheel } from './ui/wheel.js';
+import { OrderWheel, doingOf } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
 import { BaseBorders } from './render/baseBorder.js';
 import { BasePanel, esc } from './ui/basePanel.js';
@@ -42,7 +42,7 @@ import { mountBugReport, captureCanvas } from './ui/bugreport.js';
 import { loadAssetConfig } from './render/assetConfig.js';
 import { PLAYER, STRUCTURES, CROP, DAYCYCLE, ANIMAL, COOK, BREATH } from '@shared/constants.js';
 import { getItem } from '@shared/items.js';
-import { baseAt } from '@shared/bases.js';
+import { baseAt, mayStaff } from '@shared/bases.js';
 import { seatOf, placesOf, standsBack } from '@shared/seats.js';
 import { sleepDark } from './ui/sleep.js';
 
@@ -113,7 +113,7 @@ function openWheel(id) {
   map.close();
   loot.close();
   net.crewTalk(id, true);
-  wheel.show(id, e.data);
+  wheel.show(id, e.data, game.bases);
   fps.setEnabled(false);
 }
 // The menu of a base's marker.
@@ -124,6 +124,7 @@ function openBase(id) {
   map.close();
   loot.close();
   basePanel.show(s);
+  refreshBase();
   fps.releaseKeys(); // the name field swallows the keyups
   fps.setEnabled(false);
 }
@@ -131,6 +132,14 @@ function refreshBase() {
   if (!basePanel.open) return;
   const s = worldView.structureData[basePanel.id], p = entityView.getLocal()?.group.position;
   basePanel.refresh(s, s && p ? Math.hypot(p.x - s.x, p.z - s.z) : Infinity);
+  if (!basePanel.open) return;
+  const people = [];
+  for (const { data: d } of entityView.humans.values()) {
+    if (d.controlled || d.base !== s.id) continue;
+    const garden = worldView.structureData[d.tower]?.type === 'garden';
+    people.push({ name: d.name || 'Survivor', hp: d.hp, maxHp: d.maxHp, doing: garden ? 'tending the garden' : doingOf(d), away: d.order === 'follow' });
+  }
+  basePanel.people(people);
 }
 // Back to looking around, unless another panel still needs the mouse.
 function releaseMouse() {
@@ -174,9 +183,10 @@ const HELD_ITEMS = new Set(['torch', 'strawberry', 'medkit', 'flashlight', 'food
 // counts are world-wide, not just what is on screen):
 //   crew      recruited faction survivors — player bodies are not crew
 //   idle      of those, neither stationed in a building nor manning a tower
-//   available of those, free to garrison a tower (stationed ones may be pulled)
+//   available of those, free to garrison `post`, a tower or garden (stationed ones may be pulled, people of another base not)
 //   free      wanderers nobody has recruited yet
-function surveySurvivors() {
+function surveySurvivors(post = null) {
+  const base = post && baseAt(Object.values(worldView.structureData), post.x, post.z);
   const c = { crew: 0, idle: 0, available: 0, free: 0 };
   for (const [id, e] of entityView.humans) {
     if (id === game.localId) continue;
@@ -184,7 +194,7 @@ function surveySurvivors() {
     if (d.controlled) continue; // another player, not a survivor of ours
     if (d.faction) {
       c.crew++;
-      if (!d.tower) c.available++;
+      if (!d.tower && mayStaff(base, d.base)) c.available++;
       if (!d.tower && !d.stationed) c.idle++;
     } else if (d.wandering) {
       c.free++;
@@ -192,7 +202,7 @@ function surveySurvivors() {
   }
   return c;
 }
-const towerPanel = story ? null : new TowerPanel(net, worldView, () => surveySurvivors().available);
+const towerPanel = story ? null : new TowerPanel(net, worldView, (post) => surveySurvivors(post).available);
 
 const game = {
   localId: null,

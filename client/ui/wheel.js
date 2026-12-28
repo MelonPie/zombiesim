@@ -9,11 +9,25 @@ const CREW = [
   { id: 'guard', label: 'Guard building', icon: '🏠' },
   { id: 'bag', label: 'Open inventory', icon: '🎒' },
 ];
+const BASE = { id: 'base', label: 'Work at the base', icon: '🔨' }; // last: the number keys of the others stay
 const STRANGER = [{ id: 'join', label: 'Join us', icon: '🤝' }];
 const DOING = {
   follow: 'following', stay: 'holding here', patrol: 'patrolling', loot: 'looting', guard: 'guarding a building',
   tower: 'manning a tower', idle: 'no orders', talk: 'listening', fight: 'fighting', help: 'helping', angry: 'defending against a player', down: 'knocked over', flee: 'falling back', bench: 'working at the bench',
 };
+const AT_BASE = { idle: 'at the base', home: 'on the way home', bed: 'in bed' };
+
+// What one can tell them; `bases`: this world has bases (Survival).
+export const optionsFor = (data, bases) => (!data.faction ? STRANGER : bases ? [...CREW, BASE] : CREW);
+// Is this what they were told?
+export const activeOn = (id, data) => data.order === id || (id === 'guard' && !!data.stationed) || (id === 'base' && !!data.base && !data.order && !data.tower);
+// What they are doing, in words: for the wheel and the list of a base (basePanel.js).
+export function doingOf(data) {
+  if (!data.faction) return 'a stranger';
+  if (data.order || data.tower || data.stationed) return DOING[data.order || (data.tower ? 'tower' : 'guard')];
+  if (data.base) return AT_BASE[data.mind] || DOING[data.mind] || AT_BASE.idle;
+  return DOING[data.mind === 'bench' ? 'bench' : 'idle'];
+}
 const R = 170, INNER = 66, C = 190; // svg units
 
 export class OrderWheel {
@@ -33,9 +47,9 @@ export class OrderWheel {
 
   get open() { return this.id !== null; }
 
-  show(id, data) {
+  show(id, data, bases) {
     this.id = id;
-    this.options = data.faction ? CREW : STRANGER;
+    this.options = optionsFor(data, bases);
     const n = this.options.length, step = (Math.PI * 2) / n, gap = n > 1 ? 0.02 : 0;
     const at = (a, r) => `${(C + Math.sin(a) * r).toFixed(1)} ${(C - Math.cos(a) * r).toFixed(1)}`;
     const slices = this.options.map((o, i) => {
@@ -44,7 +58,7 @@ export class OrderWheel {
         ? `<circle cx="${C}" cy="${C}" r="${R}"/>`
         : `<path d="M${at(a0, INNER)} L${at(a0, R)} A${R} ${R} 0 ${big} 1 ${at(a1, R)} L${at(a1, INNER)} A${INNER} ${INNER} 0 ${big} 0 ${at(a0, INNER)}Z"/>`;
       const [x, y] = at(n === 1 ? Math.PI : mid, 118).split(' ');
-      const active = data.order === o.id || (o.id === 'guard' && data.stationed);
+      const active = activeOn(o.id, data);
       return `<g data-pick="${o.id}" class="slice${active ? ' active' : ''}">${shape}`
         + `<text class="icon" x="${x}" y="${y - 6}">${o.icon}</text><text x="${x}" y="${+y + 20}">${o.label}</text>`
         + (n > 1 ? `<text class="key" x="${x}" y="${+y + 36}">${i + 1}</text>` : '<text class="key" x="' + x + '" y="' + (+y + 36) + '">E</text>') + '</g>';
@@ -53,7 +67,7 @@ export class OrderWheel {
       + '<div class="hub-text"><b></b><span></span><span></span></div>';
     const [name, doing, hp] = this.el.querySelectorAll('.hub-text > *');
     name.textContent = data.name || 'Survivor';
-    doing.textContent = data.faction ? DOING[data.order || (data.tower ? 'tower' : data.stationed ? 'guard' : data.mind === 'bench' ? 'bench' : 'idle')] : 'a stranger';
+    doing.textContent = doingOf(data);
     hp.textContent = `${data.hp} / ${data.maxHp} HP`;
     this.el.classList.remove('hidden');
   }

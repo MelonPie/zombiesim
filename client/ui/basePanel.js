@@ -1,5 +1,5 @@
 // The menu of a base's marker (#63): its name, which anybody may change, and how far it reaches.
-// `sections` holds the storage (#68), people (#69) go there too. Names are untrusted: they only ever get
+// `sections` holds the storage (#68) and the people (#69). Names are untrusted: they only ever get
 // into the page as the value of the input, or through `esc` where a prompt is made of markup.
 
 import { BASE } from '@shared/bases.js';
@@ -36,7 +36,10 @@ export class BasePanel {
     save.addEventListener('click', () => this._save());
     close.addEventListener('click', () => this.close());
     this.storage = el('div', { className: 'bp-storage' });
-    this.sections = el('div', { className: 'bp-sections' }, this.storage);
+    this.crewTitle = el('div', { className: 'bp-title' });
+    this.list = el('div', { className: 'bp-list' });
+    this.crew = el('div', { className: 'bp-crew' }, this.crewTitle, this.list);
+    this.sections = el('div', { className: 'bp-sections' }, this.storage, this.crew);
     this.panel = el('div', { id: 'basepanel', className: 'hidden' },
       el('h3', { textContent: 'Base' }),
       el('div', { className: 'bp-name' }, this.input, save),
@@ -73,6 +76,18 @@ export class BasePanel {
       waiting && line(`Waiting for room: ${Object.entries(waiting).map(([id, n]) => `${n} ${getItem(id)?.name || id}`).join(', ')}`),
       waiting && line('Search furniture in the area or build a chest'),
     ].filter(Boolean));
+  }
+
+  // Who belongs to it: [{ name, hp, maxHp, doing, away }]. Asked with every message of the server, so nothing is touched
+  // while it reads the same.
+  people(list) {
+    const lines = [...list].sort((a, b) => a.away - b.away || a.name.localeCompare(b.name))
+      .map((h) => `${h.name} · ${h.hp} / ${h.maxHp} · ${h.away ? 'away' : h.doing}`);
+    const now = JSON.stringify(lines);
+    if (now === this.shown) return;
+    this.shown = now;
+    this.crewTitle.textContent = `Survivors (${lines.length})`;
+    this.list.replaceChildren(...(lines.length ? lines : ['Nobody works here yet']).map((textContent) => el('div', { textContent })));
   }
 
   close() {

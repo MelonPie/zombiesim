@@ -88,3 +88,17 @@ test('storage: how full it is, and what still waits for room', () => {
   assert.match(text(), /Waiting for room: 99 Metal, 3 Medkit/); assert.match(text(), /Search furniture in the area or build a chest/);
   p.setStorage({ places: null }); assert.doesNotMatch(text(), /places|Waiting/);
 });
+
+test('its people: a line each, those away last, and nothing of a name is markup', () => {
+  const { p, input } = setUp(), rows = () => [p.crewTitle.textContent], g = (name, more = {}) => ({ name, hp: 80, maxHp: 100, doing: 'working at the bench', away: false, ...more });
+  p.people([]); assert.deepEqual(rows(), ['Survivors (0)']); assert.equal(p.list.children[0].textContent, 'Nobody works here yet');
+  const list = () => p.list.children.map((n) => n.textContent), evil = '<img src=x onerror=1>';
+  p.people([g('Otto'), g('Anna', { doing: 'following', away: true }), g('Greta')]);
+  assert.equal(rows()[0], 'Survivors (3)');
+  assert.deepEqual(list(), ['Greta · 80 / 100 · working at the bench', 'Otto · 80 / 100 · working at the bench', 'Anna · 80 / 100 · away']);
+  const count = made.length, first = p.list.children[0]; input.value = 'Mill Ro';
+  p.people([g('Greta'), g('Anna', { doing: 'following', away: true }), g('Otto')]);
+  assert.equal(made.length, count, 'nothing new'); assert.equal(p.list.children[0], first); assert.equal(input.value, 'Mill Ro');
+  p.people([g(evil, { hp: 12 })]); assert.deepEqual(list(), [`${evil} · 12 / 100 · working at the bench`]); assert.equal(input.value, 'Mill Ro');
+  p.people([]); assert.deepEqual(list(), ['Nobody works here yet']);
+});

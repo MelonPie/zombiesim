@@ -40,7 +40,7 @@ export class TowerPanel {
     const s = this.world.structureData[this.structureId];
     if (!s) { this.close(); return; }
     const garrisoned = s.garrison ? 1 : 0;
-    const available = this.getAvailableCount();
+    const available = this.getAvailableCount(s);
     const title = document.querySelector('#towerpopup h3');
     if (title) title.textContent = s.type === 'garden' ? 'Garden' : 'Watchtower';
     const role = s.type === 'garden' ? 'Gardener' : 'Gunner';
