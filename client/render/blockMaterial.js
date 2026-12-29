@@ -70,23 +70,21 @@ vec3 layer(float l, highp vec2 p, highp vec2 dx, highp vec2 dy, float big) {
     c *= 1. - ${num(DEEP / 2)} * crisp * (1. - t.b); // a joint is darker
   }
 #endif
-  if (${is('l', 'grass', 'earth', 'asphalt', 'gravel', 'rock', 'mud')}) { // no pattern in it: a second look, turned and scaled, hides the repeat
-    float k = smoothstep(.35, .65, soft(p * .55 + 7.));
-    mat2 turn = mat2(.8, .6, -.6, .8), r = turn * .365;
-    if (k > 0.) c = mix(c, textureGrad(tiles, vec3(r * p + .37, l), r * dx, r * dy).rgb, k);
+  bool asphalt = ${is('l', 'asphalt')}, turned = ${is('l', 'grass', 'earth', 'asphalt', 'gravel', 'rock', 'mud')};
+  if (turned || concrete) { // no pattern in it: a second, larger look in patches hides the repeat. That of concrete is not turned, its streaks lie level
+    float k = turned ? smoothstep(.35, .65, soft(p * .55 + 7.)) : smoothstep(.42, .58, soft(p * .6 + 21.) * .7 + soft(p * 3.1) * .3);
+    mat2 turn = turned ? mat2(.8, .6, -.6, .8) : mat2(1.), r = turn * (turned ? .365 : .31);
+    if (k > 0.) {
+      highp vec2 q = r * p + (turned ? .37 : .43);
+      c = mix(c, textureGrad(tiles, vec3(q, l), r * dx, r * dy).rgb, k);
 #ifdef RELIEF
-    if (rock && k > 0. && crisp > 0.) bump.xy = mix(bump.xy, slopeOf(textureGrad(bumps, vec3(r * p + .37, b), r * dx, r * dy).rg) * turn, k); // turned back
+      if (rock && crisp > 0.) bump.xy = mix(bump.xy, slopeOf(textureGrad(bumps, vec3(q, b), r * dx, r * dy).rg) * turn, k); // turned back
 #endif
+    }
   }
-  if (concrete) { // the same once more, larger and elsewhere, in patches; colour only, and not turned: the streaks lie level
-    float k = smoothstep(.42, .58, soft(p * .6 + 21.) * .7 + soft(p * 3.1) * .3);
-    if (k > 0.) c = mix(c, textureGrad(tiles, vec3(p * .31 + .43, l), dx * .31, dy * .31).rgb, k);
-    float crack = smoothstep(.62, .72, soft(p * .23 + 3.));
-    if (crack > 0.) c *= 1. - .55 * crack * soft(p * 2.3) * (1. - textureGrad(tiles, vec3(p / 5., ${layerOf('cracks')}.), dx / 5., dy / 5.).r);
-  }
-  if (${is('l', 'asphalt')}) {
-    float k = smoothstep(.3, .5, soft(p * .13 + 3.));
-    if (k > 0.) c *= mix(1., textureGrad(tiles, vec3(p / 7., ${layerOf('cracks')}.), dx / 7., dy / 7.).r, k);
+  if (asphalt || concrete) { // cracks, on concrete rare and faint
+    float n = soft(p * (asphalt ? .13 : .23) + 3.), k = asphalt ? smoothstep(.3, .5, n) : smoothstep(.62, .72, n) * .55 * soft(p * 2.3), wide = asphalt ? 7. : 5.;
+    if (k > 0.) c *= 1. - k * (1. - textureGrad(tiles, vec3(p / wide, ${layerOf('cracks')}.), dx / wide, dy / wide).r);
   }
   if (pieces) { // a tone for each, a little warmer or colder; one in seven is older and darker
     float some = ${num(VARY)} * (${is('l', 'paving')} ? .6 : 1.), rows = ${is('l', 'wood')} ? ${num(PATTERN.wood.rows)} : ${is('l', 'brick')} ? ${num(PATTERN.brick.rows)} : ${num(PATTERN.paving.rows)};
@@ -215,9 +213,21 @@ export function shaderOf(sh) {
     .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight,', `${BEHIND}RE_Direct( directLight,`));
 }
 
+const made = [];
+let relief = true; // pages without the setting have it
+const bend = (mat) => { if (relief) mat.defines.RELIEF = ''; else delete mat.defines.RELIEF; };
+// With shadows on Full only: without the define the lookup is not in the program at all. Compiles the blocks
+// again, so for the setting alone and never from frame to frame.
+export function setBlockRelief(on) {
+  if (on === relief) return;
+  relief = on;
+  for (const mat of made) { bend(mat); mat.needsUpdate = true; }
+}
+
 export function blockMaterial(params) {
   const mat = new THREE.MeshStandardMaterial(params);
-  mat.defines.RELIEF = '';
+  made.push(mat); // two for the whole page (voxelworld.js)
+  bend(mat);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.tiles = { value: tileTexture() };
     sh.uniforms.bumps = { value: reliefTexture() };

@@ -247,6 +247,14 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *The bed of ponds and lakes* (#73) is a cover without a block, `mud`, laid under roads and paint (`bedOf`, `withBed`), also in holes
     dug there. Not `earth`: its photo is mossy and looks like grass. The water of Survival's lakes stands past their ellipse (`BRIM`).
   - Only the surface under the open sky has borders (`faceLayers` in `groundMesh.js`). Holes show their block.
+  - *Relief and pieces* (#81): wood, brick, paving, concrete and rock have a relief (`client/render/relief.js`, a second array texture, five
+    layers), worked out from their pictures once the photos are in. Joints come from the pattern and not from the brightness (mortar is light).
+    - Each board, brick and slab has a tone of its own by its place (`pieces.js`, `piece()` in the shader), wood shows a random board of the photo.
+      Joints and pieces share their numbers (`WOOD_JOINTS`, `PATTERN`): change one and the other has to follow (`test/pieces.test.js`).
+    - A new hard material needs an entry in `RELIEF` and `SHAPE`. Concrete and rock are drawn as plain numbers, rock with its height (`stoneDrawing.js`).
+    - Whatever is laid over something else goes through `cover()`, which mixes slopes with the weights of the colours, or the slabs run on under the road.
+    - No block has specular light. Relief only with Shadows on Full (`setBlockRelief`, a define); tones and stains always.
+      `test/blockShader.test.js` says when an update of three has moved a piece that is replaced.
   - Painted rectangles count as whole blocks, so their edges lie exactly on corners, depth 0: strips that touch, strips one block wide
     and gaps one block wide each have a rule of their own in `covers.js`.
 

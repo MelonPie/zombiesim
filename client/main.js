@@ -25,6 +25,7 @@ import { chooseStory } from './story/select.js';
 import { LootWindow } from './ui/loot.js';
 import { OrderWheel, doingOf } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
+import { setBlockRelief } from './render/blockMaterial.js';
 import { BaseBorders } from './render/baseBorder.js';
 import { BasePanel, esc } from './ui/basePanel.js';
 import { ClanPanel } from './ui/clanPanel.js';
@@ -927,6 +928,7 @@ shadowSelect.value = shadowQuality;
 function applyShadowQuality() {
   sun.castShadow = shadowQuality !== 'off';
   worldView.setTorchShadows(shadowQuality === 'full');
+  setBlockRelief(shadowQuality === 'full');
   shadowInterval = shadowQuality === 'full' ? 2 : 3;
   const size = shadowQuality === 'full' ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== size) {

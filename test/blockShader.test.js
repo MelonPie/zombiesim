@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShaderChunk, ShaderLib } from 'three';
-import { shaderOf } from '../client/render/blockMaterial.js';
+import { blockMaterial, setBlockRelief, shaderOf } from '../client/render/blockMaterial.js';
 
 const made = () => { const sh = { vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader, uniforms: {} }; shaderOf(sh); return sh; };
 const count = (s, p) => s.split(p).length - 1;
@@ -35,3 +35,16 @@ test('without RELIEF nothing looks it up', () => {
 });
 
 test('nothing shines', () => assert.match(made().fragmentShader, /#include <lights_physical_fragment>\s*material\.specularColor = vec3\( 0\. \); material\.specularF90 = 0\.;/));
+
+test('relief goes and comes', () => {
+  const a = blockMaterial({}), b = blockMaterial({ roughness: 1 }), has = (m) => 'RELIEF' in m.defines;
+  assert.ok(has(a) && has(b));
+  const v = [a.version, b.version];
+  setBlockRelief(false);
+  assert.ok(!has(a) && !has(b)); assert.deepEqual([a.version, b.version], v.map((n) => n + 1));
+  setBlockRelief(false);
+  assert.deepEqual([a.version, b.version], v.map((n) => n + 1), 'compiled again for nothing');
+  const c = blockMaterial({}); assert.ok(!has(c));
+  setBlockRelief(true);
+  assert.ok(has(a) && has(b) && has(c));
+});
