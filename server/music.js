@@ -1,4 +1,4 @@
-// Which track the main menu plays, for everybody (#62). Chosen on /music, kept in the data/ volume.
+// Which track the main menu plays, for everybody (#62). Chosen on /settings, kept in the data/ volume.
 // The list of tracks is client/public/music/credits.json; a new one needs its mp3 and an entry there.
 import { readFileSync } from 'fs';
 import { readFile, writeFile, mkdir } from 'fs/promises';

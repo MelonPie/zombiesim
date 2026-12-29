@@ -44,7 +44,9 @@ function esc(s) {
 
 async function load() {
   try {
-    const cfg = await (await fetch(API)).json();
+    const r = await fetch(API);
+    if (!r.ok) throw new Error(r.status === 401 ? 'log in first' : String(r.status));
+    const cfg = await r.json();
     fields.enabled.checked = !!cfg.enabled;
     fields.baseUrl.value = cfg.baseUrl || '';
     fields.leaderModel.value = cfg.leaderModel || '';

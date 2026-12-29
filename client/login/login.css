@@ -1,0 +1,17 @@
+/* The password page, in the look of the dev pages (settings/settings.css). */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #cdd3da; background: #14171b;
+}
+form { width: min(340px, 100%); padding: 22px 24px; background: #1b1f24; border: 1px solid #2a2f36; border-radius: 6px; }
+h1 { font-size: 18px; margin: 0 0 16px; color: #eaeef2; }
+label { display: block; margin-bottom: 6px; }
+input, button { width: 100%; padding: 9px 12px; border-radius: 4px; font: inherit; }
+input { background: #14171b; color: #eaeef2; border: 1px solid #3a424b; }
+button { margin-top: 12px; background: #1f6feb; color: #fff; border: 0; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+input:focus-visible, button:focus-visible { outline: 2px solid #6ec6e7; outline-offset: 1px; }
+#say { min-height: 1.4em; margin: 12px 0 0; color: #ff6b6b; }

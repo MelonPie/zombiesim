@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Password</title>
+    <link rel="stylesheet" href="./login/login.css" />
+  </head>
+  <body>
+    <!-- The server sends this page at the address of every locked one (server/debugLock.js) -->
+    <form id="login">
+      <h1>🔒 Debug</h1>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" autofocus />
+      <button id="enter">Enter</button>
+      <p id="say" role="alert"></p>
+    </form>
+    <script type="module" src="./login/main.js"></script>
+  </body>
+</html>

@@ -7,7 +7,7 @@ import { createServer } from 'http';
 import { cpus } from 'os';
 import { readFile, writeFile, mkdir, readdir, rename, stat } from 'fs/promises';
 import { existsSync } from 'fs';
-import { extname, join, normalize, dirname } from 'path';
+import { basename, extname, join, normalize, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { NET, AUTOSAVE_INTERVAL, WORLD, ANIMAL } from '../shared/constants.js';
 import { C2S, S2C, encode, decode } from '../shared/protocol.js';
@@ -39,6 +39,7 @@ import { ErrorLog } from './clientErrors.js';
 import { COMMIT } from './version.js';
 import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts } from './accounts.js';
 import { pageOf } from './pages.js';
+import { rightPassword, loginCookie, loggedIn, lockedPage, lockedRequest, lockedMode } from './debugLock.js';
 import { pick, readChoice, validChoice, writeChoice } from './music.js';
 import { rangeOf } from './range.js';
 import { readConfig, writeConfig, validateConfig, listModels, applyMoveSpeeds } from './assetConfig.js';
@@ -97,7 +98,7 @@ furnishDebug(world);
 
 // ---- HTTP server: static client (dist/) + health check ----
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DIST = join(__dirname, '../dist');
+const DIST = resolve(process.env.DIST_DIR || join(__dirname, '../dist'));
 const SERVE_STATIC = existsSync(DIST);
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
@@ -111,6 +112,16 @@ const httpServer = createServer(async (req, res) => {
   if (urlNoQuery === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
+    return;
+  }
+  // The password of the debug pages, and what they alone may ask for (debugLock.js)
+  if (lockedRequest(req.method, urlNoQuery) && !loggedIn(req.headers)) {
+    res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: false, error: 'locked' }));
+    return;
+  }
+  if (urlNoQuery === '/debug-login') {
+    await handleDebugLogin(req, res);
     return;
   }
   // Bug reports: POST /report { report } -> one file per report under data/reports/open/
@@ -152,7 +163,7 @@ const httpServer = createServer(async (req, res) => {
     await handleAssetConfig(req, res, urlNoQuery);
     return;
   }
-  // Music of the main menu (chosen on /music)
+  // Music of the main menu (chosen on /settings)
   if (urlNoQuery === '/music-config') {
     await handleMusicConfig(req, res);
     return;
@@ -206,10 +217,24 @@ const httpServer = createServer(async (req, res) => {
     return;
   }
   // strip query, prevent path traversal; an unknown address leads to the main menu (index.html)
-  const urlPath = pageOf(decodeURIComponent(urlNoQuery));
+  let asked = '/';
+  try { asked = decodeURIComponent(urlNoQuery); } catch { /* a broken address is an unknown one */ }
+  const urlPath = pageOf(asked);
   let filePath = normalize(join(DIST, urlPath));
   if (!filePath.startsWith(DIST)) filePath = join(DIST, 'index.html');
   if (!existsSync(filePath)) filePath = join(DIST, 'index.html');
+  // by the file and not by the address, which has many spellings; before the ETag, or a browser that has the page keeps it
+  if (lockedPage(basename(filePath)) && !loggedIn(req.headers)) {
+    try {
+      const data = await readFile(join(DIST, 'login.html'));
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+      res.end(data);
+    } catch {
+      res.writeHead(404);
+      res.end('not found');
+    }
+    return;
+  }
   try {
     const ext = extname(filePath);
     // `immutable` is only safe for names that change when the bytes change:
@@ -319,6 +344,18 @@ function readJsonBody(req, limit = 8192) {
 
 // ids are timestamp+random slugs; the charset check doubles as path-traversal protection
 const validReportId = (id) => /^[\w-]{1,80}$/.test(id);
+
+// GET /debug-login → { in }; POST { password } → the cookie, or 403
+async function handleDebugLogin(req, res) {
+  const json = (code, obj, headers = {}) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method === 'GET') { json(200, { in: loggedIn(req.headers) }); return; }
+  if (req.method !== 'POST') { json(405, { ok: false }); return; }
+  if (!rightPassword((await readJsonBody(req, 1000))?.password)) { json(403, { ok: false }); return; }
+  json(200, { ok: true }, { 'Set-Cookie': loginCookie({ prefix: req.headers['x-forwarded-prefix'], https: req.headers['x-forwarded-proto'] === 'https' }) });
+}
 
 // GET /music-config?last=<id> → { choice, play }, play being the track for this visit or null;
 // POST { choice } → for everybody
@@ -857,7 +894,8 @@ wss.on('connection', async (ws, req) => {
     ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
   const who = params.get('who') === 'survivor' && FLOOR_SCENARIOS.includes(scenario) ? 'survivor' : 'zombie';
   const arriving = params.get('arriving') === '1' && ARRIVING_MODES.has(mode); // still at the loading screen
-  const { profile, error } = claim(token, params.get('name'));
+  // a locked room is refused before the claim: it must not take a name
+  const { profile, error } = lockedMode(mode) && !loggedIn(req.headers) ? { error: 'locked' } : claim(token, params.get('name'));
   if (error) {
     send(ws, S2C.AUTH_ERROR, { reason: error });
     ws.close();
