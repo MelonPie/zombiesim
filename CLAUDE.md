@@ -394,6 +394,18 @@ listed in `vite.config.js` `rollupOptions.input`).
   - *Posts are joined up on loading* (`restoreSurvivors`), because survivors get new ids; `garrison` in a save says nothing. Who may
     be put on one: `mayStaff`, asked by the panel as well.
 
+- **Crews of players** (#77) — Survival only (`opts.clans`, `clans` in WELCOME). In the code it is `clan`, because "crew" means the AI
+  survivors there (`crew.js`); players read "crew". A crew gives no rights before #76.
+  - *`server/clans.js` has all rules* and knows no sockets. Every action returns `null` or the sentence for the player; what a page may ask for is
+    the table at its end. The username always comes from the connection (`c.username`), never from the message, and counts without regard to case.
+  - `world.clans` is saved with the world and gone with it when the map is started over. Invitations are not saved. `seq` is: the id of a crew
+    that is gone must never come back.
+  - *Each page gets the view of its own username* (`sendClans` in `index.js`), once a second if it changed and at once after an action.
+    `news` are told once, to all pages of that player.
+  - The menu (`client/ui/clanPanel.js`, `P`) only shows that view. Who one is comes from `name` in WELCOME, not from what was typed at the login.
+  - *`by`* is the username on the marker of a base and on a survivor: who built it, who recruited them, whose body it was before logging out.
+    Saved, sent to nobody, gone when a player takes the body over.
+
 - **Fetching alternative models** — `scripts/fetch-models.mjs` pulls CC0/CC-BY models from
   the Poly Pizza API and pinned KayKit URLs, normalises them (strips unused animation
   clips, shrinks textures, bakes a scale + axis rotation so each is a dimensional drop-in
