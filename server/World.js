@@ -102,6 +102,7 @@ import { stashAt, stashOf, closeStore, settleWaiting, spillChest, gridOf, plainS
 import { baseInTheWay, TOO_CLOSE } from '../shared/bases.js';
 import { homeOf, adopt } from './stationed.js';
 import { newBaseName } from './bases.js';
+import { Clans } from './clans.js';
 import { help, BARREL } from '../shared/yard.js';
 import { SLAB, slabKey, slabIn } from '../shared/slabs.js';
 import { openHeight, fieldAt, touchedAt } from '../shared/smooth.js';
@@ -154,6 +155,7 @@ export class World {
   //   animals   — { deer, rabbit }: how many live here (none without it)
   //   hunger    — true: players get hungry (hunger.js)
   //   nights    — true: all players in bed skip the night, crew go to bed (night.js, bedtime.js)
+  //   clans     — true: players join in crews (clans.js)
   //   instantCraft — true: no work at the bench, the item is there at once (the horde)
   //   day       — s a carcass lies there
   constructor(seed = WORLD.SEED_DEFAULT, opts = {}) {
@@ -175,6 +177,7 @@ export class World {
     // searching containers (search.js documents these)
     this.searches = new Map();
     this.openContainers = new Map();
+    this.clans = opts.clans ? new Clans() : null; // the crews of players
     this.openStores = new Map(); // one chest by itself (stash.js)
     this.containerItems = new Map();
     this.containerUpdates = new Map();
@@ -2611,6 +2614,7 @@ export class World {
       glass: saveGlass(this.vctx),
       water: this.waterSnapshot(),
       doors: [...this.doors.values()].map((d) => ({ id: d.id, open: d.open, hp: d.hp, broken: d.broken })),
+      ...(this.clans ? { clans: this.clans.save() } : {}),
       ...(this.opts.bases ? { dropped: [...this.droppedItems.values()].filter((d) => d.keep) } : {}),
     };
   }
@@ -2618,6 +2622,7 @@ export class World {
   applySnapshot(snap) {
     if (!snap) return;
     this.born = snap.born || 0;
+    if (this.clans) this.clans = new Clans(snap.clans);
     if (snap.dayOrigin) this.dayOrigin = snap.dayOrigin;
     this.globalInventory = snap.globalInventory || {};
     // Before players got hungry the gardens filled the stash day and night: with 1.8 million cans

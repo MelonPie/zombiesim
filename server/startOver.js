@@ -18,7 +18,7 @@ const MAPS = { same: 'the same map, as new', other: 'another map' };
 
 export const newSeed = () => (Date.now() % 100000) + WORLD.SEED_DEFAULT;
 // The world of Survival. `more`: layout, born.
-export const survivalWorld = (seed, more = {}) => new World(seed, { animals: ANIMAL.COUNT.survival, hunger: true, nights: true, bases: true, ...more });
+export const survivalWorld = (seed, more = {}) => new World(seed, { animals: ANIMAL.COUNT.survival, hunger: true, nights: true, bases: true, clans: true, ...more });
 // What stands and waits there from the start besides.
 export function furnishDebug(world) {
   if (!DEBUG) return;

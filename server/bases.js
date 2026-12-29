@@ -14,13 +14,16 @@ export function newBaseName(world) {
   return `Base ${n}`;
 }
 
+// A name somebody typed, one line of at most `most` letters; '' for anything that is none.
+export const cleanName = (name, most) => (typeof name === 'string' ? name.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, most).replace(/[\ud800-\udbff]$/, '').trim() : '');
+
 // Anybody at the marker may name the base. The text is untrusted and stays as typed apart from
 // white space and length: whoever shows it adds it as text.
 export function renameBase(world, h, msg) {
   const s = world.structures.get(msg?.id);
   if (s?.type !== 'base' || typeof msg.name !== 'string' || h.dead) return false;
   if (dist2(h.x, h.z, s.x, s.z) > (PLAYER.INTERACT_RANGE * 1.5) ** 2 || !world.atHand(h, world.baseOf(s))) return false;
-  const name = msg.name.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, BASE.NAME).replace(/[\ud800-\udbff]$/, '').trim();
+  const name = cleanName(msg.name, BASE.NAME);
   if (!name) return false;
   if (name !== s.name) { s.name = name; world.dirty = true; }
   return true;
