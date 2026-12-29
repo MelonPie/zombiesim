@@ -8,7 +8,7 @@ const shared = new URL('../shared/', import.meta.url).href;
 register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) =>
   next(s.startsWith('@shared/') ? '${shared}' + s.slice(8) : s, c);
 export const load = async (u, c, next) => { const r = await next(u, c); return u.includes('/client/') ? { ...r, source: 'import.meta.env ??= { BASE_URL: "/" };' + r.source } : r; };`)}`);
-const { LAYERS, layerOf, tileTexture, tilesReady } = await import('../client/render/tiles.js');
+const { LAYERS, layerOf, reliefTexture, tileTexture, tilesReady } = await import('../client/render/tiles.js');
 const { faceLayers, ChunkedVoxelWorld } = await import('../client/render/voxelworld.js');
 const { BLOCK_MATERIALS, GROUND_TOPS } = await import('../shared/blocks.js');
 const { makeVoxContext, columnInfo, columnMaterialAt, surfaceVyTerrain, vkey, V } = await import('../shared/voxel.js');
@@ -28,6 +28,16 @@ const ground = (o = {}) => makeVoxContext({ buildings: [], seed: 1, destroyed: n
 test('every material has a layer', () => {
   for (const k of [...Object.keys(BLOCK_MATERIALS), ...Object.keys(GROUND_TOPS), 'grass', 'cracks']) assert.ok(layerOf(k) >= 0, k);
   assert.equal(new Set(LAYERS).size, LAYERS.length);
+});
+
+test('the relief waits for the photos', async () => {
+  const t = reliefTexture(), { data, width, height, depth } = t.image, layer = width * height * 4;
+  assert.equal(depth, 5); assert.equal(t.colorSpace, THREE.NoColorSpace);
+  for (let i = 0; i < data.length; i += 4) if (data[i] !== 128 || data[i + 1] !== 128 || data[i + 2] !== 255 || data[i + 3] !== 255) assert.fail(`not flat at ${i}`);
+  const before = t.version;
+  await tilesReady();
+  assert.ok(data.subarray(layer, 2 * layer).some((v, i) => i % 4 < 2 && v !== 128), 'the bricks stayed flat');
+  assert.equal(t.version, before + 1, 'sent once more');
 });
 
 test('photos that do not load leave a drawn picture behind', async () => {

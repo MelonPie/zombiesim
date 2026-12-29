@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { drawConcrete, drawRock } from './stoneDrawing.js';
+import { RELIEF, WOOD_JOINTS, reliefOf } from './relief.js';
 
 // The pictures of all block materials: one array texture, a layer each, every one 2 m wide and laid out by
 // the place in the world (blockMaterial.js), so that it runs on from block to block. That only works while
@@ -52,13 +54,17 @@ function courses(g, r, nx, ny, joint, stone) {
 const toned = (c, from, spread) => (q) => rgb(c.map((v) => v * (from + q * spread)));
 
 // Seeds under which the pictures looked right: another one puts the cracks and stains elsewhere.
-const SEEDS = { asphalt: 1, gravel: 2, line: 3, soil: 4, paving: 5, brick: 6, concrete: 7, rock: 8, cracks: 9, grass: 10, earth: 11, wood: 12, mud: 13 };
+const SEEDS = { asphalt: 1, gravel: 2, line: 3, soil: 4, paving: 5, brick: 6, cracks: 9, grass: 10, earth: 11, wood: 12, mud: 13 };
 // name: [colour of the ground, what is drawn on it]
 const DRAW = {
   grass: [[112, 128, 66], (g, r) => { specks(g, r, 14000, [112, 128, 66], 60, 2.5); blobs(g, r, 14, 80, 0.08); }],
   earth: [[96, 74, 48], (g, r) => { specks(g, r, 12000, [96, 74, 48], 60, 2.5); blobs(g, r, 14, 80, 0.1); }],
-  wood: [[124, 92, 56], (g, r) => { // eight planks with some grain
-    for (let y = 0; y < 8; y++) { g.fillStyle = rgb([124, 92, 56].map((v) => v * (0.85 + r() * 0.3))); g.fillRect(0, (y * S) / 8 + 1, S, S / 8 - 2); }
+  wood: [[124, 92, 56], (g, r) => { // boards with some grain, where those of the photo lie: relief and shader count by them
+    const h = S / 14, w = S / 3;
+    WOOD_JOINTS.forEach((from, y) => { for (let k = 0; k < 3; k++) {
+      g.fillStyle = rgb([124, 92, 56].map((v) => v * (0.85 + r() * 0.3)));
+      wrap(from + (k + 0.5) * w, (y + 0.5) * h, w / 2, (u, v) => g.fillRect(u - w / 2 + 1, v - h / 2 + 1, w - 2, h - 2));
+    } });
     for (let i = 0; i < 1600; i++) { const l = 20 + r() * 60; g.fillStyle = `rgba(60,40,20,${0.1 + r() * 0.25})`; wrap(r() * S, r() * S, l, (x, y) => g.fillRect(x, y, l, 1)); }
   }],
   asphalt: [[58, 60, 62], (g, r) => { specks(g, r, 16000, [60, 62, 64], 44, 1.6); blobs(g, r, 14, 90, 0.03); }],
@@ -84,19 +90,7 @@ const DRAW = {
   }],
   paving: [[96, 92, 85], (g, r) => { courses(g, r, 5, 10, 1.5, toned([150, 146, 138], 0.9, 0.18)); specks(g, r, 9000, [146, 142, 134], 46, 1.6); blobs(g, r, 16, 70, 0.08); }], // slabs of 40 x 20 cm
   brick: [[168, 157, 140], (g, r) => { courses(g, r, 12, 24, 1.2, toned([146, 74, 54], 0.78, 0.36)); specks(g, r, 6000, [120, 70, 52], 60, 1.4); }],
-  concrete: [[130, 132, 130], (g, r) => { // the marks of the boards it was cast in, a metre apart
-    specks(g, r, 12000, [130, 132, 130], 36, 2); blobs(g, r, 26, 100, 0.12);
-    g.fillStyle = 'rgba(48,50,50,0.35)'; g.fillRect(0, 0, S, 2); g.fillRect(0, S / 2, S, 2);
-  }],
-  rock: [[112, 107, 100], (g, r) => { // facets of many tones, no straight lines, or it reads as planks
-    for (let i = 0; i < 700; i++) {
-      const q = 8 + r() * 30, turn = r() * 6, d = r() - 0.5;
-      g.fillStyle = d > 0 ? `rgba(178,170,156,${d * 0.3})` : `rgba(34,30,27,${-d * 0.3})`;
-      wrap(r() * S, r() * S, q, (x, y) => { g.beginPath(); for (let k = 0; k < 5; k++) g.lineTo(x + Math.cos(turn + k * 1.257) * q, y + Math.sin(turn + k * 1.257) * q * 0.7); g.fill(); });
-    }
-    specks(g, r, 9000, [110, 105, 98], 60, 1.6);
-  }],
-  // a few long cracks, laid 7 m wide over asphalt and concrete: nobody shall see one twice in a street
+  // a few long cracks, laid 7 m wide over asphalt (over concrete 5 m, rare and faint): nobody shall see one twice in a street
   cracks: [[255, 255, 255], (g, r) => {
     g.lineCap = 'round';
     for (let i = 0; i < 6; i++) {
@@ -119,35 +113,52 @@ function canvas() {
   return c.getContext('2d', { willReadFrequently: true });
 }
 
-let tex = null, ready = null;
+let tex = null, bumps = null, ready = null;
+function arrayOf(data, layers) {
+  const t = new THREE.DataArrayTexture(data, S, S, layers); // no colour space, as the light of the game expects it
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
 export function tileTexture() {
   if (tex) return tex;
   const data = new Uint8Array(S * S * 4 * LAYERS.length);
-  const put = (name, g) => data.set(g.getImageData(0, 0, S, S).data, S * S * 4 * layerOf(name));
-  for (const name of LAYERS) {
+  const size = S * S * 4, rock = drawRock();
+  const put = (name, g) => data.set(g.getImageData(0, 0, S, S).data, size * layerOf(name));
+  data.set(rock.rgba, size * layerOf('rock'));
+  data.set(drawConcrete().rgba, size * layerOf('concrete'));
+  for (const name of Object.keys(DRAW)) {
     const g = canvas(), [ground, draw] = DRAW[name];
     g.fillStyle = rgb(ground); g.fillRect(0, 0, S, S);
     draw(g, rng(SEEDS[name]));
     put(name, g);
   }
-  tex = new THREE.DataArrayTexture(data, S, S, LAYERS.length); // no colour space, as the light of the game expects it
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
+  tex = arrayOf(data, LAYERS.length);
+  bumps = arrayOf(new Uint8Array(S * S * 4 * RELIEF.length).fill(128).map((v, i) => (i % 4 < 2 ? v : 255)), RELIEF.length); // flat for now
   const base = import.meta.env.BASE_URL || '/';
   ready = Promise.all(Object.entries(PHOTOS).map(([name, file]) => new Promise((done) => {
     const img = new Image();
     img.onload = () => { const g = canvas(); g.drawImage(img, 0, 0, S, S); put(name, g); done(); };
     img.onerror = () => done(); // what is drawn stays
     img.src = `${base}textures/${file}`;
-  }))).then(() => { tex.needsUpdate = true; }); // sent to the graphics card once, not for every photo
+  }))).then(() => { // sent to the graphics card once, not for every photo
+    RELIEF.forEach((name, i) => { const at = size * layerOf(name); bumps.image.data.set(reliefOf(name, data.subarray(at, at + size), name === 'rock' ? rock.height : null), size * i); });
+    tex.needsUpdate = bumps.needsUpdate = true;
+  });
   return tex;
 }
 
-// Resolves once the photos are in their layers, or have failed to load.
+// The relief of the layers in RELIEF (relief.js): flat until the photos are in, or wood had that of its stand-in.
+export function reliefTexture() {
+  tileTexture();
+  return bumps;
+}
+
+// Resolves once the photos are in their layers, or have failed to load, and the relief is made from them.
 export function tilesReady() {
   tileTexture();
   return ready;
