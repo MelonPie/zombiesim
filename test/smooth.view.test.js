@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import './viewHelpers.js';
 import { V, vkey, columnInfo, supportY, footing, isGround, solidVoxel, buildingAtCell } from '../shared/voxel.js';
 import { openHeight, touchedAt, fieldAt } from '../shared/smooth.js';
-import { coverIndex, coverField } from '../shared/covers.js';
+import { coverIndex, coverField, bedOf, withBed } from '../shared/covers.js';
 import { slabTop } from '../shared/slabs.js';
 import { groundMaterial } from '../shared/blocks.js';
 import { World } from '../server/World.js';
@@ -133,6 +133,41 @@ test('what it looks like: a road as before, a hole in it shows its layers', () =
 test('no more triangles than it takes', () => {
   const g = ground(flatCtx(), 2, 3);
   assert.equal(g.i.length / 3, 2 * N * N); assert.equal(g.p.length / 3, 4 * N * N);
+});
+
+test('ponds and lakes show no grass', () => {
+  for (const name of ['survival 31802', 'village 5']) {
+    const L = layoutOf(name), bed = bedOf(L.terrain), [grass, earth] = [layerOf('grass'), layerOf('earth')];
+    const index = coverIndex((L.paint || []).filter((r) => r[4] !== 'paving'), (L.lanes || []).map((l) => ({ ...l, walk: 0 })));
+    for (const o of [L.terrain.basins[0], L.terrain.land?.lakes[0]].filter(Boolean)) {
+      const mid = [Math.floor(o.x / V), Math.floor(o.z / V)], strip = [Math.floor((o.x + o.rx + 0.05) / V), mid[1]], x0 = Math.floor(o.x / 8) - 1, z0 = Math.floor(o.z / 8) - 1, sx = Math.floor((strip[0] * V) / 8);
+      const chunks = [...new Set([[x0, z0], [x0 + 1, z0], [x0, z0 + 1], [x0 + 1, z0 + 1], [sx, z0], [sx, z0 + 1], [sx + 1, z0 + 1]].map(String))].map((s) => s.split(',').map(Number));
+      for (const deep of [0, 1, 2]) {
+        const v = ctxOf(L);
+        for (const [gx, gz] of [mid, strip]) for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const top = columnInfo(v, gx + i, gz + j).tVy; for (let k = 0; k < deep; k++) v.destroyed.add(vkey(gx + i, top - k, gz + j)); }
+        let n = 0;
+        for (const [cx, cz] of chunks) {
+          const g = ground(v, cx, cz, { covers: withBed(coverField(index, cx * N, cz * N, N), bed, cx * N, cz * N), bed });
+          for (let t = 0; t < g.i.length; t += 3) {
+            const p = [0, 1, 2].map((k) => g.i[t + k]); if (!p.every((q) => bed(g.p[q * 3], g.p[q * 3 + 2]) > 0.3)) continue;
+            n++; const l = g.lay.slice(p[0] * 4, p[0] * 4 + 3);
+            assert.ok(l[0] !== grass || l[1] === earth || l[2] === earth, `${name}, ${deep} deep, at ${g.p.slice(p[0] * 3, p[0] * 3 + 3)}`);
+          }
+        }
+        assert.ok(n > 300, `${name}: ${n}`);
+      }
+    }
+  }
+});
+test('the browser lays the bed itself, dug or not', () => {
+  const L = layoutOf('survival 31802'), b = L.terrain.basins[0], v = ctxOf(L), gx = Math.floor(b.x / V), gz = Math.floor(b.z / V), W = new ChunkedVoxelWorld({ add() {}, remove() {} }, v);
+  for (const deep of [0, 1]) {
+    if (deep) { const k = vkey(gx, columnInfo(v, gx, gz).tVy, gz); v.destroyed.add(k); W.markDirtyByKeys([k]); }
+    const ch = {}; W._buildChunk(ch, Math.floor(gx / N), Math.floor(gz / N));
+    const { position: p, lay } = ch.earth.geometry.attributes; let n = 0;
+    for (let i = 0; i < p.count; i++) if (W.bed(p.getX(i), p.getZ(i)) > 1) { n++; assert.equal(lay.getX(i), layerOf('earth')); }
+    assert.ok(n > 100, `${n}`);
+  }
 });
 
 test('no rim of air along a shore', () => {

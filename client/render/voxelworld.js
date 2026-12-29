@@ -9,7 +9,7 @@ import {
   BEDROCK_Y,
 } from '@shared/voxel.js';
 import { CRACK_STAGES, crackStage } from '@shared/blocks.js';
-import { coverIndex, coverField } from '@shared/covers.js';
+import { coverIndex, coverField, bedOf, withBed } from '@shared/covers.js';
 import { WATER } from '@shared/constants.js';
 import { rawHeight, openHeight } from '@shared/smooth.js';
 import { buildGlass, geometryOf, glassMaterials } from './glass.js';
@@ -142,6 +142,7 @@ export class ChunkedVoxelWorld {
     this.scene = scene;
     this.vctx = vctx;
     this.covers = coverIndex((vctx.paintList || []).filter((r) => r[4] !== 'paving'), (vctx.lanes || []).map((l) => ({ ...l, walk: 0 })));
+    this.bed = bedOf(vctx.terrain); // dirt under ponds and lakes
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
     this.waterTop = Math.max(WATER_TOP_VY, ...(vctx.terrain?.basins || []).map((b) => b.top)); // no water higher than this
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
@@ -368,7 +369,7 @@ export class ChunkedVoxelWorld {
     const stages = cracks();
     // nobody sees the ground under a whole slab
     const hidden = this.vctx.slabs && ((dx, dz) => { const ci = cols[(dz + 1) * N + dx + 1]; return ci.cover === 'paving' && this.vctx.slabs.cell(gx0 + dx, gz0 + dz) >= IN && slabIn(this.vctx, ci, gx0 + dx, gz0 + dz); });
-    const earth = buildGround(this.vctx, (gx, gz) => cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gx0, gz0, CHUNK, { covers: coverField(this.covers, gx0, gz0, CHUNK), cut: this._cut !== null || this._roofless ? cutaway : null, hidden });
+    const earth = buildGround(this.vctx, (gx, gz) => cols[(gz - gz0 + 1) * N + (gx - gx0 + 1)], gx0, gz0, CHUNK, { covers: withBed(coverField(this.covers, gx0, gz0, CHUNK), this.bed, gx0, gz0), bed: this.bed, cut: this._cut !== null || this._roofless ? cutaway : null, hidden });
     const wood = blockBucket();
     const ctr = { x: 0, y: 0, z: 0 }; // reused per voxel (pushFace only reads it)
     for (let dz = 0; dz < CHUNK; dz++) {
