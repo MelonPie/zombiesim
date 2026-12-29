@@ -172,8 +172,15 @@ export class ChunkedVoxelWorld {
     }
   }
 
-  // Stream chunks around the focus position; (re)build a bounded number per call.
-  update(pos) {
+  // How much of the ground within the draw distance is built.
+  progress() {
+    let done = 0;
+    for (const ch of this.chunks.values()) if (!ch.dirty) done++;
+    return { done, total: this.chunks.size };
+  }
+
+  // Stream chunks around the focus position; (re)build as many per call as fit into `budget` ms.
+  update(pos, budget = BUILD_BUDGET_MS) {
     const R = this.renderRadius;
     const pcx = Math.floor(pos.x / (CHUNK * V));
     const pcz = Math.floor(pos.z / (CHUNK * V));
@@ -202,7 +209,7 @@ export class ChunkedVoxelWorld {
       // weak CPU that single build is long enough to be felt as a hitch. The
       // estimate decays toward the cheap chunks but jumps straight to an
       // expensive one, so it stays on the conservative side.
-      if (i > 0 && performance.now() - t0 + this._chunkMs > BUILD_BUDGET_MS) break;
+      if (i > 0 && performance.now() - t0 + this._chunkMs > budget) break;
       const t1 = performance.now();
       this._buildChunk(ch, cx, cz);
       this._chunkMs = Math.max(performance.now() - t1, this._chunkMs * 0.9);

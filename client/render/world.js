@@ -223,9 +223,9 @@ export class WorldView {
   // Stream/remesh chunks around the player + advance tree-fall animations
   // (called once per frame).
   // `eye`: where the player looks from; it decides which lights matter (lightpick.js).
-  update(pos, dt = 0.016, eye = pos && { x: pos.x, y: pos.y + 1.6, z: pos.z }) {
+  update(pos, dt = 0.016, eye = pos && { x: pos.x, y: pos.y + 1.6, z: pos.z }, budget) {
     if (this.voxelWorld && pos) {
-      this.voxelWorld.update(pos);
+      this.voxelWorld.update(pos, budget);
       this.voxelWorld.tickWaterSurface(dt);
     }
     if (this.treeView) this.treeView.update(dt, pos);
@@ -249,6 +249,13 @@ export class WorldView {
       this._updateLights(pos, dt, eye);
       this._cullStatics(pos, dt);
     }
+  }
+
+  // How much of what is in sight is there (the loading screen): the ground, and one piece for the trees.
+  progress() {
+    if (!this.voxelWorld) return { done: 0, total: 1 };
+    const { done, total } = this.voxelWorld.progress();
+    return { done: done + (!this.treeView || this.treeView.mesh ? 1 : 0), total: total + 1 };
   }
 
   // A tower fired: remember which way, its gun swings round in _turnTurrets.
