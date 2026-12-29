@@ -8,14 +8,14 @@ import { join } from 'node:path';
 
 process.env.PLAYERS_FILE = join(mkdtempSync(join(tmpdir(), 'menu-')), 'players.json');
 const { answerProfile, claim } = await import('../server/accounts.js');
-const { pageOf } = await import('../server/pages.js');
+const { pageOf, OPEN_PAGES, LOCKED_PAGES } = await import('../server/pages.js');
 const { enter } = await import('../client/menu/enter.js');
 
 const viteConfig = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
 
 test('every page has its address', () => {
   assert.equal(pageOf('/'), '/index.html');
-  for (const p of ['survival', 'story', 'llmzombie', 'debug', 'bugs', 'credits', 'battle', 'longsim', 'survivors', 'pathdebug', 'llm', 'music']) {
+  for (const p of ['survival', 'story', 'llmzombie', 'debug', 'bugs', 'credits', 'battle', 'longsim', 'survivors', 'pathdebug', 'llm', 'settings', 'login']) {
     assert.equal(pageOf(`/${p}`), `/${p}.html`);
     assert.equal(pageOf(`/${p}/`), `/${p}.html`);
     assert.ok(existsSync(new URL(`../client/${p}.html`, import.meta.url)), p);
@@ -23,6 +23,13 @@ test('every page has its address', () => {
   }
   assert.equal(pageOf('/music'), '/settings.html'); // what it was before (#84)
   assert.equal(pageOf('/models/x.glb'), '/models/x.glb');
+});
+
+test('open or locked, every page of the server is a page of the client', () => {
+  for (const p of [...OPEN_PAGES, ...LOCKED_PAGES]) {
+    assert.ok(existsSync(new URL(`../client/${p}.html`, import.meta.url)), p);
+    assert.match(viteConfig, new RegExp(`client/${p}\\.html`));
+  }
 });
 
 test('every page hears of its errors before anything else runs (#74)', async () => {

@@ -7,6 +7,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { once } from 'node:events';
 import WebSocket from 'ws';
+import { loginCookie } from '../server/debugLock.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, what, ms = 60000) => { const end = Date.now() + ms; for (;;) { const v = f(); if (v) return v; if (Date.now() > end) throw new Error(`waited in vain for ${what}`); await sleep(25); } };
@@ -20,7 +21,7 @@ async function start(dir, port) {
   return { stop: async () => { if (p.exitCode === null) { p.kill('SIGTERM'); await once(p, 'exit'); } } };
 }
 function player(port, name, mode, arriving) {
-  const ws = new WebSocket(`ws://localhost:${port}/ws?token=t-${name}&name=${name}&mode=${mode}${arriving ? '&arriving=1' : ''}`), p = { ws, id: null, state: null, story: 0 };
+  const ws = new WebSocket(`ws://localhost:${port}/ws?token=t-${name}&name=${name}&mode=${mode}${arriving ? '&arriving=1' : ''}`, { headers: { cookie: loginCookie().split(';')[0] } }), p = { ws, id: null, state: null, story: 0 };
   ws.on('message', (raw) => { const m = JSON.parse(raw); if (m.t === 'welcome' || m.t === 'respawn') p.id = m.id; if (m.t === 'state') p.state = m; if (m.t === 'story') p.story++; });
   p.send = (t, m) => ws.send(JSON.stringify({ t, ...m }));
   p.me = () => p.state?.players.find((o) => o.id === p.id);

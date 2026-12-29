@@ -4,15 +4,26 @@ Multiplayer three.js zombie scavenging game. Authoritative node server (`server/
 plain `http` + `ws`, no framework) + vite client (`client/`, multi-page: main menu `index.html`, Survival `survival.html`,
 asset viewer `debug.html`, bug tracker `bugs.html`, horde arena `llmzombie.html`, story mode `story.html`,
 pathfinding debug level `pathdebug.html`, survivor test tab `survivors.html`, leader test `battle.html`, long time simulation `longsim.html`, LLM settings `llm.html`,
-menu music `music.html` — every page must be
+game settings `settings.html`, password `login.html` — every page must be
 listed in `vite.config.js` `rollupOptions.input`).
 
-- **Main menu** (`/`, #56) — `client/index.html` with `client/menu/`: Survival, Waves (`/llmzombie`), Story, Debug, or the
+- **Main menu** (`/`, #56) — `client/index.html` with `client/menu/`: Survival, Waves (`/llmzombie`) and Story, those that are switched on, or the
   name prompt first (`enter.js` decides). It is there at once because it imports no three.js, no `client/main.js` and no
   `ui/devbar.js`; keep it that way. The profile is made by `POST /profile` (token in the body), the same `claim` as the
   connection of a game, and the server's name counts. The three modes share only name and account: belt, inventory and
   hunger are Survival's. A new page needs its name in `server/pages.js` besides `vite.config.js`; an unknown address
   leads to the menu. The backgrounds are `client/public/menu/*.webp`, taken from the game.
+
+- **Game settings and the password** (#84) — `/settings` (`client/settings/`) has everything that decides what visitors get: the modes the main
+  menu shows (`server/gameSettings.js`, `data/gameSettings.json`) and its music. A new setting of that kind goes there, as a `Setting` in `main.js`.
+  - *Hidden is not closed*: a mode that is switched off is gone from the menu, its address and connection work as before. The file keeps
+    what is hidden, so a new mode is shown; it needs its line in `MENU_MODES` (`shared/menuModes.js`) and in `LOOKS` of `client/menu/main.js`.
+    The menu gets `modes` with the answer to `POST /profile`.
+  - *The debug pages ask for a password* (`server/debugLock.js`, cookie `zs_debug`): the server sends `login.html` at the locked address. A new debug
+    page goes into `LOCKED_PAGES` (`server/pages.js`), a request that changes something for everybody into `lockedRequest`, a new debug mode
+    into `MODES` there. A script or test that connects to such a mode or asks such a request sends the cookie (`loginCookie`).
+  - It is no real protection, the password is in the public repo. In dev vite serves the pages, so only requests and connections are locked there.
+  - `/bugs` and `/credits` are open to everybody; what leads from there into debug asks `client/ui/loggedIn.js` first.
 
 - **Loading screen** (#79) — Survival, Waves and Story, from the first download to a click. `client/ui/arrival.js` knows how far it is
   (download, connect, build, ready, in) and touches no page, `client/ui/loading.js` shows it, `arrivalFrame` in `main.js` is the frame meanwhile:
@@ -28,8 +39,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   - Hints are `client/ui/hints.js`, agreed word by word with Alex. Pictures: `client/public/loading/<mode>-<1..4>.webp`, 1920x1080, 200 KB at most,
     from the running game without HUD, health bars and house markers; none of the story gives away an ending.
 
-- **Music of the menu** (`/music`, #62) — the only music in the game: 2 tracks. `client/public/music/credits.json` is the list of them for
-  the menu, `/music`, `/credits` and `CREDITS.md` (`node scripts/credits.mjs`). A new track is an mp3 plus an entry there: a licence that
+- **Music of the menu** (chosen on `/settings`, #62) — the only music in the game: 2 tracks. `client/public/music/credits.json` is the list of them for
+  the menu, `/settings`, `/credits` and `CREDITS.md` (`node scripts/credits.mjs`). A new track is an mp3 plus an entry there: a licence that
   allows passing it on, -21.4 LUFS by one fixed gain, never `loudnorm` (it flattens the build-up).
   - The choice counts for everybody: `server/music.js`, `data/musicConfig.json`; `/music-config` also picks the track to play.
   - *The menu asks for it last of all* and never waits for it. `client/menu/music.js` tries at once, then with every press until the

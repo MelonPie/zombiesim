@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZombieSim — Game settings</title>
+    <link rel="stylesheet" href="./settings/settings.css" />
+  </head>
+  <body>
+    <div id="app">
+      <main id="main">
+        <h1>⚙ Game settings</h1>
+        <p class="hint">What visitors of the <a id="menu-link" href="./">main menu</a> get, everybody alike. Every click is saved at once.</p>
+
+        <h2 id="modes-title">Main menu shows</h2>
+        <p class="hint">A hidden mode is gone from the menu; its address still works.</p>
+        <div id="modes" class="card" role="group" aria-labelledby="modes-title"></div>
+        <p id="modes-state" class="hint" role="status"></p>
+
+        <h2 id="music-title">Menu music</h2>
+        <p class="hint">Listening changes nothing. Authors and licences are on the <a id="credits-link" href="./credits.html">credits page</a>.</p>
+        <div id="choices" class="card" role="radiogroup" aria-labelledby="music-title"></div>
+        <p id="music-state" class="hint" role="status"></p>
+      </main>
+    </div>
+    <script type="module" src="./settings/main.js"></script>
+  </body>
+</html>

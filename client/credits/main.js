@@ -5,13 +5,21 @@
 // discharges it — keep it reachable.
 
 import { publicUrl } from '../publicUrl.js';
+import { loggedIn } from '../ui/loggedIn.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 
 const groupsEl = document.getElementById('groups');
 const summaryEl = document.getElementById('summary');
 const errorEl = document.getElementById('error');
-document.getElementById('viewer-link').href = `${BASE}debug.html`;
+// The asset viewer asks for a password, so the ways into it are only there for who has it.
+loggedIn.then((yes) => {
+  if (!yes) return;
+  const a = document.createElement('a');
+  a.href = `${BASE}debug.html`;
+  a.textContent = 'asset viewer';
+  document.getElementById('viewer').append(' in the ', a);
+});
 
 function render(credits) {
   const byElement = new Map();
@@ -43,11 +51,14 @@ function render(credits) {
       const file = document.createElement('td');
       const code = document.createElement('code');
       code.textContent = c.stock ? `${c.file} (default)` : c.file;
-      // deep-link straight to this model in the viewer
-      const a = document.createElement('a');
-      a.href = `${BASE}debug.html?model=${encodeURIComponent(c.element)}`;
-      a.appendChild(code);
-      file.appendChild(a);
+      file.appendChild(code);
+      loggedIn.then((yes) => { // deep-link straight to this model in the viewer
+        if (!yes) return;
+        const a = document.createElement('a');
+        a.href = `${BASE}debug.html?model=${encodeURIComponent(c.element)}`;
+        code.replaceWith(a);
+        a.appendChild(code);
+      });
 
       const title = document.createElement('td');
       if (c.source) {

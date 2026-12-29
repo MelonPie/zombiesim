@@ -106,7 +106,7 @@ export default defineConfig({
         longsim: new URL('./client/longsim.html', import.meta.url).pathname,
         llm: new URL('./client/llm.html', import.meta.url).pathname,
         login: new URL('./client/login.html', import.meta.url).pathname,
-        music: new URL('./client/music.html', import.meta.url).pathname,
+        settings: new URL('./client/settings.html', import.meta.url).pathname,
       },
     },
   },

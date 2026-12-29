@@ -14,22 +14,24 @@
 // stacked on each other.
 
 import { mountBugReport } from './bugreport.js';
+import { loggedIn } from './loggedIn.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 
+// `open`: for everybody. The others need the password of the debug pages (server/debugLock.js).
 const TABS = [
+  { href: 'settings.html', match: /\/(settings|music)(\.html)?$/, label: '⚙ Settings' }, // it was /music before
   { href: 'debug.html', match: /\/debug(\.html)?$/, label: '🧟 Assets' },
   { href: 'pathdebug.html', match: /\/pathdebug(\.html)?$/, label: '🧭 Pathfinding' },
   { href: 'survivors.html', match: /\/survivors(\.html)?$/, label: '🤝 Survivors' },
   { href: 'battle.html', match: /\/battle(\.html)?$/, label: '⚔️ Battle' },
   { href: 'longsim.html', match: /\/longsim(\.html)?$/, label: '⏳ Long time simulation' },
   { href: 'llm.html', match: /\/llm(\.html)?$/, label: '🤖 LLM' },
-  { href: 'music.html', match: /\/music(\.html)?$/, label: '🎵 Music' },
-  { href: 'bugs.html', match: /\/bugs(\.html)?$/, label: '🐞 Bugs' },
-  { href: 'credits.html', match: /\/credits(\.html)?$/, label: '🎨 Credits' },
+  { href: 'bugs.html', match: /\/bugs(\.html)?$/, label: '🐞 Bugs', open: true },
+  { href: 'credits.html', match: /\/credits(\.html)?$/, label: '🎨 Credits', open: true },
 ];
 const GAMES = [
-  { href: '', label: 'Main menu' },
+  { href: '', label: 'Main menu', open: true },
   { href: 'survival.html', label: '▶ Survival' },
   { href: 'llmzombie.html', label: '▶ Waves' },
   { href: 'story.html', label: '▶ Story' },
@@ -63,23 +65,22 @@ document.head.appendChild(style);
 const bar = document.createElement('nav');
 bar.id = 'devbar';
 const path = location.pathname;
-for (const t of TABS) {
+function add(className, href, label) {
   const a = document.createElement('a');
-  a.className = 'tab' + (t.match.test(path) ? ' active' : '');
-  a.href = BASE + t.href;
-  a.textContent = t.label;
+  a.className = className;
+  a.href = BASE + href;
+  a.textContent = label;
   bar.appendChild(a);
 }
-const spacer = document.createElement('div');
-spacer.className = 'spacer';
-bar.appendChild(spacer);
-for (const g of GAMES) {
-  const a = document.createElement('a');
-  a.className = 'play';
-  a.href = BASE + g.href;
-  a.textContent = g.label;
-  bar.appendChild(a);
-}
+loggedIn.then((all) => {
+  for (const t of TABS) if (all || t.open) add('tab' + (t.match.test(path) ? ' active' : ''), t.href, t.label);
+  // in dev vite serves the locked pages without asking, only their requests are refused
+  if (!all && import.meta.env.DEV) add('tab', 'login.html', '🔒 Log in');
+  const spacer = document.createElement('div');
+  spacer.className = 'spacer';
+  bar.appendChild(spacer);
+  for (const g of GAMES) if (all || g.open) add('play', g.href, g.label);
+});
 document.body.prepend(bar);
 
 // 🐞 button, bottom-right exactly like in-game. Named after the active tab so
