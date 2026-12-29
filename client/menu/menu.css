@@ -22,12 +22,13 @@ h1 { margin: 0 0 clamp(20px, 11vh, 110px); color: #9be29b; font-size: clamp(32px
   border-left: 4px solid transparent; color: #b9bcb0; text-decoration: none; outline: none;
 }
 #entries b { display: block; font-size: clamp(24px, 2.4vw, 36px); }
-#entries .small b { font-size: clamp(16px, 1.5vw, 21px); color: #94978c; }
 #entries .on { border-left-color: #e0a84a; }
 #entries .on b { color: #fff; }
 /* always two lines high, so that nothing moves away from under the mouse */
 #entries span { display: none; margin-top: 6px; min-height: 2.9em; font-size: 15px; line-height: 1.45; color: #cfd2b8; }
 #entries .told span { display: block; }
+
+#nothing { margin: 0; font-size: 17px; }
 
 #naming { width: min(400px, calc(100vw - 48px)); }
 #naming label { display: block; margin-bottom: 16px; font-size: 16px; line-height: 1.45; }

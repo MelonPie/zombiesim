@@ -66,6 +66,17 @@ test('the debug pages ask for the password, the game does not', async () => {
     assert.equal((await post('/music-config', { choice: 'no such track' }, { cookie })).status, 400);
     assert.equal((await get('/asset-config')).status, 200); assert.equal((await get('/music-config')).status, 200);
 
+    // a mode is hidden: gone from the menu, not closed
+    assert.equal((await post('/game-settings', { hidden: ['story'] })).status, 401);
+    assert.deepEqual((await get('/game-settings', { cookie })).json(), { hidden: [] });
+    for (const bad of [{ hidden: ['debug'] }, {}, 'rubbish']) assert.equal((await post('/game-settings', bad, { cookie })).status, 400);
+    assert.deepEqual((await post('/game-settings', { hidden: ['story'] }, { cookie })).json(), { ok: true });
+    assert.deepEqual((await get('/game-settings', { cookie })).json(), { hidden: ['story'] });
+    const modes = ['survival', 'llmzombie'];
+    assert.deepEqual((await post('/profile', { token: 'new' })).json(), { error: 'no-name', modes });
+    assert.deepEqual((await post('/profile', { token: 'new', name: 'Dora' })).json(), { name: 'Dora', modes });
+    assert.equal((await get('/story')).text, 'story');
+
     const refused = connect('survivors', 'Ann');
     await until(() => refused.closed, 'the connection to be refused');
     assert.equal(refused.authError?.reason, 'locked'); assert.ok(!refused.welcome);

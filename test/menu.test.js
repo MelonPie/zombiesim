@@ -60,6 +60,13 @@ test('who sees the menu and who is asked for a name', async () => {
   assert.deepEqual(await enter(dead, null), { view: 'name', say: 'The server does not answer. Try again in a moment.' });
 });
 
+test('the modes to show come along with every answer', async () => {
+  const says = (a) => async () => a;
+  assert.deepEqual(await enter(says({ name: 'Mara', modes: ['story'] }), null), { view: 'menu', name: 'Mara', modes: ['story'] });
+  assert.deepEqual(await enter(says({ error: 'no-name', modes: [] }), null), { view: 'name', modes: [] });
+  assert.deepEqual((await enter(says({ error: 'name-taken', modes: ['story'] }), 'Mara')).modes, ['story']);
+});
+
 test('every mode has a way back to the menu', () => {
   const page = (p) => readFileSync(new URL(`../client/${p}.html`, import.meta.url), 'utf8');
   for (const p of ['survival', 'llmzombie', 'story']) assert.match(page(p), /<a id="menu-link"[^>]*>Main menu<\/a>/, p);

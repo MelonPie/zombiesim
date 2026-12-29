@@ -41,6 +41,7 @@ import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts } from './ac
 import { pageOf } from './pages.js';
 import { rightPassword, loginCookie, loggedIn, lockedPage, lockedRequest, lockedMode } from './debugLock.js';
 import { pick, readChoice, validChoice, writeChoice } from './music.js';
+import { readHidden, writeHidden, validHidden, shownModes } from './gameSettings.js';
 import { rangeOf } from './range.js';
 import { readConfig, writeConfig, validateConfig, listModels, applyMoveSpeeds } from './assetConfig.js';
 import {
@@ -168,6 +169,11 @@ const httpServer = createServer(async (req, res) => {
     await handleMusicConfig(req, res);
     return;
   }
+  // Which modes the main menu shows (chosen on /settings)
+  if (urlNoQuery === '/game-settings') {
+    await handleGameSettings(req, res);
+    return;
+  }
   // Ollama connection + models for the organized horde (edited from /llm)
   if (urlNoQuery.startsWith('/llm-config')) {
     await handleLlmConfig(req, res, urlNoQuery);
@@ -191,13 +197,14 @@ const httpServer = createServer(async (req, res) => {
     });
     return;
   }
-  // The main menu: makes the profile, or says whose it is. The token comes in the body here too.
+  // The main menu: makes the profile, or says whose it is, and which modes to show. The token comes in the body here too.
   if (req.method === 'POST' && urlNoQuery === '/profile') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; if (body.length > 1000) req.destroy(); });
-    req.on('end', () => {
+    req.on('end', async () => {
+      const modes = shownModes(await readHidden());
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(answerProfile(body)));
+      res.end(JSON.stringify({ ...answerProfile(body), modes }));
     });
     return;
   }
@@ -377,6 +384,25 @@ async function handleMusicConfig(req, res) {
     json(200, { ok: true });
   } catch (e) {
     console.warn('[server] failed to save the menu music:', e.message);
+    json(500, { ok: false });
+  }
+}
+
+// GET /game-settings → { hidden }; POST { hidden } → for everybody
+async function handleGameSettings(req, res) {
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method === 'GET') { json(200, { hidden: await readHidden() }); return; }
+  if (req.method !== 'POST') { json(405, { ok: false }); return; }
+  const hidden = (await readJsonBody(req, 1000))?.hidden;
+  if (!validHidden(hidden)) { json(400, { ok: false, error: 'unknown mode' }); return; }
+  try {
+    await writeHidden(hidden);
+    json(200, { ok: true });
+  } catch (e) {
+    console.warn('[server] failed to save the game settings:', e.message);
     json(500, { ok: false });
   }
 }

@@ -61,6 +61,10 @@ export default defineConfig({
       '/profile': {
         target: 'http://localhost:8080',
       },
+      // Which modes the main menu shows; not /settings, that is the page
+      '/game-settings': {
+        target: 'http://localhost:8080',
+      },
       // The password of the debug pages
       '/debug-login': {
         target: 'http://localhost:8080',
