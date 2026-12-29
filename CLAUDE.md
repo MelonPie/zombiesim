@@ -325,6 +325,12 @@ listed in `vite.config.js` `rollupOptions.input`).
   have a hunger of their own in `Sim.js`, with the same field name `h.hunger`.
   The switch in the Romero menu (#66) is `h.sated`, on the body like `h.god` and gone with it; the menu gets `hunger` only where there is any.
 
+- **Squares of the inventory** (#80, #82) — every grid is 8 x 5 (`shared/squares.js`). `h.inventory` stays `{ id: qty }`; `h.squares` beside it says which
+  item lies on which square and is only the picture: no rule reads it, and `squaresOf` (`server/squares.js`) makes it right whenever it is sent.
+  - *Whoever saves or hands on `h.inventory` takes `h.squares` along* (`saveBelt`, `inheritGear`, `strip`, the story's checkpoint).
+  - `aimSquare` comes BEFORE the `put` into the own inventory. Chests, bases and bags have no order, several players look into them.
+  - Each kind has one square. The limit of #75 will need an id more than once in the list.
+
 - **Searching containers** — hold `E` for `SEARCH.TIME`. `server/search.js` owns the
   timer, the contents and every take, so two players can't both get the same item. Two
   modes, per browser in Settings: a loot window (default; leftovers stay for others) or
