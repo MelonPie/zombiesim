@@ -161,7 +161,7 @@ export function buildRecon(world, wave = 0) {
   // the storey slab so it survives a change of fortress height
   const upperY = (b?.baseY ?? 0) + (b?.vox?.upper?.k ?? 5) * V;
   for (const h of (world.humans?.values?.() || [])) {
-    if (h.dead || h.hp <= 0 || h.spectator) continue;
+    if (h.dead || h.hp <= 0 || h.spectator || h.arriving) continue;
     alive++;
     if ((h.y ?? 0) > upperY) upstairs++;
   }

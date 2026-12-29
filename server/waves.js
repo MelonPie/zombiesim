@@ -34,7 +34,7 @@ export class WaveController {
 
   _anyPlayerAlive() {
     for (const h of this.world.humans.values()) {
-      if (h.controller && !h.dead && h.hp > 0) return true;
+      if (h.controller && !h.arriving && !h.dead && h.hp > 0) return true;
     }
     return false;
   }
@@ -102,7 +102,7 @@ export class WaveController {
       if (this.timer <= 0) {
         this.wave++;
         this.brain?.startWave(this.wave);
-        this.toSpawn = this.countForWave(this.wave, Math.max(1, this.room.clients.size));
+        this.toSpawn = this.countForWave(this.wave, Math.max(1, [...this.room.clients.values()].filter((c) => !c.arriving).length));
         this.state = 'active';
         this.spawnTimer = 0;
         this._respawnDowned(); // anyone who joined/downed mid-intermission

@@ -41,7 +41,7 @@ export function leaveBody(h, world) {
   strip(h);
   h.controller = null;
   if (h.username) h.by = h.username; // whose it was: they belong together (#76)
-  h.god = h.sated = false; // the cheats were the player's, not the body's
+  h.god = h.sated = h.arriving = false; // the cheats were the player's, not the body's
   h.hunger = h.air = undefined;
   h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
 }

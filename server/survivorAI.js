@@ -492,7 +492,7 @@ function talk(world, h) {
   }
   if (h.greetAt > world.time) return false;
   for (const p of world.humans.values()) {
-    if (!p.controller || !alive(p) || p.spectator) continue;
+    if (!p.controller || !alive(p) || p.spectator || p.arriving) continue;
     if (h.order?.type === 'follow' && h.order.leader === identity(p)) continue; // already at their side
     if (dist2(h.x, h.z, p.x, p.z) > SURVIVOR.GREET_RANGE ** 2 || !sees(world, h, p)) continue;
     h.greeting = p.id;

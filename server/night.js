@@ -3,7 +3,7 @@
 // the dead go on as if nothing had happened.
 //
 // Who counts: everybody connected with a living body, also somebody who is away from the keyboard. Not those
-// who watch or wait to come back, and never the crew (bedtime.js).
+// who watch, still load (arriving.js) or wait to come back, and never the crew (bedtime.js).
 
 import { DAYCYCLE, NIGHT } from '../shared/constants.js';
 import { inBed } from './seats.js';
@@ -21,7 +21,7 @@ export function tickNight(world, dt) {
   if (!world.opts.nights) return;
   const S = world.sleep ||= { t: 0, n: 0, of: 0 }; // s everybody has been in bed; how many are, of how many
   let n = 0, of = 0;
-  if (isNight(world)) for (const h of world.humans.values()) if (h.controller && !h.spectator && !h.dead && h.hp > 0) { of++; if (inBed(world, h)) n++; }
+  if (isNight(world)) for (const h of world.humans.values()) if (h.controller && !h.spectator && !h.arriving && !h.dead && h.hp > 0) { of++; if (inBed(world, h)) n++; }
   const tell = (kind, more) => world.events.push({ kind, ...more });
   if (n > 0 && n < of && (n !== S.n || of !== S.of)) tell('inBed', { n, of });
   S.n = n; S.of = of;

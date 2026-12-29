@@ -10,7 +10,7 @@ import { help } from '../shared/yard.js';
 import { ammoCount, consumeAmmo } from './Survivor.js';
 import { stashOf, gridOf, plainStash, EMPTY } from './stash.js';
 
-const plays = (h) => h.controller && !h.spectator && !h.dead && h.hp > 0;
+const plays = (h) => h.controller && !h.spectator && !h.arriving && !h.dead && h.hp > 0;
 export const isWeak = (world, h) => !!world.opts.hunger && !!h.controller && h.hunger < HUNGER.WEAK;
 export const somebodyPlays = (world) => [...world.humans.values()].some(plays);
 const tell = (world, h, kind, more = {}) => world.events.push({ kind, target: h.id, ...more });

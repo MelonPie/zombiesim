@@ -35,7 +35,7 @@ function person(world, h) {
     kind: h.controller ? 'player' : 'survivor', name: short(h.username || h.name), cast: h.cast ? castOf(world, h) : undefined,
     ...(h.controller ? {} : { mind: short(h.mind) || 'idle', order: orderOf(h.order), to: place(h.nav?.goal), blocked: h.nav?.blocked || undefined, stuck: n2(h.nav?.stuck) || undefined, base: h.homeBase || undefined }),
     post: h.stationedStructure || h.stationedBuilding || undefined, seat: h.seat ? true : undefined, climbs: h.climb || h.mantle ? true : undefined,
-    down: h.knocked || h.downUntil > world.time ? true : undefined, convoy: h.convoy || undefined,
+    down: h.knocked || h.downUntil > world.time ? true : undefined, convoy: h.convoy || undefined, arriving: h.arriving || undefined,
   };
 }
 const castOf = (world, h) => Object.entries(world.story?.people || {}).find(([, p]) => p === h)?.[0];

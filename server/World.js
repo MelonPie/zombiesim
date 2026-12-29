@@ -340,7 +340,7 @@ export class World {
   prey() {
     const out = [];
     for (const h of this.humans.values()) {
-      if (!h.dead && !h.spectator && !h.knocked && !h.fly) out.push(h); // debug-page observers are invisible to zombies
+      if (!h.dead && !h.spectator && !h.knocked && !h.fly && !h.arriving) out.push(h); // debug-page observers are invisible to zombies
     }
     return out;
   }
@@ -1228,7 +1228,7 @@ export class World {
         // instead, each to their own side, and squeeze past each other.
         const people = a.kind === 'human' && b.kind === 'human';
         const applyPush = (e, sx, sz, side) => {
-          if (e.convoy) return;
+          if (e.convoy || e.arriving) return;
           const dw = this._doorwayAt(e.x, e.z);
           let mag = push;
           if (dw && people) {
@@ -2387,6 +2387,7 @@ export class World {
         ...(this.opts.hunger && h.controller && h.hunger !== undefined ? { hunger: Math.ceil(h.hunger) } : {}),
         ...netLungs(h),
         ...(h.swim ? { swim: 1 } : {}),
+        ...(h.arriving ? { arriving: 1 } : {}), // still at the loading screen (arriving.js)
         ...(h.fly ? { fly: 1 } : {}), // the cheat (fly.js)
         ...(h.crouch && !h.seat ? { crouch: 1 } : {}), // drives the client's crawl pose
         ...(h.belt[h.equipped]?.id === 'torch' && !h.seat ? { torch: 1 } : {}), // no weapon, so `weapon` says nothing of it

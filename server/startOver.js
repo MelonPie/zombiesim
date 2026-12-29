@@ -8,6 +8,7 @@ import { Worker } from 'worker_threads';
 import { World } from './World.js';
 import { ANIMAL, WORLD, DEBUG } from '../shared/constants.js';
 import { S2C } from '../shared/protocol.js';
+import { arrive } from './arriving.js';
 import { joinWorld } from './Player.js';
 import { unloadAll } from './survivorGear.js';
 import { exchangeSnapshot, storeSnapshot } from './persistence.js';
@@ -71,6 +72,7 @@ async function exchange(room, c, map, { tell, welcome, profileOf, saveBelt, path
     const body = joinWorld(fresh, connId, profileOf(o.token));
     body.username = o.username;
     o.humanId = body.id;
+    arrive(fresh, o, body);
     tell(o, S2C.CHAT, { lines: [line] });
     welcome(o, body);
   }

@@ -73,7 +73,7 @@ export function weaponFor(itemId) {
 // and the scan skips anyone whose dead flag is already set).
 // `push` (see pushFrom) is how hard the hit shoves a body it kills.
 export function applyDamage(target, amount, push = null) {
-  if (target.god || target.held) return false; // cheat menu; caught in a story's snare
+  if (target.god || target.held || target.arriving) return false; // cheat menu; caught in a story's snare; still loading
   if (target.essential && target.hp <= amount) { target.hp = 1; target.knocked = true; return false; } // a story needs them: see StoryRunner.tick
   if (target.hp > 0 && target.hp <= amount) target.push = push;
   target.hp -= amount;

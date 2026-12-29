@@ -30,6 +30,7 @@ import {
   unassignStructure,
 } from './Player.js';
 import { modeOf } from './modes.js';
+import { arrive, enter, waits, ARRIVING_MODES } from './arriving.js';
 import { loadSnapshot, saveSnapshot, storeSnapshot } from './persistence.js';
 import { restoreSurvivors } from './stationed.js';
 import { startOver, busy, survivalWorld, furnishDebug, newSeed } from './startOver.js';
@@ -763,6 +764,7 @@ function resetHordeRoom() {
   for (const [connId, c] of old.clients) {
     const body = spawnHordeBody(fresh.world, connId);
     body.username = c.username;
+    arrive(fresh.world, c, body);
     fresh.clients.set(connId, { ...c, humanId: body.id, pendingRespawn: false });
     send(c.ws, S2C.RESPAWN, { id: body.id });
     sendWelcome(fresh, c.ws, body);
@@ -853,6 +855,7 @@ wss.on('connection', async (ws, req) => {
   const scenario = PATHDEBUG_SCENARIOS.includes(params.get('scenario'))
     ? params.get('scenario') : PATHDEBUG_SCENARIOS[0];
   const who = params.get('who') === 'survivor' && FLOOR_SCENARIOS.includes(scenario) ? 'survivor' : 'zombie';
+  const arriving = params.get('arriving') === '1' && ARRIVING_MODES.has(mode); // still at the loading screen
   const { profile, error } = claim(token, params.get('name'));
   if (error) {
     send(ws, S2C.AUTH_ERROR, { reason: error });
@@ -885,7 +888,7 @@ wss.on('connection', async (ws, req) => {
   } else if (mode === 'horde') {
     // self-contained arena: account = identity only, no belt/inventory binding
     body = spawnHordeBody(room.world, connId);
-    room.waves?.onJoin();
+    if (!arriving) room.waves?.onJoin(); // the others get their time when they enter
   } else if (mode === 'survivors' || mode === 'battle') {
     // observer: invisible to zombies, ignored by the survivors, never sends input
     body = observer(room.world, connId);
@@ -900,7 +903,9 @@ wss.on('connection', async (ws, req) => {
     body = joinWorld(room.world, connId, profile);
   }
   body.username = profile.username;
-  room.clients.set(connId, { ws, humanId: body.id, ip, token, mode, username: profile.username });
+  const client = { ws, humanId: body.id, ip, token, mode, username: profile.username, arriving };
+  room.clients.set(connId, client);
+  arrive(room.world, client, body);
   console.log(`[server] ${connId} joined ${room.id} as ${body.id} (${profile.username})`);
   logAction({ conn: connId, playerId: body.id, ip, action: 'join', detail: { username: profile.username, mode } });
   sendWelcome(room, ws, body);
@@ -917,6 +922,8 @@ wss.on('connection', async (ws, req) => {
     const h = humanFor(room, connId);
     const c = room.clients.get(connId);
     const ip = c ? c.ip : '';
+    if (msg.t === C2S.ENTER) { if (c?.arriving) enter(room, c, h); return; }
+    if (c?.arriving) return;
     if (msg.t === C2S.CHAT && c) { // the dead may talk too
       handleChat(room, c, msg.text, tell);
       logAction({ conn: connId, playerId: c.humanId, ip, action: 'chat', detail: { username: c.username, text: words(msg.text, 200) } });
@@ -1038,15 +1045,18 @@ let tickMsAvg = 0, stateBytes = 0; // perf: EMA sim cost + last STATE payload si
 
 // One tick of a room: simulate, resolve deaths, broadcast to its clients.
 function tickRoom(room, dt) {
-  const w = room.world;
+  const w = room.world, still = waits(room);
+  if (still) w.deadHumans = []; // those of the last tick are dealt with
   if (room.scene) { dt *= room.scene.speed; room.scene.before(dt); }
   if (room.longsim) { if (longsim.sim?.minds) longsim.sim.minds.watched = room.clients.size > 0; longsim.step(dt); }
   else if (room.battle) for (let i = 0; i < room.battle.speed; i++) room.battle.step(dt);
-  else w.tick(dt);
+  else if (!still) w.tick(dt);
   room.scene?.after(dt);
-  room.brain?.tick(dt); // refreshes faction orders (never awaits an LLM call)
-  room.waves?.tick(dt);
-  room.story?.tick(dt);
+  if (!still) {
+    room.brain?.tick(dt); // refreshes faction orders (never awaits an LLM call)
+    room.waves?.tick(dt);
+    room.story?.tick(dt);
+  }
   room.pathdebug?.tick(dt); // reads this tick's events before they are cleared
 
   // handle deaths -> rebind connections whose body died

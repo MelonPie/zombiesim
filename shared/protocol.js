@@ -3,6 +3,7 @@
 
 export const C2S = {
   INPUT: 'input', // movement + aim each tick: { move:{x,z}, yaw, pitch, sprint, crouch, jump, up }
+  ENTER: 'enter', // { } the click on the loading screen: until then a connection with `arriving=1` is safe and does nothing (server/arriving.js)
   ATTACK: 'attack', // { origin:{x,y,z}, dir:{x,y,z} } primary attack with equipped weapon
   SEARCH: 'search', // { buildingId, containerId, quick } start (hold) searching a container
   SEARCH_STOP: 'searchStop', // { } let go of E before it was done
