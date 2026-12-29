@@ -12,7 +12,8 @@ import { FpsControls } from './controls/fpsControls.js';
 import { BuildCamera } from './controls/buildCamera.js';
 import { Net, S2C, C2S } from './net.js';
 import { startLogin, hideLogin } from './ui/login.js';
-import { showLoading, hideLoading, updateLoadingProgress } from './ui/loading.js';
+import { LoadingScreen } from './ui/loading.js';
+import { Arrival } from './ui/arrival.js';
 import { preloadAssets } from './render/preload.js';
 import { HUD } from './ui/hud.js';
 import { HordeLLM } from './ui/hordellm.js';
@@ -57,6 +58,12 @@ const canvas = document.getElementById('game');
 const { renderer, scene, camera, sun, hemi } = createScene(canvas);
 const sky = scene.getObjectByName('sky');
 const net = new Net();
+// The loading screen (#79): up from the first download until the click that enters. Meanwhile the server keeps our
+// body safe (server/arriving.js), and nothing is heard or shown: messages wait in `held`.
+const arrival = new Arrival();
+net.arriving = true;
+const held = { toasts: new Map(), story: null };
+const screen = new LoadingScreen(arrival, document.body.dataset.mode || 'survival', { onEnter: () => enterGame() });
 const worldView = new WorldView(scene);
 const entityView = new EntityView(scene, worldView);
 const viewModel = new ViewModel(scene, camera);
@@ -73,6 +80,8 @@ const chat = new Chat(net, { // player chat + the cheat menu it can unlock
 });
 const map = new MapView(worldView, entityView); // M: the muddy paper map
 const hud = new HUD();
+const showToast = hud.toast.bind(hud);
+hud.toast = (text, color) => { if (arrival.up) held.toasts.set(text, color); else showToast(text, color); };
 const hordeLlm = new HordeLLM(); // organized horde plans + lobby chat (llmzombie.html only)
 const inventory = new Inventory(net);
 // story.html only: goals, conversations, trials and the things to use (S2C.STORY)
@@ -349,6 +358,7 @@ net.on(S2C.WELCOME, (m) => {
   craftMenu.instant = !!m.instantCraft; // the horde: no work at the bench
   setDead(false); // a welcome always comes with a fresh, living body
   freshAir();
+  arrival.welcomed();
   if (!story) hud.toast('You are alive. Survive.', '#2ecc71');
 });
 
@@ -357,7 +367,7 @@ net.on(S2C.WATER, (m) => worldView.applyWaterChanges(m.changes));
 // Organized horde: leader plans + lobby chat (only ever sent to horde clients)
 net.on(S2C.CHAT, (m) => chat.apply(m));
 net.on(S2C.HORDE, (m) => hordeLlm.apply(m));
-net.on(S2C.STORY, (m) => story?.apply(m));
+net.on(S2C.STORY, (m) => { if (arrival.up) held.story = m; else story?.apply(m); }); // each is a whole view
 
 net.on(S2C.STATE, (m) => {
   entityView.applyState(m);
@@ -423,7 +433,7 @@ net.on(S2C.DEATH, (m) => {
   const starved = m.cause === 'hunger', drowned = m.cause === 'drown';
   setDead(true, starved ? 'YOU STARVED' : drowned ? 'YOU DROWNED' : horde ? 'YOU ARE DOWN\nback when this wave is cleared' : story ? 'YOU DIED\nback to the last goal' : 'YOU DIED');
   if (!story) hud.toast(horde ? 'You are down — back when this wave is cleared' : starved ? 'You starved.' : drowned ? 'You drowned.' : 'You died!', '#e74c3c');
-  sfx.zombieDie();
+  if (!arrival.up) sfx.zombieDie();
 });
 net.on(S2C.RESPAWN, (m) => {
   game.localId = m.id;
@@ -435,15 +445,28 @@ net.on(S2C.RESPAWN, (m) => {
 
 net.on('close', () => sleepDark());
 net.on('open', () => { console.log('[net] connected'); hideLogin(); });
-net.on(S2C.AUTH_ERROR, (m) => { if (net.onAuthError) net.onAuthError(m.reason); });
-// Preload every model/texture (with a progress bar) before the player can
-// connect, so first-use loads never happen mid-game (see render/preload.js).
-// Fetch the asset overrides (set via /debug) first — the entity and world
-// factories read the config synchronously once server state arrives.
-showLoading();
-loadAssetConfig()
-  .then(() => preloadAssets(updateLoadingProgress))
-  .finally(async () => { hideLoading(); if (story) await chooseStory(); startLogin(net); }); // shows the username overlay, then connects
+net.on('connecting', () => arrival.connecting()); // not before there is a name
+net.on(S2C.AUTH_ERROR, (m) => { arrival.answered(); if (net.onAuthError) net.onAuthError(m.reason); });
+// Preload every model/texture before connecting, so first-use loads never happen mid-game (see
+// render/preload.js); meanwhile one picks a story. Fetch the asset overrides (set via /debug) first — the entity
+// and world factories read the config synchronously once server state arrives.
+let goOn; // without a download that never ends (arrivalFrame)
+const downloads = Promise.race([
+  new Promise((done) => { goOn = done; }),
+  loadAssetConfig().then(() => preloadAssets((n, of) => arrival.downloaded(n, of))).catch((e) => console.warn('[loading]', e)),
+]);
+Promise.all([downloads, story && chooseStory()]).then(() => startLogin(net)); // the name prompt if there is none, then connects
+
+// The click. All of it in here, or the browser refuses the mouse.
+function enterGame() {
+  net.enter();
+  freshAir();
+  if (held.story) story?.apply(held.story);
+  for (const [text, color] of held.toasts) hud.toast(text, color);
+  held.toasts.clear(); held.story = null;
+  screen.hide();
+  if (!story?.panel) fps._lock();
+}
 
 // ---- HUD from local player state ----
 function updateLocalHud(players) {
@@ -477,6 +500,11 @@ function listen() {
 
 let lastHp = PLAYER.MAX_HEALTH;
 function handleEvents(events) {
+  if (arrival.up) { // nothing is heard or shown yet, only the clock counts
+    for (const e of events) if (e.kind === 'dayPhase') setDayPhase(e.phase);
+    lastHp = entityView.getLocal()?.data.hp ?? lastHp;
+    return;
+  }
   listen();
   for (const e of events) {
     const heard = worldSound(e, ear, game.localId);
@@ -1367,11 +1395,47 @@ let airDark = 0;
 let last = performance.now();
 let inputAccum = 0;
 let frameNo = 0;
+
+// A frame while the loading screen is up: the world is built in big slices. Once all of it is there it is drawn
+// once all round behind the screen, so that the first look round does not have to wait for the graphics card.
+const SLICE = 40; // ms of a frame for building
+let looks = 0; // how many of the four sides have been drawn
+function arrivalFrame(dt, took) {
+  arrival.tick(Math.min(1, took)); // (a tab that comes back from the background has not waited all that time)
+  screen.frame(Math.min(1, took));
+  if (arrival.phase === 'download') { if (arrival.stalled) goOn(); return; }
+  entityView.interpolate(dt, camera.position);
+  const me = entityView.getLocal();
+  if (!me || arrival.phase === 'connect') return; // not known yet where: the wrong ground would come first
+  const pos = me.group.position, ready = arrival.phase === 'ready';
+  fps.stance(me.data);
+  fps.updateCamera(pos);
+  worldView.update(pos, dt, undefined, ready ? undefined : SLICE); // others may dig while one reads
+  if (ready) return;
+  const { done, total } = worldView.progress();
+  arrival.built(done, total);
+  if (!looks && done < total && !arrival.stalled) return;
+  if (inventory.belt.some((s) => s?.id === 'torch')) worldView.preparePointLights();
+  const { yaw } = fps;
+  fps.yaw = yaw + (looks * Math.PI) / 2;
+  fps.updateCamera(pos);
+  entityView.setHideLocal(true);
+  viewModel.update(dt);
+  viewModel.setVisible(true);
+  if (sky) sky.position.copy(camera.position);
+  updateDayNight(pos);
+  renderer.shadowMap.needsUpdate = true;
+  renderFrame();
+  fps.yaw = yaw;
+  if (++looks === 4) arrival.ready();
+}
+
 function frame(now) {
   frameNo++;
   const workStart = now;
   const took = (now - last) / 1000, dt = Math.min(0.05, took); // (the frame rate shown and reported goes by what it really took)
   last = now;
+  if (arrival.up) { arrivalFrame(dt, took); requestAnimationFrame(frame); return; }
   gate.tick(dt);
   let t = performance.now();
   entityView.interpolate(dt, camera.position);
@@ -1443,4 +1507,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/verification handle (headless checks drive the real client through this)
-window.__dbg = { basePanel, clanPanel, buildMenu, buildCam, placer, map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };
+window.__dbg = { arrival, basePanel, clanPanel, buildMenu, buildCam, placer, map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };

@@ -472,6 +472,9 @@ export class EntityView {
   }
 
   _tickBubble(entry, dt) {
+    const joining = !!entry.data.arriving && entry !== this.getLocal(); // still at the loading screen
+    if (joining && !entry.bubble) { this._bubble(entry, 'joining…', Infinity); entry.joining = true; }
+    if (!joining && entry.joining) { entry.joining = false; this._bubble(entry, null); }
     const calling = !!entry.data.call;
     if (calling && !entry.bubble) this._bubble(entry, 'Help!', Infinity, true);
     if (!entry.bubble) return;

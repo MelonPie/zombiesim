@@ -3,7 +3,7 @@ import './viewHelpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const { Arrival, STALL } = await import('../client/ui/arrival.js');
-const { HINTS, hintsFor } = await import('../client/ui/hints.js');
+const { HINTS, hintsFor, Deck } = await import('../client/ui/hints.js');
 const { ChunkedVoxelWorld } = await import('../client/render/voxelworld.js');
 const { WorldView } = await import('../client/render/world.js');
 const { flatCtx } = await import('./smoothHelpers.js');
@@ -37,6 +37,14 @@ test('stalled after a minute without news', () => {
   for (let i = 0; i < 12; i++) { slow.downloaded(i, 49); wait(slow, 50); assert.ok(!slow.stalled); }
   slow.connecting(); wait(slow, 600); assert.ok(!slow.stalled, 'there is nothing to enter');
   slow.welcomed(); assert.ok(!slow.stalled); slow.built(1, 9); wait(slow, 61); assert.ok(slow.stalled);
+});
+test('the server away for minutes while building is no reason to go on without the rest', () => {
+  const a = building();
+  a.built(3, 9); wait(a, 200); a.welcomed(); assert.ok(!a.stalled); assert.equal(a.phase, 'build');
+  wait(a, STALL); assert.ok(a.stalled);
+});
+test('an answer, even a refusal, is no silence', () => {
+  const a = new Arrival(); a.connecting(); wait(a, 30); a.answered(); assert.equal(a.text, 'Connecting…');
 });
 test('only who is ready enters', () => {
   const a = building();
@@ -74,4 +82,45 @@ test('the trees are one piece more', () => {
   assert.deepEqual(progress({ voxelWorld, treeView: null }), { done: 4, total: 10 });
   assert.deepEqual(progress({ voxelWorld, treeView: {} }), { done: 3, total: 10 });
   assert.deepEqual(progress({ voxelWorld, treeView: { mesh: {} } }), { done: 4, total: 10 });
+});
+test('one after the other, none twice before all were there', () => {
+  const d = new Deck(['a', 'b', 'c', 'd']);
+  let last = null;
+  for (let round = 0; round < 50; round++) {
+    const got = [0, 1, 2, 3].map(() => d.next());
+    assert.equal(new Set(got).size, 4); assert.notEqual(got[0], last); last = got[3];
+  }
+  assert.equal(new Deck(['only']).next(), 'only'); assert.equal(new Deck([]).next(), undefined);
+});
+
+// The connection may drop at any moment: whoever clicked must never end up in a body that still arrives.
+const { Net } = await import('../client/net.js');
+class Socket {
+  constructor(url) { this.url = url; this.readyState = 0; this.sent = []; Socket.all.push(this); }
+  send(m) { this.sent.push(JSON.parse(m).t); }
+  open() { this.readyState = 1; this.onopen(); }
+}
+function online() {
+  Socket.all = [];
+  globalThis.WebSocket = Socket; globalThis.location = { protocol: 'http:', host: 'x' };
+  globalThis.document.body = { dataset: {} };
+  const net = new Net(); net.arriving = true; net.connect('t', 'n');
+  return { net, now: () => Socket.all.at(-1) };
+}
+test('it tells when it begins to connect', () => {
+  const { net } = online(); let n = 0;
+  net.on('connecting', () => n++); net.connect(); assert.equal(n, 1);
+});
+test('connecting says that one is arriving, until one enters', () => {
+  const { net, now } = online();
+  assert.match(now().url, /&arriving=1/); now().open();
+  assert.deepEqual(now().sent, []);
+  net.enter(); assert.deepEqual(now().sent, ['enter']);
+  net.connect(); assert.doesNotMatch(now().url, /arriving/);
+  assert.doesNotMatch((() => { const n = new Net(); n.connect('t', 'n'); return now().url; })(), /arriving/, 'other pages');
+});
+test('a click while a connection is only being opened is told once it is open', () => {
+  const { net, now } = online();
+  net.enter(); assert.deepEqual(now().sent, []);
+  now().open(); assert.deepEqual(now().sent, ['enter']);
 });

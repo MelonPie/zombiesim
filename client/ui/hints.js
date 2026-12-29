@@ -51,4 +51,17 @@ export function shuffled(list, rng = Math.random) {
   return out;
 }
 
+// One after the other in random order, none twice before all were there, nor twice in a row.
+export class Deck {
+  constructor(list, rng = Math.random) { this.list = [...list]; this.rng = rng; this.left = []; this.last = undefined; }
+  next() {
+    if (!this.left.length) {
+      this.left = shuffled(this.list, this.rng);
+      if (this.left.length > 1 && this.left.at(-1) === this.last) this.left.unshift(this.left.pop());
+    }
+    return (this.last = this.left.pop());
+  }
+  drop(one) { this.list = this.list.filter((x) => x !== one); this.left = this.left.filter((x) => x !== one); }
+}
+
 export const hintsFor = (mode, rng = Math.random) => shuffled([...HINTS.all, ...(HINTS[mode] || [])], rng);

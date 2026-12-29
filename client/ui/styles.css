@@ -432,8 +432,8 @@ body {
 
 /* Login overlay */
 #login {
-  position: fixed; inset: 0; z-index: 100;
-  background: radial-gradient(circle at 50% 40%, #2a2f26, #14140f);
+  position: fixed; inset: 0; z-index: 105; /* in front of the loading screen */
+  background: rgba(10,12,10,.55);
   display: flex; align-items: center; justify-content: center;
 }
 #login.hidden { display: none; }
@@ -454,21 +454,22 @@ body {
 #login-go:hover { background: #379a55; }
 #login-err { color: #e74c3c; font-size: 13px; margin-top: 10px; min-height: 16px; }
 
-/* Loading overlay */
-#loading {
-  position: fixed; inset: 0; z-index: 101;
-  background: radial-gradient(circle at 50% 40%, #2a2f26, #14140f);
-  display: flex; align-items: center; justify-content: center;
-}
+/* Loading screen (ui/loading.js): a picture from the game, a hint, a bar, and the click that enters */
+#loading { position: fixed; inset: 0; z-index: 101; background: #0a0c0a; font-family: 'Courier New', Courier, monospace; }
 #loading.hidden { display: none; }
-.loading-bar {
-  position: relative; width: 100%; height: 18px; margin-top: 16px;
-  background: #15151a; border: 2px solid #000; border-radius: 3px; overflow: hidden;
+#loading.ready { cursor: pointer; }
+.ld-pic { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity 1.2s; }
+.ld-pic.on { opacity: 1; }
+.ld-foot {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 26vh clamp(18px, 6vw, 120px) clamp(20px, 6vh, 70px);
+  background: linear-gradient(transparent, rgba(10,12,10,.78) 48%, rgba(10,12,10,.95));
 }
-.loading-fill {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
-  background: linear-gradient(90deg, #2e7d46, #2ecc71); transition: width .15s;
-}
+#loading-hint { max-width: 30em; min-height: 2.7em; display: flex; align-items: flex-end; color: #f3e6c8; font-size: clamp(20px, 2.3vw, 36px); line-height: 1.35; text-shadow: 0 1px 6px #000; }
+.ld-bar { height: 4px; margin: 24px 0 14px; background: rgba(207,210,196,.22); }
+#loading-fill { height: 100%; width: 0; background: #e0a84a; transition: width .2s; }
+#loading-go { padding: 0; background: none; border: 0; color: #cfd2c4; font: inherit; font-size: 17px; cursor: inherit; }
+#loading.ready #loading-go { color: #e0a84a; font-size: 22px; font-weight: bold; }
+#loading-go:focus { outline: none; } /* the whole screen is the button */
 
 #starter-gear {
   position: absolute; bottom: 6px; right: 12px;

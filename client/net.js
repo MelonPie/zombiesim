@@ -7,6 +7,7 @@ export class Net {
     this.handlers = {};
     this.ws = null;
     this.connected = false;
+    this.arriving = false; // the loading screen is up (server/arriving.js)
   }
 
   connect(token, name) {
@@ -23,11 +24,15 @@ export class Net {
     const scen = document.body.dataset.scenario;
     const q = `?token=${encodeURIComponent(this.token || '')}&name=${encodeURIComponent(this.name || '')}&mode=${mode}`
       + (scen ? `&scenario=${encodeURIComponent(scen)}` : '')
-      + (document.body.dataset.who ? `&who=${encodeURIComponent(document.body.dataset.who)}` : '');
+      + (document.body.dataset.who ? `&who=${encodeURIComponent(document.body.dataset.who)}` : '')
+      + (this.arriving ? '&arriving=1' : '');
+    const said = this.arriving;
+    this.emit('connecting');
     const url = `${proto}://${location.host}${base}ws${q}`;
     this.ws = new WebSocket(url);
     this.ws.onopen = () => {
       this.connected = true;
+      if (said && !this.arriving) this.send(C2S.ENTER, {}); // clicked while this was being opened
       this.emit('open');
     };
     this.ws.onclose = () => {
@@ -57,6 +62,7 @@ export class Net {
   }
 
   // typed helpers
+  enter() { this.arriving = false; this.send(C2S.ENTER, {}); } // the click on the loading screen
   input(p) { this.send(C2S.INPUT, p); }
   attack(p) { this.send(C2S.ATTACK, p); }
   search(buildingId, containerId, quick) { this.send(C2S.SEARCH, { buildingId, containerId, quick }); }

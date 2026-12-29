@@ -40,7 +40,8 @@ export class Arrival {
 
   downloaded(done, total) { if (this.phase === 'download') this._progress(done, total, 0); }
   connecting() { this._to('connect'); this.fill = Math.max(this.fill, 0.5); }
-  welcomed() { this._to('build'); }
+  answered() { this.quiet = 0; } // the server, if only to refuse the name
+  welcomed() { this._to('build'); this.answered(); } // also after the connection was lost for a while
   built(done, total) { if (this.phase === 'build') this._progress(done, total, 0.5); }
   ready() { this._to('ready'); this.fill = 1; }
   enter() { if (this.phase !== 'ready') return false; this._to('in'); return true; }

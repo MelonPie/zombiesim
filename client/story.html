@@ -9,12 +9,14 @@
   <body data-mode="story">
     <canvas id="game"></canvas>
 
-    <!-- Startup loading overlay (preloads all models/textures before gameplay) -->
+    <!-- Loading screen: from the first download to a click (ui/loading.js) -->
     <div id="loading">
-      <div class="login-box">
-        <h2>ZombieSim — Story</h2>
-        <p id="loading-text">Loading assets…</p>
-        <div class="loading-bar"><div id="loading-fill" class="loading-fill"></div></div>
+      <div class="ld-pic"></div>
+      <div class="ld-pic"></div>
+      <div class="ld-foot">
+        <p id="loading-hint"></p>
+        <div class="ld-bar"><div id="loading-fill"></div></div>
+        <button id="loading-go" type="button" disabled>Loading…</button>
       </div>
     </div>
 
@@ -22,7 +24,7 @@
     <div id="stories" class="hidden"></div>
 
     <!-- Login overlay (pick a persistent username) -->
-    <div id="login">
+    <div id="login" class="hidden">
       <div class="login-box">
         <h2>ZombieSim — Story</h2>
         <p>Pick a name. Your stories are kept under it on this device.</p>
