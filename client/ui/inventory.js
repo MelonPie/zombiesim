@@ -1,5 +1,6 @@
 import { getItem } from '@shared/items.js';
 import { WEAPONS } from '@shared/constants.js';
+import { arrange } from '@shared/squares.js';
 
 // Inventory panel (global materials + private tool belt) and the always-visible
 // belt quickbar. Item moving uses a CUSTOM pointer-drag (mousedown → ghost chip →
@@ -12,6 +13,7 @@ export class Inventory {
     this.global = {}; // id -> qty: the stash everybody shares, in Survival what the base or the open chest holds
     this.view = null; // Survival: whose it is and how full (viewOf in server/stash.js)
     this.player = {}; // id -> qty (private, only this player sees it)
+    this.squares = []; // which of them lies on which square, as the server keeps it
     this.belt = []; // slots: null | {id, qty}
     this.mags = {}; // weapon id -> rounds loaded in its magazine
     this.equipped = -1;
@@ -94,8 +96,9 @@ export class Inventory {
     this.globalCol.querySelector('h3').replaceChildren(type ? type[0].toUpperCase() + type.slice(1) : v.base.name, small);
   }
 
-  setPlayer(p) {
+  setPlayer(p, squares) {
     this.player = p || {};
+    this.squares = squares;
     if (this.dragging) { this._deferred = true; return; }
     this.renderIfOpen();
   }
@@ -139,20 +142,17 @@ export class Inventory {
     if (this.crew) this._renderMapGrid(this.crewGrid, this.crew.items, 'crew');
   }
 
-  // Render a map-backed (id -> qty) inventory into a grid of drag/drop cells.
+  // Render a map-backed (id -> qty) inventory into a grid of drag/drop cells. One's own things
+  // have squares of their own, everything else is packed to the front.
   _renderMapGrid(gridEl, map, zone) {
     gridEl.innerHTML = '';
-    const entries = Object.entries(map).filter(([, q]) => q > 0);
-    const slots = Math.max(8, Math.ceil(entries.length / 4) * 4);
-    for (let i = 0; i < slots; i++) {
-      const entry = entries[i];
+    for (const [i, id] of arrange(zone === 'player' ? this.squares : [], map).entries()) {
       const cell = document.createElement('div');
-      cell.className = 'cell' + (entry ? '' : ' empty');
+      cell.className = 'cell' + (id ? '' : ' empty');
       cell.dataset.dropZone = zone;
       cell.dataset.dropIndex = i;
-      if (entry) {
-        const [id, qty] = entry;
-        const def = getItem(id);
+      if (id) {
+        const qty = map[id], def = getItem(id);
         cell.innerHTML = this._cellInner(def, qty);
         cell.addEventListener('mousedown', (e) => this._beginDrag(e, { zone, id, qty }));
         if (this.hungry && def?.feeds && zone !== 'crew') {
@@ -260,7 +260,7 @@ export class Inventory {
     if (!p.started) {
       // plain click on a filled belt slot -> equip it
       // with someone's bag open a click hands the stack over, either way
-      if (this.open && this.crew) { this.net.beltMove(p.source, { zone: p.source.zone === 'crew' ? 'player' : 'crew', index: 0 }, p.source.qty); return; }
+      if (this.open && this.crew) { this.net.beltMove(p.source, { zone: p.source.zone === 'crew' ? 'player' : 'crew' }, p.source.qty); return; }
       if (p.source.zone === 'belt') { this.net.equip(p.source.index); this.setEquipped(p.source.index); }
       return;
     }

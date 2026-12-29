@@ -33,9 +33,11 @@ const { Inventory } = await import('../client/ui/inventory.js');
 
 const setUp = () => {
   const col = new Node('div'), h3 = new Node('h3'); h3.textContent = 'Global Inventory (shared)';
-  byId['global-grid'] = new Node('div'); col.append(h3, byId['global-grid']); byId.inventory = new Node('div'); byId.inventory.append(col);
+  byId['global-grid'] = new Node('div'); byId['player-grid'] = new Node('div'); col.append(h3, byId['global-grid']); byId.inventory = new Node('div'); byId.inventory.append(col);
   return { inv: new Inventory({ beltMove() {}, dropItem() {}, equip() {} }), col, h3 };
 };
+const cells = (id) => byId[id].children, filled = (id) => cells(id).flatMap((c, i) => (c.classList.contains('empty') ? [] : [i]));
+const withWoodAt = (i) => { const l = Array(40).fill(null); l[i] = 'wood'; return l; };
 const base = (name, more = {}) => ({ global: { wood: 5 }, base: { id: 's1', name }, store: null, places: { used: 13, total: 48 }, ...more });
 
 test('outside every base there is only what one carries', () => {
@@ -63,4 +65,33 @@ test('what comes while something is dragged is drawn after the drop', () => {
   inv.pending = { started: true, source: { zone: 'global', id: 'wood', qty: 5 } };
   inv.setView({ global: {}, base: null, store: null, places: null }); assert.ok(!col.classList.contains('hidden'));
   inv._onUp({ clientX: 0, clientY: 0 }); assert.ok(col.classList.contains('hidden'));
+});
+
+test('one\'s own things lie where the server says, on 8 x 5 squares (#80, #82)', () => {
+  const { inv } = setUp(); inv.setPlayer({ wood: 2 }, withWoodAt(39)); inv.toggle();
+  assert.equal(cells('player-grid').length, 40); assert.deepEqual(filled('player-grid'), [39]);
+  assert.equal(cells('player-grid')[39].dataset.dropIndex, 39);
+  inv.setPlayer({ wood: 2 }); assert.deepEqual(filled('player-grid'), [0]);
+});
+
+test('a chest is packed to the front and grows by whole rows', () => {
+  const { inv } = setUp(); inv.toggle(); inv.setGlobal({ wood: 3, nails: 1, cloth: 2 });
+  assert.equal(cells('global-grid').length, 40); assert.deepEqual(filled('global-grid'), [0, 1, 2]);
+  inv.setGlobal(Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`k${i}`, 1]))); assert.equal(cells('global-grid').length, 48);
+});
+
+test('amounts and squares that come during a drag are drawn together after it', () => {
+  const { inv } = setUp(); inv.setPlayer({ wood: 2 }, withWoodAt(5)); inv.toggle();
+  inv.pending = { started: true, source: { zone: 'player', id: 'wood', qty: 2 } };
+  inv.setPlayer({ wood: 7 }, withWoodAt(30));
+  assert.deepEqual(filled('player-grid'), [5]); assert.doesNotMatch(cells('player-grid')[5].html, />7</);
+  inv._onUp({ clientX: 0, clientY: 0 });
+  assert.deepEqual(filled('player-grid'), [30]); assert.match(cells('player-grid')[30].html, />7</);
+});
+
+test('a click hands a thing over without naming a square', () => {
+  const { inv } = setUp(), sent = []; inv.net.beltMove = (from, to) => sent.push(to);
+  inv.setCrew('h1', 'Klaus', [['bat', 1]]); inv.toggle();
+  for (const zone of ['crew', 'player']) { inv.pending = { started: false, source: { zone, id: 'bat', qty: 1 } }; inv._onUp({ clientX: 0, clientY: 0 }); }
+  assert.deepEqual(sent, [{ zone: 'player' }, { zone: 'crew' }]);
 });

@@ -352,7 +352,7 @@ net.on(S2C.WELCOME, (m) => {
   game.name = m.name; // as the server has it
   clanBtn?.classList.toggle('hidden', !game.clans);
   if (m.bases) { inventory.setView({ global: {}, base: null, store: null, places: null }); storeOpen = null; craftMenu.setStashName('Base'); } else inventory.setGlobal(m.global);
-  inventory.setPlayer(m.playerInv);
+  inventory.setPlayer(m.playerInv, m.squares);
   inventory.setMags(m.mags);
   inventory.setBelt(m.belt);
   if (buildMenu) buildMenu.bases = !!m.bases;
@@ -389,7 +389,7 @@ net.on(S2C.WORLD, (m) => {
 
 net.on(S2C.INVENTORY, (m) => {
   if (m.global && game.bases) { inventory.setView(m); basePanel.setStorage(m); showStore(m.store?.id || null); } else if (m.global) inventory.setGlobal(m.global);
-  if (m.player) inventory.setPlayer(m.player);
+  if (m.player) inventory.setPlayer(m.player, m.squares);
   if (m.mags) inventory.setMags(m.mags);
   if (m.belt) inventory.setBelt(m.belt);
   if (buildMenu?.open) buildMenu.render();
