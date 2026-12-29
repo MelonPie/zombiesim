@@ -184,6 +184,10 @@ listed in `vite.config.js` `rollupOptions.input`).
     `basinsOf`), cut one voxel deep at the shore so that a body steps out again, filled to 12 cm below the
     grass and at rest from the start. A new pond needs level ground; make its basin last, everything else asks
     for the ground without it.
+    - *Survival's pond is 3 m deep* (#73): a basin with a `bank` has a shelf of one row at the shore, a slope and a flat bed, without
+      it is a bowl. That of `/longsim` stays shallow, settlers do not swim.
+    - A change to the beds alone moves nothing else: `MAP_VERSION` stays, but `BASINS` in `World.js` goes up, or the new water
+      stands like a wall beside a hole somebody had dug in an old save.
   - *The dead sleep* while nobody is within 40 m, follow no further than `LEASH`, then walk home (`World.sleepers`,
     `moveHouse` in `Zombie.js`), but not after an alarm ("Shots alarm the dead"). `World.town` (a layout with `lanes`) switches on the path rules for trees, lamp
     posts and cars. In rooms a cell no body fits squarely into costs `TIGHT` more: before, 73 of 120 hung in
@@ -226,6 +230,8 @@ listed in `vite.config.js` `rollupOptions.input`).
   A new material needs a layer there and a drawing that tiles (draw through `wrap`). The crack stages of damage are all that is left of the atlas.
   - *Borders on the ground follow the true lines*: `shared/covers.js` works out per cell what lies on it and how deep its corners are
     inside. Its strokes are those of `paintLanes` and `paintCells`: change one and the other has to follow, and `slabs.js` too (`test/covers.test.js` compares them).
+  - *The bed of ponds and lakes* (#73) is a cover without a block, `mud`, laid under roads and paint (`bedOf`, `withBed`), also in holes
+    dug there. Not `earth`: its photo is mossy and looks like grass. The water of Survival's lakes stands past their ellipse (`BRIM`).
   - Only the surface under the open sky has borders (`faceLayers` in `groundMesh.js`). Holes show their block.
   - Painted rectangles count as whole blocks, so their edges lie exactly on corners, depth 0: strips that touch, strips one block wide
     and gaps one block wide each have a rule of their own in `covers.js`.

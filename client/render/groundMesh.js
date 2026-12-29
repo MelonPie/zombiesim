@@ -15,13 +15,14 @@ import { layerOf } from './tiles.js';
 // What lies on a face: `lay` the bottom layer and up to two over it (-1: none), `over` how deep those are at
 // the corners, `mark` a road marking (shared/covers.js, whose cell this is). Only the open ground follows the
 // true lines. Everything else, a hole in the road too, shows the material of its block. `crisp`: nothing frays,
-// there is a kerb. `wet`: the column lies in the bed of a pond or lake, where no grass grows.
+// there is a kerb. `wet`: the column lies in the bed of a pond or lake, where no grass grows and earth is `mud`.
 const NONE = [];
 const plain = {}; // material -> its answer, the same object for every face
 const only = (m) => (plain[m] ||= { lay: [layerOf(m), -1, -1], over: NONE, mark: null });
 export function faceLayers(ci, m, gy, normalY, cell, wet = false) {
-  if (normalY !== 1 || (ci.b && !ci.b.vox.buried)) return only(m);
-  if (gy !== ci.tVy || m !== groundMaterial(ci.cover)) return only(m === 'earth' && !ci.cover && !wet && gy >= ci.tVy - 1 ? 'grass' : m); // grass is not only skin deep
+  const own = wet && m === 'earth' ? 'mud' : m;
+  if (normalY !== 1 || (ci.b && !ci.b.vox.buried)) return only(own);
+  if (gy !== ci.tVy || m !== groundMaterial(ci.cover)) return only(m === 'earth' && !ci.cover && !wet && gy >= ci.tVy - 1 ? 'grass' : own); // grass is not only skin deep
   const { base, over, mark, crisp } = cell;
   if (!over.length && !mark) return only(base);
   return { lay: [layerOf(base), over[0] ? layerOf(over[0].kind) : -1, over[1] ? layerOf(over[1].kind) : -1], over, mark, crisp };
@@ -184,7 +185,7 @@ export function buildGround(vctx, colAt, gx0, gz0, n, { covers, cut = null, hidd
   // What a triangle shows: the standing block of the ground next to it, 10 cm in.
   const shown = (dx, dz, ci, x, y, z, up) => {
     const own = Math.floor(y / V);
-    if (Math.floor(x / V) === gx0 + dx && Math.floor(z / V) === gz0 + dz && own <= ci.tVy && may(ci, dx, own, dz) && stands(ci, dx, own, dz)) return faceLayers(ci, columnMaterialAt(ci, gx0 + dx, own, gz0 + dz), own, up ? 1 : 0, up && own === ci.tVy ? topOf(dx, dz, ci) : null, up && wet(dx, dz));
+    if (Math.floor(x / V) === gx0 + dx && Math.floor(z / V) === gz0 + dz && own <= ci.tVy && may(ci, dx, own, dz) && stands(ci, dx, own, dz)) return faceLayers(ci, columnMaterialAt(ci, gx0 + dx, own, gz0 + dz), own, up ? 1 : 0, up && own === ci.tVy ? topOf(dx, dz, ci) : null, wet(dx, dz));
     const a = Math.floor(x / V - 0.5), b = Math.floor(y / V - 0.5), c = Math.floor(z / V - 0.5);
     let best = null, least = Infinity;
     for (let q = 0; q < 8; q++) {
@@ -195,8 +196,9 @@ export function buildGround(vctx, colAt, gx0, gz0, n, { covers, cut = null, hidd
     }
     if (!best) return only('earth');
     const [ox, gy, oz, o] = best, m = columnMaterialAt(o, gx0 + ox, gy, gz0 + oz);
-    if (gy === o.tVy) return ox === dx && oz === dz ? faceLayers(o, m, gy, up ? 1 : 0, up ? topOf(dx, dz, ci) : null) : only(up && !o.cover && !wet(ox, oz) ? 'grass' : m);
-    return faceLayers(o, m, gy, up ? 1 : 0, null, up && wet(ox, oz));
+    const w = wet(ox, oz);
+    if (gy === o.tVy) return ox === dx && oz === dz ? faceLayers(o, m, gy, up ? 1 : 0, up ? topOf(dx, dz, ci) : null, w) : only(w && m === 'earth' ? 'mud' : up && !o.cover ? 'grass' : m);
+    return faceLayers(o, m, gy, up ? 1 : 0, null, w);
   };
   // which way the field falls at a point of the grid, kept: up to eight cubes ask. Where in `leans` it stands.
   const leans = new Float32Array(points.length * 3), leant = new Uint8Array(points.length);

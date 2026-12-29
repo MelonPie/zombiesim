@@ -6,10 +6,11 @@ import * as THREE from 'three';
 // Layers of an array cannot bleed into each other in the distance, tiles of an atlas do.
 
 const S = 512; // px for 2 m
-export const LAYERS = ['grass', 'earth', 'asphalt', 'paving', 'gravel', 'line', 'soil', 'brick', 'concrete', 'rock', 'wood', 'cracks'];
+export const LAYERS = ['grass', 'earth', 'asphalt', 'paving', 'gravel', 'line', 'soil', 'brick', 'concrete', 'rock', 'wood', 'cracks', 'mud'];
 export const layerOf = (name) => LAYERS.indexOf(name);
 
 // CC0 photos (ambientCG) that take the place of what is drawn once they are there.
+// The one of earth is mossy, green for the most part: the bed of a pond is `mud`, which stays drawn (#73).
 const PHOTOS = { grass: 'grass.jpg', earth: 'dirt.jpg', wood: 'planks.jpg' };
 
 const rng = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -51,7 +52,7 @@ function courses(g, r, nx, ny, joint, stone) {
 const toned = (c, from, spread) => (q) => rgb(c.map((v) => v * (from + q * spread)));
 
 // Seeds under which the pictures looked right: another one puts the cracks and stains elsewhere.
-const SEEDS = { asphalt: 1, gravel: 2, line: 3, soil: 4, paving: 5, brick: 6, concrete: 7, rock: 8, cracks: 9, grass: 10, earth: 11, wood: 12 };
+const SEEDS = { asphalt: 1, gravel: 2, line: 3, soil: 4, paving: 5, brick: 6, concrete: 7, rock: 8, cracks: 9, grass: 10, earth: 11, wood: 12, mud: 13 };
 // name: [colour of the ground, what is drawn on it]
 const DRAW = {
   grass: [[112, 128, 66], (g, r) => { specks(g, r, 14000, [112, 128, 66], 60, 2.5); blobs(g, r, 14, 80, 0.08); }],
@@ -72,6 +73,7 @@ const DRAW = {
     specks(g, r, 9000, [205, 203, 192], 40, 1.5);
     for (let i = 0; i < 260; i++) { const w = 1 + r() * 5, h = 1 + r() * 4; g.fillStyle = `rgba(70,72,74,${0.2 + r() * 0.5})`; wrap(r() * S, r() * S, 6, (x, y) => g.fillRect(x, y, w, h)); }
   }],
+  mud: [[96, 74, 48], (g, r) => { specks(g, r, 12000, [96, 74, 48], 60, 2.5); blobs(g, r, 14, 80, 0.1); }],
   soil: [[92, 66, 44], (g, r) => { // eight furrows
     specks(g, r, 12000, [92, 66, 44], 50, 2.5);
     for (let i = 0; i < 8; i++) {

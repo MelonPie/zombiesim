@@ -11,8 +11,9 @@ const MARGIN = 1; // beyond the field: what decides a corner of a cell must be f
 const key = (bx, bz) => bx * 131071 + bz;
 const AROUND = [[-V / 2, -V / 2], [V / 2, -V / 2], [-V / 2, V / 2], [V / 2, V / 2]]; // the cells that meet in a corner
 const GRASS = Object.freeze({ base: 'grass', over: Object.freeze([]), mark: null });
-const EARTH = Object.freeze({ base: 'earth', over: Object.freeze([]), mark: null });
+const MUD = Object.freeze({ base: 'mud', over: Object.freeze([]), mark: null });
 const STRIP = 0.5; // metres of dirt on the shore
+const BRIM = 1.08; // the water of a lake stands so much further out than its ellipse (landHeight in terrain.js)
 
 // strokes: { kind, r, p: [[ax, az, bx, bz]] } or { kind, rect: [x0, z0, x1, z1] }, in painter's order.
 // Each bucket holds [stroke, stretch] pairs, by the order of the strokes.
@@ -114,15 +115,15 @@ export function coverField(index, gx0, gz0, n) {
   return (dx, dz) => { const c = f(dx, dz); return c.over.length > 2 ? { ...c, over: c.over.slice(-2) } : c; };
 }
 
-// The bed of ponds and lakes (#73) is dirt, in the picture only: metres inside of it at (x, z), negative outside, a
+// The bed of ponds and lakes (#73) is dirt (`mud`), in the picture only: metres inside of it at (x, z), negative outside, a
 // strip on the shore included. From the ellipses the ground is hollowed by; null without any.
 export function bedOf(terrain) {
-  const all = [...(terrain?.basins || []), ...(terrain?.land?.lakes || [])];
+  const all = [...(terrain?.basins || []).map((b) => ({ ...b, brim: 1 })), ...(terrain?.land?.lakes || []).map((l) => ({ ...l, brim: BRIM }))];
   if (!all.length) return null;
   return (x, z) => {
     let most = -Infinity;
     for (const b of all) {
-      const u = (x - b.x) / b.rx, v = (z - b.z) / b.rz, d = (1 - Math.sqrt(u * u + v * v)) * Math.min(b.rx, b.rz) + STRIP;
+      const u = (x - b.x) / b.rx, v = (z - b.z) / b.rz, d = (b.brim - Math.sqrt(u * u + v * v)) * Math.min(b.rx, b.rz) + STRIP;
       if (d > most) most = d;
     }
     return most;
@@ -136,8 +137,8 @@ export function withBed(cells, bed, gx0, gz0) {
     if (c.base !== 'grass') return c;
     const x = (gx0 + dx) * V, z = (gz0 + dz) * V, d = [bed(x, z), bed(x + V, z), bed(x, z + V), bed(x + V, z + V)];
     if (Math.max(...d) < -REACH) return c;
-    if (Math.min(...d) > REACH) return c === GRASS ? EARTH : { ...c, base: 'earth' };
-    return { ...c, over: [{ kind: 'earth', d }, ...c.over].slice(-2) };
+    if (Math.min(...d) > REACH) return c === GRASS ? MUD : { ...c, base: 'mud' };
+    return { ...c, over: [{ kind: 'mud', d }, ...c.over].slice(-2) };
   };
 }
 

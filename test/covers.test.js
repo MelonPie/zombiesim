@@ -4,6 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coverIndex, coverField, cellStrokes, bedOf, withBed } from '../shared/covers.js';
 import { paintCells, paintLanes, makeVoxContext, V } from '../shared/voxel.js';
+import { terrainHeight } from '../shared/terrain.js';
+import { LIFT } from '../shared/smooth.js';
+import { LEVEL_VY } from '../shared/lakes.js';
 import { generateWorld } from '../shared/survival.js';
 import { generateVillageWorld, generateHordeWorld } from '../shared/worldgen.js';
 
@@ -105,16 +108,16 @@ const POND = { basins: [{ x: 0, z: 0, rx: 8, rz: 5 }] };
 const bedAt = (index, bed, gx, gz) => withBed(coverField(index, gx, gz, 1), bed, gx, gz)(0, 0);
 const cornersOf = (bed, gx, gz) => [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => bed((gx + i) * V, (gz + j) * V));
 
-test('the bed of a pond is earth', () => {
+test('the bed of a pond is mud', () => {
   const bed = bedOf(POND), none = coverIndex();
   assert.equal(bedOf(undefined), null); assert.equal(bedOf({ basins: [], land: { lakes: [] } }), null);
   assert.ok(bedOf({ land: { lakes: POND.basins } })(0, 0) > 5, 'a lake as well');
   const cells = coverField(none, 0, 0, 1); assert.equal(withBed(cells, null, 0, 0), cells);
-  assert.deepEqual(bedAt(none, bed, 0, 0), { base: 'earth', over: [], mark: null });
+  assert.deepEqual(bedAt(none, bed, 0, 0), { base: 'mud', over: [], mark: null });
   assert.deepEqual(bedAt(none, bed, 0, 16), { base: 'grass', over: [], mark: null }, '3 m outside');
   assert.deepEqual(bedAt(none, bed, 22, 0), { base: 'grass', over: [], mark: null });
   const edge = bedAt(none, bed, 0, 10); // z 5..5.5: from half a metre inside to the border
-  assert.equal(edge.base, 'grass'); assert.deepEqual(edge.over, [{ kind: 'earth', d: cornersOf(bed, 0, 10) }]);
+  assert.equal(edge.base, 'grass'); assert.deepEqual(edge.over, [{ kind: 'mud', d: cornersOf(bed, 0, 10) }]);
 });
 test('a road over the shore stays on top', () => {
   const index = coverIndex([], [{ kind: 'asphalt', w: 4, walk: 0, p: [[0, -20], [0, 20]] }]), bed = bedOf(POND);
@@ -127,6 +130,16 @@ test('a road over the shore stays on top', () => {
   }
   assert.ok(both > 0, 'both borders in one cell');
 });
+test('no water of a lake stands on grass', () => {
+  for (const seed of [1, 3, 31802]) {
+    const L = generateWorld(seed), bed = bedOf(L.terrain);
+    for (const l of L.terrain.land.lakes) for (let k = 0; k < 60; k++) {
+      const c = Math.cos((k * Math.PI) / 30), s = Math.sin((k * Math.PI) / 30), at = (q) => [l.x + c * l.rx * q, l.z + s * l.rz * q];
+      let q = 0.9; while (q < 1.4 && terrainHeight(...at(q), seed, L.terrain) + LIFT < (LEVEL_VY + 1) * V) q += 0.002; // the smooth ground comes out of the water
+      assert.ok(q > 1 && bed(...at(q)) > 0.2, `${seed}: ${bed(...at(q))} at ${at(q)}`); assert.ok(bed(...at(q + 0.12)) < 0, 'and grass begins soon');
+    }
+  }
+});
 test('no seam in the bed', () => {
   for (const [name, L] of WORLDS.slice(0, 3)) {
     const index = coverIndex(L.paint, L.lanes), bed = bedOf(L.terrain), b = L.terrain.basins[0];
@@ -137,7 +150,7 @@ test('no seam in the bed', () => {
       for (let gx = c0 * N; gx < (c0 + 4) * N; gx++) for (let gz = d0 * N; gz < (d0 + 4) * N; gz++) {
         const mine = at(gx, gz);
         for (const [o, i, j] of [[at(gx + 1, gz), [1, 3], [0, 2]], [at(gx, gz + 1), [2, 3], [0, 1]]]) {
-          const a = mine.over.find((q) => q.kind === 'earth'), e = o.over.find((q) => q.kind === 'earth');
+          const a = mine.over.find((q) => q.kind === 'mud'), e = o.over.find((q) => q.kind === 'mud');
           if (a && e) { n++; near(i.map((k) => a.d[k]), j.map((k) => e.d[k]), `${name} ${gx},${gz}`); }
           // where the border ends on one side it is out of sight on the other
           else if (a && o.base === 'grass' && !o.over.length) assert.ok(Math.max(...i.map((k) => a.d[k])) <= -0.2 + 1e-9, `${name} ${gx},${gz}`);

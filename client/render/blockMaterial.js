@@ -27,7 +27,7 @@ highp float soft(highp vec2 p) { // noise from 0 to 1, a hill or a hollow per un
 // textureGrad throughout: inside of a branch there are no derivatives
 vec3 layer(float l, highp vec2 p, highp vec2 dx, highp vec2 dy, float big) {
   vec3 c = textureGrad(tiles, vec3(p / 2., l), dx / 2., dy / 2.).rgb;
-  if (${is('l', 'grass', 'earth', 'asphalt', 'gravel', 'rock')}) { // no pattern in it: a second look, turned and scaled, hides the repeat
+  if (${is('l', 'grass', 'earth', 'asphalt', 'gravel', 'rock', 'mud')}) { // no pattern in it: a second look, turned and scaled, hides the repeat
     float k = smoothstep(.35, .65, soft(p * .55 + 7.));
     mat2 r = mat2(.8, .6, -.6, .8) * .365;
     if (k > 0.) c = mix(c, textureGrad(tiles, vec3(r * p + .37, l), r * dx, r * dy).rgb, k);
@@ -59,7 +59,7 @@ vec3 look(float l) {
   return c;
 }
 // hard things keep a crisp edge, what grows or rolls about does not
-bool loose(float l) { return ${is('l', 'grass', 'earth', 'gravel', 'soil')}; }
+bool loose(float l) { return ${is('l', 'grass', 'earth', 'gravel', 'soil', 'mud')}; }
 // how much of the pixel is inside, by the depth and how much that changes from pixel to pixel
 float inside(highp float d, highp float w) { return smoothstep(-w, w, d); }`;
 

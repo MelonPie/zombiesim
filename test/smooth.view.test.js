@@ -137,7 +137,7 @@ test('no more triangles than it takes', () => {
 
 test('ponds and lakes show no grass', () => {
   for (const name of ['survival 31802', 'village 5']) {
-    const L = layoutOf(name), bed = bedOf(L.terrain), [grass, earth] = [layerOf('grass'), layerOf('earth')];
+    const L = layoutOf(name), bed = bedOf(L.terrain), mud = layerOf('mud');
     const index = coverIndex((L.paint || []).filter((r) => r[4] !== 'paving'), (L.lanes || []).map((l) => ({ ...l, walk: 0 })));
     for (const o of [L.terrain.basins[0], L.terrain.land?.lakes[0]].filter(Boolean)) {
       const mid = [Math.floor(o.x / V), Math.floor(o.z / V)], strip = [Math.floor((o.x + o.rx + 0.05) / V), mid[1]], x0 = Math.floor(o.x / 8) - 1, z0 = Math.floor(o.z / 8) - 1, sx = Math.floor((strip[0] * V) / 8);
@@ -151,7 +151,7 @@ test('ponds and lakes show no grass', () => {
           for (let t = 0; t < g.i.length; t += 3) {
             const p = [0, 1, 2].map((k) => g.i[t + k]); if (!p.every((q) => bed(g.p[q * 3], g.p[q * 3 + 2]) > 0.3)) continue;
             n++; const l = g.lay.slice(p[0] * 4, p[0] * 4 + 3);
-            assert.ok(l[0] !== grass || l[1] === earth || l[2] === earth, `${name}, ${deep} deep, at ${g.p.slice(p[0] * 3, p[0] * 3 + 3)}`);
+            assert.ok(l.includes(mud) || !l.some((q) => q === layerOf('grass') || q === layerOf('earth')), `${name}, ${deep} deep, at ${g.p.slice(p[0] * 3, p[0] * 3 + 3)}`);
           }
         }
         assert.ok(n > 300, `${name}: ${n}`);
@@ -165,7 +165,7 @@ test('the browser lays the bed itself, dug or not', () => {
     if (deep) { const k = vkey(gx, columnInfo(v, gx, gz).tVy, gz); v.destroyed.add(k); W.markDirtyByKeys([k]); }
     const ch = {}; W._buildChunk(ch, Math.floor(gx / N), Math.floor(gz / N));
     const { position: p, lay } = ch.earth.geometry.attributes; let n = 0;
-    for (let i = 0; i < p.count; i++) if (W.bed(p.getX(i), p.getZ(i)) > 1) { n++; assert.equal(lay.getX(i), layerOf('earth')); }
+    for (let i = 0; i < p.count; i++) if (W.bed(p.getX(i), p.getZ(i)) > 1) { n++; assert.equal(lay.getX(i), layerOf('mud')); }
     assert.ok(n > 100, `${n}`);
   }
 });
