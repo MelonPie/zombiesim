@@ -70,7 +70,7 @@ export class Chat {
     const ready = () => !!o.map && !o.sent && o.input.value === 'RESET';
     const draw = () => { o.go.disabled = !ready(); for (const [k, b] of Object.entries(o.maps)) b.classList.toggle('on', k === o.map); };
     const go = () => { if (!ready()) return; o.sent = true; draw(); this.net.cheat('startOver', { map: o.map, word: o.input.value }); };
-    o.box = el('div', { className: 'cheat-over hidden' }, el('p', { textContent: 'For everybody: what was built, dug and stored is gone. Players keep what they carry.' }));
+    o.box = el('div', { className: 'cheat-over hidden' }, el('p', { textContent: 'For everybody: what was built, dug and stored is gone, crews too. Players keep what they carry.' }));
     for (const [k, label] of [['same', 'Same map, as new'], ['other', 'Another map']]) {
       o.maps[k] = el('button', { textContent: label });
       o.maps[k].addEventListener('click', () => { o.map = k; draw(); o.input.focus(); });

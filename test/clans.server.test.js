@@ -37,7 +37,7 @@ test('founding, inviting, kicking, a second page, a restart and a new map', asyn
     s = await start(dir, port);
     const a = player(port, 'Ann'), b = player(port, 'Bob'), c = player(port, 'Cleo');
     await until(() => [a, b, c].every((p) => p.got.view?.others.length === 2), 'everybody to see the others');
-    assert.equal(a.got.welcome[0].clans, true);
+    assert.equal(a.got.welcome[0].clans, true); assert.equal(a.got.welcome[0].name, 'Ann');
 
     a.clan('found', { name: 'Mill  Lane', who: 'Bob' }); await until(() => members(a) === 'Ann*', 'the crew');
     a.clan('invite', { name: 'Bob' });

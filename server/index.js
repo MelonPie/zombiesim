@@ -805,7 +805,7 @@ function sendWelcome(room, ws, human) {
     mags: human.mags || {},
     ...(w.opts.instantCraft ? { instantCraft: true } : {}),
     ...(w.opts.bases ? { bases: true } : {}),
-    ...(w.clans ? { clans: true } : {}),
+    ...(w.clans ? { clans: true, name: human.username } : {}),
     inventions: installedDefs(), // recipes somebody applied to every mode on /longsim
   });
   // Current leader plans + the lobby chat so far, so a joining (or reloading)

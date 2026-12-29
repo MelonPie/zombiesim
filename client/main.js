@@ -26,6 +26,7 @@ import { OrderWheel, doingOf } from './ui/wheel.js';
 import { Inventory } from './ui/inventory.js';
 import { BaseBorders } from './render/baseBorder.js';
 import { BasePanel, esc } from './ui/basePanel.js';
+import { ClanPanel } from './ui/clanPanel.js';
 import { BuildMenu } from './ui/buildMenu.js';
 import { CraftMenu, BenchLabel, itemName } from './ui/craftMenu.js';
 import { isBench } from '@shared/bench.js';
@@ -142,9 +143,31 @@ function refreshBase() {
   }
   basePanel.people(people);
 }
+// The crew of players (#77): P or the button, where the server has any (`clans` in WELCOME).
+const clanBtn = document.getElementById('clanbtn');
+const clanPanel = new ClanPanel({
+  me: () => game.name || '',
+  act: (action, more) => net.clan(action, more),
+  onOpen: () => { fps.releaseKeys(); fps.setEnabled(false); }, // the name field swallows the keyups
+  onClose: () => releaseMouse(),
+});
+function toggleClan() {
+  if (!game.clans || game.dead) return;
+  if (!clanPanel.open) closePanels();
+  clanPanel.toggle();
+}
+clanBtn?.addEventListener('click', () => { clanBtn.blur(); toggleClan(); });
+net.on(S2C.CLAN, (m) => {
+  if (m.view) {
+    for (const i of clanPanel.set(m.view)) hud.toast(`${i.from} invites you to ${i.name} (P)`, '#3498db');
+    clanBtn?.classList.toggle('asked', m.view.invites.length > 0);
+  }
+  if (m.failed) { clanPanel.failed(); hud.toast(m.failed, '#e74c3c'); }
+  for (const text of m.news || []) hud.toast(text, '#f1c40f');
+});
 // Back to looking around, unless another panel still needs the mouse.
 function releaseMouse() {
-  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !basePanel.open && !chat.typing && !chat.menuOpen && !story?.panel) fps.setEnabled(true);
+  if (!inventory.open && !game.craftingOpen && !game.buildMode && !game.settingsOpen && !bug.isOpen && !loot.open && !wheel.open && !basePanel.open && !clanPanel.open && !chat.typing && !chat.menuOpen && !story?.panel) fps.setEnabled(true);
 }
 // A chest or searched furniture opened with E: the inventory with only that on the right (server/stash.js).
 let storeOpen = null; // its id, while this page shows it
@@ -157,7 +180,7 @@ function showStore(id) {
     if (inventory.open && !inventory.crew) { inventory.toggle(); releaseMouse(); }
     return;
   }
-  if (game.dead || game.craftingOpen || game.buildMode || game.settingsOpen || basePanel.open || wheel.open) { net.closeContainer(); return; }
+  if (game.dead || game.craftingOpen || game.buildMode || game.settingsOpen || basePanel.open || clanPanel.open || wheel.open) { net.closeContainer(); return; }
   storeOpen = id;
   map.close();
   loot.close();
@@ -240,6 +263,7 @@ function setDead(on, text = '') {
     stopSearch();
     wheel.close();
     basePanel.close();
+    clanPanel.close();
     inventory.setCrew(null);
     storeOpen = null;
     loot.close(false); // the server dropped us from it already
@@ -314,6 +338,9 @@ net.on(S2C.WELCOME, (m) => {
   worldView.applyWorld(m.world);
   worldView.setWater(m.water);
   game.bases = !!m.bases;
+  game.clans = !!m.clans;
+  game.name = m.name; // as the server has it
+  clanBtn?.classList.toggle('hidden', !game.clans);
   if (m.bases) { inventory.setView({ global: {}, base: null, store: null, places: null }); storeOpen = null; craftMenu.setStashName('Base'); } else inventory.setGlobal(m.global);
   inventory.setPlayer(m.playerInv);
   inventory.setMags(m.mags);
@@ -366,7 +393,7 @@ net.on(S2C.CONTAINER, (m) => {
     else if (m.items) net.closeContainer();
     return;
   }
-  if (!loot.open && (inventory.open || game.craftingOpen || game.buildMode || game.settingsOpen || basePanel.open)) { net.closeContainer(); return; }
+  if (!loot.open && (inventory.open || game.craftingOpen || game.buildMode || game.settingsOpen || basePanel.open || clanPanel.open)) { net.closeContainer(); return; }
   const type = worldView.containerPositions[m.containerId]?.type || 'container';
   map.close();
   loot.show(m.containerId, type, m.items);
@@ -586,7 +613,7 @@ window.addEventListener('keydown', (e) => {
   // when typing in a text field (e.g. bug report), ignore the game bindings —
   // ui/bugreport.js handles Escape for its own modal
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
-  if (e.code === 'Enter' && !wheel.open && !basePanel.open && !story) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
+  if (e.code === 'Enter' && !wheel.open && !basePanel.open && !clanPanel.open && !story) { e.preventDefault(); chat.focus(); return; } // the dead may talk too
   // downed: nothing but Escape (panels) does anything — the server has no body
   // of ours left to act on, so these would be silent no-ops
   if (game.dead && e.code !== 'Escape') return;
@@ -596,9 +623,10 @@ window.addEventListener('keydown', (e) => {
   switch (e.code) {
     case 'KeyI': toggleInventory(); break;
     case 'KeyM': toggleMap(); break;
+    case 'KeyP': toggleClan(); break;
     case 'KeyB': if (!story) toggleBuildMode(); break;
     case 'KeyV': fps.toggleView(); break;
-    case 'KeyE': if (basePanel.open) basePanel.close(); else if (loot.open) loot.takeAll(); else if (storeOpen) toggleInventory(); else doInteract(); break;
+    case 'KeyE': if (basePanel.open) basePanel.close(); else if (clanPanel.open) clanPanel.close(); else if (loot.open) loot.takeAll(); else if (storeOpen) toggleInventory(); else doInteract(); break;
     case 'KeyF': toggleFlashlight(); break;
     case 'KeyG': if (!story) doStation(); break;
     case 'KeyL': hordeLlm.toggle(); break; // hide/show the horde plans + chat
@@ -619,8 +647,8 @@ window.addEventListener('blur', () => { cancelSearch(); fps.releaseKeys(); sendI
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   // ignore clicks that land on a UI panel/button (let the DOM handle them)
-  if (e.target.closest && e.target.closest('#towerpopup, #basepanel, #buildmenu, #craftmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
-  if (wheel.open || basePanel.open || story?.panel) return;
+  if (e.target.closest && e.target.closest('#towerpopup, #basepanel, #clanpanel, #clanbtn, #buildmenu, #craftmenu, #inventory, #bugmodal, #bugbtn, #settingsmodal, #settingsbtn, #quickbar, #lootwindow, #chat, #cheatbtn, #cheatmenu, .story-panel')) return;
+  if (wheel.open || basePanel.open || clanPanel.open || story?.panel) return;
   if (game.dead) return; // no body: no shooting, no building, no torch
   if (entityView.getLocal()?.data.mantle) return; // nor with both hands on an edge
   if (game.buildMode) {
@@ -699,7 +727,7 @@ window.addEventListener('wheel', (e) => {
   if (e.ctrlKey && document.pointerLockElement) { e.preventDefault(); return; }
   if (e.target.closest?.('#chat')) return; // scrolling back through what was said
   if (map.open) { if (e.deltaY) map.scroll(e.deltaY); return; }
-  if (game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || basePanel.open) return;
+  if (game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || basePanel.open || clanPanel.open) return;
   const len = inventory.belt.length;
   if (!len) return;
   // horizontal-only scroll (trackpads, tilt wheels) must not cycle the belt
@@ -745,6 +773,7 @@ function toggleInventory() {
   map.close();
   loot.close();
   basePanel.close();
+  clanPanel.close();
   if (game.buildMode || game.craftingOpen) return;
   if (inventory.open) { closeBag(); closeStore(); }
   inventory.toggle();
@@ -756,6 +785,7 @@ function toggleBuildMode() {
   loot.close();
   wheel.close();
   basePanel.close();
+  clanPanel.close();
   if (game.craftingOpen) closeCrafting();
   logClient('toggleBuildMode', { on: !game.buildMode });
   game.buildMode = !game.buildMode;
@@ -794,6 +824,7 @@ function closePanels() {
   loot.close();
   wheel.close();
   basePanel.close();
+  clanPanel.close();
   closeBag();
   closeStore();
   if (inventory.open) { inventory.toggle(); fps.setEnabled(true); }
@@ -1091,7 +1122,7 @@ function cancelBench() {
 }
 // The bench whose label is shown: the one being worked at, or one looked at close by.
 function benchInView() {
-  if (!benches.size || game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || basePanel.open || story?.panel) return null;
+  if (!benches.size || game.dead || game.buildMode || game.craftingOpen || inventory.open || loot.open || wheel.open || basePanel.open || clanPanel.open || story?.panel) return null;
   if (game.holding?.what === 'bench') return benches.get(game.holding.id) || null;
   const pos = entityView.getLocal()?.group.position, eye = camera.position;
   if (!pos) return null;
@@ -1178,7 +1209,7 @@ function updatePrompt() {
     if (gone || (done && searchMode === 'quick')) stopSearch();
     else { hud.setPrompt(`Searching ${c.type}…`); return; }
   }
-  if (loot.open || wheel.open || basePanel.open || story?.panel) { hud.setPrompt(null); return; }
+  if (loot.open || wheel.open || basePanel.open || clanPanel.open || story?.panel) { hud.setPrompt(null); return; }
   if (game.craftingOpen) { hud.setPrompt('<b>E</b> / <b>Esc</b> Close workbench'); return; }
   if (game.buildMode || inventory.open) { hud.setPrompt(null); return; }
   const me = entityView.getLocal();
@@ -1412,4 +1443,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/verification handle (headless checks drive the real client through this)
-window.__dbg = { basePanel, buildMenu, buildCam, placer, map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };
+window.__dbg = { basePanel, clanPanel, buildMenu, buildCam, placer, map, chat, loot, wheel, inventory, worldView, entityView, net, camera, game, fps, renderer, scene, story };
