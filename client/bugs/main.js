@@ -1,6 +1,8 @@
 // Bug tracker page: table of all in-game bug reports (GET /reports) with a
 // sidepanel showing the full report and the fix description, if solved.
 
+import { reportText } from '@shared/reportText.js';
+
 const rowsEl = document.getElementById('rows');
 const emptyEl = document.getElementById('empty');
 const errorEl = document.getElementById('error');
@@ -85,9 +87,13 @@ function openPanel(r) {
   reviewBtn.disabled = false;
   reviewBtn.textContent = '✔ Mark as reviewed';
 
+  const game = reportText(r); // reports from before #74 have nothing to say
+  document.getElementById('p-game-section').hidden = !game.length;
+  document.getElementById('p-game').textContent = game.join('\n');
+
   const raw = {
     id: r.id, playerId: r.playerId, page: r.page, playerState: r.playerState,
-    serverActions: r.serverActions, clientLog: r.clientLog,
+    serverActions: r.serverActions, clientLog: r.clientLog, game: r.game, client: r.client,
   };
   document.getElementById('p-raw').textContent = JSON.stringify(raw, null, 2);
 

@@ -24,6 +24,16 @@ test('every page has its address', () => {
   assert.equal(pageOf('/models/x.glb'), '/models/x.glb');
 });
 
+test('every page hears of its errors before anything else runs (#74)', async () => {
+  const { default: config } = await import('../vite.config.js');
+  const plugin = config.plugins.find((p) => p.name === 'errors-first');
+  plugin.configResolved({ base: '/zombiesim/' });
+  const [tag] = plugin.transformIndexHtml();
+  assert.equal(tag.tag, 'script'); assert.match(tag.attrs.src, /^\/zombiesim\/errors\.js/); assert.equal(tag.injectTo, 'head-prepend'); assert.ok(!tag.attrs.type);
+  assert.ok(existsSync(new URL('../client/public/errors.js', import.meta.url)));
+  assert.ok(config.server.proxy['/client-error'] && config.build.sourcemap);
+});
+
 test('the menu makes the profile the games use', () => {
   const ask = (o) => answerProfile(JSON.stringify(o));
   assert.deepEqual(ask({ token: 'a' }), { error: 'no-name' });

@@ -94,6 +94,7 @@ test('a deploy copies and writes down the commit', () => {
   assert.equal(r.code, 0, r.out);
   assert.equal(revision(), git('rev-parse', 'HEAD'));
   assert.ok(existsSync(join(prod, 'two.js')));
+  assert.equal(readFileSync(join(prod, 'COMMIT'), 'utf8').trim(), git('rev-parse', 'HEAD'), 'the image knows what it was built from');
   assert.equal(existsSync(join(prod, '.deploying')), false);
 });
 test('new code that does not answer is still what prod runs', () => {

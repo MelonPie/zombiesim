@@ -33,7 +33,10 @@ import { modeOf } from './modes.js';
 import { loadSnapshot, saveSnapshot, storeSnapshot } from './persistence.js';
 import { restoreSurvivors } from './stationed.js';
 import { startOver, busy, survivalWorld, furnishDebug, newSeed } from './startOver.js';
-import { logAction, recentFor } from './log.js';
+import { logAction } from './log.js';
+import { Situations, situationOf, placeOf, actionDetail, clientFacts, words } from './situation.js';
+import { ErrorLog } from './clientErrors.js';
+import { COMMIT } from './version.js';
 import { loadAccounts, claim, answerProfile, saveBelt, saveAccounts, claimGear, clearGeared } from './accounts.js';
 import { pageOf } from './pages.js';
 import { pick, readChoice, validChoice, writeChoice } from './music.js';
@@ -71,31 +74,6 @@ await loadAccounts();
 // /debug-configured movement speeds (m/s) go straight into the simulation
 // constants — apply before the worlds boot and again on every config save
 applyMoveSpeeds((await readConfig()).moveSpeeds);
-
-// Compact, privacy-light summary of a client intent for the action log.
-function actionDetail(msg) {
-  switch (msg.t) {
-    case C2S.SEARCH: return { buildingId: msg.buildingId, containerId: msg.containerId, quick: !!msg.quick };
-    case C2S.TAKE: return { containerId: msg.containerId, itemId: msg.itemId, all: !!msg.all };
-    case C2S.CREW_ORDER: return { survivorId: msg.survivorId, order: msg.order };
-    case C2S.BELT_MOVE: return { from: msg.from, to: msg.to, qty: msg.qty };
-    case C2S.CRAFT: return { recipeId: msg.recipeId, count: msg.count, benchId: msg.benchId };
-    case C2S.BENCH_CANCEL: case C2S.BENCH_TAKE: return { id: msg.id };
-    case C2S.PLACE: return { recipeId: msg.recipeId, x: msg.x, z: msg.z };
-    case C2S.CHEAT: return { action: String(msg.action).slice(0, 20), ...(msg.map ? { map: String(msg.map).slice(0, 20) } : {}) };
-    case C2S.EQUIP: return { slot: msg.slot };
-    case C2S.GARRISON: return { structureId: msg.structureId, action: msg.action };
-    case C2S.STATION: return { survivorId: msg.survivorId, buildingId: msg.buildingId };
-    case C2S.RECRUIT: return { survivorId: msg.survivorId };
-    case C2S.USE_DOOR: return { doorId: msg.doorId };
-    case C2S.USE: case C2S.SIT: return { structureId: msg.structureId };
-    case C2S.BASE_NAME: return { id: msg.id, name: String(msg.name).slice(0, 40) };
-    case C2S.EAT: return { id: msg.id, zone: msg.zone };
-    case C2S.HOLD: return { what: msg.what, id: msg.id };
-    case C2S.HARVEST: return { structureId: msg.structureId };
-    default: return null;
-  }
-}
 
 let snap;
 try { snap = await loadSnapshot(); } catch (e) { console.error(`[server] not started, the saved world is at risk: ${e.message}`); process.exit(1); }
@@ -136,6 +114,20 @@ const httpServer = createServer(async (req, res) => {
   // Bug reports: POST /report { report } -> one file per report under data/reports/open/
   if (req.method === 'POST' && urlNoQuery === '/report') {
     await handleBugReport(req, res);
+    return;
+  }
+  // The bug button was pressed: what the game is doing now is kept until the report comes (situation.js)
+  if (req.method === 'POST' && urlNoQuery === '/report/moment') {
+    const m = await readJsonBody(req);
+    res.writeHead(m ? 200 : 400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(m ? { moment: situations.take(reporter(m)) } : { ok: false }));
+    return;
+  }
+  // Something went wrong in a browser (client/public/errors.js)
+  if (req.method === 'POST' && urlNoQuery === '/client-error') {
+    const kept = await clientErrors.add(await readJsonBody(req, 32768), ipOf(req), req.headers['user-agent']);
+    res.writeHead(kept ? 200 : 400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: kept }));
     return;
   }
   // Bug tracker page data: all reports (open + solved + reviewed), newest first
@@ -264,9 +256,16 @@ const httpServer = createServer(async (req, res) => {
 // Each bug report is a file in the persisted volume under reports/open/. Marking
 // solved moves the file to reports/solved/ (see scripts/reports.mjs); once the
 // reporter confirms the fix on /bugs, it moves on to reports/reviewed/.
-const REPORTS_OPEN = join(__dirname, '../data/reports/open');
-const REPORTS_SOLVED = join(__dirname, '../data/reports/solved');
-const REPORTS_REVIEWED = join(__dirname, '../data/reports/reviewed');
+const REPORTS = process.env.REPORTS_DIR || join(__dirname, '../data/reports');
+const REPORTS_OPEN = join(REPORTS, 'open');
+const REPORTS_SOLVED = join(REPORTS, 'solved');
+const REPORTS_REVIEWED = join(REPORTS, 'reviewed');
+
+const clientErrors = new ErrorLog({ commit: COMMIT });
+const situations = new Situations({ look: (who) => situationOf({ ...placeOf(rooms, who), conn: who.conn, commit: COMMIT, tickMs: tickMsAvg }) });
+const ipOf = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+// Who reports, and from which page (survival / horde / story / debug / pathdebug / bugs ...)
+const reporter = (m) => ({ conn: words(m.conn, 32), playerId: words(m.playerId, 32) || 'unknown', page: words(m.page, 64) || 'unknown' });
 
 async function readReportsDir(dir) {
   if (!existsSync(dir)) return [];
@@ -351,7 +350,7 @@ async function handleReviewReport(req, res) {
   };
   const parsed = await readJsonBody(req);
   if (!parsed) { json(400, { ok: false }); return; }
-  const id = String(parsed.id || '');
+  const id = words(parsed.id, 100);
   if (!validReportId(id)) { json(400, { ok: false, error: 'invalid id' }); return; }
   const src = join(REPORTS_SOLVED, `${id}.json`);
   if (!existsSync(src)) { json(404, { ok: false, error: 'not a solved report' }); return; }
@@ -381,9 +380,9 @@ async function handleCommentReport(req, res) {
   };
   const parsed = await readJsonBody(req);
   if (!parsed) { json(400, { ok: false }); return; }
-  const id = String(parsed.id || '');
+  const id = words(parsed.id, 100);
   if (!validReportId(id)) { json(400, { ok: false, error: 'invalid id' }); return; }
-  const text = String(parsed.text || '').trim().slice(0, 4096);
+  const text = words(parsed.text, 20000).trim().slice(0, 4096);
   if (!text) { json(400, { ok: false, error: 'empty comment' }); return; }
   const path = [REPORTS_OPEN, REPORTS_SOLVED, REPORTS_REVIEWED]
     .map((dir) => join(dir, `${id}.json`)).find((p) => existsSync(p));
@@ -533,14 +532,11 @@ async function handleBugReport(req, res) {
   req.on('end', async () => {
     if (tooBig) { res.writeHead(413); res.end('{"ok":false}'); return; }
     let parsed = {};
-    try { parsed = JSON.parse(body); } catch { /* ignore */ }
-    const report = String(parsed.report || '').trim().slice(0, 4096);
+    try { parsed = JSON.parse(body) || {}; } catch { /* ignore */ }
+    const report = words(parsed.report, 20000).trim().slice(0, 4096);
     if (!report) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end('{"ok":false}'); return; }
-    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-      || req.socket.remoteAddress || 'unknown';
-    const playerId = String(parsed.playerId || '').slice(0, 32) || 'unknown';
-    // which page the report was filed from (game / horde / debug / pathdebug / bugs)
-    const page = String(parsed.page || '').slice(0, 64) || 'unknown';
+    const ip = ipOf(req), who = reporter(parsed), { playerId, page } = who;
+    const { actions = [], player = null, ...game } = situations.give(words(parsed.moment, 40), who);
     // client-captured view at the moment the 🐞 button was pressed (shown on /bugs)
     const screenshot = typeof parsed.screenshot === 'string'
       && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(parsed.screenshot)
@@ -557,8 +553,10 @@ async function handleBugReport(req, res) {
       report,
       screenshot,
       clientLog: Array.isArray(parsed.clientLog) ? parsed.clientLog.slice(-60) : [],
-      serverActions: recentFor(playerId),
-      playerState: playerStateAnyRoom(playerId),
+      serverActions: actions,
+      playerState: player,
+      game,
+      client: clientFacts(parsed.client),
     };
     try {
       await mkdir(REPORTS_OPEN, { recursive: true });
@@ -788,21 +786,13 @@ function humanFor(room, connId) {
   return room.world.humans.get(c.humanId) || null;
 }
 
-// Bug reports may come from either room's player.
-function playerStateAnyRoom(playerId) {
-  for (const room of rooms.values()) {
-    const h = room.world.humans.get(playerId);
-    if (h) return room.world.playerState(h);
-  }
-  return null;
-}
-
 const tell = (c, type, payload) => send(c.ws, type, payload);
 
 function sendWelcome(room, ws, human) {
   const w = room.world;
   send(ws, S2C.WELCOME, {
     id: human.id,
+    conn: human.controller, // names this connection in a bug report: the id of the body changes with every death
     seed: w.seed,
     dayPhase: w.dayPhase(), // time of day (0..1) — a fresh world opens in the morning
     layout: w.netLayout(),
@@ -886,7 +876,7 @@ wss.on('connection', async (ws, req) => {
   body.username = profile.username;
   room.clients.set(connId, { ws, humanId: body.id, ip, token, mode, username: profile.username });
   console.log(`[server] ${connId} joined ${room.id} as ${body.id} (${profile.username})`);
-  logAction({ playerId: body.id, ip, action: 'join', detail: { username: profile.username, mode } });
+  logAction({ conn: connId, playerId: body.id, ip, action: 'join', detail: { username: profile.username, mode } });
   sendWelcome(room, ws, body);
   send(ws, S2C.CHAT, chatHello(room));
   if (room.longsim) send(ws, S2C.LONGSIM, { ...longsim.live(), ...longsim.slow(), rows: longsim.rows(), full: true });
@@ -903,11 +893,12 @@ wss.on('connection', async (ws, req) => {
     const ip = c ? c.ip : '';
     if (msg.t === C2S.CHAT && c) { // the dead may talk too
       handleChat(room, c, msg.text, tell);
-      logAction({ playerId: c.humanId, ip, action: 'chat', detail: { username: c.username, text: String(msg.text).slice(0, 200) } });
+      logAction({ conn: connId, playerId: c.humanId, ip, action: 'chat', detail: { username: c.username, text: words(msg.text, 200) } });
       return;
     }
     if (msg.t === C2S.CHEAT && msg.action === 'map') { handleCheat(room, c, h, 'map', tell); return; } // so may this switch
     if (!h) return; // no body (downed in horde mode): inputs are no-ops
+    const detail = actionDetail(msg, room.story); // before it is handled: an answer is gone afterwards
     try {
       switch (msg.t) {
         case C2S.INPUT: w.handleInput(h, msg); break;
@@ -975,13 +966,13 @@ wss.on('connection', async (ws, req) => {
       }
     } catch (err) {
       console.error('[server] handler error:', err);
-      logAction({ playerId: h.id, ip, action: 'error', detail: { msg: msg.t, error: String(err && err.message), stack: err && err.stack } });
+      logAction({ conn: connId, playerId: h.id, ip, action: 'error', detail: { msg: msg.t, error: String(err && err.message), stack: err && err.stack } });
     }
     // log every intent (after handling so results/state are current) except INPUT
     if (msg.t !== C2S.INPUT) {
       logAction({
-        playerId: h.id, ip, action: msg.t,
-        detail: { ...actionDetail(msg), aim: msg.t === C2S.ATTACK ? { origin: msg.origin, dir: msg.dir } : undefined, state: w.playerState(h) },
+        conn: connId, playerId: h.id, ip, action: msg.t,
+        detail: { ...detail, aim: msg.t === C2S.ATTACK ? { origin: msg.origin, dir: msg.dir } : undefined, state: w.playerState(h) },
       });
     }
   });
@@ -1053,6 +1044,7 @@ function tickRoom(room, dt) {
           // horde: down until the wave is cleared (the wave controller respawns)
           w.humans.delete(dead.id);
           c0.humanId = null;
+          c0.fell = dead; // where, for a bug report written while down
           c0.pendingRespawn = true;
           console.log(`[server] ${connId} downed until next wave`);
         }

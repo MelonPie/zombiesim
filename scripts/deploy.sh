@@ -52,6 +52,7 @@ fi
 tmp=$(mktemp -d)
 chmod 755 "$tmp"      # rsync hands its mode on to the folder on prod
 git archive "$head" | tar -x -C "$tmp"
+echo "$head" > "$tmp/COMMIT"   # goes into the image: server/version.js
 
 # Compared by content: every file of an archive carries the time of the commit.
 options=(-rlpzc --delete)

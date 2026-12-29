@@ -298,6 +298,7 @@ function toggleFlashlight() {
 net.on(S2C.WELCOME, (m) => {
   install(m.inventions); // before anything that looks up a recipe or an item
   game.localId = m.id;
+  game.conn = m.conn;
   entityView.setLocalId(m.id);
   entityView.setSeed(m.seed);
   setDayPhase(m.dayPhase); // time of day is the server's — a fresh run starts in the morning
@@ -399,6 +400,7 @@ net.on(S2C.DEATH, (m) => {
 });
 net.on(S2C.RESPAWN, (m) => {
   game.localId = m.id;
+  game.conn = m.conn;
   entityView.setLocalId(m.id);
   setDead(false);
   if (!story) hud.toast('You took over a survivor.', '#3498db');
@@ -822,8 +824,13 @@ function renderFrame() {
 // cleared after each present (preserveDrawingBuffer is off), so the two-pass
 // frame must be re-rendered right before reading pixels.
 const bug = mountBugReport({
-  page: document.body.dataset.mode === 'horde' ? 'horde' : 'survival',
+  page: document.body.dataset.mode || 'survival', // survival, horde or story
+  facts: () => ({
+    fps: Math.round(fpsAvg), frameMs: +frameMsAvg.toFixed(1), drawDistance: drawDist, shadows: shadowQuality,
+    pixelRatio: renderer.getPixelRatio(), window: `${window.innerWidth}x${window.innerHeight}`, view: game.buildMode ? 'build' : 'body',
+  }),
   playerId: () => game.localId,
+  conn: () => game.conn,
   toast: (msg, color) => hud.toast(msg, color),
   onOpen: () => fps.setEnabled(false),
   onClose: () => releaseMouse(),
@@ -1332,7 +1339,7 @@ let frameNo = 0;
 function frame(now) {
   frameNo++;
   const workStart = now;
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const took = (now - last) / 1000, dt = Math.min(0.05, took); // (the frame rate shown and reported goes by what it really took)
   last = now;
   gate.tick(dt);
   let t = performance.now();
@@ -1399,7 +1406,7 @@ function frame(now) {
   t = performance.now();
   renderFrame();
   perfNow.render = performance.now() - t;
-  updateStats(dt, performance.now() - workStart);
+  updateStats(took, performance.now() - workStart);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

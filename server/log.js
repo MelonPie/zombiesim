@@ -11,7 +11,9 @@ const LOG_PATH = join(DATA_DIR, 'actions.log');
 const MAX_BYTES = 5 * 1024 * 1024; // rotate past 5 MB
 const RING = 40; // recent actions kept per player in memory
 
-const recent = new Map(); // playerId -> [{ts, action, detail, ip}]
+const RINGS = 200; // connections whose actions are kept, the latest ones
+
+const recent = new Map(); // connection (or playerId without one) -> [{ts, action, detail, ip}]
 let writeChain = Promise.resolve();
 let dirReady = false;
 
@@ -22,12 +24,14 @@ async function ensureDir() {
 }
 
 // Record an action. Non-blocking for the caller; disk writes are serialized.
-export function logAction({ playerId = 'unknown', ip = '', action, detail = null }) {
+export function logAction({ conn, playerId = 'unknown', ip = '', action, detail = null }) {
   const entry = { ts: new Date().toISOString(), playerId, ip, action, detail };
-  const buf = recent.get(playerId) || [];
+  // (by the connection: another body after a death has another id, and what led to it is wanted most)
+  const key = conn || playerId, buf = recent.get(key) || [];
   buf.push(entry);
   if (buf.length > RING) buf.shift();
-  recent.set(playerId, buf);
+  recent.delete(key); recent.set(key, buf); // the one heard of last is at the end
+  if (recent.size > RINGS) recent.delete(recent.keys().next().value);
 
   writeChain = writeChain.then(async () => {
     try {
@@ -44,7 +48,7 @@ export function logAction({ playerId = 'unknown', ip = '', action, detail = null
   });
 }
 
-// Recent actions for a player (most recent last).
-export function recentFor(playerId) {
-  return (recent.get(playerId) || []).slice();
+// Recent actions of a connection (most recent last).
+export function recentFor(key) {
+  return (recent.get(key) || []).slice();
 }

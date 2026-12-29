@@ -709,6 +709,9 @@ test('pickaxe destroys the AIMED cell on a rotated building (no mirroring)', () 
 
 test('action log records and recalls a player action', () => {
   logAction({ playerId: 'pTest', ip: '1.2.3.4', action: 'craft', detail: { recipeId: 'bat' } });
+  // another body after a death, the same connection: what led to it is still there (#74)
+  logAction({ conn: 'cTest', playerId: 'h1', action: 'attack' }); logAction({ conn: 'cTest', playerId: 'h2', action: 'join' });
+  assert.deepEqual(recentFor('cTest').map((x) => x.playerId), ['h1', 'h2']);
   const r = recentFor('pTest');
   assert.ok(r.length >= 1);
   assert.equal(r[r.length - 1].action, 'craft');

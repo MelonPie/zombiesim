@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Manage file-based bug reports living in the persisted data/ volume.
 //   node scripts/reports.mjs list                 # list open + solved
-//   node scripts/reports.mjs show <id>            # print a report's JSON
+//   node scripts/reports.mjs show <id>            # what the game was doing, as text, then the report's JSON
+//                                                 # without the picture (--raw: only the JSON, all of it)
 //   node scripts/reports.mjs solve <id> [fix...]  # move open/<id>.json -> solved/<id>.json,
 //                                                 # recording how the bug was fixed (shown on /bugs)
 //   node scripts/reports.mjs reopen <id>          # move solved|reviewed/<id>.json -> open/<id>.json
@@ -14,9 +15,10 @@ import { readdir, readFile, writeFile, rename, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { reportText } from '../shared/reportText.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '../data/reports');
+const ROOT = process.env.REPORTS_DIR || join(__dirname, '../data/reports');
 const OPEN = join(ROOT, 'open');
 const SOLVED = join(ROOT, 'solved');
 const REVIEWED = join(ROOT, 'reviewed');
@@ -85,7 +87,13 @@ switch (cmd) {
   case 'show': {
     const found = await findFile(id || '');
     if (!found) { console.error('not found'); process.exit(1); }
-    console.log(await readFile(found.path, 'utf8'));
+    const raw = await readFile(found.path, 'utf8');
+    if (rest.includes('--raw')) { console.log(raw); break; }
+    const { screenshot, game, client, ...r } = JSON.parse(raw);
+    if (screenshot) r.screenshot = `(${Math.round(screenshot.length / 1024)} kB, see /bugs or --raw)`;
+    const text = reportText({ ...r, game: game && { ...game, player: undefined }, client });
+    if (text.length) console.log(`${text.join('\n')}\n`);
+    console.log(JSON.stringify(r, null, 2));
     break;
   }
   case 'comment': {
@@ -109,5 +117,5 @@ switch (cmd) {
     await move(id || '', SOLVED, OPEN, 'open');
     break;
   default:
-    console.log('usage: reports.mjs <list|show <id>|solve <id> [fix description...]|comment <id> <text...>|review <id>|reopen <id>>');
+    console.log('usage: reports.mjs <list|show <id> [--raw]|solve <id> [fix description...]|comment <id> <text...>|review <id>|reopen <id>>');
 }

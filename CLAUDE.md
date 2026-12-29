@@ -1173,6 +1173,23 @@ listed in `vite.config.js` `rollupOptions.input`).
   have the session that deployed it push.
   Always redeploy after changes.
 
+## What a bug report carries (#74)
+
+- `server/situation.js` collects what the game was doing: mode, seed, clock, tick time, commit, the story's chapter, goal and flags, and
+  everybody within `NEAR` (the story's cast always). It is taken **when the button is pressed** (`POST /report/moment` keeps it in
+  memory and answers with a name) and put into the report when that arrives; `late: true` means it was only taken then.
+  - *Whose report it is goes by the connection* (`conn` in WELCOME), not by the id of the body, which changes with every death; so do the last actions.
+  - *`/reports` is public*: no tokens, no `state.secret`, no pitch of a trial, no notes, no room id (it is made of the token).
+  - *Each part is collected by itself* (`part`): one that throws ends up in `failed`. A new kind of thing on a character that
+    explains what it does belongs into `person` or `dead`, a new state of the story into `storyOf`, a new message into `actionDetail`.
+  - `shared/reportText.js` turns it into lines, for /bugs and `reports.mjs show` (which leaves the picture out, `--raw` has it).
+- *Text from outside goes through `words`*, not `String()`: an object whose `toString` is no function throws, and outside of a `try` that ended the server.
+- **Errors of the browsers** come by themselves: `client/public/errors.js`, a plain script that `vite.config.js` puts first on every page, so it
+  also hears of modules that fail to load. Once per error and visit, kept in `data/errors.jsonl` (`server/clientErrors.js`, 2 MB at most), no bug reports.
+  `ssh root@192.168.2.22 "docker exec zombiesim-zombiesim-1 node scripts/errors.mjs list"`, then `show <id>`: the stack with the lines of
+  our source, as long as that build is the one running. Look there when a page is said to freeze or stay black.
+- `COMMIT` in the image is written by `deploy.sh` (`server/version.js`); `REPORTS_DIR` and `LOG_DIR` keep a test off `data/`.
+
 ## Project board
 
 https://github.com/users/MelonPie/projects/6. The repo and its issues are public, the board is not.

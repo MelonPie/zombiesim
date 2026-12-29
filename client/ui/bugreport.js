@@ -70,8 +70,8 @@ export function captureCanvas(canvas) {
 
 // Mount the button + modal. `page` labels where the report came from (shown on
 // /bugs); onOpen/onClose let a page release/restore pointer lock; `toast` lets
-// the game route feedback through its HUD.
-export function mountBugReport({ page, playerId = null, onOpen, onClose, toast } = {}) {
+// the game route feedback through its HUD; `facts` says how the page is doing (frame rate, graphics settings).
+export function mountBugReport({ page, playerId = null, conn = () => null, onOpen, onClose, toast, facts } = {}) {
   installErrorCapture(); // idempotent — dev pages get error capture too
 
   const btn = document.createElement('button');
@@ -95,6 +95,8 @@ export function mountBugReport({ page, playerId = null, onOpen, onClose, toast }
 
   let open = false;
   let screenshot = null;
+  let moment = null; // a promise of the name under which the server keeps what the game was doing at the press
+  let client = null;
   // default: whatever canvas the page has (already-presented buffer). Pages
   // that clear their drawing buffer must override this via setScreenshotSource.
   let screenshotSource = () => {
@@ -110,6 +112,8 @@ export function mountBugReport({ page, playerId = null, onOpen, onClose, toast }
     get isOpen() { return open; },
     open() {
       if (open) return;
+      moment = keepMoment();
+      try { client = facts?.() || null; } catch { client = null; } // before the picture, which costs a frame
       screenshot = screenshotSource(); // the view as it was when 🐞 was pressed
       open = true;
       modal.classList.remove('hidden');
@@ -128,6 +132,14 @@ export function mountBugReport({ page, playerId = null, onOpen, onClose, toast }
     setPlayerId(v) { playerIdSource = typeof v === 'function' ? v : () => v; },
   };
 
+  // While somebody types, the game goes on. Without an answer the server looks when the report arrives.
+  function keepMoment() {
+    return fetch(`${BASE}report/moment`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ page: page || location.pathname, playerId: playerIdSource(), conn: conn() }),
+    }).then((r) => r.json()).then((r) => r.moment, () => null);
+  }
+
   async function submit() {
     const report = text.value.trim();
     if (!report) { handle.close(); return; }
@@ -135,10 +147,14 @@ export function mountBugReport({ page, playerId = null, onOpen, onClose, toast }
       report,
       page: page || location.pathname,
       playerId: playerIdSource(),
+      conn: conn(), // whose report it is, also after a death (another body, another id)
       clientLog: getClientLog(),
       screenshot,
+      client,
     };
+    const kept = moment;
     handle.close();
+    body.moment = await kept;
     try {
       const res = await fetch(`${BASE}report`, {
         method: 'POST',

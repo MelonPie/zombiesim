@@ -1,8 +1,18 @@
 import { defineConfig } from 'vite';
 
+// client/public/errors.js in front of everything else on every page: errors reach the server by themselves (#74).
+// A plain script and no module, so that it hears of modules that fail or never arrive.
+let base = '/';
+const errorsFirst = {
+  name: 'errors-first',
+  configResolved(c) { base = c.base; },
+  transformIndexHtml: () => [{ tag: 'script', attrs: { src: `${base}errors.js?v=${Date.now()}` }, injectTo: 'head-prepend' }],
+};
+
 // Client lives in /client; shared modules are imported from /shared via relative paths.
 export default defineConfig({
   root: 'client',
+  plugins: [errorsFirst],
   // In production the app is served under a Traefik path prefix (e.g. /zombiesim),
   // injected at build time via VITE_BASE_PATH. Defaults to '/' for local dev.
   base: process.env.VITE_BASE_PATH || '/',
@@ -34,6 +44,10 @@ export default defineConfig({
       '/report': {
         target: 'http://localhost:8080',
       },
+      // Errors of the browser (client/public/errors.js)
+      '/client-error': {
+        target: 'http://localhost:8080',
+      },
       // Ollama connection + models for the organized horde (the /llm dev tab).
       // Deliberately NOT /llm, which would shadow the llm.html page itself.
       '/llm-config': {
@@ -63,6 +77,7 @@ export default defineConfig({
     },
   },
   build: {
+    sourcemap: true, // for scripts/errors.mjs, which turns the places in a stack back into ours
     outDir: '../dist',
     emptyOutDir: true,
     rollupOptions: {
