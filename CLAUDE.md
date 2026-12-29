@@ -14,6 +14,20 @@ listed in `vite.config.js` `rollupOptions.input`).
   hunger are Survival's. A new page needs its name in `server/pages.js` besides `vite.config.js`; an unknown address
   leads to the menu. The backgrounds are `client/public/menu/*.webp`, taken from the game.
 
+- **Loading screen** (#79) — Survival, Waves and Story, from the first download to a click. `client/ui/arrival.js` knows how far it is
+  (download, connect, build, ready, in) and touches no page, `client/ui/loading.js` shows it, `arrivalFrame` in `main.js` is the frame meanwhile:
+  the world is built in slices of 40 ms, then drawn once all round behind the picture. 60 s without progress and it goes on without the rest.
+  - *The body is there and marked* (`server/arriving.js`): `c.arriving` on the connection, `h.arriving` on the body, `arriving=1` in the address until
+    the message `enter`. Whoever adds something that finds, hurts or counts players asks it, beside `h.spectator` and `h.fly`.
+  - *A room of Waves or Story stands still while everybody in it is arriving* (`waits`): no tick at all, so whatever a new body needs from
+    the first tick has to be there before (`arrive`). Survival never stands still.
+  - *Nothing is heard or shown before the click*: `handleEvents` returns early, toasts and the story's view wait in `held`. A new message
+    handler with a sound or a panel asks `arrival.up`.
+  - *The connection may drop at any moment*: `net.arriving` goes into every new address, and a click while one is being opened is told once it is open.
+  - *A headless test has to click `#loading`* once `__dbg.arrival.phase` is `ready`, before it can do anything.
+  - Hints are `client/ui/hints.js`, agreed word by word with Alex. Pictures: `client/public/loading/<mode>-<1..4>.webp`, 1920x1080, 200 KB at most,
+    from the running game without HUD, health bars and house markers; none of the story gives away an ending.
+
 - **Music of the menu** (`/music`, #62) — the only music in the game: 2 tracks. `client/public/music/credits.json` is the list of them for
   the menu, `/music`, `/credits` and `CREDITS.md` (`node scripts/credits.mjs`). A new track is an mp3 plus an entry there: a licence that
   allows passing it on, -21.4 LUFS by one fixed gain, never `loudnorm` (it flattens the build-up).
