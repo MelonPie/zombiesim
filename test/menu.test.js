@@ -21,6 +21,7 @@ test('every page has its address', () => {
     assert.ok(existsSync(new URL(`../client/${p}.html`, import.meta.url)), p);
     assert.match(viteConfig, new RegExp(`client/${p}\\.html`));
   }
+  assert.equal(pageOf('/music'), '/settings.html'); // what it was before (#84)
   assert.equal(pageOf('/models/x.glb'), '/models/x.glb');
 });
 
