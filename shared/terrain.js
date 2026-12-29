@@ -53,16 +53,20 @@ export function terrainHeight(x, z, seed = 1337, mod) {
   return mod?.basins ? basinHeight(x, z, h, mod.basins) : h;
 }
 
-// basins = [{ x, z, rx, rz, top, depth }]: `top` the voxel row of the level ground around, `depth` metres
+// basins = [{ x, z, rx, rz, top, depth, bank }]: `top` the voxel row of the level ground around, `depth` metres
 // in the middle. One voxel lower at the shore, so that a body steps out again, and nothing changes
 // outside the ellipse. Counted from the middle of row `top`, not from the ground itself: that may lie
 // right on the edge between two rows, and the shore would be two voxels high. Exact per column, and like
-// landHeight only + - * / (server and browser). ROW is V of voxel.js, which imports this file.
+// landHeight only + - * / and Math.sqrt (server and browser). ROW is V of voxel.js, which imports this file.
+// Without `bank` the bed is a bowl. With it there is a shelf of one row at the shore, then it goes down `bank`
+// metres per metre, and is flat from `depth` on. Not more than 0.9, or rounding makes steps of two rows.
 const ROW = 0.5;
 function basinHeight(x, z, h, basins) {
   for (const b of basins) {
     const u = (x - b.x) / b.rx, v = (z - b.z) / b.rz, q = u * u + v * v;
-    if (q < 1) return (b.top + 0.5) * ROW - ROW - (b.depth - ROW) * (1 - q);
+    if (q >= 1) continue;
+    const below = b.bank ? Math.min(b.depth - ROW, b.bank * Math.max(0, (1 - Math.sqrt(q)) * Math.min(b.rx, b.rz) - ROW)) : (b.depth - ROW) * (1 - q);
+    return (b.top + 0.5) * ROW - ROW - below;
   }
   return h;
 }

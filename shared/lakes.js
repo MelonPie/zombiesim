@@ -9,9 +9,9 @@ import { V, vkey, surfaceVyTerrain, buildingAtCell } from './voxel.js';
 
 export const LEVEL_VY = Math.floor(WATER.LEVEL / V); // highest water cell gy
 
-// The basins for a layout's `waters`, `depthOf(w)` metres deep. The ground there has to be level, and
-// `terrain` must not have its basins yet.
-export const basinsOf = (waters, depthOf, seed, terrain) => waters.map((w) => ({ x: w.x, z: w.z, rx: w.rx, rz: w.rz, top: surfaceVyTerrain(Math.floor(w.x / V), Math.floor(w.z / V), seed, terrain), depth: depthOf(w) }));
+// The basins for a layout's `waters`, `depthOf(w)` metres deep, with a `bank` a flat bed instead of a bowl
+// (basinHeight in terrain.js). The ground there has to be level, and `terrain` must not have its basins yet.
+export const basinsOf = (waters, depthOf, seed, terrain, bank) => waters.map((w) => ({ x: w.x, z: w.z, rx: w.rx, rz: w.rz, top: surfaceVyTerrain(Math.floor(w.x / V), Math.floor(w.z / V), seed, terrain), depth: depthOf(w), ...(bank ? { bank } : {}) }));
 
 // Height of the surface over (x, y, z), or null where that is not in water. Asks the cells themselves, so
 // it is right for a pit that filled up and a lake that ran out. `water` as in World and WorldView.

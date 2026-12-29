@@ -139,8 +139,8 @@ test('in and out over the shore of every pond and lake', () => {
   }
 });
 
-test('a zombie on the bottom gets hold of a swimmer', () => {
-  const { w, bed, surface } = pool(5, 5), h = player(w, 3, 0, surface - 1.6), z = spawnZombie(w, null, -3, 0);
+for (const rows of [5, 6]) test(`a zombie on the bottom gets hold of a swimmer, ${rows} rows`, () => {
+  const { w, bed, surface } = pool(rows, rows), h = player(w, 3, 0, surface - 1.6), z = spawnZombie(w, null, -3, 0);
   z.y = bed; const hp = h.hp;
   for (let i = 0; i < 15 * 8 && h.hp === hp; i++) { w.pathBudget = 3; run(w, h, DT); tickZombie(w, z, DT, [h]); w.groundEntity(z); }
   assert.ok(h.hp < hp); near(z.y, groundSupportY(w.vctx, z.x, z.z), 0.01, 'walks on the bottom'); assert.ok(h.y > z.y + 0.5);

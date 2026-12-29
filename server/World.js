@@ -112,6 +112,7 @@ import { startSearch, takeFromContainer, tickSearches, closeContainer, leaveCont
 
 let projSeq = 0;
 const GET_UP = 1.2; // s the client needs to get a body back on its feet
+const BASINS = 2; // the shape of the ponds a save was made with: raise it when their beds change (restoreWater)
 let structSeq = 0;
 let dropSeq = 0;
 
@@ -2525,7 +2526,7 @@ export class World {
     return out;
   }
   // The same for a save, with what still flows (the main game and /longsim).
-  waterSnapshot() { return this.waterBase ? { changed: this._waterChanged(), active: [...this.waterActive], ...(this.layout.terrain.basins ? { basins: 1 } : {}) } : [...this.water]; }
+  waterSnapshot() { return this.waterBase ? { changed: this._waterChanged(), active: [...this.waterActive], ...(this.layout.terrain.basins ? { basins: BASINS } : {}) } : [...this.water]; }
   // Older saves know nothing of water: then it stays as it was made. Ask after `destroyed` is filled.
   restoreWater(snap) {
     if (snap?.changed) {
@@ -2535,8 +2536,8 @@ export class World {
       this.water = new Map(snap);
       this.waterActive = new Set(this.water.keys());
     }
-    // saved before the ponds were water: where somebody had dug beside or under one, it runs out now
-    if (this.waterBase && !snap?.basins) for (const k of this.destroyed) activateAround(this, ...parseVkey(k));
+    // saved before the ponds were water, or as deep as now: where somebody had dug beside or under one, it runs out
+    if (this.waterBase && snap?.basins !== BASINS) for (const k of this.destroyed) activateAround(this, ...parseVkey(k));
     this._waterUnsettled = this.waterActive.size > 0;
   }
 

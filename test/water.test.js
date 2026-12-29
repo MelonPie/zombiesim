@@ -41,9 +41,17 @@ test('a basin changes the ground inside its shore and nowhere else', () => {
         if (qOf(b, gx, gz) < 1) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.ok(Math.abs(now - surfaceVyTerrain(gx + dx, gz + dz, seed, L.terrain)) <= 1, `${at}: too steep`);
         deepest = Math.max(deepest, b.top - now);
       }
-      assert.equal(deepest, mode === 'longsim' && i === basins.length - 1 ? 5 : 3, `${name} basin ${i}`);
+      assert.equal(deepest, mode === 'survival' ? 6 : i === basins.length - 1 ? 5 : 3, `${name} basin ${i}`);
     });
   });
+});
+
+test('the pond of Survival has a flat bed', () => {
+  for (const seed of SEEDS) {
+    const L = layoutOf('survival', seed), b = L.terrain.basins[0], along = b.rx < b.rz ? 0 : 1, flat = [...columns(b)].filter(([gx, gz]) => surfaceVyTerrain(gx, gz, seed, L.terrain) === b.top - 6);
+    const across = flat.map((c) => c[along]);
+    assert.ok(flat.length >= 9, `${seed}: ${flat.length} columns`); assert.ok((Math.max(...across) - Math.min(...across) + 1) * V >= 2.5, `${seed}: too narrow`);
+  }
 });
 
 test('the basins are full to just below the grass, and /longsim has no other water', () => {
@@ -100,6 +108,21 @@ test('saves from before have full ponds, and run out where somebody had dug', ()
   const sim = new LongSim({ seed: 3 }), old = copy(sim.snapshot()); delete old.water;
   const again = new LongSim({ saved: old });
   assert.ok(again.world.water.size > 1000); assert.deepEqual([...again.world.water], [...sim.world.water]);
+});
+test('a save with the flat pond and a pit beside it', () => {
+  const copy = (o) => JSON.parse(JSON.stringify(o)), fresh = worldOf('survival', 3), b = fresh.layout.terrain.basins[0], snap = copy({ ...fresh.snapshot(), water: { changed: [], active: [], basins: 1 } });
+  const dug = worldOf('survival', 3); dug.applySnapshot({ ...copy(snap), voxDestroyed: pit(fresh, b).map((c) => vkey(...c)) });
+  assert.ok(dug.waterActive.size > 0); settle(dug); assert.ok(levelOf(dug, b) < levelOf(fresh, b) - 100);
+  const calm = worldOf('survival', 3); calm.applySnapshot(copy(snap)); assert.equal(calm.waterActive.size, 0);
+  // saved again it is a save of today, and nothing is woken any more
+  const again = worldOf('survival', 3); again.applySnapshot(copy(dug.snapshot())); assert.equal(again.waterActive.size, 0);
+});
+test('what lay on the old bed comes down', () => {
+  const w = worldOf('survival', 3), b = w.layout.terrain.basins[0], snap = JSON.parse(JSON.stringify(w.snapshot())), y = +((b.top - 2) * V + 0.3).toFixed(2);
+  const back = worldOf('survival', 3); back.applySnapshot({ ...snap, dropped: [{ id: 'd900', itemId: 'wood', qty: 3, x: b.x, y, z: b.z, keep: true }] });
+  back.tick(1 / 15);
+  const d = back.droppedItems.get('d900'), bed = back.supportHeight(b.x, b.z, b.top * V);
+  assert.ok(bed < (b.top - 4) * V, 'deep'); assert.ok(Math.abs(d.y - bed - 0.3) < 0.05, `${d.y} over ${bed}`);
 });
 test('a run of /longsim remembers its water', () => {
   const sim = new LongSim({ seed: 3 }), w = sim.world;

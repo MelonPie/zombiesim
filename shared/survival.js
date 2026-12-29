@@ -162,7 +162,7 @@ function settle(rng, seed, P, places) {
   const sum = P.woods.reduce((n, a) => n + a.rx * a.rz, 0), left = total - trees.length;
   for (const a of P.woods) plant(Math.round((left * a.rx * a.rz) / sum), woodShape(rng, a), 2.7, { wood: 1 }, 5000);
 
-  terrain.basins = basinsOf(ponds, () => 1.5, seed, terrain); // last: everything above asked for the ground as it was
+  terrain.basins = basinsOf(ponds, () => 3, seed, terrain, 0.9); // last: everything above asked for the ground as it was
   return {
     seed, mode: 'survival', bounds: P.bounds, terrain, cities, buildings: Object.fromEntries(buildings.map((b) => [b.id, b])), trees: trees.map((t, i) => ({ id: `t${i}`, ...t })),
     paint, lanes: [...lanes, ...middleLines(lanes)], streets, lamps, props, waters: ponds, areas, ends, sleepers: true,
