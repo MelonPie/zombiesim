@@ -6,7 +6,7 @@
 const KEEP = 50; // lines
 
 const CHEATS = [
-  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''],
+  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''], ['map', ''],
   ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'], ['startOver', 'Start the map over…'],
 ];
 
@@ -18,9 +18,11 @@ const el = (tag, props = {}, ...kids) => {
 
 export class Chat {
   // onFocus / onBlur: typing needs the keyboard, so the game has to let go of it.
-  constructor(net, { onFocus, onBlur, toast }) {
+  // onWholeMap(on): whether the map shows everything.
+  constructor(net, { onFocus, onBlur, toast, onWholeMap }) {
     this.net = net;
     this.toast = toast;
+    this.onWholeMap = onWholeMap;
     this.onFocus = onFocus; this.onBlur = onBlur;
     this.typing = false;
     this.menuOpen = false;
@@ -103,7 +105,7 @@ export class Chat {
     this.onBlur();
   }
 
-  // { lines: [{ name, text }], full, notice, cheats: { god, fly, hunger?, startOver? } | null, done, failed }
+  // { lines: [{ name, text }], full, notice, cheats: { god, fly, map, hunger?, startOver? } | null, done, failed }
   apply(msg) {
     if (msg.full) this.lines.replaceChildren();
     for (const l of msg.lines || []) this._add(l.name ? el('b', { textContent: l.name + ': ' }) : null, l.text, !l.name ? 'notice' : l.name === this.net.name ? 'own' : ''); // no name: the game says it
@@ -111,10 +113,11 @@ export class Chat {
     if (msg.done) this.toast(msg.done, '#2ecc71');
     if (msg.failed) { this.toast(msg.failed, '#e74c3c'); this.over.again(); }
     if (msg.cheats === undefined) return;
+    this.onWholeMap?.(!!msg.cheats?.map);
     this.btn.classList.toggle('hidden', !msg.cheats);
     if (!msg.cheats) this.closeMenu();
     else {
-      for (const [action, label] of [['god', "Can't die"], ['fly', 'Fly']]) {
+      for (const [action, label] of [['god', "Can't die"], ['fly', 'Fly'], ['map', 'Whole map']]) {
         this.cheatButtons[action].textContent = `${label}: ${msg.cheats[action] ? 'ON' : 'off'}`;
         this.cheatButtons[action].classList.toggle('on', !!msg.cheats[action]);
       }

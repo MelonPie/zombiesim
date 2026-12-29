@@ -125,6 +125,7 @@ export class MapView {
     this.open = false;
     this.zoom = 1;
     this.explored = null;
+    this.whole = false; // everything drawn in (the Romero menu); `explored` knows nothing of it
     this.el = document.createElement('div');
     this.el.id = 'map';
     this.el.className = 'hidden';
@@ -156,6 +157,12 @@ export class MapView {
     if (pos && this.explored.visit(pos.x, pos.z)) this.stale = true;
     if (now - (this._savedAt || 0) > 3000) { this._savedAt = now; this.explored.save(); }
     if (this.open && now - (this._drawnAt || 0) > REDRAW) { this._drawnAt = now; this._draw(pos); }
+  }
+
+  setWhole(on) {
+    if (on === this.whole) return;
+    this.whole = on;
+    this.stale = true;
   }
 
   toggle() { if (this.open) this.close(); else this.show(); }
@@ -267,7 +274,8 @@ export class MapView {
     g.globalCompositeOperation = 'source-over';
     // 1. where you have been
     const r = SIGHT * 1.22;
-    for (const p of this.explored.points()) {
+    if (this.whole) { g.fillStyle = INK; g.fillRect(0, 0, n, n); }
+    else for (const p of this.explored.points()) {
       const px = (p.x - view.x) * s, pz = (p.z - view.z) * s, q = r * s;
       if (px < -q || pz < -q || px > n + q || pz > n + q) continue;
       const turn = Math.sin(p.x * 12.9 + p.z * 78.2) * 3;
@@ -362,7 +370,7 @@ export class MapView {
     g.textAlign = 'center';
     for (const c of this.layout.cities || []) {
       const top = Math.min(...c.buildings.map((b) => b.pos.z - 14));
-      if (!c.name || !c.buildings.some((b) => this.explored.knows(b.pos.x, b.pos.z))) continue;
+      if (!c.name || (!this.whole && !c.buildings.some((b) => this.explored.knows(b.pos.x, b.pos.z)))) continue;
       const mid = c.buildings.reduce((m, b) => m + b.pos.x, 0) / c.buildings.length;
       const x = (mid - view.x) * s, y = (top - view.z) * s;
       g.font = `italic bold ${Math.round(n * 0.026)}px Georgia, 'Times New Roman', serif`;

@@ -68,6 +68,7 @@ const chat = new Chat(net, { // player chat + the cheat menu it can unlock
   onFocus: () => { fps.releaseKeys(); fps.setEnabled(false); }, // it swallows the keys
   onBlur: () => releaseMouse(),
   toast: (msg, color) => hud.toast(msg, color),
+  onWholeMap: (on) => map.setWhole(on),
 });
 const map = new MapView(worldView, entityView); // M: the muddy paper map
 const hud = new HUD();

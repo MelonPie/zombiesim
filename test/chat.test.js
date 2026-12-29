@@ -52,7 +52,7 @@ test('"romero" unlocks the menu for the one who typed it, and is told to nobody'
   assert.equal(cheatState(r, r.clients.get('a')), null, 'only the word alone counts');
   const out = r.say('a', ' Romero ');
   assert.deepEqual(out.map((m) => m.to), ['a']);
-  assert.deepEqual(out[0].cheats, { god: false, fly: false });
+  assert.deepEqual(out[0].cheats, { god: false, fly: false, map: false });
   assert.ok(!r.chat.some((l) => /^romero$/i.test(l.text)));
   assert.equal(r.cheat('b', 'god').length, 0, 'still locked for the others');
 });
@@ -65,10 +65,10 @@ test('what the menu does', () => {
   r.cheat('a', 'heal');
   assert.equal(h.hp, h.maxHp);
 
-  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true, fly: false });
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true, fly: false, map: false });
   applyDamage(h, 1e6);
   assert.equal(h.hp, h.maxHp);
-  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false, fly: false });
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false, fly: false, map: false });
   applyDamage(h, 10);
   assert.equal(h.hp, h.maxHp - 10);
 
@@ -87,4 +87,21 @@ test('what the menu does', () => {
   r.cheat('a', 'gear');
   assert.ok(h.belt.some((s) => s?.id === 'rifle'));
   assert.equal(r.cheat('a', 'constructor').length, 0);
+});
+
+test('the whole map is a switch of the connection: with the word only, for oneself only, through a new body and without one', () => {
+  const r = room(), a = r.clients.get('a'), b = r.clients.get('b');
+  assert.equal(r.cheat('a', 'map').length, 0, 'locked');
+  r.say('a', 'romero'); r.say('b', 'romero');
+  assert.equal(cheatState(r, a).map, false, 'pressing it while locked did nothing');
+  const out = r.cheat('a', 'map');
+  assert.deepEqual(out.map((m) => m.to), ['a']);
+  assert.equal(out[0].cheats.map, true); assert.ok(out[0].done);
+  assert.equal(cheatState(r, b).map, false);
+  const next = makeHuman(r.world, { x: 610, z: 600, faction: true });
+  a.humanId = next.id;
+  assert.equal(cheatState(r, a).map, true, 'a new body');
+  r.world.humans.delete(next.id);
+  assert.equal(r.cheat('a', 'map')[0].cheats.map, false, 'no body at all');
+  assert.equal(r.cheat('a', 'map')[0].cheats.map, true);
 });

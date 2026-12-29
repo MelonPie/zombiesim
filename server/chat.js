@@ -45,11 +45,17 @@ export const chatHello = (room) => ({ full: true, lines: room.chat || [], cheats
 // `startOver`: can the map be started over (startOver.js); in Survival only.
 export function cheatState(room, c) {
   const h = room.world.humans.get(c.humanId);
-  return c.cheats ? { god: !!h?.god, fly: !!h?.fly, ...(room.world.opts.hunger ? { hunger: !h?.sated } : {}), ...(room.persist ? { startOver: true } : {}) } : null;
+  return c.cheats ? { god: !!h?.god, fly: !!h?.fly, map: !!c.wholeMap, ...(room.world.opts.hunger ? { hunger: !h?.sated } : {}), ...(room.persist ? { startOver: true } : {}) } : null;
+}
+
+// Only a picture in that one browser (client/ui/map.js), so it belongs to the connection and needs no body.
+function wholeMap(c) {
+  c.wholeMap = !c.wholeMap;
+  return c.wholeMap ? 'The map (M) shows everything.' : 'The map shows where you have been.';
 }
 
 export function handleCheat(room, c, h, action, tell) {
   if (!c?.cheats) return;
-  const notice = runCheat(room, h, action);
+  const notice = action === 'map' ? wholeMap(c) : runCheat(room, h, action);
   if (notice) tell(c, S2C.CHAT, { cheats: cheatState(room, c), done: notice });
 }

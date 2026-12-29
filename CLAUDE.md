@@ -164,6 +164,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   localStorage per player name, mode and world seed, like the login token. It leaves the
   pointer lock and the movement keys alone (walk while reading; the first click puts it
   away), so anything that opens a panel must call `map.close()`. North is -z.
+  "Whole map" in the Romero menu (#72) is `c.wholeMap` on the connection, not on the body, and never touches the visited cells.
 
 - **Survival's map** — the main mode (`/survival`) is called Survival: `layout.mode`, room id and the bug reports say
   `survival` (`modeOf` in `server/modes.js` still takes `main` from old pages). `generateWorld` in

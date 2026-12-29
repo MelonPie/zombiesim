@@ -10,6 +10,7 @@ class Node {
   }
   set className(v) { v.split(' ').forEach((c) => this.classList.add(c)); }
   append(...e) { this.children.push(...e); }
+  replaceChildren(...e) { this.children = e; }
   addEventListener(kind, f) { this.on[kind] = f; }
   blur() {}
   focus() {}
@@ -53,4 +54,18 @@ test('starting the map over takes the choice of a map and the word', () => {
   assert.ok(o.go.disabled, 'not twice');
   chat.apply({ failed: 'no' }); assert.equal(toasts.at(-1)[0], 'no'); assert.ok(!o.go.disabled, 'try again');
   chat.closeMenu(); chat.openMenu(); assert.ok(!open()); assert.equal(o.input.value, '');
+});
+
+test('the switch for the whole map shows what it is and tells the map', () => {
+  const sent = [], told = [], chat = new Chat({ cheat: (a) => sent.push(a) }, { onFocus() {}, onBlur() {}, toast() {}, onWholeMap: (on) => told.push(on) });
+  const b = chat.cheatButtons.map;
+  chat.apply({ cheats: { god: false, fly: false, map: false } });
+  assert.equal(b.textContent, 'Whole map: off'); assert.ok(!b.classList.contains('on'));
+  b.on.click(); assert.deepEqual(sent, ['map']);
+  chat.apply({ cheats: { god: false, fly: false, map: true } });
+  assert.equal(b.textContent, 'Whole map: ON'); assert.ok(b.classList.contains('on'));
+  chat.apply({ done: 'x' });
+  assert.deepEqual(told, [false, true], 'other messages change nothing');
+  chat.apply({ full: true, cheats: null });
+  assert.equal(told.at(-1), false, 'a new connection');
 });

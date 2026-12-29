@@ -906,6 +906,7 @@ wss.on('connection', async (ws, req) => {
       logAction({ playerId: c.humanId, ip, action: 'chat', detail: { username: c.username, text: String(msg.text).slice(0, 200) } });
       return;
     }
+    if (msg.t === C2S.CHEAT && msg.action === 'map') { handleCheat(room, c, h, 'map', tell); return; } // so may this switch
     if (!h) return; // no body (downed in horde mode): inputs are no-ops
     try {
       switch (msg.t) {
