@@ -19,6 +19,7 @@ function takeOver(world, h, connId) {
     controller: connId, order: null, stationedStructure: null, stationedBuilding: null, homeBase: null,
     talkTo: null, greetUntil: 0, helping: null, foe: null, fleeing: false, nav: null, bed: null,
   });
+  delete h.by; // it is the player's body now
   world.searches.delete(h.id);
   if (world.opts.hunger) h.hunger = HUNGER.NEW_BODY;
   return h;
@@ -39,6 +40,7 @@ export function leaveBody(h, world) {
   if (h.fly) stopFlying(world, h, true);
   strip(h);
   h.controller = null;
+  if (h.username) h.by = h.username; // whose it was: they belong together (#76)
   h.god = h.sated = false; // the cheats were the player's, not the body's
   h.hunger = h.air = undefined;
   h.stationedBuilding = h.stationedBuilding || h.homeBuilding || null;
@@ -137,6 +139,7 @@ export function recruit(world, h, survivorId) {
   if (dist2(h.x, h.z, s.x, s.z) > PLAYER.INTERACT_RANGE * PLAYER.INTERACT_RANGE * 4 || !world.atHand(h, s.y ?? 0)) return false;
   s.wandering = false;
   s.faction = true;
+  if (h.username) s.by = h.username; // who recruited them (#76)
   s.maxHp = PLAYER.MAX_HEALTH;
   world.events.push({ kind: 'recruit', survivorId, by: h.id });
   world.dirty = true;

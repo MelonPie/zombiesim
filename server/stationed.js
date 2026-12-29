@@ -91,6 +91,7 @@ export function restoreSurvivors(world) {
       inventory: s.inventory, order: s.order, homeBase: s.homeBase,
     });
     h.mags = s.mags || {};
+    if (s.by) h.by = s.by;
     const post = world.structures.get(s.post);
     if (!ASSIGNABLE.has(post?.type) || post.garrison) continue;
     post.garrison = h.id;

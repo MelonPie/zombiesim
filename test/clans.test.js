@@ -5,6 +5,9 @@ import { Clans, CLAN, clanAction } from '../server/clans.js';
 import { World } from '../server/World.js';
 import { survivalWorld } from '../server/startOver.js';
 import { generateSurvivorWorld } from '../shared/worldgen.js';
+import { makeHuman } from '../server/Survivor.js';
+import { recruit, claimBody, leaveBody } from '../server/Player.js';
+import { restoreSurvivors } from '../server/stationed.js';
 
 const ALL = ['Ann', 'Bob', 'Cleo', 'Tom', 'Eve'];
 const copy = (c) => new Clans(JSON.parse(JSON.stringify(c.save())));
@@ -136,4 +139,29 @@ test('saved with the world', () => {
   delete snap.clans; v.applySnapshot(snap); assert.equal(v.clans.of('Ann'), null);
   const none = make(); assert.equal(none.clans, null); assert.ok(!('clans' in none.snapshot()));
   assert.ok(survivalWorld(7, { layout: generateSurvivorWorld(7, 't', false) }).clans);
+});
+
+// ---- who built it, who recruited them ----
+
+const body = (w, name, more = {}) => Object.assign(makeHuman(w, { x: 3, z: 0, faction: true, inventory: { wood: 90, cloth: 90 } }), { controller: `c${name}`, username: name, ...more });
+const load = (w) => { const v = make({ clans: true }); v.applySnapshot(JSON.parse(JSON.stringify(w.snapshot()))); const had = new Set(v.humans.keys()); restoreSurvivors(v); return { v, people: [...v.humans.values()].filter((h) => !had.has(h.id)) }; };
+
+test('a marker remembers who built it', () => {
+  const w = make({ clans: true }), bases = (x) => [...x.structures.values()].filter((s) => s.type === 'base');
+  w.handlePlace(body(w, 'Ann'), { recipeId: 'base', x: 5, z: 0 }); w.handlePlace(body(w, undefined), { recipeId: 'base', x: 60, z: 0 });
+  assert.deepEqual(bases(w).map((s) => s.by), ['Ann', undefined]); assert.ok(!('by' in bases(w)[1]));
+  assert.doesNotMatch(JSON.stringify(w.netWorld()), /"by"/);
+  assert.deepEqual(bases(load(w).v).map((s) => s.by), ['Ann', undefined]);
+});
+
+test('a survivor remembers who recruited them, or whose body it was', () => {
+  const w = make({ clans: true }), ann = body(w, 'Ann'), s = makeHuman(w, { x: 4, z: 0, wandering: true, name: 'Greta' }); w.groundEntity(ann); w.groundEntity(s);
+  assert.equal(s.by, undefined); assert.ok(recruit(w, ann, s.id)); assert.equal(s.by, 'Ann');
+  w.events.length = 0; assert.doesNotMatch(JSON.stringify(w.netState()), /"by"/);
+  assert.equal(load(w).people.find((h) => h.name === 'Greta').by, 'Ann');
+  assert.equal(claimBody(w, 'cBob'), s); assert.equal(s.by, undefined, 'taken over by Bob');
+  s.username = 'Bob'; leaveBody(s, w); assert.equal(s.by, 'Bob');
+  leaveBody(ann, w); assert.equal(ann.by, 'Ann'); assert.deepEqual(load(w).people.map((h) => h.by).sort(), ['Ann', 'Bob']);
+  const old = w.snapshot(); old.survivors = old.survivors.map(({ by, ...o }) => o); const v = make({ clans: true }); v.applySnapshot(old); restoreSurvivors(v);
+  assert.ok([...v.humans.values()].every((h) => !('by' in h)));
 });

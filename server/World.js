@@ -2018,7 +2018,7 @@ export class World {
       hp: def?.health || 100,
       buildingId: b ? b.id : null,
       ...(y !== undefined ? { y } : {}),
-      ...(recipe.structure === 'base' ? { name: newBaseName(this) } : {}),
+      ...(recipe.structure === 'base' ? { name: newBaseName(this), ...(h.username ? { by: h.username } : {}) } : {}),
       ...(recipe.def ? { ...recordOf(recipe.def), fx: gameFx(recipe.def) } : {}), // applied to every mode on /longsim
     });
     if (recipe.structure === 'base') adopt(this, this.structures.get(id));
@@ -2591,7 +2591,7 @@ export class World {
         survivors.push({
           id: h.id, name: h.name, x: at.x, z: at.z, hp: h.hp, maxHp: h.maxHp,
           stationedBuilding: h.stationedBuilding, belt: h.belt, faction: true,
-          inventory: h.inventory, mags: h.mags, order: savedOrder(h),
+          inventory: h.inventory, mags: h.mags, order: savedOrder(h), ...(h.by ? { by: h.by } : {}),
           ...(homeOf(this, h) ? { homeBase: h.homeBase } : {}), ...(h.stationedStructure ? { post: h.stationedStructure } : {}),
         });
       }
