@@ -108,8 +108,9 @@ export function rebindOnDeath(world, connId, deadHuman) {
   return spawnFreshBody(world, connId);
 }
 
-// The starting gear: every weapon with ammunition on the belt, and 99 of each material. With bases (Survival) all of
-// it goes to the player and only fills up what they carry; else the materials go to the stash of the world.
+// The starting gear of the Romero menu (cheats.js): every weapon with ammunition on the belt, and 99 of each
+// material. With bases (Survival) all of it goes to the player and only fills up what they carry; else the
+// materials go to the stash of the world.
 export function grantDebugLoadout(world, h) {
   const own = !!world.opts.bases, give = (id, most) => {
     if (own) { const n = most - ammoCount(h, id); if (n > 0) world.addPlayerMaterial(h, id, n); return; }

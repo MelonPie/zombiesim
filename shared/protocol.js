@@ -27,7 +27,6 @@ export const C2S = {
   PICKUP_ARROW: 'pickupArrow', // { projectileId }
   DROP_ITEM: 'dropItem', // { from:{zone,index|id,qty} } drop an item into the world
   PICKUP_ITEM: 'pickupItem', // { id } pick up a dropped world item
-  STARTER_GEAR: 'starterGear', // request the debug starting loadout
   CHAT: 'chat', // { text } say something to the other players
   CLAN: 'clan', // { action: found|rename|invite|accept|decline|leader|stepDown|kick|leave, name?, id? } crews of players (server/clans.js)
   CHEAT: 'cheat', // { action: 'startOver', map: 'same'|'other', word } (server/startOver.js) or { action } gear|heal|god|hunger|fly|clear|day|night, once unlocked (server/cheats.js)

@@ -1,4 +1,4 @@
-// The whole server: only who stands in a base hears what is stored there (#68), and the starting gear comes once a life.
+// The whole server: only who stands in a base hears what is stored there (#68), and the starting gear only comes from the Romero menu (#83).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -37,6 +37,7 @@ test('contents go to whoever is inside, and to nobody else', async () => {
     const put = (id, type, more) => w.structures.set(id, { id, type, x: b.pos.x, z: b.pos.z, rot: 0, hp: 100, buildingId: null, ...more });
     put('s9001', 'base', { name: 'Home' }); put('s9002', 'chest', { x: b.pos.x + 9, z: b.pos.z + 9, items: [['hide', 13]] });
     await writeFile(join(dir, 'world.json'), JSON.stringify(w.snapshot()));
+    await writeFile(join(dir, 'players.json'), JSON.stringify({ 't-Bob': { username: 'Bob', geared: true } })); // from when there was a button for it
     s = await start(dir, port);
     const ann = player(port, 'Ann'), bob = player(port, 'Bob');
     for (const p of [ann, bob]) {
@@ -50,15 +51,17 @@ test('contents go to whoever is inside, and to nobody else', async () => {
     while (bob.view().base && Date.now() < end) { bob.send('input', { seq: seq++, move: { x: 0, z: 1 }, sprint: true, yaw: 0, pitch: 0 }); await new Promise((r) => setTimeout(r, 50)); }
     assert.deepEqual([bob.view().base, bob.view().global, bob.view().places], [null, {}, null]);
     const from = bob.got.raw.length;
-    // the gear, once
-    ann.send('starterGear', {}); await until(() => ann.got.events.some((e) => e.kind === 'starterGear' && e.ok), 'the gear');
-    ann.send('starterGear', {}); await until(() => ann.got.events.some((e) => e.kind === 'starterGear' && !e.ok), 'the refusal');
+    // an old page still asks the way its button did: nothing comes of it. The menu gives it, as often as one likes
+    const wood = () => ann.got.inventory.filter((m) => m.player).at(-1)?.player.wood || 0, gear = () => ann.got.chat.filter((m) => JSON.stringify(m).includes('Starting gear added.')).length;
+    ann.send('starterGear', {}); ann.send('chat', { text: 'romero' }); await until(() => ann.got.chat.some((m) => m.cheats), 'the menu of Ann');
+    await new Promise((r) => setTimeout(r, 300)); assert.equal(wood(), 0, 'no gear without the menu');
+    for (const n of [1, 2]) { ann.send('cheat', { action: 'gear' }); await until(() => gear() === n && wood() === 99, `the gear, time ${n}`); }
     assert.deepEqual(ann.view().global, { hide: 13 }, 'no chest is filled');
     ann.send('beltMove', { from: { zone: 'player', id: 'wood' }, to: { zone: 'global' }, qty: 40 });
     await until(() => ann.view().global.wood === 40, 'the wood in the chest'); await new Promise((r) => setTimeout(r, 300));
     assert.ok(!bob.got.raw.slice(from).some((r) => r.includes('"hide"') || r.includes('"wood":')), 'Bob hears nothing of it');
     await s.stop();
-    const saved = JSON.parse(await readFile(join(dir, 'players.json'), 'utf8'))['t-Ann'];
-    assert.equal(saved.geared, true); assert.equal(saved.inventory.wood, 59);
+    const saved = JSON.parse(await readFile(join(dir, 'players.json'), 'utf8'));
+    assert.ok(!('geared' in saved['t-Bob'])); assert.equal(saved['t-Ann'].inventory.wood, 59);
   } finally { await s?.stop(); await rm(dir, { recursive: true, force: true }); }
 });

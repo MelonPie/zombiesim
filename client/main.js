@@ -545,7 +545,6 @@ function handleEvents(events) {
       case 'noMeat': if (e.target === game.localId) { stopSearch(); hud.toast('You have no raw meat with you', '#999'); sfx.error(); } break;
       case 'noWood': if (e.target === game.localId) { stopSearch(); hud.toast('The fire needs a piece of wood', '#e74c3c'); sfx.error(); } break;
       case 'weak': if (e.target === game.localId) { hud.toast('You are getting weak. Eat something.', '#e74c3c'); sfx.error(); } break;
-      case 'starterGear': if (e.target === game.localId) { if (e.ok) hud.toast('Starting gear added', '#2ecc71'); else { hud.toast('Only once per life', '#999'); sfx.error(); } } break;
       case 'noRoom': if (e.target === game.localId) { hud.toast('There is no room for all of it', '#e74c3c'); sfx.error(); } break;
       case 'noSeat': if (e.target === game.localId) { hud.toast(e.lie ? 'There is no room to lie down' : 'No room to sit there', '#999'); sfx.error(); } break;
       case 'noHeadroom': if (e.target === game.localId) hud.toast('No room to stand up', '#999'); break;
@@ -896,11 +895,6 @@ const bug = mountBugReport({
   onClose: () => releaseMouse(),
 });
 bug.setScreenshotSource(() => { renderFrame(); return captureCanvas(canvas); });
-
-// absent on llmzombie.html — the horde arena has a fixed starter kit
-document.getElementById('starter-gear')?.addEventListener('click', () => {
-  net.send(C2S.STARTER_GEAR, {}); // answered with the event `starterGear`
-});
 
 // ---- settings (draw distance) ----
 const DRAW_DIST_KEY = 'zs_drawdist';

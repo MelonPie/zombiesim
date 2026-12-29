@@ -1,7 +1,6 @@
 // Persistent player accounts: a username + a private tool belt per device token,
-// stored in data/players.json, with the own inventory and whether this life has had its starting gear
-// (`geared`). What bases hold is saved with the world (stash.js). Usernames are unique — a name registered to one token can't be
-// claimed by another.
+// stored in data/players.json, with the own inventory. What bases hold is saved with the world
+// (stash.js). Usernames are unique — a name registered to one token can't be claimed by another.
 
 import { writeFile, readFile, mkdir, rename } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -24,7 +23,7 @@ export async function loadAccounts() {
     const data = JSON.parse(await readFile(PATH, 'utf8'));
     for (const [token, p] of Object.entries(data)) {
       // older profiles predate the private inventory — default it to empty
-      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {}, hunger: p.hunger ?? 100, ...(p.squares ? { squares: p.squares } : {}), ...(p.geared ? { geared: true } : {}) });
+      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {}, hunger: p.hunger ?? 100, ...(p.squares ? { squares: p.squares } : {}) });
       nameIndex.set(p.username.toLowerCase(), token);
     }
     console.log(`[accounts] loaded ${profiles.size} profiles`);
@@ -84,16 +83,6 @@ export function answerProfile(body) {
   const { profile, error } = claim(asked.token.slice(0, 64), typeof asked.name === 'string' ? asked.name : '');
   return error ? { error } : { name: profile.username };
 }
-
-// The starting gear comes once per life: true if this one had none yet. `clearGeared` when it ends.
-export function claimGear(token) {
-  const p = profiles.get(token);
-  if (!p || p.geared) return false;
-  p.geared = true;
-  flush();
-  return true;
-}
-export function clearGeared(token) { const p = profiles.get(token); if (p?.geared) { delete p.geared; flush(); } }
 
 // Persist a token's current belt, private inventory, hunger and the order of the inventory (periodically + on disconnect).
 export function saveBelt(token, belt, inventory, hunger, squares) {

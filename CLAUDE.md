@@ -404,7 +404,7 @@ listed in `vite.config.js` `rollupOptions.input`).
   - `c.stored`: somebody put something into that container, so no loot bonus any more, or a hand cart would multiply it.
   - `d.keep`: piles of a gone chest and what a cancelled job could not store. They are saved, and looting crew leave them alone. Other
     dropped things are not saved. A garden without room keeps up to `CROP.CANS` cans (`s.cans`).
-  - The starting gear only fills up what one carries, once a life (`geared` of the account); the cheat as often as one likes.
+  - The starting gear is a debug feature: only in the Romero menu (#83), as often as one likes, and it only fills up what one carries.
   - *Its people* (#69): `h.homeBase` beside `h.order`, and no order itself. At home (`atHome`) is a base, no order and no post. Read it
     through `homeOf` (`server/stationed.js`) only, which forgets it once the marker is gone. A new order has to say whether it
     ends it: "Follow me" keeps it, all others do. People of a base are never taken over by a player (`freeCrew`).
