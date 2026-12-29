@@ -108,6 +108,7 @@ import { SLAB, slabKey, slabIn } from '../shared/slabs.js';
 import { openHeight, fieldAt, touchedAt } from '../shared/smooth.js';
 import { recordOf, gameFx } from '../shared/inventions.js';
 import { tickHuman, savedOrder, provoke, knockDown } from './survivorAI.js';
+import { sortSquare, aimSquare } from './squares.js';
 import * as crew from './crew.js';
 import { startSearch, takeFromContainer, tickSearches, closeContainer, leaveContainers, containerState } from './search.js';
 
@@ -2216,6 +2217,8 @@ export class World {
       const tmp = h.belt[from.index];
       h.belt[from.index] = h.belt[to.index];
       h.belt[to.index] = tmp;
+    } else if (from.zone === 'player' && to.zone === 'player') {
+      sortSquare(h, from.id, to.index);
     } else if (fromGrid && to.zone === 'belt') {
       // take a stack from a grid into the slot it was dropped on
       const moved = putInSlot(h, to.index, from.id, Math.min(fromGrid.count(from.id), qty));
@@ -2224,12 +2227,14 @@ export class World {
     } else if (from.zone === 'belt' && toGrid) {
       const slot = h.belt[from.index];
       if (!slot) return;
+      if (to.zone === 'player') aimSquare(h, slot.id, to.index);
       const left = toGrid.put(slot.id, slot.qty);
       if (left) { slot.qty = left; this.noRoom(h); } else h.belt[from.index] = null;
     } else if (fromGrid && toGrid && from.zone !== to.zone) {
       // player <-> stash (donate / take back)
       const n = Math.min(fromGrid.count(from.id), qty);
       if (!(n > 0)) return;
+      if (to.zone === 'player') aimSquare(h, from.id, to.index);
       const left = toGrid.put(from.id, n);
       if (left) this.noRoom(h);
       fromGrid.take(from.id, n - left);

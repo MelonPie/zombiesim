@@ -8,6 +8,7 @@ import { canTalk, startTalk, endTalk, setOrder } from './survivorAI.js';
 import { gearList, giveGear, takeGear } from './survivorGear.js';
 import { ammoCount, putInSlot } from './Survivor.js';
 import { gridOf, plainStash, asked } from './stash.js';
+import { aimSquare } from './squares.js';
 
 export function talk(world, player, msg) {
   const h = world.humans.get(msg.survivorId);
@@ -59,6 +60,7 @@ export function moveGear(world, player, msg) {
   } else if (from.zone === 'crew' && gridFor(to.zone)) {
     const n = Math.min(ammoCount(h, from.id), most);
     if (!(n > 0)) return;
+    if (to.zone === 'player') aimSquare(player, from.id, to.index);
     const left = gridFor(to.zone).put(from.id, n); // that stays with them
     if (left) world.noRoom(player);
     if (left < n) takeGear(h, from.id, n - left);
