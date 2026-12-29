@@ -56,7 +56,7 @@ from the ground. A raised `BASINS` wakes the water beside old holes.
   with `const LAKE = { DEPTH: 5, BANK: 0.5 }` beside `PAD_OUT`. The branch `q < 1.4` stays. The water reaches up to -1.5, one row over `WATER.LEVEL`,
   which makes the 10 rows of water (tried on a scratch copy). `BASINS` = 3, and its comment says that it counts for the lakes too.
 - [ ] **Step 4: Run** `test/{survival,water,swim,covers,smooth.view,smooth,bedsWorld,startOver}.test.js`, then `npm test`. `survival` and `water` take
-  minutes when the machine is busy: run them in parts with `--test-name-pattern`, not with a short time limit.
+  minutes when the machine is busy: run them in parts of 3 to 5 tests, six at a time (a minute and a half in all), with `--test-name-pattern`, not with a short time limit.
 - [ ] **Step 5: `CLAUDE.md`,** under "Lakes are voxel water": the lakes are 5 m deep (#85), slope and flat bed from `LAKE` in `terrain.js`; a change
   there raises `BASINS`, not `MAP_VERSION`; floating over more than 3.6 m of water one is out of reach of the dead, on purpose.
 - [ ] **Step 6: Commit** `Survival's lakes are 5 m deep (#85)`.
