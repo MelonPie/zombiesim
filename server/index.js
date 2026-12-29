@@ -62,6 +62,7 @@ import { installedDefs } from '../shared/inventions.js';
 import { readLog } from './longsim/store.js';
 import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.js';
 import { handleChat, handleCheat, chatHello, cheatState } from './chat.js';
+import { clanAction } from './clans.js';
 import { inheritGear } from './survivorGear.js';
 import {
   buildRecon, leaderPrompt, LEADER_SYSTEM, LEADER_PERSONAS, parseLeader,
@@ -804,15 +805,40 @@ function sendWelcome(room, ws, human) {
     mags: human.mags || {},
     ...(w.opts.instantCraft ? { instantCraft: true } : {}),
     ...(w.opts.bases ? { bases: true } : {}),
+    ...(w.clans ? { clans: true } : {}),
     inventions: installedDefs(), // recipes somebody applied to every mode on /longsim
   });
   // Current leader plans + the lobby chat so far, so a joining (or reloading)
   // player doesn't stare at empty panels until the next wave.
   if (room.brain) send(ws, S2C.HORDE, room.brain.snapshot());
   const c = [...room.clients.values()].find((o) => o.ws === ws);
-  if (c) c.sentView = null;
+  if (c) c.sentView = c.sentClan = null;
   // a new body has none of the switches of the old one: the menu has to show that
   if (c?.cheats) send(ws, S2C.CHAT, { cheats: cheatState(room, c) });
+}
+
+// Crews of players (clans.js): each page has the view of its own username, sent when it changed. Several pages of one
+// player show the same, and all of them hear the news, which are told once.
+const clock = () => performance.now() / 1000;
+function sendClans(room) {
+  const { clans } = room.world, all = [...room.clients.values()].filter((c) => c.ws.readyState === 1);
+  if (!clans) return;
+  const online = all.map((c) => c.username), news = new Map();
+  for (const c of all) {
+    if (!news.has(c.username)) news.set(c.username, clans.news(c.username));
+    const view = JSON.stringify(clans.view(c.username, online, clock())), told = news.get(c.username);
+    if (view !== c.sentClan) { c.sentClan = view; send(c.ws, S2C.CLAN, { view: JSON.parse(view) }); }
+    if (told.length) send(c.ws, S2C.CLAN, { news: told });
+  }
+}
+function handleClan(room, connId, c, msg) {
+  const { clans } = room.world;
+  if (!clans) return;
+  const failed = clanAction(clans, c.username, msg, [...room.clients.values()].map((o) => o.username), clock());
+  if (failed) send(c.ws, S2C.CLAN, { failed });
+  if (failed !== null) return; // refused, or no such action
+  if (msg.action === 'found' || msg.action === 'accept') logAction({ conn: connId, playerId: c.humanId, ip: c.ip, action: 'clan', detail: { username: c.username, action: msg.action, name: clans.of(c.username).name } });
+  sendClans(room);
 }
 
 wss.on('connection', async (ws, req) => {
@@ -896,6 +922,7 @@ wss.on('connection', async (ws, req) => {
       logAction({ conn: connId, playerId: c.humanId, ip, action: 'chat', detail: { username: c.username, text: words(msg.text, 200) } });
       return;
     }
+    if (msg.t === C2S.CLAN && c) { handleClan(room, connId, c, msg); return; }
     if (msg.t === C2S.CHEAT && msg.action === 'map') { handleCheat(room, c, h, 'map', tell); return; } // so may this switch
     if (!h) return; // no body (downed in horde mode): inputs are no-ops
     const detail = actionDetail(msg, room.story); // before it is handled: an answer is gone afterwards
@@ -1109,6 +1136,7 @@ function tickRoom(room, dt) {
       broadcastRoom(room, S2C.INVENTORY, { global: w.globalInventory });
     }
   }
+  if (w.clans && (room.clanT = (room.clanT || 0) + dt) >= 1) { room.clanT = 0; sendClans(room); }
   if (w.dirty) {
     broadcastRoom(room, S2C.WORLD, w.netWorld(true));
     w.dirty = false;

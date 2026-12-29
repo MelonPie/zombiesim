@@ -76,6 +76,7 @@ export class Net {
   equip(slot) { this.send(C2S.EQUIP, { slot }); }
   chat(text) { this.send(C2S.CHAT, { text }); }
   cheat(action, more = {}) { this.send(C2S.CHEAT, { action, ...more }); }
+  clan(action, more = {}) { this.send(C2S.CLAN, { action, ...more }); }
   reload() { this.send(C2S.RELOAD, {}); }
   pickupArrow(projectileId) { this.send(C2S.PICKUP_ARROW, { projectileId }); }
   dropItem(from) { this.send(C2S.DROP_ITEM, { from }); }
