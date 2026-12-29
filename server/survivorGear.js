@@ -93,6 +93,7 @@ export function inheritGear(dead, body) {
   for (const [id, qty] of gearList(body)) inv[id] = (inv[id] || 0) + qty;
   body.belt = dead.belt; // the account's own objects: changes persist
   body.inventory = inv;
+  body.squares = dead.squares; // theirs fill the gaps
   body.mags = dead.mags || {};
   body.reload = null;
   body.equipped = -1;
@@ -103,6 +104,7 @@ export function inheritGear(dead, body) {
 export function strip(h) {
   h.belt = newBelt();
   h.inventory = {};
+  h.squares = [];
   h.mags = {};
   h.reload = null;
   h.equipped = -1;

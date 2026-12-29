@@ -24,7 +24,7 @@ export async function loadAccounts() {
     const data = JSON.parse(await readFile(PATH, 'utf8'));
     for (const [token, p] of Object.entries(data)) {
       // older profiles predate the private inventory — default it to empty
-      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {}, hunger: p.hunger ?? 100, ...(p.geared ? { geared: true } : {}) });
+      profiles.set(token, { username: p.username, belt: p.belt || emptyBelt(), inventory: p.inventory || {}, hunger: p.hunger ?? 100, ...(p.squares ? { squares: p.squares } : {}), ...(p.geared ? { geared: true } : {}) });
       nameIndex.set(p.username.toLowerCase(), token);
     }
     console.log(`[accounts] loaded ${profiles.size} profiles`);
@@ -95,12 +95,13 @@ export function claimGear(token) {
 }
 export function clearGeared(token) { const p = profiles.get(token); if (p?.geared) { delete p.geared; flush(); } }
 
-// Persist a token's current belt, private inventory and hunger (periodically + on disconnect).
-export function saveBelt(token, belt, inventory, hunger) {
+// Persist a token's current belt, private inventory, hunger and the order of the inventory (periodically + on disconnect).
+export function saveBelt(token, belt, inventory, hunger, squares) {
   const p = profiles.get(token);
   if (!p) return;
   p.belt = belt;
   if (inventory) p.inventory = inventory;
   if (hunger !== undefined) p.hunger = hunger;
+  if (squares) p.squares = squares;
   flush();
 }

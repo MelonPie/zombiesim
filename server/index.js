@@ -65,6 +65,7 @@ import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.j
 import { handleChat, handleCheat, chatHello, cheatState } from './chat.js';
 import { clanAction } from './clans.js';
 import { inheritGear } from './survivorGear.js';
+import { squaresOf } from './squares.js';
 import {
   buildRecon, leaderPrompt, LEADER_SYSTEM, LEADER_PERSONAS, parseLeader,
   zombiePrompt, ZOMBIE_SYSTEM, parseVote, FALLBACK_PLANS, SAMPLE_RECON,
@@ -804,6 +805,7 @@ function sendWelcome(room, ws, human) {
     global: w.opts.bases ? {} : w.globalInventory, // with bases the next INVENTORY says what is there
     belt: human.belt,
     playerInv: human.inventory || {},
+    squares: squaresOf(human),
     mags: human.mags || {},
     ...(w.opts.instantCraft ? { instantCraft: true } : {}),
     ...(w.opts.bases ? { bases: true } : {}),
@@ -962,7 +964,7 @@ wss.on('connection', async (ws, req) => {
           grantDebugLoadout(w, h);
           w.pushBeltUpdate(h);
           w.events.push({ kind: 'starterGear', target: h.id, ok: true });
-          saveBelt(c?.token, h.belt, h.inventory, h.hunger);
+          saveBelt(c?.token, h.belt, h.inventory, h.hunger, h.squares);
           break;
         case C2S.CHEAT:
           if (msg.action === 'startOver') {
@@ -970,7 +972,7 @@ wss.on('connection', async (ws, req) => {
             break;
           }
           handleCheat(room, c, h, msg.action, tell);
-          if (msg.action === 'gear' && room.persist) saveBelt(c?.token, h.belt, h.inventory, h.hunger);
+          if (msg.action === 'gear' && room.persist) saveBelt(c?.token, h.belt, h.inventory, h.hunger, h.squares);
           break;
         case C2S.USE_DOOR: w.handleUseDoor(h, msg); break;
         case C2S.HARVEST: w.handleHarvest(h, msg); break;
@@ -1021,7 +1023,7 @@ wss.on('connection', async (ws, req) => {
           room.world.leaveContainers(h);
           room.world.leaveCrew(h);
           if (room.persist) {
-            saveBelt(c.token, h.belt, h.inventory, h.hunger); // persist the account belt + private inventory
+            saveBelt(c.token, h.belt, h.inventory, h.hunger, h.squares); // persist the account belt + private inventory
             leaveBody(h, room.world); // an unclaimed faction survivor others can take over
           } else {
             room.world.humans.delete(h.id); // arena bodies don't linger
@@ -1170,7 +1172,7 @@ function tickRoom(room, dt) {
       const h = w.humans.get(humanId);
       if (!h || !h.controller) continue;
       const c = room.clients.get(h.controller);
-      if (c) send(c.ws, S2C.INVENTORY, { belt: h.belt, player: h.inventory || {}, mags: h.mags || {} });
+      if (c) send(c.ws, S2C.INVENTORY, { belt: h.belt, player: h.inventory || {}, squares: squaresOf(h), mags: h.mags || {} });
     }
     w._beltDirty.clear();
   }
@@ -1192,7 +1194,7 @@ setInterval(() => {
   // persist each connected player's belt to their account
   for (const c of survivalRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
-    if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger);
+    if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger, h.squares);
   }
 }, AUTOSAVE_INTERVAL);
 
@@ -1225,7 +1227,7 @@ const shutdown = async () => {
   const { world } = survivalRoom;
   for (const c of survivalRoom.clients.values()) {
     const h = world.humans.get(c.humanId);
-    if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger);
+    if (h && c.token) saveBelt(c.token, h.belt, h.inventory, h.hunger, h.squares);
   }
   await Promise.all([saveAccounts(), storeSnapshot(world).catch((e) => console.warn('[persistence] failed to save snapshot:', e.message)), longsim.shutdown()]);
   process.exit(0);

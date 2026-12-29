@@ -38,7 +38,7 @@ let running = null;
 export const busy = () => running;
 
 // `c`, a client of `room`, asks for it with { map: 'same' | 'other', word }. True once the new world is there. `deps`:
-// tell(c, type, payload), welcome(c, body), profileOf(token), saveBelt(token, belt, inventory, hunger), path of the save.
+// tell(c, type, payload), welcome(c, body), profileOf(token), saveBelt(token, belt, inventory, hunger, squares), path of the save.
 export async function startOver(room, c, { map, word } = {}, deps) {
   if (!c?.cheats || !room.persist) return false;
   const no = (failed) => { deps.tell(c, S2C.CHAT, { failed }); return false; };
@@ -58,7 +58,7 @@ async function exchange(room, c, map, { tell, welcome, profileOf, saveBelt, path
   if (map === 'other') { seed = newSeed(); if (seed === old.seed) seed++; }
   const fresh = survivalWorld(seed, { layout: await drawLayout(seed), born: Math.max(Date.now(), old.born + 1) });
   furnishDebug(fresh);
-  const keep = () => { for (const o of room.clients.values()) { const h = old.humans.get(o.humanId); if (h && o.token) saveBelt(o.token, h.belt, h.inventory, h.hunger); } };
+  const keep = () => { for (const o of room.clients.values()) { const h = old.humans.get(o.humanId); if (h && o.token) saveBelt(o.token, h.belt, h.inventory, h.hunger, h.squares); } };
   keep();
   const aside = await exchangeSnapshot(old, path);
 

@@ -26,6 +26,7 @@ import { getItem } from '../../shared/items.js';
 import { DAYCYCLE } from '../../shared/constants.js';
 import { placeXYZ } from '../../shared/worldgen.js';
 import { makeHuman, addToBelt, newBelt } from '../Survivor.js';
+import { squaresOf } from '../squares.js';
 import { spawnZombie } from '../Zombie.js';
 import { dist2 } from '../combat.js';
 import { Trial, SPEAKERS, HEARD, newSecret } from './trials.js';
@@ -195,7 +196,7 @@ export class StoryRunner {
     this.connId = connId; this.username = username;
     const s = this.state.body, at = this.spot(this.startPlace);
     const h = makeHuman(this.world, { x: at.x, z: at.z, faction: true, belt: s ? structuredClone(s.belt) : newBelt(), inventory: s ? { ...s.inventory } : {} });
-    Object.assign(h, { y: at.y, controller: connId, username, mags: s ? { ...s.mags } : {}, equipped: s?.equipped ?? -1 });
+    Object.assign(h, { y: at.y, controller: connId, username, mags: s ? { ...s.mags } : {}, equipped: s?.equipped ?? -1, squares: s?.squares });
     if (!s) addToBelt(h, 'flashlight', 1, getItem('flashlight'));
     this.player = h; this.lost = 0;
     for (const p of Object.values(this.people)) if (p.follows) p.order = { type: 'follow', leader: username || h.id, x: p.x, y: p.y, z: p.z };
@@ -204,7 +205,7 @@ export class StoryRunner {
 
   checkpoint() {
     const h = this.player, s = this.state;
-    if (h && !h.dead) s.body = structuredClone({ belt: h.belt, inventory: h.inventory || {}, mags: h.mags || {}, equipped: h.equipped });
+    if (h && !h.dead) s.body = structuredClone({ belt: h.belt, inventory: h.inventory || {}, squares: squaresOf(h), mags: h.mags || {}, equipped: h.equipped });
     s.wood = { ...this.world.globalInventory };
     this.onSave(structuredClone(s));
   }

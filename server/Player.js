@@ -31,7 +31,7 @@ function takeOver(world, h, connId) {
 export function joinWorld(world, connId, profile) {
   const newcomer = !profile.belt?.some(Boolean) && !Object.keys(profile.inventory || {}).length; // they begin in the hamlet
   const body = DEBUG ? spawnFreshBody(world, connId, newcomer) : claimBody(world, connId, newcomer);
-  inheritGear({ belt: profile.belt, inventory: profile.inventory }, body);
+  inheritGear({ belt: profile.belt, inventory: profile.inventory, squares: profile.squares }, body);
   if (world.opts.hunger) body.hunger = profile.hunger;
   return body;
 }
