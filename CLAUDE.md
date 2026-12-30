@@ -174,6 +174,14 @@ listed in `vite.config.js` `rollupOptions.input`).
     `h.dropped` has the landing look once more (a tree or a placed wall carries nobody).
   - A new body has no switches on, so `sendWelcome` tells the menu again.
 
+- **Free building and a survivor at the press of a button** (#88) — in the Romero menu of Survival and Waves, not in the story (no key `free` in
+  `cheatState` there, which hides both buttons).
+  - *Free building is `c.freeBuild` on the connection*, like the whole map: it survives a death and ends with a reload. `buildsFree` (`chat.js`) goes
+    into `handlePlace` as `free`, and never into `canAffordCombined`: bench and campfire ask that too. Whatever new is built takes the parameter along.
+  - *Nothing built gives anything back.* Whatever is to return material for a built thing has to think of those that cost nothing.
+  - `server/spawnCrew.js` makes the survivor: crew at once, following, on free floor on the player's side of walls and windows (two lines of
+    sight, the lower one because an empty window lets the upper one through).
+
 - **Start the map over** (#67) — in the Romero menu of Survival, `server/startOver.js`: the same map as new, or another seed.
   - *`survivalRoom.world` is replaced*: never keep Survival's world in a variable of `index.js` past the boot.
   - *`world.born` tells two worlds of the same seed apart* (saved, in the layout; missing = never started over). The page loads again
