@@ -235,6 +235,11 @@ listed in `vite.config.js` `rollupOptions.input`).
     hungry, and goes out as `lungs`, because `air` in the state means jumping. Bar in `hud.js`, dark edges, heartbeat, choking and
     gasp in `client/ui/breath.js`, all worked out from `lungs`; another body calls `freshAir`, or it would gasp.
 
+- **Ripples** (#86) — `client/render/water.js`, one material for all water, only light: the sheet stays flat, no server code knows of them.
+  Two sizes cross each other and gusts wander over them, laid on by the place in the world. A chunk's water has no texture coordinates:
+  `uv.x` is how lively it is there (`livelyIn`: lakes 1, ponds and flooded pits 0), so every quad goes through `pushQuad`.
+  Real swell would have to move the corners, and those of neighbouring cells and the shore have to agree.
+
 - **Glass** (#33) — `shared/glass.js` (rules, both sides), `server/glass.js` (breaking, placing), `client/render/glass.js`.
   Panes are a layer of their own on the voxel grid: a slot is a cell with an axis and a state (intact, broken = an empty
   frame, cleared). Those of the houses follow from the building (`b.glass`, set by `townBuilding` and on the home of

@@ -13,7 +13,8 @@ import { coverIndex, coverField, bedOf, withBed } from '@shared/covers.js';
 import { WATER } from '@shared/constants.js';
 import { rawHeight, openHeight } from '@shared/smooth.js';
 import { buildGlass, geometryOf, glassMaterials } from './glass.js';
-import { getAtlas, getWaterNormal } from './textures.js';
+import { getAtlas } from './textures.js';
+import { livelyIn, tickRipples, waterMaterial } from './water.js';
 import { slabKey, slabIn, IN } from '@shared/slabs.js';
 import { buildGround, faceLayers, groundLeaves } from './groundMesh.js';
 import { buildSlabs, stoneGeometry, stoneMaterial } from './slabMesh.js';
@@ -58,11 +59,7 @@ export function materials() {
         map: atlas.tex, transparent: true, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       }),
-      waterMat: new THREE.MeshStandardMaterial({
-        color: 0x3f6fae, transparent: true, opacity: 0.55,
-        roughness: 0.15, metalness: 0, depthWrite: false,
-        normalMap: getWaterNormal(), normalScale: new THREE.Vector2(0.7, 0.7),
-      }),
+      waterMat: waterMaterial(),
     };
   }
   return _mats;
@@ -75,13 +72,14 @@ const cracks = () => (_cracks ||= Array.from({ length: CRACK_STAGES + 1 }, (_, s
 export { faceLayers };
 
 // Push one axis-aligned quad (4 explicit corners, triangulated a,b,c / a,c,d)
-// with a constant normal and dummy UVs — used for variable-height water faces.
+// with a constant normal — used for variable-height water faces. In place of UVs how lively
+// the water is there (water.js).
 function pushQuad(bucket, a, b, c, d, n) {
   const corners = [a, b, c, a, c, d];
   for (const v of corners) {
     bucket.p.push(v[0], v[1], v[2]);
     bucket.n.push(n[0], n[1], n[2]);
-    bucket.u.push(0, 0);
+    bucket.u.push(bucket.lively(v[0], v[2]), 0);
   }
 }
 
@@ -143,6 +141,7 @@ export class ChunkedVoxelWorld {
     this.vctx = vctx;
     this.covers = coverIndex((vctx.paintList || []).filter((r) => r[4] !== 'paving'), (vctx.lanes || []).map((l) => ({ ...l, walk: 0 })));
     this.bed = bedOf(vctx.terrain); // dirt under ponds and lakes
+    this.lively = livelyIn(vctx.terrain);
     this.water = water || new Map(); // vkey -> fill 1..WATER.MAX (shared ref)
     this.waterTop = Math.max(WATER_TOP_VY, ...(vctx.terrain?.basins || []).map((b) => b.top)); // no water higher than this
     this.chunks = new Map(); // 'cx,cz' -> { earth, wood, crack, water, dirty, built }
@@ -163,14 +162,8 @@ export class ChunkedVoxelWorld {
     this.renderRadius = Math.max(2, Math.round(m / (CHUNK * V)));
   }
 
-  // Advance the water surface animation (scrolling normal map).
-  tickWaterSurface(dt) {
-    const n = materials().waterMat.normalMap;
-    if (n) {
-      n.offset.x += dt * 0.03;
-      n.offset.y += dt * 0.021;
-    }
-  }
+  // The ripples wander on.
+  tickWaterSurface(dt) { tickRipples(dt); }
 
   // How much of the ground within the draw distance is built.
   progress() {
@@ -370,7 +363,7 @@ export class ChunkedVoxelWorld {
     };
 
     const crack = { p: [], n: [], u: [] };
-    const water = { p: [], n: [], u: [] };
+    const water = { p: [], n: [], u: [], lively: this.lively };
     const wet = this.wet.has(`${cx},${cz}`);
     if (wet || [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => this.wet.has(`${cx + i},${cz + j}`)))) this._shores(water, cx, cz, digFloor);
     const stages = cracks();

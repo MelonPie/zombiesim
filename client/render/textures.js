@@ -61,42 +61,6 @@ export function preloadTextures() {
   return tilesReady();
 }
 
-// Small tiling "water surface" normal map (layered sine waves), generated at
-// runtime — animated by scrolling its offset each frame.
-let waterNormal = null;
-export function getWaterNormal() {
-  if (waterNormal) return waterNormal;
-  const S = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(S, S);
-  const h = (x, y) => {
-    const t = Math.PI * 2;
-    return (
-      Math.sin((x / S) * t * 3 + Math.sin((y / S) * t * 2) * 1.5) * 0.5 +
-      Math.sin((y / S) * t * 4 + Math.sin((x / S) * t * 3) * 1.2) * 0.35 +
-      Math.sin(((x + y) / S) * t * 6) * 0.15
-    );
-  };
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const dx = h(x + 1, y) - h(x - 1, y);
-      const dy = h(x, y + 1) - h(x, y - 1);
-      const i = (y * S + x) * 4;
-      img.data[i] = 128 + dx * 90;
-      img.data[i + 1] = 128 + dy * 90;
-      img.data[i + 2] = 255;
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  waterNormal = tex;
-  return waterNormal;
-}
-
 export function getAtlas() {
   return atlas || build();
 }

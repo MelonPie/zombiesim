@@ -1,5 +1,5 @@
 import { loadGLTF } from './models.js';
-import { preloadTextures, getWaterNormal } from './textures.js';
+import { preloadTextures } from './textures.js';
 import { fetchAvailableModels, getConfig } from './assetConfig.js';
 import { publicUrl } from '../publicUrl.js';
 import { LOOKS, DEFAULT_MODELS, REPLACED_MODELS } from '@shared/looks.js';
@@ -55,5 +55,4 @@ export async function preloadAssets(onProgress) {
     ...names.map((n) => loadGLTF(n).catch(() => {}).then(tick)),
     preloadTextures().catch(() => {}).then(() => { tick(); tick(); tick(); }),
   ]);
-  getWaterNormal(); // cheap synchronous canvas build, warm it here too
 }
