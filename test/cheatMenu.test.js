@@ -1,6 +1,9 @@
 // The Romero menu (client/ui/chat.js) on a page that is only a list of nodes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
+
+register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) => next(s.startsWith('@shared/') ? '${new URL('../shared/', import.meta.url).href}' + s.slice(8) : s, c);`)}`);
 
 class Node {
   constructor() {
@@ -68,4 +71,35 @@ test('the switch for the whole map shows what it is and tells the map', () => {
   assert.deepEqual(told, [false, true], 'other messages change nothing');
   chat.apply({ full: true, cheats: null });
   assert.equal(told.at(-1), false, 'a new connection');
+});
+
+test('the switch for free building shows what it is, tells the build menu, and is missing in the story', () => {
+  const sent = [], told = [], chat = new Chat({ cheat: (a) => sent.push(a) }, { onFocus() {}, onBlur() {}, toast() {}, onFreeBuild: (on) => told.push(on) });
+  const b = chat.cheatButtons.free, hidden = () => b.classList.contains('hidden');
+  chat.apply({ cheats: { god: false, fly: false, map: false } });
+  assert.ok(hidden(), 'the story');
+  told.length = 0;
+  chat.apply({ cheats: { god: false, fly: false, map: false, free: false } });
+  assert.ok(!hidden()); assert.equal(b.textContent, 'Free building: off'); assert.ok(!b.classList.contains('on'));
+  b.on.click(); assert.deepEqual(sent, ['free']);
+  chat.apply({ cheats: { god: false, fly: false, map: false, free: true } });
+  assert.equal(b.textContent, 'Free building: ON'); assert.ok(b.classList.contains('on'));
+  chat.apply({ done: 'x' });
+  chat.apply({ full: true, cheats: null });
+  assert.deepEqual(told, [false, true, false]);
+});
+
+test('the build menu greys out nothing while building is free, and at once when that ends', async () => {
+  const { BuildMenu } = await import('../client/ui/buildMenu.js');
+  const list = new Node(), search = new Node(), old = document.getElementById;
+  search.value = ''; list.appendChild = (e) => list.children.push(e);
+  Object.defineProperty(list, 'innerHTML', { set() { list.children = []; } });
+  document.getElementById = (id) => ({ 'bm-list': list, 'bm-search': search }[id] || new Node());
+  const menu = new BuildMenu({}, { combined: () => ({}) });
+  document.getElementById = old;
+  const grey = () => list.children.filter((e) => e.classList.contains('cant')).length;
+  menu.setFree(true); assert.equal(list.children.length, 0, 'shut: nothing to draw');
+  menu.show(); assert.ok(list.children.length > 10); assert.equal(grey(), 0);
+  assert.match(list.children[0].innerHTML, /class="cost">\w+ \d/, 'the price stays');
+  menu.setFree(false); assert.ok(grey() > 10);
 });

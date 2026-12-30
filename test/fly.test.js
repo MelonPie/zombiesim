@@ -153,7 +153,7 @@ test('only with the word, and gone with the body', () => {
   assert.ok(!h.fly && !sent.length, 'locked');
   c.cheats = true;
   handleCheat(room, c, h, 'fly', (...a) => sent.push(a));
-  assert.deepEqual(cheatState(room, c), { god: false, fly: true, map: false });
+  assert.deepEqual(cheatState(room, c), { god: false, fly: true, map: false, free: false });
   assert.equal(w.netState().players.find((p) => p.id === h.id).fly, 1);
   h.y = 30;
   leaveBody(h, w);

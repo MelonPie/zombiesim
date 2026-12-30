@@ -63,7 +63,7 @@ import { SimManager } from './longsim/manager.js';
 import { installedDefs } from '../shared/inventions.js';
 import { readLog } from './longsim/store.js';
 import { generateSurvivorWorld, generateBattleWorld } from '../shared/worldgen.js';
-import { handleChat, handleCheat, chatHello, cheatState } from './chat.js';
+import { handleChat, handleCheat, chatHello, cheatState, buildsFree } from './chat.js';
 import { clanAction } from './clans.js';
 import { inheritGear } from './survivorGear.js';
 import { squaresOf } from './squares.js';
@@ -995,7 +995,7 @@ wss.on('connection', async (ws, req) => {
       return;
     }
     if (msg.t === C2S.CLAN && c) { handleClan(room, connId, c, msg); return; }
-    if (msg.t === C2S.CHEAT && msg.action === 'map') { handleCheat(room, c, h, 'map', tell); return; } // so may this switch
+    if (msg.t === C2S.CHEAT && (msg.action === 'map' || msg.action === 'free')) { handleCheat(room, c, h, msg.action, tell); return; } // so may these switches
     if (!h) return; // no body (downed in horde mode): inputs are no-ops
     const detail = actionDetail(msg, room.story); // before it is handled: an answer is gone afterwards
     try {
@@ -1012,7 +1012,7 @@ wss.on('connection', async (ws, req) => {
         case C2S.CRAFT: w.handleCraft(h, msg); break;
         case C2S.BENCH_CANCEL: w.handleBenchCancel(h, msg); break;
         case C2S.BENCH_TAKE: w.handleBenchTake(h, msg); break;
-        case C2S.PLACE: w.handlePlace(h, msg); break;
+        case C2S.PLACE: w.handlePlace(h, msg, { free: buildsFree(room, c) }); break;
         case C2S.PLACE_TORCH: w.handlePlaceTorch(h); break;
         case C2S.BELT_MOVE: w.handleBeltMove(h, msg); break;
         case C2S.EQUIP: w.handleEquip(h, msg); break;

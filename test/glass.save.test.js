@@ -121,6 +121,14 @@ test('placing refuses and costs nothing', () => {
   h.dead = true; w.events.length = 0; w.handlePlace(h, { recipeId: 'glass', x: 30, z: 20, rot: 0 }); assert.equal(w.events.length, 0);
 });
 
+test('a pane for free takes no glass and still needs its place', () => {
+  const w = houseWorld(), h = player(w, 18, 18, 1), put = () => { w.events.length = 0; w.handlePlace(h, { recipeId: 'glass', x: 20.3, z: 20.3, rot: 0 }, { free: true }); return last(w); };
+  assert.equal(put(), 'place'); assert.equal(h.inventory.glass, 1);
+  delete h.inventory.glass;
+  for (let i = 0; i < 5; i++) assert.equal(put(), 'place');
+  assert.equal(put(), 'placeBlocked', 'three metres are the end');
+});
+
 test('nobody starts with glass', () => {
   const w = houseWorld(), h = player(w, 18, 18);
   grantDebugLoadout(w, h);

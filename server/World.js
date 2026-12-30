@@ -1967,13 +1967,14 @@ export class World {
   benchGone(s) { if (s.work) bench.spillBench(this, s); }
   chestGone(s) { spillChest(this, s); }
 
-  handlePlace(h, msg) {
+  // `free`: it costs nothing (the Romero menu, #88). Where it may stand is asked all the same.
+  handlePlace(h, msg, { free = false } = {}) {
     if (this.story) return; // a story has no building (#64)
     if (h.mantle) return; // both hands are on the edge
     if (h.dead) return;
     const recipe = BUILD_RECIPES[msg.recipeId];
     if (!recipe || (recipe.bases && !this.opts.bases)) return;
-    if (recipe.structure === 'glass') { placeGlass(this, h, msg, recipe.cost); return; }
+    if (recipe.structure === 'glass') { placeGlass(this, h, msg, recipe.cost, free); return; }
     // snap to the center of a voxel cell (matches the client ghost)
     const x = (Math.floor(msg.x / WORLD.GRID) + 0.5) * WORLD.GRID;
     const z = (Math.floor(msg.z / WORLD.GRID) + 0.5) * WORLD.GRID;
@@ -2003,11 +2004,11 @@ export class World {
       y = cy;
     }
     const b = this.buildingAt(x, z); // may be null (outdoors)
-    if (!this.canAffordCombined(h, recipe.cost)) {
+    if (!free && !this.canAffordCombined(h, recipe.cost)) {
       this.events.push({ kind: 'cantAfford', recipe: msg.recipeId, target: h.id });
       return;
     }
-    this.payCostCombined(h, recipe.cost);
+    if (!free) this.payCostCombined(h, recipe.cost);
     const id = `s${structSeq++}`;
     const def = STRUCTURES[recipe.structure];
     this.structures.set(id, {

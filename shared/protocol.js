@@ -29,7 +29,7 @@ export const C2S = {
   PICKUP_ITEM: 'pickupItem', // { id } pick up a dropped world item
   CHAT: 'chat', // { text } say something to the other players
   CLAN: 'clan', // { action: found|rename|invite|accept|decline|leader|stepDown|kick|leave, name?, id? } crews of players (server/clans.js)
-  CHEAT: 'cheat', // { action: 'startOver', map: 'same'|'other', word } (server/startOver.js) or { action } gear|heal|god|hunger|fly|clear|day|night, once unlocked (server/cheats.js)
+  CHEAT: 'cheat', // { action: 'startOver', map: 'same'|'other', word } (server/startOver.js) or { action } gear|heal|god|hunger|fly|map|free|clear|day|night, once unlocked (server/cheats.js)
   USE_DOOR: 'useDoor', // { doorId } toggle a door (or a placed gate, by its structure id)
   HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
   HOLD: 'hold', // { what: 'cut'|'cook'|'bench', id } start (hold) cutting up a carcass / cooking at a campfire / working at a bench
@@ -63,7 +63,7 @@ export const S2C = {
   AUTH_ERROR: 'authError', // { reason } e.g. username already taken
   STORY: 'story', // what the player of a story sees: goal, conversation, objects, trial (StoryRunner.view)
   PATHDEBUG: 'pathdebug', // { run, zombies, stats } pathfinding debug telemetry
-  CHAT: 'chat', // player chat: { lines: [{ name, text }], full?, notice?, cheats?: { god, fly, hunger?, startOver? } | null, done?, failed? }
+  CHAT: 'chat', // player chat: { lines: [{ name, text }], full?, notice?, cheats?: { god, fly, map, free?, hunger?, startOver? } | null, done?, failed? }
   CLAN: 'clan', // { view?: { clan, invites, others }, failed?, news?: [text] } the own crew, to each player (Clans.view)
   HORDE: 'horde', // { wave, plans, chat } organized-horde leader plans + lobby chat
 };

@@ -136,13 +136,13 @@ function occupied(world, s) {
 }
 
 // Build mode: the next pane of the column that was clicked (placeSpot says which).
-export function placeGlass(world, h, msg, cost) {
+export function placeGlass(world, h, msg, cost, free = false) {
   const gx = Math.floor(msg.x / V), gz = Math.floor(msg.z / V), x = (gx + 0.5) * V, z = (gz + 0.5) * V;
   if (!Number.isFinite(x + z)) return;
   const spot = placeSpot(world.vctx, gx, gz, glassFloor(world.vctx, h, x, z), axisOf(msg.rot));
   if (!spot || occupied(world, spot)) { world.events.push({ kind: 'placeBlocked', target: h.id, reason: 'No place for a pane here' }); return; }
-  if (!world.canAffordCombined(h, cost)) { world.events.push({ kind: 'cantAfford', recipe: 'glass', target: h.id }); return; }
-  world.payCostCombined(h, cost);
+  if (!free && !world.canAffordCombined(h, cost)) { world.events.push({ kind: 'cantAfford', recipe: 'glass', target: h.id }); return; }
+  if (!free) world.payCostCombined(h, cost);
   setSlot(world.vctx, spot.gx, spot.gy, spot.gz, spot.axis, INTACT);
   world.events.push({ kind: 'place', structure: 'glass', x, z });
   world.dirty = true;

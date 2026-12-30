@@ -12,6 +12,7 @@ export class BuildMenu {
     this.open = false;
     this.selected = null; // selected build recipe id (for placement)
     this.bases = false; // whether this world has bases (S2C.WELCOME)
+    this.free = false; // building costs nothing (Romero menu, #88)
     this.search.addEventListener('input', () => this.render());
   }
 
@@ -20,6 +21,12 @@ export class BuildMenu {
     this.search.value = '';
     this.panel.classList.remove('hidden');
     this.render();
+  }
+
+  setFree(on) {
+    if (this.free === on) return;
+    this.free = on;
+    if (this.open) this.render();
   }
 
   close() {
@@ -36,7 +43,7 @@ export class BuildMenu {
     for (const [id, r] of Object.entries(BUILD_RECIPES)) {
       if (r.bases && !this.bases) continue;
       if (q && !r.label.toLowerCase().includes(q) && !id.includes(q)) continue;
-      const afford = canAfford(funds, r.cost);
+      const afford = this.free || canAfford(funds, r.cost);
       const item = document.createElement('div');
       item.className = 'bm-item' + (!afford ? ' cant' : '') + (this.selected === id ? ' selected' : '');
       const costStr = Object.entries(r.cost).map(([m, n]) => `${m} ${n}`).join(', ');

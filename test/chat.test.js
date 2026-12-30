@@ -1,7 +1,7 @@
 import { oldTown } from './oldTown.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleChat, handleCheat, chatHello, cleanText, cheatState, CHAT } from '../server/chat.js';
+import { handleChat, handleCheat, chatHello, cleanText, cheatState, buildsFree, CHAT } from '../server/chat.js';
 import { World } from '../server/World.js';
 import { makeHuman } from '../server/Survivor.js';
 import { spawnZombie } from '../server/Zombie.js';
@@ -52,7 +52,7 @@ test('"romero" unlocks the menu for the one who typed it, and is told to nobody'
   assert.equal(cheatState(r, r.clients.get('a')), null, 'only the word alone counts');
   const out = r.say('a', ' Romero ');
   assert.deepEqual(out.map((m) => m.to), ['a']);
-  assert.deepEqual(out[0].cheats, { god: false, fly: false, map: false });
+  assert.deepEqual(out[0].cheats, { god: false, fly: false, map: false, free: false });
   assert.ok(!r.chat.some((l) => /^romero$/i.test(l.text)));
   assert.equal(r.cheat('b', 'god').length, 0, 'still locked for the others');
 });
@@ -65,10 +65,10 @@ test('what the menu does', () => {
   r.cheat('a', 'heal');
   assert.equal(h.hp, h.maxHp);
 
-  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true, fly: false, map: false });
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: true, fly: false, map: false, free: false });
   applyDamage(h, 1e6);
   assert.equal(h.hp, h.maxHp);
-  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false, fly: false, map: false });
+  assert.deepEqual(r.cheat('a', 'god')[0].cheats, { god: false, fly: false, map: false, free: false });
   applyDamage(h, 10);
   assert.equal(h.hp, h.maxHp - 10);
 
@@ -104,4 +104,28 @@ test('the whole map is a switch of the connection: with the word only, for onese
   r.world.humans.delete(next.id);
   assert.equal(r.cheat('a', 'map')[0].cheats.map, false, 'no body at all');
   assert.equal(r.cheat('a', 'map')[0].cheats.map, true);
+});
+
+test('free building takes nothing, for the one who switched it on', () => {
+  const r = room(), w = r.world, a = r.clients.get('a'), b = r.clients.get('b');
+  assert.equal(r.cheat('a', 'free').length, 0, 'locked'); assert.ok(!buildsFree(r, a));
+  r.say('a', 'romero');
+  assert.equal(r.cheat('a', 'free')[0].cheats.free, true);
+  assert.ok(buildsFree(r, a)); assert.ok(!buildsFree(r, b));
+  const h = r.body('a'); h.inventory = { wood: 3 }; w.globalInventory = {};
+  const n = w.structures.size, place = (c, dx, recipeId = 'wall') => w.handlePlace(r.body(c), { recipeId, x: 600 + dx, z: 604, rot: 0 }, { free: buildsFree(r, r.clients.get(c)) });
+  place('b', 6); assert.equal(w.structures.size, n, 'the other one pays'); assert.ok(w.events.some((e) => e.kind === 'cantAfford'));
+  place('a', 0); assert.equal(w.structures.size, n + 1); assert.deepEqual(h.inventory, { wood: 3 });
+  place('a', 0); assert.equal(w.structures.size, n + 1, 'not twice in one place');
+  const next = makeHuman(w, { x: 610, z: 600, faction: true }); a.humanId = next.id;
+  assert.equal(cheatState(r, a).free, true, 'a new body');
+  a.humanId = null; assert.equal(cheatState(r, a).free, true, 'also without a body');
+  assert.equal(r.cheat('a', 'free')[0].cheats.free, false);
+  assert.ok(!buildsFree(r, a));
+});
+
+test('the story has no free building', () => {
+  const r = room(); r.say('a', 'romero'); r.world.story = {};
+  assert.equal(r.cheat('a', 'free').length, 0);
+  assert.ok(!('free' in cheatState(r, r.clients.get('a')))); assert.ok(!buildsFree(r, r.clients.get('a')));
 });

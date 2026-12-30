@@ -6,7 +6,7 @@
 const KEEP = 50; // lines
 
 const CHEATS = [
-  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''], ['map', ''],
+  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''], ['map', ''], ['free', ''],
   ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'], ['startOver', 'Start the map over…'],
 ];
 
@@ -18,11 +18,12 @@ const el = (tag, props = {}, ...kids) => {
 
 export class Chat {
   // onFocus / onBlur: typing needs the keyboard, so the game has to let go of it.
-  // onWholeMap(on): whether the map shows everything.
-  constructor(net, { onFocus, onBlur, toast, onWholeMap }) {
+  // onWholeMap(on): whether the map shows everything. onFreeBuild(on): whether building costs nothing.
+  constructor(net, { onFocus, onBlur, toast, onWholeMap, onFreeBuild }) {
     this.net = net;
     this.toast = toast;
     this.onWholeMap = onWholeMap;
+    this.onFreeBuild = onFreeBuild;
     this.onFocus = onFocus; this.onBlur = onBlur;
     this.typing = false;
     this.menuOpen = false;
@@ -105,7 +106,7 @@ export class Chat {
     this.onBlur();
   }
 
-  // { lines: [{ name, text }], full, notice, cheats: { god, fly, map, hunger?, startOver? } | null, done, failed }
+  // { lines: [{ name, text }], full, notice, cheats: { god, fly, map, free?, hunger?, startOver? } | null, done, failed }
   apply(msg) {
     if (msg.full) this.lines.replaceChildren();
     for (const l of msg.lines || []) this._add(l.name ? el('b', { textContent: l.name + ': ' }) : null, l.text, !l.name ? 'notice' : l.name === this.net.name ? 'own' : ''); // no name: the game says it
@@ -114,13 +115,15 @@ export class Chat {
     if (msg.failed) { this.toast(msg.failed, '#e74c3c'); this.over.again(); }
     if (msg.cheats === undefined) return;
     this.onWholeMap?.(!!msg.cheats?.map);
+    this.onFreeBuild?.(!!msg.cheats?.free);
     this.btn.classList.toggle('hidden', !msg.cheats);
     if (!msg.cheats) this.closeMenu();
     else {
-      for (const [action, label] of [['god', "Can't die"], ['fly', 'Fly'], ['map', 'Whole map']]) {
+      for (const [action, label] of [['god', "Can't die"], ['fly', 'Fly'], ['map', 'Whole map'], ['free', 'Free building']]) {
         this.cheatButtons[action].textContent = `${label}: ${msg.cheats[action] ? 'ON' : 'off'}`;
         this.cheatButtons[action].classList.toggle('on', !!msg.cheats[action]);
       }
+      this.cheatButtons.free.classList.toggle('hidden', msg.cheats.free === undefined); // the story
       const { hunger } = msg.cheats, b = this.cheatButtons.hunger; // the other way round: the cheat is in use when it is off
       b.textContent = `Hunger: ${hunger ? 'on' : 'OFF'}`;
       b.classList.toggle('on', hunger === false);

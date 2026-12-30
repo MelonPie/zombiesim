@@ -78,6 +78,7 @@ const chat = new Chat(net, { // player chat + the cheat menu it can unlock
   onBlur: () => releaseMouse(),
   toast: (msg, color) => hud.toast(msg, color),
   onWholeMap: (on) => map.setWhole(on),
+  onFreeBuild: (on) => buildMenu?.setFree(on),
 });
 const map = new MapView(worldView, entityView); // M: the muddy paper map
 const hud = new HUD();
