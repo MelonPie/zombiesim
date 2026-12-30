@@ -5,6 +5,7 @@ import { grantDebugLoadout } from './Player.js';
 import { dist } from './combat.js';
 import { turnClock } from './night.js';
 import { takeOff, stopFlying } from './fly.js';
+import { spawnCrew } from './spawnCrew.js';
 
 const WORD = 'romero';
 export const CLEAR_RADIUS = 60; // metres
@@ -36,6 +37,11 @@ export function runCheat(room, h, action) {
       if (h.dead || h.hp <= 0 || h.spectator) return null;
       if (h.fly) stopFlying(w, h); else takeOff(w, h);
       return h.fly ? 'You can fly.' : 'You walk again.';
+    case 'survivor': {
+      if (w.story || h.dead || h.hp <= 0 || h.spectator) return null; // a story has its cast
+      const s = spawnCrew(w, h);
+      return s ? `${s.name} follows you.` : 'No room for a survivor here.';
+    }
     case 'clear': {
       let n = 0;
       for (const z of w.zombies.values()) {

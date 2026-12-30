@@ -6,7 +6,7 @@
 const KEEP = 50; // lines
 
 const CHEATS = [
-  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''], ['map', ''], ['free', ''],
+  ['gear', 'Get starting gear'], ['heal', 'Full health'], ['god', ''], ['hunger', ''], ['fly', ''], ['map', ''], ['free', ''], ['survivor', 'Spawn a survivor'],
   ['clear', 'Kill zombies nearby'], ['day', 'Make it day'], ['night', 'Make it night'], ['startOver', 'Start the map over…'],
 ];
 
@@ -123,7 +123,7 @@ export class Chat {
         this.cheatButtons[action].textContent = `${label}: ${msg.cheats[action] ? 'ON' : 'off'}`;
         this.cheatButtons[action].classList.toggle('on', !!msg.cheats[action]);
       }
-      this.cheatButtons.free.classList.toggle('hidden', msg.cheats.free === undefined); // the story
+      for (const action of ['free', 'survivor']) this.cheatButtons[action].classList.toggle('hidden', msg.cheats.free === undefined); // the story
       const { hunger } = msg.cheats, b = this.cheatButtons.hunger; // the other way round: the cheat is in use when it is off
       b.textContent = `Hunger: ${hunger ? 'on' : 'OFF'}`;
       b.classList.toggle('on', hunger === false);

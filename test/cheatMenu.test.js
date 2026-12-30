@@ -103,3 +103,10 @@ test('the build menu greys out nothing while building is free, and at once when 
   assert.match(list.children[0].innerHTML, /class="cost">\w+ \d/, 'the price stays');
   menu.setFree(false); assert.ok(grey() > 10);
 });
+
+test('a survivor at the press of a button, but not in the story', () => {
+  const sent = [], chat = new Chat({ cheat: (a) => sent.push(a) }, { onFocus() {}, onBlur() {}, toast() {} }), b = chat.cheatButtons.survivor;
+  chat.apply({ cheats: { god: false, fly: false, map: false } }); assert.ok(b.classList.contains('hidden'));
+  chat.apply({ cheats: { god: false, fly: false, map: false, free: false } }); assert.ok(!b.classList.contains('hidden'));
+  assert.equal(b.textContent, 'Spawn a survivor'); b.on.click(); assert.deepEqual(sent, ['survivor']);
+});

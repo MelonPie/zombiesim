@@ -29,7 +29,7 @@ export const C2S = {
   PICKUP_ITEM: 'pickupItem', // { id } pick up a dropped world item
   CHAT: 'chat', // { text } say something to the other players
   CLAN: 'clan', // { action: found|rename|invite|accept|decline|leader|stepDown|kick|leave, name?, id? } crews of players (server/clans.js)
-  CHEAT: 'cheat', // { action: 'startOver', map: 'same'|'other', word } (server/startOver.js) or { action } gear|heal|god|hunger|fly|map|free|clear|day|night, once unlocked (server/cheats.js)
+  CHEAT: 'cheat', // { action: 'startOver', map: 'same'|'other', word } (server/startOver.js) or { action } gear|heal|god|hunger|fly|map|free|survivor|clear|day|night, once unlocked (server/cheats.js)
   USE_DOOR: 'useDoor', // { doorId } toggle a door (or a placed gate, by its structure id)
   HARVEST: 'harvest', // { structureId } pick the ripe crop off a garden plot
   HOLD: 'hold', // { what: 'cut'|'cook'|'bench', id } start (hold) cutting up a carcass / cooking at a campfire / working at a bench

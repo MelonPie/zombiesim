@@ -55,7 +55,7 @@ export function sees(world, a, b) {
 
 // Who a follower follows, as something that survives the player's death (a new body)
 // and a restart (a new id): their account name.
-const identity = (p) => p.username || p.id;
+export const identity = (p) => p.username || p.id;
 function leaderOf(world, h) {
   for (const p of world.humans.values()) if (p.controller && !p.dead && identity(p) === h.order.leader) return p;
   return null;
