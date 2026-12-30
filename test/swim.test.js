@@ -146,6 +146,15 @@ for (const rows of [5, 6]) test(`a zombie on the bottom gets hold of a swimmer, 
   assert.ok(h.hp < hp); near(z.y, groundSupportY(w.vctx, z.x, z.z), 0.01, 'walks on the bottom'); assert.ok(h.y > z.y + 0.5);
 });
 
+test('deep water is a refuge from the dead, the bottom is not', () => {
+  for (const [msg, bitten] of [[{}, false], [{ crouch: true }, true]]) {
+    const { w, bed, surface } = pool(10, 10), h = player(w, 3, 0, surface - 1.6), z = spawnZombie(w, null, -3, 0);
+    z.y = bed; const hp = h.hp;
+    for (let i = 0; i < 15 * 12; i++) { w.pathBudget = 3; run(w, h, DT, msg); tickZombie(w, z, DT, [h]); w.groundEntity(z); }
+    assert.equal(h.hp < hp, bitten, bitten ? 'diving' : 'afloat'); assert.ok(Math.hypot(z.x - h.x, z.z - h.z) < 1.5, 'it stands below');
+  }
+});
+
 test('the browser is told who swims, and nobody seems to fall', () => {
   const { w, surface } = pool(6, 6), h = player(w, 0, 0, surface - 1.6);
   run(w, h, 1); assert.equal(w.netState().players.find((p) => p.id === h.id).swim, 1); assert.equal(h.grounded, true);

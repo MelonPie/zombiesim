@@ -117,6 +117,7 @@ function groundHeight(x, z, seed, mod) {
 // + - * / and Math.sqrt: Math.sin, Math.exp and even Math.hypot may differ between two of them.
 
 const PAD_OUT = 30, ROAD_OUT = 14, VERGE = 2.5, GAP_OUT = 34; // m a pad, a road and the gap take to become the land around
+const LAKE = { DEPTH: 5, BANK: 0.5 }; // m under the water table, and metres down per metre from the shore
 const PAD_SLOPE = 8; // m, round the houses of the horde hill
 const far = (dx, dz) => Math.sqrt(dx * dx + dz * dz);
 const ramp = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : smooth(t));
@@ -162,7 +163,7 @@ export function landHeight(x, z, seed, land, near = stretchesOf(land)) {
   if (all > 0) h += (sum / all - h) * most;
   for (const o of land.lakes) {
     const q = far((x - o.x) / o.rx, (z - o.z) / o.rz);
-    if (q < 1) h = -4.3 + 2.3 * q * q; else if (q < 1.4) h = -2 + (h + 2) * ramp((q - 1) / 0.4);
+    if (q < 1) h = -2 - Math.min(LAKE.DEPTH, LAKE.BANK * (1 - q) * Math.min(o.rx, o.rz)); else if (q < 1.4) h = -2 + (h + 2) * ramp((q - 1) / 0.4);
   }
   return h;
 }

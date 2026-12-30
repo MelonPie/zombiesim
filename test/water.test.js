@@ -124,6 +124,22 @@ test('what lay on the old bed comes down', () => {
   const d = back.droppedItems.get('d900'), bed = back.supportHeight(b.x, b.z, b.top * V);
   assert.ok(bed < (b.top - 4) * V, 'deep'); assert.ok(Math.abs(d.y - bed - 0.3) < 0.05, `${d.y} over ${bed}`);
 });
+test('a save with the shallow lakes and a hole in the bed', () => {
+  const copy = (o) => JSON.parse(JSON.stringify(o)), fresh = worldOf('survival', 3), snap = copy({ ...fresh.snapshot(), water: { changed: [], active: [], basins: 2 } });
+  const l = fresh.layout.terrain.land.lakes[0], gx = Math.floor(l.x / V), gz = Math.floor(l.z / V), hole = [];
+  for (let x = gx - 1; x <= gx + 1; x++) for (let z = gz - 1; z <= gz + 1; z++) for (let gy = -9; gy >= -19; gy--) hole.push(vkey(x, gy, z));
+  const dug = worldOf('survival', 3); dug.applySnapshot({ ...copy(snap), voxDestroyed: hole });
+  const before = sum(dug.water); assert.ok(dug.waterActive.size > 0, 'it flows'); settle(dug);
+  assert.equal(sum(dug.water), before); assert.ok(dug.water.get(vkey(gx, -19, gz)) > 0, 'down to the bottom of the hole');
+  const calm = worldOf('survival', 3); calm.applySnapshot(copy(snap)); assert.equal(calm.waterActive.size, 0);
+});
+test('what lay on the old bed of a lake comes down', () => {
+  const w = worldOf('survival', 3), l = w.layout.terrain.land.lakes[0], snap = JSON.parse(JSON.stringify(w.snapshot()));
+  const back = worldOf('survival', 3); back.applySnapshot({ ...snap, dropped: [{ id: 'd901', itemId: 'wood', qty: 3, x: l.x, y: -4.3 + 0.3, z: l.z, keep: true }] });
+  back.tick(1 / 15);
+  const d = back.droppedItems.get('d901'), bed = back.supportHeight(l.x, l.z, 0);
+  assert.ok(bed < -6.5, `the bed is at ${bed}`); assert.ok(Math.abs(d.y - bed - 0.3) < 0.05, `${d.y} over ${bed}`);
+});
 test('a run of /longsim remembers its water', () => {
   const sim = new LongSim({ seed: 3 }), w = sim.world;
   dig(w, w.layout.terrain.basins[0]); for (let i = 0; i < 40; i++) tickWater(w); // saved while it still runs

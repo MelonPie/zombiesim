@@ -213,6 +213,8 @@ listed in `vite.config.js` `rollupOptions.input`).
       it is a bowl. That of `/longsim` stays shallow, settlers do not swim.
     - A change to the beds alone moves nothing else: `MAP_VERSION` stays, but `BASINS` in `World.js` goes up, or the new water
       stands like a wall beside a hole somebody had dug in an old save.
+    - *Survival's lakes are 5 m deep* (#85): a slope from the shore and a flat bed, `LAKE` in `terrain.js`. They are no basins, but a change
+      there raises `BASINS` too and not `MAP_VERSION`. Whoever floats over more than 3.6 m of water is out of reach of the dead, on purpose.
   - *The dead sleep* while nobody is within 40 m, follow no further than `LEASH`, then walk home (`World.sleepers`,
     `moveHouse` in `Zombie.js`), but not after an alarm ("Shots alarm the dead"). `World.town` (a layout with `lanes`) switches on the path rules for trees, lamp
     posts and cars. In rooms a cell no body fits squarely into costs `TIGHT` more: before, 73 of 120 hung in

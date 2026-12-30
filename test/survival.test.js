@@ -13,7 +13,7 @@ import { takeSnapshot } from '../server/reset.js';
 import { joinWorld, rebindOnDeath } from '../server/Player.js';
 import { terrainHeight } from '../shared/terrain.js';
 import { surfaceVyTerrain, groundSupportY, makeVoxContext, V, parseVkey } from '../shared/voxel.js';
-import { initWater, activateAround } from '../server/water.js';
+import { initWater, activateAround, LEVEL_VY } from '../server/water.js';
 import { WATER, SAFETY, STRUCTURES } from '../shared/constants.js';
 import { planLand, landProblems } from '../shared/survivalLand.js';
 import { inWater, gapToLanes, apart, laneGap, lineDist } from '../shared/lanes.js';
@@ -90,6 +90,25 @@ test('water lies in the lakes and nowhere else', () => {
   for (const k of water.keys()) { const [gx, , gz] = parseVkey(k); assert.ok(((gx * V - x) / (rx + 2)) ** 2 + ((gz * V - z) / (rz + 2)) ** 2 < 1, `water at ${gx * V},${gz * V}`); }
   assert.ok(water.has(`${x / V},${Math.floor(WATER.LEVEL / V)},${z / V}`));
 });
+test('the lakes are 5 m deep with a flat bed', () => {
+  for (const seed of SEEDS) {
+    const { terrain } = generateWorld(seed), rows = (gx, gz) => LEVEL_VY - surfaceVyTerrain(gx, gz, seed, terrain);
+    terrain.land.lakes.forEach((l, i) => {
+      const inside = (gx, gz) => (((gx + 0.5) * V - l.x) / l.rx) ** 2 + (((gz + 0.5) * V - l.z) / l.rz) ** 2 < 1, at = `seed ${seed}, lake ${i}`;
+      let most = 0, wet = 0, deep = 0, step = 0;
+      for (let gx = Math.floor((l.x - l.rx) / V); gx * V < l.x + l.rx; gx++) for (let gz = Math.floor((l.z - l.rz) / V); gz * V < l.z + l.rz; gz++) {
+        if (!inside(gx, gz)) continue;
+        const n = rows(gx, gz);
+        most = Math.max(most, n); if (n > 0) wet++; if (n >= 4) deep++;
+        if (inside(gx + 1, gz)) step = Math.max(step, Math.abs(n - rows(gx + 1, gz)));
+        if (inside(gx, gz + 1)) step = Math.max(step, Math.abs(n - rows(gx, gz + 1)));
+      }
+      assert.equal(most, 10, at); assert.ok(deep >= wet * 0.6, `${at}: ${deep} of ${wet} columns are 2 m deep`); assert.ok(step <= 1, `${at}: a step of ${step} rows`);
+    });
+  }
+});
+// The running world is kept (#85): whoever changes this hash raises MAP_VERSION, or takes it anew after a change that is no change of the map.
+test('deeper lakes move nothing else', () => assert.equal(createHash('md5').update(JSON.stringify(generateWorld(31802))).digest('hex').slice(0, 8), 'e799b9e5'));
 
 // ---- the landscape (shared/survivalLand.js) ----
 

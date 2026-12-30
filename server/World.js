@@ -114,7 +114,7 @@ import { startSearch, takeFromContainer, tickSearches, closeContainer, leaveCont
 
 let projSeq = 0;
 const GET_UP = 1.2; // s the client needs to get a body back on its feet
-const BASINS = 2; // the shape of the ponds a save was made with: raise it when their beds change (restoreWater)
+const BASINS = 3; // the shape of the ponds and lakes a save was made with: raise it when their beds change (restoreWater)
 let structSeq = 0;
 let dropSeq = 0;
 
